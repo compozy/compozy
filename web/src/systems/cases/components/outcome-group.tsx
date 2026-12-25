@@ -10,14 +10,23 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  MonoId,
   TreeBranch,
   TreeBranchNode,
 } from "@compozy/ui";
 
 import type { CaseViewModel } from "../hooks/use-case-view";
 import { usePagerFocus } from "../hooks/use-pager-focus";
-import { clock, duration, number } from "../lib/format";
-import { agentText, attemptLabel, attemptTitle, gapLabel, relationLabel } from "../lib/labels";
+import { clock, duration, number, plural } from "../lib/format";
+import {
+  agentText,
+  attemptDuration,
+  attemptLabel,
+  attemptTitle,
+  gapLabel,
+  relationLabel,
+} from "../lib/labels";
+import { countRows, nestedRows, nestGroup, type NestedRow } from "../lib/nesting";
 import { OutcomeCounts } from "../lib/outcome-counts";
 import { gapsFor, markOf, startEvidence, type GroupRow, type OutcomeCount } from "../lib/selectors";
 import { relationKindOf, type Case, type Step } from "../types";
@@ -38,7 +47,8 @@ function RowNotes({ data, row }: { data: Case; row: GroupRow }) {
   const relation = relationKindOf(attempt.relation?.kind);
   const shared = attempt.shared_with_case_ids?.length;
   const gaps = gapsFor(data, attempt.id);
-  if (evidence === "recorded" && !shared && gaps.length === 0 && !relation) return null;
+  const { error } = attempt;
+  if (evidence === "recorded" && !shared && gaps.length === 0 && !relation && !error) return null;
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
       {relation ? relationLabel(relation, locale) : null}
@@ -49,17 +59,42 @@ function RowNotes({ data, row }: { data: Case; row: GroupRow }) {
         <span key={gap.id}>{gapLabel(gap, agentText(row.step, locale), locale)}</span>
       ))}
       {evidence === "recorded" ? null : <EvidenceTag evidence={evidence} />}
+      {error ? (
+        <span className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2">
+          {error.code ? <MonoId className="min-w-0 max-w-full" value={error.code} /> : null}
+          <UntrustedText className="min-w-0 text-fg-2">{error.detail}</UntrustedText>
+        </span>
+      ) : null}
     </span>
   );
 }
 
 function AttemptState({ row, className }: { row: GroupRow; className: string }) {
   const locale = useLocale();
+  const length = attemptDuration(row.attempt, locale);
   return (
     <span className={className}>
       <OutcomeMark className="size-3" status={markOf(row.attempt)} />
-      {attemptLabel(row.attempt, locale)}
+      <span>{attemptLabel(row.attempt, locale)}</span>
+      {length ? <span className="text-subtle tabular-nums">{length}</span> : null}
     </span>
+  );
+}
+
+/** The levels that an attempt ran, closed with their count and outcomes (US-006 EC-2). */
+function NestedLevel({ model, row, below }: NestedRow & { model: CaseViewModel }) {
+  const locale = useLocale();
+  if (below.length === 0) return null;
+  return (
+    <div className="pl-10">
+      <OutcomeGroup
+        id={nestGroup(row.attempt.id)}
+        label={plural(below.length, m.cases_nested_one, m.cases_nested_other, locale)}
+        model={model}
+        outcomes={countRows(below)}
+        rows={below}
+      />
+    </div>
   );
 }
 
@@ -67,10 +102,12 @@ export function AttemptRow({
   model,
   row,
   groupId,
+  below = [],
 }: {
   model: CaseViewModel;
   row: GroupRow;
   groupId: string;
+  below?: GroupRow[];
 }) {
   const locale = useLocale();
   const { attempt, step } = row;
@@ -121,6 +158,7 @@ export function AttemptRow({
           <RowNotes data={data} row={row} />
         </div>
       )}
+      <NestedLevel below={below} model={model} row={row} />
     </TreeBranchNode>
   );
 }
@@ -244,8 +282,14 @@ export function OutcomeGroup({
       {open ? null : preview}
       <CollapsibleContent className="pt-1 pl-1.75" ref={region}>
         <TreeBranch>
-          {rows.map(row => (
-            <AttemptRow groupId={`group-${id}`} key={row.attempt.id} model={model} row={row} />
+          {nestedRows(model.data, rows).map(({ row, below }) => (
+            <AttemptRow
+              below={below}
+              groupId={`group-${id}`}
+              key={row.attempt.id}
+              model={model}
+              row={row}
+            />
           ))}
         </TreeBranch>
         <PageNote groupId={`group-${id}`} model={model} onLoad={remember} steps={steps} />

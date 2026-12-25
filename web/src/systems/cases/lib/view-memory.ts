@@ -28,21 +28,43 @@ const INITIAL: CaseMemory = {
 export const isDefaultChoice = ({ groups, noise }: Pick<CaseMemory, "groups" | "noise">) =>
   groups === INITIAL.groups && noise.length === 1 && noise[0] === "repeated_signals";
 
+/** Where the reader was on one case of one window, for the way back from a session (US-009 AC-3). */
+export interface CasePlace {
+  groups?: readonly string[];
+  selected?: string | null;
+  scroll?: number;
+}
+
 interface CaseWindows {
   /** By window id. An id is never used again, so a new window has no entry. */
   windows: Readonly<Record<string, CaseMemory>>;
+  /** By `placeKey`. Nothing renders from it, so it is read once, when a case mounts. */
+  places: Readonly<Record<string, CasePlace>>;
 }
+
+export const placeKey = (window: string, caseId: string) => `${window}/${caseId}`;
 
 export const memoryOf = ({ windows }: CaseWindows, window: string): CaseMemory =>
   windows[window] ?? INITIAL;
 
 function remember(context: CaseWindows, window: string, next: Partial<CaseMemory>): CaseWindows {
   return {
+    ...context,
     windows: { ...context.windows, [window]: { ...memoryOf(context, window), ...next } },
   };
 }
 
-const NO_WINDOWS: CaseWindows = { windows: {} };
+function keep(context: CaseWindows, place: string, next: CasePlace): CaseWindows {
+  return {
+    ...context,
+    places: { ...context.places, [place]: { ...context.places[place], ...next } },
+  };
+}
+
+const NO_WINDOWS: CaseWindows = { windows: {}, places: {} };
+
+export const placeOf = (place: string): CasePlace =>
+  caseMemory.getSnapshot().context.places[place] ?? {};
 
 export const caseMemory = createStore({
   context: NO_WINDOWS,
@@ -63,5 +85,11 @@ export const caseMemory = createStore({
       remember(context, event.window, { groups: INITIAL.groups, noise: INITIAL.noise }),
     listRead: (context, event: { window: string; list: CaseListSearch }) =>
       remember(context, event.window, { list: event.list }),
+    groupsKept: (
+      context,
+      event: { place: string; groups: readonly string[]; selected: string | null }
+    ) => keep(context, event.place, { groups: event.groups, selected: event.selected }),
+    scrollKept: (context, event: { place: string; scroll: number }) =>
+      keep(context, event.place, { scroll: event.scroll }),
   },
 });

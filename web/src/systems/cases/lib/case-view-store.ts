@@ -13,8 +13,8 @@ type CaseViewEvents = {
   groupToggled: { group: string };
   groupsReplaced: { groups: readonly string[] };
   /** The address, another view or a late read selected an attempt that this group holds. */
-  selectionShown: { attemptId: string; group: string };
-  attemptRevealed: { group: string | null };
+  selectionShown: { attemptId: string; groups: readonly string[] };
+  attemptRevealed: { groups: readonly string[] };
   graphPicked: { id: string | null; groups: readonly string[] };
 };
 
@@ -40,18 +40,18 @@ export const caseViewLogic = createStoreLogic<
       return { ...context, openGroups };
     },
     groupsReplaced: (context, { groups }) => ({ ...context, openGroups: new Set(groups) }),
-    selectionShown: (context, { attemptId, group }) =>
+    selectionShown: (context, { attemptId, groups }) =>
       context.revealed === attemptId
         ? context
         : {
             ...context,
             revealed: attemptId,
-            openGroups: withGroups(context.openGroups, [group]),
+            openGroups: withGroups(context.openGroups, groups),
           },
-    attemptRevealed: (context, { group }) => ({
+    attemptRevealed: (context, { groups }) => ({
       ...context,
       reveals: context.reveals + 1,
-      openGroups: group ? withGroups(context.openGroups, [group]) : context.openGroups,
+      openGroups: groups.length > 0 ? withGroups(context.openGroups, groups) : context.openGroups,
     }),
     graphPicked: (context, { id, groups }) => ({
       ...context,

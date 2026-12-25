@@ -28,7 +28,11 @@ export function GapList({ data, gaps }: { data: Case; gaps: readonly Gap[] }) {
   const locale = useLocale();
   if (gaps.length === 0) return null;
   return (
-    <section aria-label={m.cases_gaps_title({}, { locale })} className="flex flex-col gap-2 px-2">
+    <section
+      aria-label={m.cases_gaps_title({}, { locale })}
+      className="flex flex-col gap-2 px-2"
+      data-gaps=""
+    >
       <h2 className="m-0 text-xs font-medium text-muted-foreground">
         {m.cases_gaps_title({}, { locale })}
       </h2>

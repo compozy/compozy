@@ -1,5 +1,5 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -583,5 +583,216 @@ describe("state a result in pt-BR (WT-010)", () => {
     expect(
       within(form).getByRole("button", { name: "Marcar como sem ação necessária" })
     ).toBeInTheDocument();
+  });
+});
+
+/** One agent step on the path with the given attempts; the chosen one is its chapter. */
+const agentStep = (attempts: ReturnType<typeof attemptFixture>[], chosen: string) =>
+  stepFixture({ attempts, chosen_attempt_id: chosen });
+
+const sessionOf = (id: string, title = id) => ({
+  accessible: true,
+  session_id: id,
+  workspace_id: "workspace-1",
+  agent_name: "triage",
+  title,
+});
+
+describe("exchange of one step (US-004, US-005, US-006)", () => {
+  const resumed = () =>
+    agentStep(
+      [
+        attemptFixture({ id: "attempt-1", ended_at: "2026-03-10T10:05:00Z" }),
+        attemptFixture({
+          id: "attempt-2",
+          relation: { kind: "resumed", to: "attempt-1", evidence: "recorded" },
+          started_at: "2026-03-10T10:15:00Z",
+        }),
+      ],
+      "attempt-2"
+    );
+
+  it("Should name the session whose message resumed the work", async () => {
+    current = caseFixture({
+      steps: [ORIGIN, resumed()],
+      links: [
+        {
+          id: "message",
+          from: "attempt-other",
+          to: "attempt-2",
+          kind: "prompted",
+          evidence: "recorded",
+          sender: { title: "Release room", session: sessionOf("session-9", "Release room") },
+        },
+      ],
+    });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(
+      await screen.findByText("Resumed after a message from Release room.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Got stuck/)).toBeNull();
+  });
+
+  it("Should keep the stall wording for a resume that no message explains", async () => {
+    current = caseFixture({ steps: [ORIGIN, resumed()] });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(await screen.findByText(/Got stuck, then continued/)).toBeInTheDocument();
+  });
+
+  it("Should mark a reply that came after the session that asked had ended", async () => {
+    const asker = attemptFixture({
+      id: "attempt-asker",
+      session: sessionOf("session-asker"),
+      asked: "Watch the build",
+      returned: "Delegated",
+      ended_at: "2026-03-10T10:05:00Z",
+    });
+    const asked = attemptFixture({
+      id: "attempt-asked",
+      step_id: "step-worker",
+      session: sessionOf("session-worker"),
+      asked: "Read the logs",
+      returned: "The disk is full",
+      ended_at: "2026-03-10T10:20:00Z",
+    });
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        agentStep([asker], asker.id),
+        stepFixture({ id: "step-worker", label: "Worker", attempts: [asked] }),
+      ],
+      links: [
+        {
+          id: "ask",
+          from: asker.id,
+          to: asked.id,
+          kind: "delegated",
+          evidence: "recorded",
+        },
+      ],
+    });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(await screen.findAllByText(/^Late reply/)).toHaveLength(1);
+  });
+
+  it("Should say how long a reply is awaited and name a request that was not recorded", async () => {
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        agentStep(
+          [attemptFixture({ status: "running", ended_at: undefined, asked: undefined })],
+          "attempt-1"
+        ),
+      ],
+    });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(await screen.findByText(/Still waiting for a reply, for/)).toBeInTheDocument();
+    expect(screen.getByText("Asked: Not recorded")).toBeInTheDocument();
+  });
+
+  it("Should show the error of a failed attempt on its row, before the row opens", async () => {
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        agentStep(
+          [
+            attemptFixture({
+              id: "attempt-1",
+              status: "failed",
+              error: { code: "probe_rejected", detail: "The probe was rejected" },
+            }),
+            attemptFixture({ id: "attempt-2", started_at: "2026-03-10T10:30:00Z" }),
+          ],
+          "attempt-2"
+        ),
+      ],
+    });
+    serve();
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1");
+
+    await user.click(await screen.findByTestId("group-step-agent"));
+
+    expect(await screen.findByText("The probe was rejected")).toBeInTheDocument();
+    expect(screen.getByText("probe_rejected")).toBeInTheDocument();
+    expect(document.querySelector('button[data-attempt="attempt-1"]')).toHaveTextContent("20m");
+  });
+
+  it("Should nest the levels of subagents, closed with their count and worst outcome", async () => {
+    const level = (id: string, status = "completed") =>
+      attemptFixture({ id, status, step_id: "step-sub", session: sessionOf(`session-${id}`) });
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        stepFixture(),
+        stepFixture({
+          id: "step-sub",
+          label: "Helper",
+          on_main_path: false,
+          attached_to: "step-agent",
+          attempts: [level("attempt-a"), level("attempt-b"), level("attempt-c", "failed")],
+          status_totals: { completed: 2, failed: 1 },
+        }),
+      ],
+      links: [
+        ["attempt-1", "attempt-a"],
+        ["attempt-a", "attempt-b"],
+        ["attempt-b", "attempt-c"],
+      ].map(([from, to]) => ({
+        id: `ask-${to}`,
+        from: from!,
+        to: to!,
+        kind: "delegated",
+        evidence: "recorded",
+      })),
+    });
+    serve();
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1");
+
+    await user.click(await screen.findByTestId("group-step-agent"));
+
+    const nested = screen.getByTestId("group-nest-attempt-a");
+    expect(nested).toHaveTextContent("2 nested attempts");
+    expect(nested).toHaveTextContent("1 failed");
+    expect(document.querySelector('[data-attempt="attempt-b"]')).toBeNull();
+  });
+});
+
+describe("unknown state (US-003 EC-3)", () => {
+  it("Should lead from Unknown to what is missing", async () => {
+    current = caseFixture({ state: "unknown", gaps: [{ id: "gap-1", kind: "creator_missing" }] });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(await screen.findByRole("button", { name: "Show what is missing" })).toBeInTheDocument();
+  });
+});
+
+describe("the way back to a case (US-009 AC-3)", () => {
+  it("Should restore the open groups and the scroll after a session", async () => {
+    current = caseFixture({ steps: [ORIGIN, pagedStep()] });
+    serve();
+    const user = userEvent.setup();
+    const { router } = await renderCases("/cases/case-1");
+    await user.click(await screen.findByTestId("group-step-agent"));
+    const scroller = () => document.querySelector<HTMLElement>("[data-place]")!;
+    scroller().scrollTop = 120;
+    fireEvent.scroll(scroller());
+
+    await act(() => router.navigate({ to: "/session/$id", params: { id: "session-1" } }));
+    expect(await screen.findByText("Session window")).toBeInTheDocument();
+    await act(() => router.navigate({ to: "/cases/$id", params: { id: "case-1" } }));
+
+    expect(await screen.findByTestId("group-step-agent")).toHaveAttribute("aria-expanded", "true");
+    expect(scroller().scrollTop).toBe(120);
   });
 });

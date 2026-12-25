@@ -27,6 +27,7 @@ import {
   type Evidence,
 } from "../types";
 import { EvidenceLine, EvidenceTag } from "./evidence";
+import { AskedText, ReplyText } from "./exchange-text";
 import { UntrustedText } from "./untrusted-text";
 
 function EvidenceRow({
@@ -107,22 +108,41 @@ function Text({ children }: { children: string }) {
   return <UntrustedText className="whitespace-pre-wrap">{children}</UntrustedText>;
 }
 
-/** The request and the answer, in the words of the records. */
-function AttemptWords({ attempt }: { attempt: Attempt }) {
+/** Who sent the request. The row above on the path is often not the caller. */
+function AskedBy({ data, attempt }: { data: Case; attempt: Attempt }) {
+  const locale = useLocale();
+  const link = inboundLinks(data, attempt.id).find(
+    item => item.kind === "delegated" || item.kind === "prompted"
+  );
+  if (!link) return null;
+  const { sender } = link;
+  const step = sender ? null : stepOf(data, link.from);
+  const name = sender
+    ? sender.session?.title || sender.title || sender.session?.agent_name
+    : step && !isDeniedStep(step)
+      ? stepLabel(data, step, locale)
+      : undefined;
+  if (!name) return null;
+  return (
+    <MetadataList.Row label={m.cases_asked_by({}, { locale })}>
+      <UntrustedText>{name}</UntrustedText>
+    </MetadataList.Row>
+  );
+}
+
+/** The request and the answer, in the words of the records. A denied session has none to show. */
+function AttemptWords({ data, attempt }: { data: Case; attempt: Attempt }) {
   const locale = useLocale();
   const question = questionText(attempt, locale);
+  if (attempt.session?.accessible === false) return null;
   return (
     <>
-      {attempt.asked ? (
-        <MetadataList.Row label={m.cases_asked({}, { locale })}>
-          <Text>{attempt.asked}</Text>
-        </MetadataList.Row>
-      ) : null}
-      {attempt.returned ? (
-        <MetadataList.Row label={m.cases_replied({}, { locale })}>
-          <Text>{attempt.returned}</Text>
-        </MetadataList.Row>
-      ) : null}
+      <MetadataList.Row label={m.cases_asked({}, { locale })}>
+        <AskedText attempt={attempt} />
+      </MetadataList.Row>
+      <MetadataList.Row label={m.cases_replied({}, { locale })}>
+        <ReplyText attempt={attempt} data={data} />
+      </MetadataList.Row>
       {question ? (
         <MetadataList.Row label={m.cases_asks_you({}, { locale })}>
           <Text>{question}</Text>
@@ -132,12 +152,13 @@ function AttemptWords({ attempt }: { attempt: Attempt }) {
   );
 }
 
+/** Who asked, asked, replied and the error, in that order (`_uiux.md` S5). */
 function AttemptFacts({ data, attempt, brief }: { data: Case; attempt: Attempt; brief: boolean }) {
   const locale = useLocale();
   const signals = signalsOf(data, attempt);
-  const time = attemptTime(attempt, locale);
   return (
-    <MetadataList className="gap-y-2.5">
+    <MetadataList className="gap-y-2.5 empty:hidden">
+      {brief ? null : <AskedBy attempt={attempt} data={data} />}
       {signals.length > 0 ? (
         <MetadataList.Row label={m.cases_signal({}, { locale })}>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -146,7 +167,7 @@ function AttemptFacts({ data, attempt, brief }: { data: Case; attempt: Attempt; 
           </span>
         </MetadataList.Row>
       ) : null}
-      {brief ? null : <AttemptWords attempt={attempt} />}
+      {brief ? null : <AttemptWords attempt={attempt} data={data} />}
       {attempt.stated?.note ? (
         <MetadataList.Row label={m.cases_refused_because({}, { locale })}>
           <Text>{attempt.stated.note}</Text>
@@ -160,11 +181,19 @@ function AttemptFacts({ data, attempt, brief }: { data: Case; attempt: Attempt; 
           </span>
         </MetadataList.Row>
       ) : null}
-      {time ? (
-        <MetadataList.Row label={m.cases_time({}, { locale })}>
-          <span className="tabular-nums">{time}</span>
-        </MetadataList.Row>
-      ) : null}
+    </MetadataList>
+  );
+}
+
+function AttemptTimes({ attempt }: { attempt: Attempt }) {
+  const locale = useLocale();
+  const time = attemptTime(attempt, locale);
+  if (!time) return null;
+  return (
+    <MetadataList>
+      <MetadataList.Row label={m.cases_time({}, { locale })}>
+        <span className="tabular-nums">{time}</span>
+      </MetadataList.Row>
     </MetadataList>
   );
 }
@@ -223,6 +252,7 @@ export function AttemptDetail({
         <p className="m-0 text-muted-foreground">{m.cases_text_cut({}, { locale })}</p>
       ) : null}
       <AttemptJoins attempt={attempt} data={data} />
+      <AttemptTimes attempt={attempt} />
       {shared ? (
         <p className="m-0 text-muted-foreground">
           {m.cases_shared_by({ count: number(shared + 1, locale) }, { locale })}

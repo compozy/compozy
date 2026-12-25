@@ -242,6 +242,15 @@ function single(checkIn: AgentInstanceCheckIn, locale: Locale = getLocale()): Re
       told: true,
     };
   }
+  // The daemon records a quiet result also when a source did not answer: the model saw no items of it.
+  if (checkIn.result !== "skipped" && checkIn.sources.some(source => source.error)) {
+    return {
+      ...base,
+      title: m.agent_editors_source_not_checked({}, { locale }),
+      description: checkIn.detail || sentence,
+      failed: true,
+    };
+  }
   const title =
     checkIn.result === "skipped"
       ? m.agent_editors_skipped({}, { locale })

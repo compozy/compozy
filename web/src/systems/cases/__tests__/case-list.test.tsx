@@ -177,6 +177,10 @@ describe("cases list states (WT-005)", () => {
 
     expect(await screen.findByText("No cases yet")).toBeInTheDocument();
     expect(screen.queryByTestId("no-work-row")).toBeNull();
+    expect(screen.getByRole("link", { name: "Heartbeat sources" })).toHaveAttribute(
+      "href",
+      "/agents"
+    );
   });
 
   it("Should say that the always-on agent is paused now", async () => {
@@ -210,7 +214,7 @@ describe("cases list states (WT-005)", () => {
     const user = userEvent.setup();
     const { router } = await renderCases("/cases?q=nothing");
 
-    expect(await screen.findByText("No cases match these filters.")).toBeInTheDocument();
+    expect(await screen.findByText('No cases match "nothing".')).toBeInTheDocument();
     expect(lastRead()?.get("q")).toBe("nothing");
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
 

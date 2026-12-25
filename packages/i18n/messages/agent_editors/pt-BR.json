@@ -309,6 +309,7 @@
     "agent_editors_worth_telling_you": " com novidades para você",
     "agent_editors_done_of_total_heartbeats_done_today": "{done} de {total} heartbeats concluídos hoje",
     "agent_editors_all_quiet": "Tudo tranquilo",
+    "agent_editors_source_not_checked": "Não foi possível verificar uma origem",
     "agent_editors_told_you": "Avisou você",
     "agent_editors_next_9": "Próximo",
     "agent_editors_try_it_now": "Testar agora",
