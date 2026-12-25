@@ -175,7 +175,7 @@ export function useSessionWindowController(input: {
     enabled: liveDataEnabled,
   });
   const inspectorUsage = toInspectorUsage(sessionContext.usage);
-  const clearDialog = useSessionClearDialog(controls.handleClear);
+  const clearDialog = useSessionClearDialog(controls);
   const transport = useSessionTransportState();
   const sidebar = useSessionWindowSidebar({
     sessionId,

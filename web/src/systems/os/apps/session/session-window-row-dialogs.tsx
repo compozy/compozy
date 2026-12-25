@@ -45,6 +45,8 @@ export function SessionWindowClearDialog({
         <SessionClearDialog
           open
           onOpenChange={clearDialog.setOpen}
+          available={controls.canClear}
+          error={controls.clearError}
           isClearing={controls.isClearing}
           onConfirm={clearDialog.confirmClear}
         />

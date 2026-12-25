@@ -34,6 +34,8 @@ interface SessionWorktreeForkDialogProps {
   isPending?: boolean;
   /** Verbatim daemon reason. Present ⇒ the fork cannot run right now. */
   blockedReason?: string;
+  /** Why the last fork failed. The dialog stays open for another try. */
+  error?: string;
   onNewWorktree?: () => void;
   materialization?: WorktreeMaterialization;
 }
@@ -69,6 +71,7 @@ export function SessionWorktreeForkDialog({
   onConfirm,
   isPending = false,
   blockedReason,
+  error,
   onNewWorktree,
   materialization,
 }: SessionWorktreeForkDialogProps) {
@@ -153,10 +156,12 @@ export function SessionWorktreeForkDialog({
           </Field>
         </div>
       }
+      cancelButtonProps={{ disabled: isPending }}
       cancelLabel={m.session_work_cancel({}, { locale })}
       confirmButtonProps={{ disabled: blocked || materializing || targetWorktreeId === "" }}
       confirmIcon={GitBranchPlusIcon}
       confirmLabel={m.session_work_fork_session({}, { locale })}
+      error={error}
       isPending={isPending}
       note={blockedReason}
       noteTone={blocked ? "warning" : "neutral"}

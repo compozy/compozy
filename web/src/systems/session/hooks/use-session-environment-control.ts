@@ -35,19 +35,27 @@ export function useSessionEnvironmentControl({
 
   useImperativeHandle(ref, () => ({ openFork: () => setMode("fork") }), []);
 
-  function setOpen(open: boolean) {
-    setMode(current => (open ? (current ?? "fork") : null));
-    if (open) return;
+  function close() {
+    setMode(null);
     setTarget("");
+    fork.reset();
     materialization.cancel();
     materialization.reset();
   }
 
+  function setOpen(open: boolean) {
+    if (open) {
+      setMode(current => current ?? "fork");
+      return;
+    }
+    // The dialog is the only place that shows the progress and the refusal of a fork.
+    if (!fork.isPending) close();
+  }
+
   return {
-    confirm: async () => {
-      await fork.mutateAsync({ confirmed: true, worktree: resolvedTarget });
-      setOpen(false);
-    },
+    confirm: () => fork.mutate({ confirmed: true, worktree: resolvedTarget }, { onSuccess: close }),
+    /** Why the last fork failed. */
+    forkError: fork.error?.message,
     forkOpen: mode === "fork",
     bindingOpen: mode === "bind",
     bindingPending: change.isPending,
@@ -57,10 +65,7 @@ export function useSessionEnvironmentControl({
       setMode("bind");
     },
     confirmBinding: () =>
-      change.mutate(
-        { worktree: resolvedTarget, expectedWorktreeId },
-        { onSuccess: () => setOpen(false) }
-      ),
+      change.mutate({ worktree: resolvedTarget, expectedWorktreeId }, { onSuccess: close }),
     selectWorkspaceRoot: () =>
       change.mutate({ worktree: "", expectedWorktreeId: currentWorktreeId }),
     isPending: fork.isPending,

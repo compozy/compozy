@@ -146,6 +146,7 @@
     "shell_apps_this_removes_the_visible_transcript_for_this_session": "This removes the visible transcript for this session and starts a fresh runtime conversation on the same session id.",
     "shell_apps_cancel": "Cancel",
     "shell_apps_clearing": "Clearing",
+    "shell_apps_clear_when_the_session_is_idle": "You can clear the conversation when the session is idle.",
     "shell_apps_pick_one_from_the_list_or_start_a": "Pick one from the list, or start a new one.",
     "shell_apps_no_session_selected": "No session selected",
     "shell_apps_this_session_cant_continue_start_a_new_session": "This session can't continue. Start a new session to keep working — the history stays here.",

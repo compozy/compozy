@@ -51,6 +51,7 @@
     "skill_that_link_isnt_ours_to_remove": "o link pertence a outro app e não pode ser removido",
     "skill_that_source_is_turned_off": "essa fonte está desativada",
     "skill_the_link_was_deleted": "o link foi excluído",
+    "skill_the_request_failed_try_again": "A solicitação falhou. Tente de novo.",
     "skill_the_skills_folder_moved": "a pasta da skill mudou de lugar",
     "skill_the_target_that_had_finished_was_undone": " A alteração no destino concluído foi desfeita.",
     "skill_this_filesystem_cant_create_the_link": "este sistema de arquivos não permite criar o link",

@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { UIProvider } from "@compozy/ui";
+import { toast, UIProvider } from "@compozy/ui";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type { AgentInstanceOccurrence, AgentInstancePayload } from "@/systems/agent";
@@ -31,7 +31,11 @@ const containerMocks = vi.hoisted(() => ({
   fetchOccurrence: vi.fn(),
   projectedReports: vi.fn(async () => []),
   checkIns: vi.fn(async () => ({ check_ins: [], next_cursor: "" })),
-  jobs: vi.fn(async () => ({ jobs: [], page: { has_more: false, next_cursor: "", total: 0 } })),
+  jobs: vi.fn(async () => ({
+    jobs: [] as AutomationJob[],
+    page: { has_more: false, next_cursor: "", total: 0 },
+  })),
+  updateJob: vi.fn(),
   memory: vi.fn(async () => ({ content: "- [rule] Never email external clients automatically\n" })),
   tools: vi.fn(async () => []),
   dismiss: vi.fn(async () => ({ disposition: { state: "dismissed" } })),
@@ -79,6 +83,7 @@ vi.mock("@/systems/agent/adapters/agent-heartbeat-api", async importOriginal => 
 vi.mock("@/systems/automation/adapters/automation-api", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/automation/adapters/automation-api")>()),
   listAutomationJobs: containerMocks.jobs,
+  updateAutomationJob: containerMocks.updateJob,
 }));
 
 function Wrapper({ children }: { children: ReactNode }) {
@@ -491,6 +496,34 @@ describe("AlwaysOnCompanionPanel container Preview read flow [IT-007]", () => {
     expect(within(preview).getByText("Complete read")).toBeInTheDocument();
     expect(within(preview).getByText("Follow up with Ana")).toBeInTheDocument();
     expect(within(preview).getByText("Verified required read:")).toBeInTheDocument();
+  });
+
+  it("Should say that a schedule switch failed and keep the state of the daemon", async () => {
+    containerMocks.jobs.mockResolvedValue({
+      jobs: [makeJob()],
+      page: { has_more: false, next_cursor: "", total: 1 },
+    });
+    containerMocks.updateJob.mockRejectedValueOnce(new Error("The schedule is read-only"));
+    const failure = vi.spyOn(toast, "error");
+    render(
+      <AlwaysOnCompanionPanel
+        computerId={LOCAL_COMPUTER_ID}
+        instance={agentInstanceFixture({ id: "ainst-switch" })}
+        onClose={vi.fn()}
+      />,
+      { wrapper: Wrapper }
+    );
+    const toggle = await screen.findByRole("switch", { name: "Enable Ana Q4 quote deadline" });
+
+    await userEvent.setup().click(toggle);
+
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledWith("Couldn't update the schedule Ana Q4 quote deadline.", {
+        description: "The schedule is read-only",
+      })
+    );
+    expect(toggle).toBeChecked();
+    failure.mockRestore();
   });
 
   it("Should keep right-region companion mutually exclusive with review and extension", () => {

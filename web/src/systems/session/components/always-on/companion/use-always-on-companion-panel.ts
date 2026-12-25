@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstac
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { useRelativeTick } from "@compozy/ui";
+import { toast, useRelativeTick } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
@@ -365,12 +365,21 @@ export function useAlwaysOnCompanionPanel({
     onDismissPreview: preview.dismissPreview,
     onToggleJob: (job: AutomationJob, enabled: boolean) => {
       if (!instance) return;
-      updateJob.mutate({
-        id: job.id,
-        data: { enabled },
-        profile: instance.profile_name || "default",
-        ...(remote ? { computerId } : {}),
-      });
+      updateJob.mutate(
+        {
+          id: job.id,
+          data: { enabled },
+          profile: instance.profile_name || "default",
+          ...(remote ? { computerId } : {}),
+        },
+        {
+          onError: error =>
+            toast.error(
+              m.session_background_couldnt_update_schedule_name({ name: job.name }, { locale }),
+              { description: error.message }
+            ),
+        }
+      );
     },
     onOpenSettings: () => {
       if (!instance) return;

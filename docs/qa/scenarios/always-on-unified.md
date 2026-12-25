@@ -73,3 +73,10 @@ Strip walk lives in `MS-web-stays-on-placement` ("Always-on placement: Avatar st
 The toolbar's **Always-on agents** shelf lists every always-on agent's main session in scope,
 flat with location lines, whatever the placement; the walk lives in `ET-web-session-list-pinned`
 ("Always-on shelf"). Step 1's inline rows are unchanged on the Active shelf.
+
+## QA impact 2026-12-24 (web sweep)
+
+1. Stop the daemon and turn a schedule off in the Companion Panel. A notice says "Couldn't update
+   the schedule" with its name, and the switch keeps the state that the daemon last sent.
+2. In the memory editor of the agent, press Go back to Version 1 while the daemon is stopped. A
+   notice says "Couldn't restore MEMORY.md" with the reason, and the notes on screen stay.

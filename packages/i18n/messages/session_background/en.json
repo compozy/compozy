@@ -157,6 +157,7 @@
     "session_background_reports_while_you_were_away": "Reports while you were away",
     "session_background_resuming": "Resuming…",
     "session_background_couldnt_resume": "Couldn't resume.",
+    "session_background_couldnt_update_schedule_name": "Couldn't update the schedule {name}.",
     "session_background_try_again": "Try again.",
     "session_background_paused_after_steps": "I took {steps} steps without hearing from you, so I stopped here. You can still message me; I'll answer and stay paused.",
     "session_background_for_you_to_resume_2": "for you to resume.",

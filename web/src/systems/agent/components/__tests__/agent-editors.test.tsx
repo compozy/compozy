@@ -15,6 +15,8 @@ import { setupServer } from "msw/node";
 import type { ReactElement } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@compozy/ui";
+
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import {
@@ -2008,6 +2010,27 @@ describe("Memory", () => {
     await user.click(screen.getByRole("button", { name: "Go back to Version 1" }));
     expect(await screen.findByText("Old note")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/Learned in compozy/)).toBeNull());
+  });
+
+  it("Should say why it could not go back to a version, and keep the notes on screen", async () => {
+    seedAgentMemoryMock("Old note\n", MEMORY);
+    server.use(
+      http.post("*/api/agents/:name/memory/rollback", () =>
+        HttpResponse.json({ error: "Revision not found" }, { status: 404 })
+      )
+    );
+    const failure = vi.spyOn(toast, "error");
+    const user = userEvent.setup();
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Go back to Version 1" }));
+
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledWith("Couldn't restore MEMORY.md", {
+        description: "Revision not found",
+      })
+    );
+    expect(screen.getByText(/Learned in compozy/)).toBeInTheDocument();
+    failure.mockRestore();
   });
 
   it("Should show the conflict with the reread content, and keep mine on the new digest", async () => {
