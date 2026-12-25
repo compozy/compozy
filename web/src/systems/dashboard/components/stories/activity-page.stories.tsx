@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AgentAvatar } from "@compozy/ui";
 
-import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
 import { deriveActivityModel } from "../../lib/activity-view";
 import {
@@ -48,7 +48,7 @@ const meta = {
           label={name}
           quietIdle
           size={size}
-          spriteUrl={PROFILE_SPRITE_URL}
+          spriteUrl={profileSpriteUrl}
         />
       ),
     }),

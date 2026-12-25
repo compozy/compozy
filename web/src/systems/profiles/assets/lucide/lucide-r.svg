@@ -1,0 +1,508 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @license lucide-static v1.89.0 - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1">
+  <defs>
+    <symbol id="rabbit" viewBox="0 0 24 24">
+      <path d="M13 16a3 3 0 0 1 2.24 5" />
+      <path d="M18 12h.01" />
+      <path d="M18 21h-8a4 4 0 0 1-4-4 7 7 0 0 1 7-7h.2L9.6 6.4a1 1 0 1 1 2.8-2.8L15.8 7h.2c3.3 0 6 2.7 6 6v1a2 2 0 0 1-2 2h-1a3 3 0 0 0-3 3" />
+      <path d="M20 8.54V4a2 2 0 1 0-4 0v3" />
+      <path d="M7.612 12.524a3 3 0 1 0-1.6 4.3" />
+    </symbol>
+    <symbol id="radar" viewBox="0 0 24 24">
+      <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34" />
+      <path d="M4 6h.01" />
+      <path d="M2.29 9.62a10 10 0 1 0 19.02-1.27" />
+      <path d="M16.24 7.76a6 6 0 1 0-8.01 8.91" />
+      <path d="M12 18h.01" />
+      <path d="M17.99 11.66a6 6 0 0 1-2.22 5.01" />
+      <circle cx="12" cy="12" r="2" />
+      <path d="m13.41 10.59 5.66-5.66" />
+    </symbol>
+    <symbol id="radiation" viewBox="0 0 24 24">
+      <path d="M12 12h.01" />
+      <path d="M14 15.464a4 4 0 0 1-4 0l-2.472 4.282a1 1 0 0 0 .465 1.416 10 10 0 0 0 8.014 0 1 1 0 0 0 .465-1.416z" />
+      <path d="M16 12a4 4 0 0 0-2-3.464l2.472-4.282a1 1 0 0 1 1.46-.305 10 10 0 0 1 4.006 6.94A1 1 0 0 1 21 12z" />
+      <path d="M8 12a4 4 0 0 1 2-3.464L7.528 4.254a1 1 0 0 0-1.46-.305 10 10 0 0 0-4.006 6.94A1 1 0 0 0 3 12z" />
+    </symbol>
+    <symbol id="radical" viewBox="0 0 24 24">
+      <path d="M3 12h3.28a1 1 0 0 1 .948.684l2.298 7.934a.5.5 0 0 0 .96-.044L13.82 4.771A1 1 0 0 1 14.792 4H21" />
+    </symbol>
+    <symbol id="radio-off" viewBox="0 0 24 24">
+      <path d="M13.414 13.414a2 2 0 1 1-2.828-2.828" />
+      <path d="M16.247 7.761a6 6 0 0 1 1.744 4.572" />
+      <path d="M19.075 4.933a10 10 0 0 1 2.234 10.72" />
+      <path d="m2 2 20 20" />
+      <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+      <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+    </symbol>
+    <symbol id="radio-receiver" viewBox="0 0 24 24">
+      <path d="M5 16v2" />
+      <path d="M19 16v2" />
+      <rect width="20" height="8" x="2" y="8" rx="2" />
+      <path d="M18 12h.01" />
+    </symbol>
+    <symbol id="radio-tower" viewBox="0 0 24 24">
+      <path d="M4.9 16.1C1 12.2 1 5.8 4.9 1.9" />
+      <path d="M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" />
+      <circle cx="12" cy="9" r="2" />
+      <path d="M16.2 4.8c2 2 2.26 5.11.8 7.47" />
+      <path d="M19.1 1.9a9.96 9.96 0 0 1 0 14.1" />
+      <path d="M9.5 18h5" />
+      <path d="m8 22 4-11 4 11" />
+    </symbol>
+    <symbol id="radio" viewBox="0 0 24 24">
+      <path d="M16.247 7.761a6 6 0 0 1 0 8.478" />
+      <path d="M19.075 4.933a10 10 0 0 1 0 14.134" />
+      <path d="M4.925 19.067a10 10 0 0 1 0-14.134" />
+      <path d="M7.753 16.239a6 6 0 0 1 0-8.478" />
+      <circle cx="12" cy="12" r="2" />
+    </symbol>
+    <symbol id="radius" viewBox="0 0 24 24">
+      <path d="M20.34 17.52a10 10 0 1 0-2.82 2.82" />
+      <circle cx="19" cy="19" r="2" />
+      <path d="m13.41 13.41 4.18 4.18" />
+      <circle cx="12" cy="12" r="2" />
+    </symbol>
+    <symbol id="rainbow" viewBox="0 0 24 24">
+      <path d="M22 17a10 10 0 0 0-20 0" />
+      <path d="M6 17a6 6 0 0 1 12 0" />
+      <path d="M10 17a2 2 0 0 1 4 0" />
+    </symbol>
+    <symbol id="rat" viewBox="0 0 24 24">
+      <path d="M13 22H4a2 2 0 0 1 0-4h12" />
+      <path d="M13.236 18a3 3 0 0 0-2.2-5" />
+      <path d="M16 9h.01" />
+      <path d="M16.82 3.94a3 3 0 1 1 3.237 4.868l1.815 2.587a1.5 1.5 0 0 1-1.5 2.1l-2.872-.453a3 3 0 0 0-3.5 3" />
+      <path d="M17 4.988a3 3 0 1 0-5.2 2.052A7 7 0 0 0 4 14.015 4 4 0 0 0 8 18" />
+    </symbol>
+    <symbol id="ratio" viewBox="0 0 24 24">
+      <rect width="12" height="20" x="6" y="2" rx="2" />
+      <rect width="20" height="12" x="2" y="6" rx="2" />
+    </symbol>
+    <symbol id="receipt-cent" viewBox="0 0 24 24">
+      <path d="M12 7v10" />
+      <path d="M14.828 14.829a4 4 0 0 1-5.656 0 4 4 0 0 1 0-5.657 4 4 0 0 1 5.656 0" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+    </symbol>
+    <symbol id="receipt-euro" viewBox="0 0 24 24">
+      <path d="M15.828 14.829a4 4 0 0 1-5.656 0 4 4 0 0 1 0-5.657 4 4 0 0 1 5.656 0" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+      <path d="M8 12h5" />
+    </symbol>
+    <symbol id="receipt-indian-rupee" viewBox="0 0 24 24">
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+      <path d="M8 11h8" />
+      <path d="M8 7h8" />
+      <path d="M9 7a4 4 0 0 1 0 8H8l3 2" />
+    </symbol>
+    <symbol id="receipt-japanese-yen" viewBox="0 0 24 24">
+      <path d="m12 10 3-3" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+      <path d="M9 11h6" />
+      <path d="M9 15h6" />
+      <path d="m9 7 3 3v7" />
+    </symbol>
+    <symbol id="receipt-pound-sterling" viewBox="0 0 24 24">
+      <path d="M10 17V9.5a1 1 0 0 1 5 0" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+      <path d="M8 13h5" />
+      <path d="M8 17h7" />
+    </symbol>
+    <symbol id="receipt-russian-ruble" viewBox="0 0 24 24">
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+      <path d="M8 11h5a2 2 0 0 0 0-4h-3v10" />
+      <path d="M8 15h5" />
+    </symbol>
+    <symbol id="receipt-swiss-franc" viewBox="0 0 24 24">
+      <path d="M10 11h4" />
+      <path d="M10 17V7h5" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+      <path d="M8 15h5" />
+    </symbol>
+    <symbol id="receipt-text" viewBox="0 0 24 24">
+      <path d="M13 16H8" />
+      <path d="M14 8H8" />
+      <path d="M16 12H8" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+    </symbol>
+    <symbol id="receipt-turkish-lira" viewBox="0 0 24 24">
+      <path d="M10 7v10a5 5 0 0 0 5-5" />
+      <path d="m14 8-6 3" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+    </symbol>
+    <symbol id="receipt" viewBox="0 0 24 24">
+      <path d="M12 17V7" />
+      <path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8" />
+      <path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z" />
+    </symbol>
+    <symbol id="rectangle-circle" viewBox="0 0 24 24">
+      <path d="M14 4v16H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+      <circle cx="14" cy="12" r="8" />
+    </symbol>
+    <symbol id="rectangle-ellipsis" viewBox="0 0 24 24">
+      <rect width="20" height="12" x="2" y="6" rx="2" />
+      <path d="M12 12h.01" />
+      <path d="M17 12h.01" />
+      <path d="M7 12h.01" />
+    </symbol>
+    <symbol id="rectangle-goggles" viewBox="0 0 24 24">
+      <path d="M20 6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4a2 2 0 0 1-1.6-.8l-1.6-2.13a1 1 0 0 0-1.6 0L9.6 17.2A2 2 0 0 1 8 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
+    </symbol>
+    <symbol id="rectangle-horizontal-play" viewBox="0 0 24 24">
+      <path d="M15.033 11.44a.65.65 0 0 1 0 1.12l-4.065 2.352a.65.65 0 0 1-.968-.56V9.648a.65.65 0 0 1 .967-.56z" />
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+    </symbol>
+    <symbol id="rectangle-horizontal-plus" viewBox="0 0 24 24">
+      <path d="M12 9v6" />
+      <path d="M9 12h6" />
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+    </symbol>
+    <symbol id="rectangle-horizontal" viewBox="0 0 24 24">
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+    </symbol>
+    <symbol id="rectangle-vertical-arrow-down" viewBox="0 0 24 24">
+      <rect width="14" height="20" x="5" y="2" rx="2" ry="2" />
+      <path d="M12 15V9" />
+      <path d="m15 12-3 3-3-3" />
+    </symbol>
+    <symbol id="rectangle-vertical" viewBox="0 0 24 24">
+      <rect width="14" height="20" x="5" y="2" rx="2" />
+    </symbol>
+    <symbol id="recycle" viewBox="0 0 24 24">
+      <path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.79 1.79 0 0 1-.004-1.784L7.196 9.5" />
+      <path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.78 1.78 0 0 0 0-1.775l-1.226-2.12" />
+      <path d="m14 16-3 3 3 3" />
+      <path d="M8.293 13.596 7.196 9.5 3.1 10.598" />
+      <path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.78 1.78 0 0 1 1.546.888l3.943 6.843" />
+      <path d="m13.378 9.633 4.096 1.098 1.097-4.096" />
+    </symbol>
+    <symbol id="redo-2" viewBox="0 0 24 24">
+      <path d="m15 14 5-5-5-5" />
+      <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13" />
+    </symbol>
+    <symbol id="redo-dot" viewBox="0 0 24 24">
+      <circle cx="12" cy="17" r="1" />
+      <path d="M21 7v6h-6" />
+      <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+    </symbol>
+    <symbol id="redo" viewBox="0 0 24 24">
+      <path d="M21 7v6h-6" />
+      <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+    </symbol>
+    <symbol id="refresh-ccw-dot" viewBox="0 0 24 24">
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+      <path d="M16 16h5v5" />
+      <circle cx="12" cy="12" r="1" />
+    </symbol>
+    <symbol id="refresh-ccw" viewBox="0 0 24 24">
+      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+      <path d="M16 16h5v5" />
+    </symbol>
+    <symbol id="refresh-cw-off" viewBox="0 0 24 24">
+      <path d="m21 8-2.26-2.26A9.75 9.75 0 0 0 12 3c-1 0-1.97.16-2.87.47" />
+      <path d="M8 16H3v5" />
+      <path d="M3 12c0-2.49 1-4.74 2.64-6.36" />
+      <path d="m3 16 2.26 2.26A9.75 9.75 0 0 0 12 21c2.49 0 4.74-1 6.36-2.64" />
+      <path d="M21 12c0 1-.16 1.97-.47 2.87" />
+      <path d="M21 3v5h-5" />
+      <path d="M22 22 2 2" />
+    </symbol>
+    <symbol id="refresh-cw" viewBox="0 0 24 24">
+      <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+      <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+      <path d="M8 16H3v5" />
+    </symbol>
+    <symbol id="refrigerator" viewBox="0 0 24 24">
+      <path d="M5 6a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" />
+      <path d="M5 10h14" />
+      <path d="M15 7v6" />
+    </symbol>
+    <symbol id="regex" viewBox="0 0 24 24">
+      <path d="M17 3v10" />
+      <path d="m12.67 5.5 8.66 5" />
+      <path d="m12.67 10.5 8.66-5" />
+      <path d="M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2z" />
+    </symbol>
+    <symbol id="remove-formatting" viewBox="0 0 24 24">
+      <path d="M4 7V4h16v3" />
+      <path d="M5 20h6" />
+      <path d="M13 4 8 20" />
+      <path d="m15 15 5 5" />
+      <path d="m20 15-5 5" />
+    </symbol>
+    <symbol id="repeat-1" viewBox="0 0 24 24">
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+      <path d="M11 10h1v4" />
+    </symbol>
+    <symbol id="repeat-2" viewBox="0 0 24 24">
+      <path d="m2 9 3-3 3 3" />
+      <path d="M13 18H7a2 2 0 0 1-2-2V6" />
+      <path d="m22 15-3 3-3-3" />
+      <path d="M11 6h6a2 2 0 0 1 2 2v10" />
+    </symbol>
+    <symbol id="repeat-off" viewBox="0 0 24 24">
+      <path d="M11.656 6H21l-4-4" />
+      <path d="M17.898 17.898A4 4 0 0 1 17 18H3l4-4" />
+      <path d="m2 2 20 20" />
+      <path d="M21 13v1a4 4 0 0 1-.171 1.159" />
+      <path d="m21 6-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 3.102-3.898" />
+      <path d="m7 22-4-4" />
+    </symbol>
+    <symbol id="repeat" viewBox="0 0 24 24">
+      <path d="m17 2 4 4-4 4" />
+      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+      <path d="m7 22-4-4 4-4" />
+      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+    </symbol>
+    <symbol id="replace-all" viewBox="0 0 24 24">
+      <path d="M14 14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1" />
+      <path d="M14 4a1 1 0 0 1 1-1" />
+      <path d="M15 10a1 1 0 0 1-1-1" />
+      <path d="M19 14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1" />
+      <path d="M21 4a1 1 0 0 0-1-1" />
+      <path d="M21 9a1 1 0 0 1-1 1" />
+      <path d="m3 7 3 3 3-3" />
+      <path d="M6 10V5a2 2 0 0 1 2-2h2" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+    </symbol>
+    <symbol id="replace" viewBox="0 0 24 24">
+      <path d="M14 4a1 1 0 0 1 1-1" />
+      <path d="M15 10a1 1 0 0 1-1-1" />
+      <path d="M21 4a1 1 0 0 0-1-1" />
+      <path d="M21 9a1 1 0 0 1-1 1" />
+      <path d="m3 7 3 3 3-3" />
+      <path d="M6 10V5a2 2 0 0 1 2-2h2" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+    </symbol>
+    <symbol id="reply-all" viewBox="0 0 24 24">
+      <path d="m12 17-5-5 5-5" />
+      <path d="M22 18v-2a4 4 0 0 0-4-4H7" />
+      <path d="m7 17-5-5 5-5" />
+    </symbol>
+    <symbol id="reply" viewBox="0 0 24 24">
+      <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+      <path d="m9 17-5-5 5-5" />
+    </symbol>
+    <symbol id="rewind" viewBox="0 0 24 24">
+      <path d="M12 6a2 2 0 0 0-3.414-1.414l-6 6a2 2 0 0 0 0 2.828l6 6A2 2 0 0 0 12 18z" />
+      <path d="M22 6a2 2 0 0 0-3.414-1.414l-6 6a2 2 0 0 0 0 2.828l6 6A2 2 0 0 0 22 18z" />
+    </symbol>
+    <symbol id="ribbon" viewBox="0 0 24 24">
+      <path d="M12 11.22C11 9.997 10 9 10 8a2 2 0 0 1 4 0c0 1-.998 2.002-2.01 3.22" />
+      <path d="m12 18 2.57-3.5" />
+      <path d="M6.243 9.016a7 7 0 0 1 11.507-.009" />
+      <path d="M9.35 14.53 12 11.22" />
+      <path d="M9.35 14.53C7.728 12.246 6 10.221 6 7a6 5 0 0 1 12 0c-.005 3.22-1.778 5.235-3.43 7.5l3.557 4.527a1 1 0 0 1-.203 1.43l-1.894 1.36a1 1 0 0 1-1.384-.215L12 18l-2.679 3.593a1 1 0 0 1-1.39.213l-1.865-1.353a1 1 0 0 1-.203-1.422z" />
+    </symbol>
+    <symbol id="road" viewBox="0 0 24 24">
+      <path d="M12 17v4" />
+      <path d="M12 5V3" />
+      <path d="M12 9v3" />
+      <path d="M2.077 18.449A2 2 0 0 0 4 21h16a2 2 0 0 0 1.924-2.55l-4-14A2 2 0 0 0 16 3H8a2 2 0 0 0-1.924 1.45z" />
+    </symbol>
+    <symbol id="robot-arm" viewBox="0 0 24 24">
+      <path d="M12 21 7.5 8.322" />
+      <path d="m14 7 1.75-3.767a.5.5 0 0 1 .662-.172L20 5.005" />
+      <path d="m20 8.998-3.588 1.944a.5.5 0 0 1-.662-.172L14 7H8" />
+      <path d="M3.486 21h10" />
+      <path d="M5 21V8.732" />
+      <circle cx="6" cy="7" r="2" />
+    </symbol>
+    <symbol id="robot-vacuum" viewBox="0 0 24 24">
+      <path d="M11 17h2" />
+      <path d="M12 12h.01" />
+      <path d="M17 12a5 5 0 0 0-10 0" />
+      <path d="M19 2v2.8" />
+      <path d="M2 5h2.8" />
+      <path d="M22 5h-2.8" />
+      <path d="M5 2v2.8" />
+      <circle cx="12" cy="12" r="10" />
+    </symbol>
+    <symbol id="rocket" viewBox="0 0 24 24">
+      <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+      <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09" />
+      <path d="M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z" />
+      <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05" />
+    </symbol>
+    <symbol id="rocking-chair" viewBox="0 0 24 24">
+      <path d="m15 13 3.708 7.416" />
+      <path d="M3 19a15 15 0 0 0 18 0" />
+      <path d="m3 2 3.21 9.633A2 2 0 0 0 8.109 13H18" />
+      <path d="m9 13-3.708 7.416" />
+    </symbol>
+    <symbol id="roller-coaster" viewBox="0 0 24 24">
+      <path d="M6 19V5" />
+      <path d="M10 19V6.8" />
+      <path d="M14 19v-7.8" />
+      <path d="M18 5v4" />
+      <path d="M18 19v-6" />
+      <path d="M22 19V9" />
+      <path d="M2 19V9a4 4 0 0 1 4-4c2 0 4 1.33 6 4s4 4 6 4a4 4 0 1 0-3-6.65" />
+    </symbol>
+    <symbol id="rose" viewBox="0 0 24 24">
+      <path d="M17 10h-1a4 4 0 1 1 4-4v.534" />
+      <path d="M17 6h1a4 4 0 0 1 1.42 7.74l-2.29.87a6 6 0 0 1-5.339-10.68l2.069-1.31" />
+      <path d="M4.5 17c2.8-.5 4.4 0 5.5.8s1.8 2.2 2.3 3.7c-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2" />
+      <path d="M9.77 12C4 15 2 22 2 22" />
+      <circle cx="17" cy="8" r="2" />
+    </symbol>
+    <symbol id="rotate-3d" viewBox="0 0 24 24">
+      <path d="m15.194 13.707 3.814 1.86-1.86 3.814" />
+      <path d="M16.472 7.528A5 10 0 1 0 13 21.798" />
+      <path d="M21.798 11A10 5 0 1 0 19 15.57" />
+    </symbol>
+    <symbol id="rotate-ccw-clock" viewBox="0 0 24 24">
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l4 2" />
+    </symbol>
+    <symbol id="rotate-ccw-key" viewBox="0 0 24 24">
+      <path d="M12 7v6" />
+      <path d="M12 9h2" />
+      <path d="M3 12a9 9 0 1 0 9-9 9.74 9.74 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <circle cx="12" cy="15" r="2" />
+    </symbol>
+    <symbol id="rotate-ccw-square" viewBox="0 0 24 24">
+      <path d="M20 9V7a2 2 0 0 0-2-2h-6" />
+      <path d="m15 2-3 3 3 3" />
+      <path d="M20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2" />
+    </symbol>
+    <symbol id="rotate-ccw" viewBox="0 0 24 24">
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+    </symbol>
+    <symbol id="rotate-cw-clock" viewBox="0 0 24 24">
+      <path d="M12 7v5l4 2" />
+      <path d="M16 8h5V3" />
+      <path d="m21 8-2.3-2.3A9.7 9.7 0 0 0 12 3a9 9 0 1 0 9 9" />
+    </symbol>
+    <symbol id="rotate-cw-fading-clock" viewBox="0 0 24 24">
+      <path d="M12 3a9.75 9.75 0 0 1 6.74 2.74" />
+      <path d="M18.74 5.74 21 8" />
+      <path d="M21 8V3" />
+      <path d="M7.5 19.794c-6-3.464-6-12.124 0-15.588" />
+      <path d="M7.5 4.206A9 9 0 0 1 12 3" />
+      <path d="M12 7v5l4 2" />
+      <path d="M14 20.775A9 9 0 0 1 12 21" />
+      <path d="M19 17.656a9 9 0 0 1-1.5 1.456" />
+      <path d="M21 12a9 9 0 0 1-.228 2" />
+      <path d="M21 8h-5" />
+    </symbol>
+    <symbol id="rotate-cw-square" viewBox="0 0 24 24">
+      <path d="M12 5H6a2 2 0 0 0-2 2v3" />
+      <path d="m9 8 3-3-3-3" />
+      <path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+    </symbol>
+    <symbol id="rotate-cw" viewBox="0 0 24 24">
+      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+    </symbol>
+    <symbol id="route-arrow-right" viewBox="0 0 24 24">
+      <path d="m18 22 3-3-3-3" />
+      <path d="M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H21" />
+      <circle cx="6" cy="5" r="3" />
+    </symbol>
+    <symbol id="route-off" viewBox="0 0 24 24">
+      <circle cx="6" cy="19" r="3" />
+      <path d="M9 19h8.5c.4 0 .9-.1 1.3-.2" />
+      <path d="M5.2 5.2A3.5 3.53 0 0 0 6.5 12H12" />
+      <path d="m2 2 20 20" />
+      <path d="M21 15.3a3.5 3.5 0 0 0-3.3-3.3" />
+      <path d="M15 5h-4.3" />
+      <circle cx="18" cy="5" r="3" />
+    </symbol>
+    <symbol id="route" viewBox="0 0 24 24">
+      <path d="M9 5h8.5a1 1 0 0 1 0 7h-11a1 1 0 0 0 0 7H15" />
+      <circle cx="18" cy="19" r="3" />
+      <circle cx="6" cy="5" r="3" />
+    </symbol>
+    <symbol id="router" viewBox="0 0 24 24">
+      <rect width="20" height="8" x="2" y="14" rx="2" />
+      <path d="M6.01 18H6" />
+      <path d="M10.01 18H10" />
+      <path d="M15 10v4" />
+      <path d="M17.84 7.17a4 4 0 0 0-5.66 0" />
+      <path d="M20.66 4.34a8 8 0 0 0-11.31 0" />
+    </symbol>
+    <symbol id="rows-2-plus-bottom" viewBox="0 0 24 24">
+      <path d="M12 22v-6" />
+      <path d="M18.464 21H19a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h.535" />
+      <path d="M21 12H3" />
+      <path d="M9 19h6" />
+    </symbol>
+    <symbol id="rows-2-plus-top" viewBox="0 0 24 24">
+      <path d="M12 2v6" />
+      <path d="M18.464 3H19a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h.535" />
+      <path d="M21 12H3" />
+      <path d="M9 5h6" />
+    </symbol>
+    <symbol id="rows-2" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M3 12h18" />
+    </symbol>
+    <symbol id="rows-3" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M21 9H3" />
+      <path d="M21 15H3" />
+    </symbol>
+    <symbol id="rows-4" viewBox="0 0 24 24">
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M21 7.5H3" />
+      <path d="M21 12H3" />
+      <path d="M21 16.5H3" />
+    </symbol>
+    <symbol id="rss" viewBox="0 0 24 24">
+      <path d="M4 11a9 9 0 0 1 9 9" />
+      <path d="M4 4a16 16 0 0 1 16 16" />
+      <circle cx="5" cy="19" r="1" />
+    </symbol>
+    <symbol id="rugby-ball" viewBox="0 0 24 24">
+      <path d="M15.34 2.138A15 15 0 0 0 2.138 15.34c-.357 2.94.004 4.919.805 5.717.798.8 2.778 1.162 5.718.805A15 15 0 0 0 21.862 8.661c.357-2.94-.004-4.92-.805-5.718-.798-.8-2.778-1.162-5.717-.805" />
+      <path d="m10 10 4 4" />
+      <path d="m13 7 4 4" />
+      <path d="M17 7 7 17" />
+      <path d="m7 13 4 4" />
+    </symbol>
+    <symbol id="ruler-dimension-line" viewBox="0 0 24 24">
+      <path d="M10 15v-3" />
+      <path d="M14 15v-3" />
+      <path d="M18 15v-3" />
+      <path d="M2 8V4" />
+      <path d="M22 6H2" />
+      <path d="M22 8V4" />
+      <path d="M6 15v-3" />
+      <rect x="2" y="12" width="20" height="8" rx="2" />
+    </symbol>
+    <symbol id="ruler" viewBox="0 0 24 24">
+      <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
+      <path d="m14.5 12.5 2-2" />
+      <path d="m11.5 9.5 2-2" />
+      <path d="m8.5 6.5 2-2" />
+      <path d="m17.5 15.5 2-2" />
+    </symbol>
+    <symbol id="russian-ruble" viewBox="0 0 24 24">
+      <path d="M4 16h6" />
+      <path d="M7 20V5a1 1 0 0 1 1-1h6a4 4 0 0 1 0 8H4" />
+    </symbol>
+    <symbol id="rectangle-landscape-play" viewBox="0 0 24 24">
+      <use href="#rectangle-horizontal-play" />
+    </symbol>
+    <symbol id="rotate-3-d" viewBox="0 0 24 24">
+      <use href="#rotate-3d" />
+    </symbol>
+    <symbol id="rows" viewBox="0 0 24 24">
+      <use href="#rows-2" />
+    </symbol>
+  </defs>
+</svg>

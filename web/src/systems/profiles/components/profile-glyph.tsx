@@ -9,7 +9,7 @@ import { cn, identityColorsFor, identitySurfaceFor, SpriteIcon } from "@compozy/
 // API, and this glyph renders in prototypes that must not reach the network layer.
 import { useThemePreference } from "@/systems/theme/hooks/use-theme-preference";
 
-import { PROFILE_SPRITE_URL, symbolOf } from "../lib/profile-identity";
+import { profileSpriteUrl, symbolOf } from "../lib/profile-identity";
 
 export type ProfileGlyphSize = "xs" | "sm" | "default" | "lg";
 
@@ -101,7 +101,7 @@ function ProfileGlyphMark({
   if (symbol.kind === "emoji") return <span aria-hidden="true">{symbol.value}</span>;
   return (
     <SpriteIcon
-      spriteUrl={PROFILE_SPRITE_URL}
+      spriteUrl={profileSpriteUrl}
       name={symbol.value}
       className={cn(GLYPH_CLASS[size], "text-current")}
     />

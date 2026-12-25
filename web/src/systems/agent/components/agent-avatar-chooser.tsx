@@ -23,7 +23,7 @@ import {
 import {
   PROFILE_EMOJIBASE_URL,
   profileIdentitySwatches,
-  PROFILE_SPRITE_URL,
+  profileSpriteUrl,
   useProfileIconCatalog,
 } from "@/systems/profiles";
 import { useThemePreference } from "@/systems/theme";
@@ -167,7 +167,7 @@ function SymbolPane({
       onBackgroundChange={next => commit(symbol, color, next)}
       onColorChange={next => commit(symbol, next)}
       onSymbolChange={next => commit(next, color)}
-      spriteUrl={PROFILE_SPRITE_URL}
+      spriteUrl={profileSpriteUrl}
       surface={identitySurfaceFor(resolvedTheme)}
       swatches={profileIdentitySwatches(locale)}
       symbol={symbol}

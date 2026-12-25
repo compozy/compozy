@@ -18,7 +18,7 @@ import {
   cn,
 } from "@compozy/ui";
 
-import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
 import type { AwayBeat, AwayDigestView, AwayEvent } from "../../../lib/session-away";
 import type { ReportAgent } from "../../../lib/session-report-identity";
@@ -109,7 +109,7 @@ export function AwayDigest({
             label={agent.label}
             quietIdle
             size={48}
-            spriteUrl={PROFILE_SPRITE_URL}
+            spriteUrl={profileSpriteUrl}
             state={digest.paused ? "paused" : undefined}
           />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">

@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 
 export interface SpriteIconProps extends React.ComponentProps<"svg"> {
   /** URL of an SVG sprite whose `<symbol>` ids are icon names. */
-  spriteUrl: string;
+  spriteUrl: string | ((name: string) => string);
   name: string;
 }
 
@@ -21,6 +21,7 @@ export function SpriteIcon({
   strokeWidth = ICON_STROKE_WIDTH,
   ...props
 }: SpriteIconProps) {
+  const url = typeof spriteUrl === "function" ? spriteUrl(name) : spriteUrl;
   return (
     <svg
       data-slot="sprite-icon"
@@ -34,7 +35,7 @@ export function SpriteIcon({
       className={cn("size-4 shrink-0", className)}
       {...props}
     >
-      <use href={`${spriteUrl}#${name}`} />
+      <use href={`${url}#${name}`} />
     </svg>
   );
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @license lucide-static v1.89.0 - ISC -->
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1">
+  <defs>
+    <symbol id="x-line-top" viewBox="0 0 24 24">
+      <path d="M18 4H6" />
+      <path d="M18 8 6 20" />
+      <path d="m6 8 12 12" />
+    </symbol>
+    <symbol id="x" viewBox="0 0 24 24">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </symbol>
+    <symbol id="x-circle" viewBox="0 0 24 24">
+      <use href="#circle-x" />
+    </symbol>
+    <symbol id="x-octagon" viewBox="0 0 24 24">
+      <use href="#octagon-x" />
+    </symbol>
+    <symbol id="x-square" viewBox="0 0 24 24">
+      <use href="#square-x" />
+    </symbol>
+  </defs>
+</svg>

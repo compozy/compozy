@@ -1,3 +1,4 @@
+import type { SpriteIconProps } from "./sprite-icon";
 import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import type { Locale as EmojiLocale } from "frimousse";
@@ -33,7 +34,7 @@ export interface SymbolPickerProps extends Omit<React.ComponentProps<"div">, "on
   icons: readonly SymbolIconOption[];
   iconsLoading?: boolean;
   /** URL of the SVG sprite whose `<symbol>` ids are the icon names. */
-  spriteUrl: string;
+  spriteUrl: SpriteIconProps["spriteUrl"];
   /** Base URL serving Emojibase JSON as `{emojibaseUrl}/{locale}/data.json`. */
   emojibaseUrl: string;
   emojiLocale?: EmojiLocale;

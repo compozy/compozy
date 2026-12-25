@@ -2,7 +2,7 @@ import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
 import { AgentAvatar } from "@compozy/ui";
 
-import { PROFILE_SPRITE_URL } from "@/systems/profiles/lib/profile-identity";
+import { profileSpriteUrl } from "@/systems/profiles/lib/profile-identity";
 
 import { deriveActivityModel, type ActivityFilter } from "../../lib/activity-view";
 import {
@@ -33,7 +33,7 @@ function agentMark(name: string, size: number) {
         label={name}
         quietIdle
         size={size}
-        spriteUrl={PROFILE_SPRITE_URL}
+        spriteUrl={profileSpriteUrl}
       />
     ),
   };
