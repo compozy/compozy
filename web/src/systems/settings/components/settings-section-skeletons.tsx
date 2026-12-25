@@ -265,7 +265,7 @@ function SkillsSkeleton() {
         </div>
         <div className="overflow-hidden rounded-lg bg-card shadow-card">
           <SettingsSkillSourceRowSkeletons rows={SKILL_CUSTOM_ROWS} />
-          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2.5">
             <SkeletonText className="w-36 text-body" />
             <Skeleton className="h-control-compact w-64 max-w-full rounded-md" />
           </div>
