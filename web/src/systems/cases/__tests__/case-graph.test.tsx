@@ -5,7 +5,7 @@
 // mocked at their boundary.
 
 import { setLocalePreference } from "@compozy/i18n";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -179,6 +179,31 @@ describe("graph view (WT-017, WT-018)", () => {
     expect(document.querySelector('[data-chapter="step-agent"]')).toHaveAttribute(
       "aria-current",
       "true"
+    );
+  });
+
+  it("Should leave the picked agent for the attempt that has the missing record", async () => {
+    view.width = 400;
+    const gaps = [{ id: "gap-1", kind: "creator_missing", between: ["", "attempt-1"] }];
+    server.use(
+      http.get("*/api/cases/:id", () =>
+        HttpResponse.json({ ...graphCase(), state: "unknown", gaps })
+      )
+    );
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1?view=graph");
+    const agents = await screen.findByRole("region", { name: "Agents" });
+    const review = within(agents).getByRole("button", { name: /review/ });
+    await user.click(review);
+    expect(review).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: "Show what is missing" }));
+
+    await waitFor(() =>
+      expect(within(agents).getByRole("button", { name: /triage/ })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
     );
   });
 

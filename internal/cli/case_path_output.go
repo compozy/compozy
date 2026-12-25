@@ -30,7 +30,7 @@ func writeCasePath(out *strings.Builder, value *cases.Case) {
 		// A strings.Builder never fails.
 		fmt.Fprintf(table, "  %d\t%s%s\n", number, strings.Join(cells, "\t"), end)
 	}
-	_ = table.Flush()
+	_ = table.Flush() // A strings.Builder never fails.
 	if number == 0 && len(value.Gaps) == 0 {
 		return
 	}
@@ -75,7 +75,7 @@ func casePathRow(value *cases.Case, step *cases.Step) []string {
 	if behind := caseFailuresBehind(value, step, attempt); behind > 0 {
 		notes = append(notes, caseQuantity(behind, "1 failed attempt behind it", "%s failed attempts behind it"))
 	}
-	return []string{name, caseEntryText(value, link, attempt), strings.Join(notes, "; ")}
+	return []string{name, caseEntryText(value, step, link, attempt), strings.Join(notes, "; ")}
 }
 
 func caseOriginText(value *cases.Case) string {
@@ -141,8 +141,16 @@ func caseEntryLink(value *cases.Case, step *cases.Step, chosen *cases.Attempt) *
 	return fallback
 }
 
-func caseEntryText(value *cases.Case, link *cases.Link, attempt *cases.Attempt) string {
+// caseEntryText says how the session of this stop came into the case and when, then how its shown attempt ended.
+func caseEntryText(value *cases.Case, step *cases.Step, link *cases.Link, attempt *cases.Attempt) string {
 	started := quietClock(attempt.StartedAt)
+	if link != nil {
+		for i := range step.Attempts {
+			if step.Attempts[i].ID == link.To {
+				started = quietClock(step.Attempts[i].StartedAt)
+			}
+		}
+	}
 	var text string
 	switch {
 	case link == nil:

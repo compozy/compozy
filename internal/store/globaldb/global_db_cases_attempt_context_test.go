@@ -85,9 +85,12 @@ func TestCaseAttemptContext(t *testing.T) {
 		value := readStatedCase(t, db, id)
 		attempt := caseAttemptOf(t, &value, "lifecycle-pick")
 		if attempt.WaitingFor == nil || *attempt.WaitingFor != (cases.WaitingFor{
-			Kind: "permission", Title: "Edit gateway.toml", Since: stamp(7),
+			Kind: "clarify", Title: "Lost", Since: stamp(6),
 		}) {
-			t.Fatalf("waiting for = %+v, want the oldest open request", attempt.WaitingFor)
+			t.Fatalf(
+				"waiting for = %+v, want the oldest open request, also when its process is gone",
+				attempt.WaitingFor,
+			)
 		}
 		if want := []cases.Wait{{Kind: "clarify", StartedAt: stamp(1), EndedAt: stamp(3)}}; !slices.Equal(
 			attempt.Waits, want,
@@ -120,32 +123,38 @@ func TestCaseAttemptContext(t *testing.T) {
 	t.Run("Should show the missing creator of a session that only a message ties to the case", func(t *testing.T) {
 		t.Parallel()
 		for _, test := range []struct {
-			initiator string
-			gaps      int
-		}{{"human", 1}, {"automation", 0}} {
-			db, workspace, parent, at := subagentFixture(t)
-			id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
-			registerSubagentSession(t, db, workspace, "shell", "", "", at)
-			exec(t, db, `UPDATE sessions SET initiator_kind=? WHERE id='shell'`, test.initiator)
-			req := promptAdmissionRequest(workspace, "shell", "hello", at.Add(time.Minute))
-			req.Origin = json.RawMessage(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn"}`)
-			if _, _, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.CommitSessionPromptDispatch(
-				t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
-			); err != nil {
-				t.Fatal(err)
-			}
-			value := readStatedCase(t, db, id)
-			gaps := slices.DeleteFunc(value.Gaps, func(g cases.Gap) bool { return g.Kind != "creator_missing" })
-			if len(gaps) != test.gaps {
-				t.Fatalf("%s: gaps = %+v, want %d", test.initiator, value.Gaps, test.gaps)
-			}
-			if test.gaps == 1 && (len(gaps[0].Between) != 2 || gaps[0].Between[0] != "lifecycle-pick" ||
-				!strings.HasPrefix(gaps[0].Between[1], "prompted_")) {
-				t.Fatalf("between = %v, want the sender and the session", gaps[0].Between)
-			}
+			name, initiator string
+			gaps            int
+		}{
+			{"Should name the gap of a session that a person started", "human", 1},
+			{"Should not name a gap for a session that an automation started", "automation", 0},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
+				db, workspace, parent, at := subagentFixture(t)
+				id := seedCaseLifecycleAttempt(t, db, workspace, parent, at, false)
+				registerSubagentSession(t, db, workspace, "shell", "", "", at)
+				exec(t, db, `UPDATE sessions SET initiator_kind=? WHERE id='shell'`, test.initiator)
+				req := promptAdmissionRequest(workspace, "shell", "hello", at.Add(time.Minute))
+				req.Origin = json.RawMessage(`{"kind":"session","session_id":"parent","sender_turn_id":"picked-turn"}`)
+				if _, _, err := db.ClaimSessionPromptAdmission(t.Context(), req); err != nil {
+					t.Fatal(err)
+				}
+				if err := db.CommitSessionPromptDispatch(
+					t.Context(), workspace, req.SessionID, req.IdempotencyKey, req.Now,
+				); err != nil {
+					t.Fatal(err)
+				}
+				value := readStatedCase(t, db, id)
+				gaps := slices.DeleteFunc(value.Gaps, func(g cases.Gap) bool { return g.Kind != "creator_missing" })
+				if len(gaps) != test.gaps {
+					t.Fatalf("%s: gaps = %+v, want %d", test.initiator, value.Gaps, test.gaps)
+				}
+				if test.gaps == 1 && (len(gaps[0].Between) != 2 || gaps[0].Between[0] != "lifecycle-pick" ||
+					!strings.HasPrefix(gaps[0].Between[1], "prompted_")) {
+					t.Fatalf("between = %v, want the sender and the session", gaps[0].Between)
+				}
+			})
 		}
 	})
 	t.Run("Should count cases and name the sources of a bad key", func(t *testing.T) {

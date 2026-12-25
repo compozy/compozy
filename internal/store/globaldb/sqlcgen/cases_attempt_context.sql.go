@@ -29,7 +29,7 @@ const listCaseInteractions = `-- name: ListCaseInteractions :many
 SELECT p.session_id, p.turn_id, p.kind, p.title, p.status, p.created_at, CAST(COALESCE(p.resolved_at, '') AS TEXT) AS resolved_at
 FROM session_pending_interactions p
 WHERE p.session_id IN (SELECT a.session_id FROM case_attempts a WHERE a.case_id = ?1)
-AND (p.status = 'pending' OR p.created_at >= (SELECT MIN(f.started_at) FROM case_attempts f WHERE f.case_id = ?1))
+AND (p.status IN ('pending', 'orphaned') OR p.created_at >= (SELECT MIN(f.started_at) FROM case_attempts f WHERE f.case_id = ?1))
 ORDER BY p.created_at, p.interaction_id
 `
 
@@ -44,7 +44,8 @@ type ListCaseInteractionsRow struct {
 }
 
 // The payload stays out: a case shows the kind, the title and the times of a request. A settled request from
-// before the first attempt belongs to other work of the session.
+// before the first attempt belongs to other work of the session. An orphaned request stays open: only its
+// process is gone.
 func (q *Queries) ListCaseInteractions(ctx context.Context, caseID string) ([]ListCaseInteractionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseInteractions, caseID)
 	if err != nil {
@@ -124,7 +125,7 @@ const listCaseNativeSubagents = `-- name: ListCaseNativeSubagents :many
 SELECT s.parent_session_id, s.parent_turn_id, CAST(MIN(s.created_at) AS TEXT) AS first_at, COUNT(*) AS total
 FROM session_subagents s
 WHERE s.origin = 'provider_native' AND s.parent_session_id IN (SELECT a.session_id FROM case_attempts a WHERE a.case_id = ?)
-GROUP BY s.parent_session_id, s.parent_turn_id
+GROUP BY s.parent_session_id, s.parent_turn_id, CASE WHEN s.parent_turn_id = '' THEN s.id END
 `
 
 type ListCaseNativeSubagentsRow struct {
@@ -134,6 +135,7 @@ type ListCaseNativeSubagentsRow struct {
 	Total           int64  `json:"total"`
 }
 
+// A subagent with no recorded turn stays alone, so its own time decides which attempt started it.
 func (q *Queries) ListCaseNativeSubagents(ctx context.Context, caseID string) ([]ListCaseNativeSubagentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCaseNativeSubagents, caseID)
 	if err != nil {

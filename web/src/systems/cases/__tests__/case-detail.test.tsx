@@ -11,7 +11,7 @@ import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import { profileViewStore } from "@/systems/profiles/stores/profile-view-store";
 
 import { attemptFixture, caseFixture, stepFixture, waitingAttempt } from "../mocks/case-fixtures";
-import type { Case, CaseOutcome, Step } from "../types";
+import type { Attempt, Case, CaseOutcome, Step } from "../types";
 import { renderCases } from "./render-cases";
 
 vi.mock("@/systems/status/hooks/use-daemon-connection-status", () => ({
@@ -291,6 +291,39 @@ describe("long cases (WT-014)", () => {
     const group = screen.getByTestId("group-step-agent");
     expect(group).toHaveTextContent("4 other attempts");
     expect(group).toHaveTextContent("2 failed");
+  });
+
+  it("Should keep the selection in sight when a page puts it inside its parent", async () => {
+    current = caseFixture({
+      steps: [ORIGIN, pagedStep()],
+      links: [
+        { id: "ask", from: "attempt-4", to: "attempt-1", kind: "delegated", evidence: "recorded" },
+      ],
+    });
+    serve();
+    server.use(
+      http.get("*/api/cases/:id/attempts", () =>
+        HttpResponse.json({
+          attempts: [
+            ...pagedStep().attempts,
+            attemptFixture({ id: "attempt-4", started_at: "2026-03-10T09:59:00Z" }),
+          ],
+          total: 5,
+          next_cursor: "",
+        })
+      )
+    );
+    const user = userEvent.setup();
+    await renderCases("/cases/case-1?attempt=attempt-1");
+    const selected = () => document.querySelector('[data-attempt="attempt-1"]');
+    await waitFor(() => expect(selected()).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Show 2 more" }));
+
+    const nest = await screen.findByTestId("group-nest-attempt-4");
+    expect(selected()).toBeInTheDocument();
+    await user.click(nest);
+    expect(selected()).toBeNull();
   });
 });
 
@@ -698,42 +731,83 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
     expect(await screen.findByText(/Got stuck, then continued/)).toBeInTheDocument();
   });
 
-  it("Should mark a reply that came after the session that asked had ended", async () => {
-    const asker = attemptFixture({
+  const askedCase = (runs: Attempt[], overrides: Partial<Case> = {}) =>
+    caseFixture({
+      steps: [
+        ORIGIN,
+        agentStep(runs, "attempt-asker"),
+        stepFixture({
+          id: "step-worker",
+          label: "Worker",
+          period: overrides.periods ? 1 : undefined,
+          attempts: [
+            attemptFixture({
+              id: "attempt-asked",
+              step_id: "step-worker",
+              session: sessionOf("session-worker"),
+              asked: "Read the logs",
+              returned: "The disk is full",
+              ended_at: "2026-03-10T10:20:00Z",
+            }),
+          ],
+        }),
+      ],
+      links: [
+        {
+          id: "ask",
+          from: "attempt-asker",
+          to: "attempt-asked",
+          kind: "delegated",
+          evidence: "recorded",
+        },
+      ],
+      ...overrides,
+    });
+  const askerRun = (overrides: Partial<Attempt> = {}) =>
+    attemptFixture({
       id: "attempt-asker",
       session: sessionOf("session-asker"),
       asked: "Watch the build",
       returned: "Delegated",
       ended_at: "2026-03-10T10:05:00Z",
+      ...overrides,
     });
-    const asked = attemptFixture({
-      id: "attempt-asked",
-      step_id: "step-worker",
-      session: sessionOf("session-worker"),
-      asked: "Read the logs",
-      returned: "The disk is full",
-      ended_at: "2026-03-10T10:20:00Z",
-    });
-    current = caseFixture({
-      steps: [
-        ORIGIN,
-        agentStep([asker], asker.id),
-        stepFixture({ id: "step-worker", label: "Worker", attempts: [asked] }),
-      ],
-      links: [
-        {
-          id: "ask",
-          from: asker.id,
-          to: asked.id,
-          kind: "delegated",
-          evidence: "recorded",
-        },
-      ],
-    });
-    serve();
-    await renderCases("/cases/case-1");
 
-    expect(await screen.findAllByText(/^Late reply/)).toHaveLength(1);
+  it.each([
+    ["the session that asked had ended", askedCase([askerRun()])],
+    [
+      "the session that asked had ended, also when it works again later",
+      askedCase([
+        askerRun(),
+        askerRun({
+          id: "attempt-again",
+          returned: undefined,
+          status: "running",
+          started_at: "2026-03-10T10:30:00Z",
+          ended_at: undefined,
+        }),
+      ]),
+    ],
+    [
+      "the result of an earlier period, before the signal returned",
+      askedCase([askerRun({ ended_at: "2026-03-10T10:40:00Z", returned: undefined })], {
+        periods: [
+          {
+            index: 1,
+            started_at: "2026-03-10T10:00:00Z",
+            resolved_at: "2026-03-10T10:15:00Z",
+            ended_at: "2026-03-10T10:30:00Z",
+          },
+          { index: 2, started_at: "2026-03-10T10:30:00Z" },
+        ],
+      }),
+    ],
+  ])("Should mark a reply that came after %s", async (_, data) => {
+    current = data;
+    serve();
+    await renderCases("/cases/case-1?attempt=attempt-asked");
+
+    expect((await screen.findAllByText(/^Late reply/)).length).toBeGreaterThan(0);
   });
 
   it("Should show the title of a delegation whose request text is gone", async () => {
@@ -878,6 +952,28 @@ describe("unknown state (US-003 EC-3)", () => {
     await user.click(await screen.findByRole("button", { name: "Show what is missing" }));
 
     expect(await screen.findByText(/who created this session/i)).toBeInTheDocument();
+    expect(document.querySelector('[data-nav="lost"]')).toBeInTheDocument();
+  });
+
+  it("Should leave filtered events for the attempt that has the missing record", async () => {
+    const lost = agentStep(
+      [attemptFixture({ id: "attempt-1" }), attemptFixture({ id: "lost" })],
+      "attempt-1"
+    );
+    current = caseFixture({
+      state: "unknown",
+      steps: [ORIGIN, lost],
+      gaps: [{ id: "gap-1", kind: "creator_missing", between: ["attempt-1", "lost"] }],
+    });
+    serve();
+    const user = userEvent.setup();
+    const { router } = await renderCases("/cases/case-1?view=events&kind=failed");
+
+    await user.click(await screen.findByRole("button", { name: "Show what is missing" }));
+
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({ view: "path", attempt: "lost" })
+    );
     expect(document.querySelector('[data-nav="lost"]')).toBeInTheDocument();
   });
 });

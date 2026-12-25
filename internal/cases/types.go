@@ -165,6 +165,10 @@ type Period struct {
 	StartedAt   string `json:"started_at"`
 	EndedAt     string `json:"ended_at,omitempty"`
 	OutcomeKind string `json:"outcome_kind,omitempty"`
+	// ResolvedAt is when a stated or source result closed the period. EndedAt is the later sighting that
+	// opened the next one.
+	ResolvedAt        string `json:"resolved_at,omitempty"`
+	ResolvedAttemptID string `json:"resolved_attempt_id,omitempty"`
 }
 
 type SeenAgain struct {

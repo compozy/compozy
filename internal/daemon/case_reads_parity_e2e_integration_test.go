@@ -156,7 +156,7 @@ func TestDaemonE2ECaseReadParity(t *testing.T) {
 	t.Run("Should return the same quiet groups", func(t *testing.T) {
 		quiet := read(t, "/api/agent-instances/quiet-check-ins", "agent", "instance", "quiet")
 		same(t, quiet, invoke(t, "compozy__agent_instance_quiet_check_ins", map[string]any{}))
-		for _, workspace := range []string{"user", h.WorkspaceID} {
+		for _, workspace := range []string{"@user", h.WorkspaceID} {
 			quiet := read(t, "/api/agent-instances/quiet-check-ins?workspace="+url.QueryEscape(workspace),
 				"agent", "instance", "quiet", "--workspace", workspace)
 			same(t, quiet, invoke(t, "compozy__agent_instance_quiet_check_ins",

@@ -136,10 +136,12 @@ type CasePage struct {
 
 // CasePeriod is a daemon API value.
 type CasePeriod struct {
-	Index       int    `json:"index"`
-	StartedAt   string `json:"started_at"`
-	EndedAt     string `json:"ended_at,omitempty"`
-	OutcomeKind string `json:"outcome_kind,omitempty"`
+	Index             int    `json:"index"`
+	StartedAt         string `json:"started_at"`
+	EndedAt           string `json:"ended_at,omitempty"`
+	OutcomeKind       string `json:"outcome_kind,omitempty"`
+	ResolvedAt        string `json:"resolved_at,omitempty"`
+	ResolvedAttemptID string `json:"resolved_attempt_id,omitempty"`
 }
 
 // CaseRelation is a daemon API value.

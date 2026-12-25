@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/compozy/compozy/internal/cases"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -11,15 +12,21 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-const caseInteractionPending = "pending"
+// An orphaned request lost its process and still waits for the operator.
+const (
+	caseInteractionPending  = "pending"
+	caseInteractionOrphaned = "orphaned"
+)
 
 // readContext reads what the sessions of the case recorded beside their turns.
 func (l *caseAttemptLoader) readContext(ctx context.Context, id string) (err error) {
 	if l.interactions, err = l.q.ListCaseInteractions(ctx, id); err != nil {
-		return err
+		return fmt.Errorf("list case interactions: %w", err)
 	}
-	l.native, err = l.q.ListCaseNativeSubagents(ctx, id)
-	return err
+	if l.native, err = l.q.ListCaseNativeSubagents(ctx, id); err != nil {
+		return fmt.Errorf("list case native subagents: %w", err)
+	}
+	return nil
 }
 
 // turnOwner is the attempt that did the work of a turn. The recorded turn decides. A whole session answers
@@ -69,7 +76,7 @@ func (l *caseAttemptLoader) applyReceipt(
 		return nil
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("read case turn receipt: %w", err)
 	}
 	a.EndedAt, a.EndEvidence = at, caseEvidenceDerived
 	return nil
@@ -83,7 +90,7 @@ func (l *caseAttemptLoader) applyInteractions(row *sqlcgen.CaseAttempt, a *cases
 		if request.SessionID != row.SessionID {
 			continue
 		}
-		if request.Status == caseInteractionPending {
+		if request.Status == caseInteractionPending || request.Status == caseInteractionOrphaned {
 			if a.WaitingOn == caseActorOperator && a.WaitingFor == nil {
 				a.WaitingFor = &cases.WaitingFor{
 					Kind: request.Kind, Title: diagnostics.Redact(request.Title), Since: request.CreatedAt,

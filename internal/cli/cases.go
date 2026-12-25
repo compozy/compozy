@@ -142,7 +142,8 @@ func newCaseShowCommand(deps commandDeps) *cobra.Command {
 	return cmd
 }
 
-// caseWorkspaceIDs resolves each reference the way the other commands name a workspace.
+// caseWorkspaceIDs resolves each reference the way the other commands name a workspace. They are filters, so
+// they do not replace the workspace that the command itself resolved.
 func caseWorkspaceIDs(cmd *cobra.Command, deps commandDeps, refs []string) ([]string, error) {
 	if len(refs) == 0 {
 		return nil, nil
@@ -153,7 +154,7 @@ func caseWorkspaceIDs(cmd *cobra.Command, deps commandDeps, refs []string) ([]st
 	}
 	ids := make([]string, 0, len(refs))
 	for _, ref := range refs {
-		resolved, err := resolveWorkspaceCandidate(cmd.Context(), cmd, client, ref, workspaceResolutionFlag)
+		resolved, err := resolveWorkspaceCandidate(cmd.Context(), nil, client, ref, workspaceResolutionFlag)
 		if err != nil {
 			return nil, err
 		}

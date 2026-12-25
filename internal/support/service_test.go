@@ -173,16 +173,18 @@ func TestBuilderBuild(t *testing.T) {
 			t.Fatalf("Build() error = %v", err)
 		}
 		files := readSupportBundleArchive(t, operation.FilePath)
-		if _, ok := files["status.json"]; ok {
-			t.Fatalf("archive contains status.json when IncludeStatus=false")
-		}
 		var manifest Manifest
 		if err := json.Unmarshal(files["manifest.json"], &manifest); err != nil {
 			t.Fatalf("json.Unmarshal(manifest.json) error = %v", err)
 		}
-		artifact := supportManifestArtifact(t, manifest, "status.json")
-		if artifact.Included || artifact.OmittedReason != "disabled by request" {
-			t.Fatalf("status manifest artifact = %#v, want disabled omission", artifact)
+		for _, name := range []string{"status.json", "doctor.json", "providers.json"} {
+			if _, ok := files[name]; ok {
+				t.Fatalf("archive contains %s when IncludeStatus=false", name)
+			}
+			artifact := supportManifestArtifact(t, manifest, name)
+			if artifact.Included || artifact.OmittedReason != "disabled by request" {
+				t.Fatalf("%s manifest artifact = %#v, want disabled omission", name, artifact)
+			}
 		}
 	})
 

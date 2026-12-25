@@ -7597,6 +7597,12 @@
           "outcome_kind": {
             "type": "string"
           },
+          "resolved_at": {
+            "type": "string"
+          },
+          "resolved_attempt_id": {
+            "type": "string"
+          },
           "started_at": {
             "type": "string"
           }

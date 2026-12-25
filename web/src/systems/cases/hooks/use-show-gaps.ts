@@ -14,20 +14,23 @@ export function useShowGaps(
   onView: (view: CaseViewId) => void,
   body: RefObject<HTMLDivElement | null>
 ) {
-  const pending = useRef(false);
+  /** What the path shows once it is drawn: an attempt, or the list of missing records. */
+  const pending = useRef<{ attemptId?: string } | null>(null);
   useEffect(() => {
-    if (!pending.current || view !== "path") return;
-    pending.current = false;
-    show(body.current);
-  }, [view, body]);
+    const target = pending.current;
+    if (!target || view !== "path") return;
+    pending.current = null;
+    if (target.attemptId) model.reveal(target.attemptId);
+    else show(body.current);
+  }, [view, body, model]);
   return () => {
     const { data } = model;
-    // A gap before a shown attempt sits with that attempt, in every view.
+    // A gap before a shown attempt sits with that attempt. All events can filter that attempt out.
     const before = data.gaps.find(gap => findRow(data, gap.between?.[1]))?.between?.[1];
-    if (before) model.reveal(before);
+    if (before && view !== "events") model.reveal(before);
     else if (view === "path") show(body.current);
     else {
-      pending.current = true;
+      pending.current = { attemptId: before };
       onView("path");
     }
   };

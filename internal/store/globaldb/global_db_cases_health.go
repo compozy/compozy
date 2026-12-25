@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ func (r *CaseRepo) Health(ctx context.Context) (cases.Health, error) {
 	health.SummaryPending = stats.SummaryPending
 	warnings, err := r.readQueries.ListCaseKeyWarnings(ctx)
 	if err != nil {
-		return health, err
+		return health, fmt.Errorf("list case key warnings: %w", err)
 	}
 	for _, w := range warnings {
 		health.KeyWarnings = append(health.KeyWarnings, cases.KeyWarning{

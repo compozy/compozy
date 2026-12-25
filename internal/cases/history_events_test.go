@@ -1,7 +1,9 @@
 package cases
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -123,6 +125,21 @@ func TestCaseHistoryEvents(t *testing.T) {
 		index := slices.IndexFunc(got.Links, func(l Link) bool { return l.Kind == "returned" })
 		if index < 0 || got.Links[index].At <= s.Attempts[0].EndedAt {
 			t.Fatalf("late reply=%+v", got.Links)
+		}
+	})
+	t.Run("Should keep what a denied attempt asked, and when, out of the case and its events", func(t *testing.T) {
+		t.Parallel()
+		s := historySnapshot(t, 1)
+		const asked = "2026-01-01T00:07:00Z"
+		s.Attempts[0].Denied, s.Attempts[0].WaitingOn = true, "operator"
+		s.Attempts[0].WaitingFor = &WaitingFor{Kind: "permission", Title: "Edit", Since: asked}
+		s.Attempts[0].Waits = []Wait{{Kind: "clarify", StartedAt: asked, EndedAt: asked}}
+		got, err := json.Marshal(Assemble(&s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(got), asked) || strings.Contains(string(got), "waiting_for") {
+			t.Fatalf("case = %s, want no trace of the request", got)
 		}
 	})
 }

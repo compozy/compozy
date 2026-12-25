@@ -20,6 +20,10 @@ func TestAssemblePeriods(t *testing.T) {
 		if actual := len(got.Periods); actual != 2 {
 			t.Fatalf("len(got.Periods) = %d, want %d", actual, 2)
 		}
+		if first := got.Periods[0]; first.ResolvedAt != "2026-01-02T00:00:00Z" ||
+			first.EndedAt != "2026-01-03T00:00:00Z" || got.Periods[1].ResolvedAt != "" {
+			t.Fatalf("periods = %+v, want the result and the next sighting apart", got.Periods)
+		}
 		if actual := got.Steps[1].Period; actual != 1 {
 			t.Fatalf("got.Steps[1].Period = %#v, want %#v", actual, 1)
 		}

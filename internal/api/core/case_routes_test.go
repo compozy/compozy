@@ -74,6 +74,12 @@ func TestCaseRoutes(t *testing.T) {
 		) {
 			t.Fatalf("doctor = %s, want %q", response.Body.String(), want)
 		}
+		if want := `"source_warnings":[{"agent":"Triage","code":"case_key_invalid","profile":"default","source":"alerts"}]`; !strings.Contains(
+			response.Body.String(),
+			want,
+		) {
+			t.Fatalf("doctor = %s, want the evidence %s", response.Body.String(), want)
+		}
 	})
 	t.Run("Should share list and detail payloads through the core handlers", func(t *testing.T) {
 		t.Parallel()

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -53,9 +54,14 @@ func TestCaseOutput(t *testing.T) {
 	t.Run("Should show the result, the totals and the numbered path", func(t *testing.T) {
 		t.Parallel()
 		value := &cases.Case{
-			ID: "case_2Rt8", Title: "Cart total is wrong with two coupons", State: "settled", Worked: true,
-			PathKind: "last_tried", MainPath: []string{"origin", "triage", "investigator"},
-			OpenedAt: caseClockAt(14, 0), ClosedAt: caseClockAt(14, 38),
+			ID:       "case_2Rt8",
+			Title:    "Cart total is wrong with two coupons",
+			State:    "settled",
+			Worked:   true,
+			PathKind: "last_tried",
+			MainPath: []string{"origin", "triage", "investigator"},
+			OpenedAt: caseClockAt(14, 0),
+			ClosedAt: caseClockAt(14, 38),
 			Origin: cases.CaseOrigin{Accessible: true, Signals: []cases.Signal{
 				{Key: "SHOP-520", FirstSeenAt: caseClockAt(14, 0)},
 			}},
@@ -78,7 +84,9 @@ func TestCaseOutput(t *testing.T) {
 				{From: "", To: "pick", Kind: "picked", Evidence: "recorded"},
 				{From: "pick", To: "second", Kind: "delegated", Evidence: "derived", Rule: "unique_signal_key"},
 			},
-			Gaps: []cases.Gap{{Kind: "session_deleted", At: "2026-03-05T12:00:00Z"}},
+			Gaps: []cases.Gap{
+				{Kind: "session_deleted", At: time.Date(2026, 3, 5, 12, 0, 0, 0, time.Local).Format(time.RFC3339)},
+			},
 		}
 		want := "Cart total is wrong with two coupons\n" +
 			"Ended, no result recorded\n" +
@@ -91,6 +99,26 @@ func TestCaseOutput(t *testing.T) {
 			"Details: compozy case events case_2Rt8\n"
 		if got := caseShowText(value, now); got != want {
 			t.Fatalf("show = %q, want %q", got, want)
+		}
+	})
+	t.Run("Should keep the time of the pick when the session resumed later", func(t *testing.T) {
+		t.Parallel()
+		value := &cases.Case{
+			MainPath: []string{"triage"},
+			Steps: []cases.Step{{
+				ID: "triage", Kind: "agent", Label: "Triage", ChosenAttemptID: "resumed",
+				Attempts: []cases.Attempt{
+					{ID: "pick", Status: "interrupted", StartedAt: caseClockAt(10, 0)},
+					{
+						ID: "resumed", Status: "completed", StartedAt: caseClockAt(12, 0),
+						Relation: &cases.Relation{Kind: "resumed", To: "pick"},
+					},
+				},
+			}},
+			Links: []cases.Link{{To: "pick", Kind: "picked", Evidence: "recorded"}},
+		}
+		if got := caseShowText(value, now); !strings.Contains(got, "picked at 10:00") {
+			t.Fatalf("show = %q, want the time of the pick", got)
 		}
 	})
 	t.Run("Should state the pull request and who said it", func(t *testing.T) {

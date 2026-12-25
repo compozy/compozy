@@ -129,11 +129,15 @@ func TestCaseCommands(t *testing.T) {
 		}
 		deps := newWorkspaceTestDeps(t, client)
 		deps.now = func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }
-		if _, _, err := executeRootCommand(
+		out, _, err := executeRootCommand(
 			t, deps, "case", "list", "--since", "24h", "--until", "2026-12-02T09:00:00-03:00",
-			"--workspace", "alpha", "--workspace", "beta",
-		); err != nil {
+			"--workspace", "alpha", "--workspace", "beta", "-o", "json",
+		)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.Contains(out, `"resolution_source": "cwd"`) {
+			t.Fatalf("list = %s, want the workspace of the command and not a filter", out)
 		}
 		if sent.Get("since") != "2026-12-01T12:00:00Z" || sent.Get("until") != "2026-12-02T12:00:00Z" ||
 			!reflect.DeepEqual(sent["workspace_ids"], []string{"ws-alpha", "ws-beta"}) {

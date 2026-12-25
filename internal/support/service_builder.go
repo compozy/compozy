@@ -158,8 +158,8 @@ func (b *Builder) addSnapshotArtifacts(
 	artifactMax := b.artifactMaxBytes()
 	specs := []snapshotArtifactSpec{
 		{path: statusArtifactPath, enabled: req.IncludeStatus, snapshot: b.Sources.Status, maxBytes: artifactMax},
-		{path: "doctor.json", enabled: true, snapshot: b.Sources.Doctor, maxBytes: artifactMax},
-		{path: "providers.json", enabled: true, snapshot: b.Sources.Providers, maxBytes: artifactMax},
+		{path: "doctor.json", enabled: req.IncludeStatus, snapshot: b.Sources.Doctor, maxBytes: artifactMax},
+		{path: "providers.json", enabled: req.IncludeStatus, snapshot: b.Sources.Providers, maxBytes: artifactMax},
 		{
 			path:     "config-apply-records.json",
 			enabled:  true,

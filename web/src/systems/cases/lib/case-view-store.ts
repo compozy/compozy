@@ -3,8 +3,11 @@ import { createStoreLogic } from "@xstate/store";
 
 interface CaseViewState {
   openGroups: ReadonlySet<string>;
-  /** The selection whose group already opened, so a group that the reader closes stays closed. */
-  revealed: string | null;
+  /**
+   * The selection and its groups that already opened, so a group that the reader closes stays closed.
+   * A later page can put the selection inside one more group.
+   */
+  revealed: { attemptId: string; groups: readonly string[] } | null;
   reveals: number;
   graphPick: string | null;
 }
@@ -25,7 +28,7 @@ export const caseViewLogic = createStoreLogic<
   CaseViewState,
   CaseViewEvents,
   never,
-  { groups: readonly string[]; revealed: string | null }
+  { groups: readonly string[]; revealed: CaseViewState["revealed"] }
 >({
   context: ({ groups, revealed }) => ({
     openGroups: new Set(groups),
@@ -40,14 +43,18 @@ export const caseViewLogic = createStoreLogic<
       return { ...context, openGroups };
     },
     groupsReplaced: (context, { groups }) => ({ ...context, openGroups: new Set(groups) }),
-    selectionShown: (context, { attemptId, groups }) =>
-      context.revealed === attemptId
-        ? context
-        : {
-            ...context,
-            revealed: attemptId,
-            openGroups: withGroups(context.openGroups, groups),
-          },
+    selectionShown: (context, { attemptId, groups }) => {
+      const shown = new Set(
+        context.revealed?.attemptId === attemptId ? context.revealed.groups : []
+      );
+      const added = groups.filter(group => !shown.has(group));
+      if (added.length === 0) return context;
+      return {
+        ...context,
+        revealed: { attemptId, groups: [...shown, ...added] },
+        openGroups: withGroups(context.openGroups, added),
+      };
+    },
     attemptRevealed: (context, { groups }) => ({
       ...context,
       reveals: context.reveals + 1,

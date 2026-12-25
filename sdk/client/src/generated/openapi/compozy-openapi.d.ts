@@ -12983,6 +12983,8 @@ export interface components {
       ended_at?: string;
       index: number;
       outcome_kind?: string;
+      resolved_at?: string;
+      resolved_attempt_id?: string;
       started_at: string;
     };
     CaseRelation: {

@@ -131,19 +131,27 @@ export function useCaseView(
     const added = kept.selected === selectedId ? [] : selected;
     return {
       groups: [...groups, ...added],
-      revealed: selected.length > 0 ? selectedId : null,
+      revealed:
+        selectedId && selected.length > 0 ? { attemptId: selectedId, groups: selected } : null,
     };
   });
   const store = useStore(caseViewLogic, initial);
   const state = useSelector(store, snapshot => snapshot.context);
   // The groups of a selection open once: from the address, another view or a late read.
-  const opening = selected.length > 0 && state.revealed !== selectedId ? selected : null;
+  const shown = new Set(state.revealed?.attemptId === selectedId ? state.revealed.groups : []);
+  const added = selected.filter(group => !shown.has(group));
+  const opening = added.length > 0 ? added : null;
   useKeptGroups(store, place, state.openGroups, selectedId, opening);
   // A later read may no longer have the picked agent or connection.
   const graphPick =
     [...data.graph.nodes, ...data.graph.edges].find(item => item.id === state.graphPick)?.id ??
     null;
   const pickedSteps = pickedStepIds(data, graphPick);
+  // An attempt outside the picked agent or connection replaces that selection.
+  const releasePick = (attemptId: string | null) => {
+    const row = findRow(data, attemptId);
+    if (row && !pickedSteps.has(row.step.id)) store.trigger.graphPicked({ id: null, groups: [] });
+  };
   return {
     data,
     // The first paint of a new selection already shows its group.
@@ -154,11 +162,7 @@ export function useCaseView(
     paging,
     selectedId,
     select: attemptId => {
-      const row = findRow(data, attemptId);
-      // An attempt outside the picked agent or connection replaces that selection.
-      if (row && !pickedSteps.has(row.step.id)) {
-        store.trigger.graphPicked({ id: null, groups: [] });
-      }
+      releasePick(attemptId);
       onSelect(attemptId);
     },
     graphPick,
@@ -166,6 +170,7 @@ export function useCaseView(
     pickGraph: id =>
       store.trigger.graphPicked({ id, groups: groupsOfSteps(data, pickedStepIds(data, id)) }),
     reveal: attemptId => {
+      releasePick(attemptId);
       store.trigger.attemptRevealed({ groups: groupsOf(data, attemptId) });
       onSelect(attemptId);
     },

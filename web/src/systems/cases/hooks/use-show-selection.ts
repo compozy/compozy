@@ -14,7 +14,11 @@ export function useShowSelection(
   const skip = useRef(restored ? `${view}/${selectedId}/${reveals}` : null);
   useEffect(() => {
     const region = body.current;
-    if (!selectedId || !region || skip.current === `${view}/${selectedId}/${reveals}`) return;
+    if (!selectedId) {
+      skip.current = null;
+      return;
+    }
+    if (!region || skip.current === `${view}/${selectedId}/${reveals}`) return;
     skip.current = null;
     const show = () => {
       const target = region.querySelector(`[data-attempt="${CSS.escape(selectedId)}"]`);

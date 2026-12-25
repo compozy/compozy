@@ -21,6 +21,7 @@ func heartbeatSourceStateText(cmd *cobra.Command, base DaemonClient, agent, work
 	var out strings.Builder
 	for _, instance := range instances {
 		if text := instanceSourcesText(instance); text != "" {
+			// A strings.Builder never fails.
 			fmt.Fprintf(&out, "\n%s %s\n%s", humanLabel("Instance"), instance.ID, text)
 		}
 	}

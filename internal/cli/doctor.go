@@ -202,12 +202,13 @@ func doctorBundle(result *DoctorRecord) outputBundle {
 			rows := make([][]string, 0, len(result.Items))
 			var startLog string
 			for _, item := range result.Items {
+				title, message := humanDoctorText(&item)
 				rows = append(rows, []string{
 					humanLabel(item.Severity),
 					humanLabel(item.Category),
 					item.Code,
-					item.Title,
-					stringOrDash(strings.Join(strings.Fields(item.Message), " ")),
+					title,
+					stringOrDash(strings.Join(strings.Fields(message), " ")),
 					firstNonEmptyString(item.SuggestedCommand, "-"),
 				})
 				if log, ok := item.Evidence[doctorStartLogKey].(string); ok {
