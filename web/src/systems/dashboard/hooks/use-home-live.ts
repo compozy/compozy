@@ -25,6 +25,7 @@ interface HomeLiveEventSource {
   close: () => void;
   onmessage: ((event: MessageEvent) => void) | null;
   onerror: ((event: Event) => void) | null;
+  onopen: ((event: Event) => void) | null;
 }
 
 type HomeLiveEventSourceFactory = (url: string) => HomeLiveEventSource;
@@ -94,7 +95,9 @@ function invalidateWorkAggregates(
  * activity cache; session and Loop lifecycle events refresh attention, run, and
  * outcome aggregates immediately, coalescing in-flight changes per query into
  * one trailing read; everything else refreshes the overview at most once per
- * minute (the pulse heatmap moves slowly by design).
+ * minute (the pulse heatmap moves slowly by design). The stream starts at its
+ * newest event, so each open reads the list again for the events before it, and
+ * a reconnect also reads the aggregates.
  */
 export function useHomeLive({
   workspaceId = "",
@@ -127,11 +130,18 @@ export function useHomeLive({
     const source = (customEventSourceFactory ?? defaultEventSourceFactory)(url);
     const coordinator = createQueryLiveRefreshCoordinator(queryClient, OVERVIEW_REFETCH_INTERVAL);
     let active = true;
+    let opened = false;
     const activityFilter = activityFilterFor(workspaceId, lensKey);
     // The url identifies workspace and lens together, so a frame still in flight
     // from the source a switch just replaced is fenced out by its own scope.
     refreshStore.trigger.scopeActivated({ scope: url });
 
+    source.onopen = () => {
+      if (!active) return;
+      coordinator.refresh(homeActivityOptions(activityFilter).queryKey);
+      if (opened) invalidateWorkAggregates(coordinator);
+      opened = true;
+    };
     source.onmessage = (event: MessageEvent) => {
       if (!active || typeof event.data !== "string") {
         return;
@@ -162,6 +172,7 @@ export function useHomeLive({
 
     return () => {
       active = false;
+      source.onopen = null;
       source.onmessage = null;
       source.onerror = null;
       source.close();

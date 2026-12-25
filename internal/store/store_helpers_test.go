@@ -410,6 +410,23 @@ func TestValidationHelpersAndPathUtilities(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name: "event summary query with two cursors",
+			validate: func() error {
+				return (EventSummaryQuery{
+					ReadScope: ReadScope{AllProfiles: true}, BeforeSequence: 9, AfterSequence: 3,
+				}).Validate()
+			},
+			wantError:         true,
+			wantErrorContains: "exclude each other",
+		},
+		{
+			name: "event summary query with a negative cursor",
+			validate: func() error {
+				return (EventSummaryQuery{ReadScope: ReadScope{AllProfiles: true}, BeforeSequence: -1}).Validate()
+			},
+			wantError: true,
+		},
+		{
 			name: "token stats update valid",
 			validate: func() error {
 				return (TokenStatsUpdate{
