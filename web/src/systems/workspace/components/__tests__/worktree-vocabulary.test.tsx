@@ -1,16 +1,17 @@
 // Suite: worktree row vocabulary truthfulness
 // Invariant (UT-129): the chip renders only when state is not ready; unknown facts render as absent
 // rather than zero or "clean"; a detached HEAD states its pin instead of inventing a branch; and
-// remote-derived values are stamped stale. Chip, dot, and signals share this one invariant family,
-// so they share one suite instead of duplicating it three times.
+// remote-derived values are stamped stale. Chip, dot, signals and the removal facts share this one
+// invariant family, so they share one suite instead of duplicating it.
 // Owning layer: workspace domain components. Canonical suite: this component test.
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { UIProvider } from "@compozy/ui";
 
 import { buildWorktreeFixture } from "../../mocks/worktree-fixtures";
 import { WorktreeNestRow } from "../worktree-nest-row";
+import { WorktreeRemoveDialog } from "../worktree-remove-dialog";
 import { WorktreeRow } from "../worktree-row";
 import { WorktreeDetachedPin } from "../worktree-signal-parts";
 import { WorktreeSignals } from "../worktree-signals";
@@ -75,6 +76,46 @@ describe("WorktreeStateDot", () => {
     // glyph for a colour-blind read.
     expect(pendingClass).not.toBe(discoveredClass);
     expect(pendingClass).toContain("rotate-45");
+  });
+});
+
+describe("WorktreeRemoveDialog", () => {
+  function renderRemoval(branch: string) {
+    return render(
+      <UIProvider>
+        <WorktreeRemoveDialog
+          deleteBranch={false}
+          forceRequested={false}
+          isRemoving={false}
+          onConfirm={vi.fn()}
+          onDeleteBranchChange={vi.fn()}
+          onOpenChange={vi.fn()}
+          onRequestForce={vi.fn()}
+          open
+          refusal={null}
+          worktree={buildWorktreeFixture({ branch })}
+        />
+      </UIProvider>
+    );
+  }
+
+  it("Should name the branch that a removal keeps", () => {
+    renderRemoval("run/fix-flaky-e2e");
+
+    expect(screen.getByText("Branch")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The worktree directory is deleted. The branch run/fix-flaky-e2e is not deleted."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("Should say nothing about a branch when the worktree is detached", () => {
+    renderRemoval("");
+
+    expect(screen.queryByText("Branch")).toBeNull();
+    expect(screen.getByText("The worktree directory is deleted.")).toBeInTheDocument();
+    expect(screen.getByText("Run history stays in the workspace.")).toBeInTheDocument();
   });
 });
 

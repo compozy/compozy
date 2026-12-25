@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
   cn,
@@ -136,7 +137,7 @@ function BranchOptIn({ model }: { model: BatchModel }) {
         data-testid="worktree-bulk-delete-branch"
         onCheckedChange={checked => model.setDeleteBranch(checked === true)}
       />
-      <div className="grid gap-0.5">
+      <FieldContent>
         <FieldLabel htmlFor={branchId}>
           {m.workspace_also_delete_local_branches({}, { locale })}
         </FieldLabel>
@@ -147,7 +148,7 @@ function BranchOptIn({ model }: { model: BatchModel }) {
           {m.workspace_only_merged_branches_are_deleted_the_default_branch({}, { locale })}
           {hasDiscovered ? m.workspace_discovered_worktrees_keep_theirs({}, { locale }) : null}
         </FieldDescription>
-      </div>
+      </FieldContent>
     </Field>
   );
 }

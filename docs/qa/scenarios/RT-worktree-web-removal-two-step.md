@@ -120,3 +120,8 @@ in this scenario.
 At 320px, compare two targets with the same path prefix. Check each owner, operation and risk count, including a long error in a partially failed batch. Verify the delete-branch checkbox announces its own hint. Reach Cancel, Retry failed and Force remove when available. Do not confirm removal during visual review.
 
 In MissingResolution at 320 × 480, scroll to the final choices in both reading directions. Read the entire dismissal consequence and the requirement that the same repository be found at the expected path. Leave both actions untouched.
+
+QA impact 2026-12-25: not walked. Only a primary that removes something is red. **Commit & push first**
+and **Open session** use the default color and an icon that fits the action. The checkbox of **Also delete
+local branch** sits on the first line of its label. A detached worktree shows no **Branch** row, also in the
+missing-checkout dialog, and its removal text names no branch.

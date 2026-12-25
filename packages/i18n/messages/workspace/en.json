@@ -196,6 +196,7 @@
     "workspace_nothing_was_removed_commit_push_the_work_out": "Nothing was removed. Commit & push the work out first, or force remove and lose it.",
     "workspace_nothing_was_removed_its_git_link_is_gone": "Nothing was removed. Its .git link is gone, most likely from an interrupted removal, so Git cannot check the folder for unsaved work.",
     "workspace_this_deletes_work_that_was_never_pushed_anywhere": "This deletes work that was never pushed anywhere.",
+    "workspace_the_worktree_directory_is_deleted": "The worktree directory is deleted.",
     "workspace_the_worktree_directory_is_deleted_then_the_local": "The worktree directory is deleted, then the local branch {branch} unless Git keeps it.",
     "workspace_the_worktree_directory_is_deleted_the_branch_branch": "The worktree directory is deleted. The branch {branch} is not deleted.",
     "workspace_files_commits_are_deleted_permanently_and_gits_entry": "{files}{commits} are deleted permanently, and Git’s entry for this checkout is cleared.",
