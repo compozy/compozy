@@ -20,8 +20,13 @@ async function requestSearchTexts(): Promise<ReleaseSearchTexts | null> {
   }
 }
 
+function searchTexts(): Promise<ReleaseSearchTexts | null> {
+  pending ??= requestSearchTexts();
+  return pending;
+}
+
 /**
- * The text of every release, loaded the first time a reader searches: it is several times larger
+ * The text of every release, loaded the first time a reader searches, because it is larger
  * than the page. `undefined` until it arrives, `null` when the request failed.
  */
 export function useReleaseSearchTexts(searching: boolean): ReleaseSearchTexts | null | undefined {
@@ -29,8 +34,7 @@ export function useReleaseSearchTexts(searching: boolean): ReleaseSearchTexts | 
   useEffect(() => {
     if (!searching) return;
     let active = true;
-    pending ??= requestSearchTexts();
-    void pending.then(loaded => {
+    void searchTexts().then(loaded => {
       if (active) setTexts(loaded);
     });
     return () => {
