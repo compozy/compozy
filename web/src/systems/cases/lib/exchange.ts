@@ -24,6 +24,9 @@ export function resumeMessage(data: Case, attempt: Attempt, locale: Locale): Res
   return { from: row.attempt.session?.title || agentText(row.step, locale) };
 }
 
+/** The daemon drops the text of a delegation when it is delivered. Its title still says what was asked. */
+export const askedOf = (attempt: Attempt) => attempt.asked || attempt.title;
+
 const LIVE: readonly AttemptStatus[] = ["queued", "running", "waiting", "stalled"];
 
 /** A reply that can still arrive. */

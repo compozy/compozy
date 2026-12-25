@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 
 import { useMinuteNow } from "../hooks/use-minute-now";
-import { awaitsReply, isLateReply } from "../lib/exchange";
+import { askedOf, awaitsReply, isLateReply } from "../lib/exchange";
 import { duration } from "../lib/format";
 import type { Attempt, Case } from "../types";
 import { UntrustedText } from "./untrusted-text";
@@ -16,8 +16,9 @@ function Missing({ label }: { label?: string }) {
 }
 
 export function AskedText({ attempt, label }: { attempt: Attempt; label?: string }) {
-  if (!attempt.asked) return <Missing label={label} />;
-  return <UntrustedText className="whitespace-pre-wrap">{attempt.asked}</UntrustedText>;
+  const asked = askedOf(attempt);
+  if (!asked) return <Missing label={label} />;
+  return <UntrustedText className="whitespace-pre-wrap">{asked}</UntrustedText>;
 }
 
 function Waiting({ since }: { since: string | undefined }) {

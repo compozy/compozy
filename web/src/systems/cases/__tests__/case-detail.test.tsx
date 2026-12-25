@@ -736,12 +736,26 @@ describe("exchange of one step (US-004, US-005, US-006)", () => {
     expect(await screen.findAllByText(/^Late reply/)).toHaveLength(1);
   });
 
+  it("Should show the title of a delegation whose request text is gone", async () => {
+    current = caseFixture({
+      steps: [
+        ORIGIN,
+        agentStep([attemptFixture({ asked: undefined, title: "Fix the timeout" })], "attempt-1"),
+      ],
+    });
+    serve();
+    await renderCases("/cases/case-1");
+
+    expect(await screen.findByText("Fix the timeout")).toBeInTheDocument();
+    expect(screen.queryByText("Asked: Not recorded")).toBeNull();
+  });
+
   it("Should say how long a reply is awaited and name a request that was not recorded", async () => {
     current = caseFixture({
       steps: [
         ORIGIN,
         agentStep(
-          [attemptFixture({ status: "running", ended_at: undefined, asked: undefined })],
+          [attemptFixture({ status: "running", ended_at: undefined, asked: undefined, title: "" })],
           "attempt-1"
         ),
       ],

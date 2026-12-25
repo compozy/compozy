@@ -2,7 +2,7 @@
 import * as m from "@compozy/i18n/messages/cases";
 import { useLocale } from "@compozy/i18n/react";
 
-import { resumeMessage } from "../lib/exchange";
+import { askedOf, resumeMessage } from "../lib/exchange";
 import { duration } from "../lib/format";
 import { GapNotes } from "../lib/gap-notes";
 import { outcomeLabel, questionText, statedBy } from "../lib/labels";
@@ -103,7 +103,7 @@ function Exchange({ data, attempt, last }: { data: Case; attempt: Attempt; last:
       {denied ? null : (
         <>
           <p className="m-0 max-w-[68ch] text-small-body text-muted-foreground">
-            {attempt.asked ? (
+            {askedOf(attempt) ? (
               <span className="sr-only">{m.cases_asked({}, { locale })}: </span>
             ) : null}
             <AskedText attempt={attempt} label={m.cases_asked({}, { locale })} />

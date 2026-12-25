@@ -234,9 +234,12 @@ export function CaseHeader({
       </div>
       {/* A live change of the state or the result is read out; focus never moves. */}
       <span className="sr-only" role="status">
-        {[caseStateText(data, locale), data.outcome ? outcomeLabel(data.outcome, locale) : null]
-          .filter(Boolean)
-          .join(". ")}
+        {[
+          ...new Set([
+            caseStateText(data, locale),
+            ...(data.outcome ? [outcomeLabel(data.outcome, locale)] : []),
+          ]),
+        ].join(". ")}
       </span>
       <CaseNotes data={data} />
       <NeedsYou data={data} onShow={model.reveal} />
