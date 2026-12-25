@@ -172,3 +172,16 @@ The following command queries the Laptop CLI in the running container.
 ```sh
 docker exec -e COMPOZY_HOME="$(jq -r .controller.home "$manifest")" "$container" /demo/bin/compozy computer list
 ```
+
+## Refresh product images
+
+The **Product captures** workflow uses a fresh Northstar Pay home, the mock provider and Chromium.
+Start it manually or include `[capture]` in a non-main branch tip commit.
+The workflow stores JPEG candidates for seven days. It cannot publish them.
+
+1. Download the `northstar-product-captures` artifact from the workflow run.
+2. Inspect every image for current navigation, accurate content, complete text and settled data.
+3. Use the `review` folder only to diagnose a failed scene. Never ship its files.
+4. Copy the selected images into `imgs/readme/`, `packages/site/public/images/landing/` and `packages/site/components/marketplace/assets/`.
+5. Keep the original dimensions. Update the alt text in both site languages and the README.
+6. Keep the release images in `packages/site/public/images/changelog/` unchanged.

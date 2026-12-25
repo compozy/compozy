@@ -1,0 +1,254 @@
+// The demo-seed workflow supplies a fresh, synthetic home and its session catalog.
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium, expect } from "@playwright/test";
+
+const [, , catalog, output] = process.argv;
+const { sessions } = JSON.parse(await readFile(catalog, "utf8"));
+const origin = "http://127.0.0.1:47931";
+const browser = await chromium.launch();
+const context = await browser.newContext({
+  locale: "en-US",
+  colorScheme: "dark",
+  viewport: { width: 1600, height: 1000 },
+  deviceScaleFactor: 1.5,
+});
+const page = await context.newPage();
+page.setDefaultTimeout(12000);
+const failures = [];
+
+function shown(app) {
+  return page.locator(`[data-slot="os-window-surface"][data-app="${app}"][data-shown]`);
+}
+
+async function visit(path, app) {
+  await page.goto(new URL(path, origin).href, { waitUntil: "domcontentloaded" });
+  await shown(app).first().waitFor();
+  return shown(app).first();
+}
+
+function sessionByName(name) {
+  const record = sessions.find(row => row.name === name);
+  if (!record) throw new Error(`Northstar session missing from the catalog: ${name}`);
+  return record;
+}
+
+async function session(name) {
+  const record = sessionByName(name);
+  const win = await visit(
+    `/agents/${encodeURIComponent(record.agent_name)}/sessions/${record.id}`,
+    "session"
+  );
+  await win.getByTestId("session-actions-trigger").waitFor();
+  return win;
+}
+
+const projectPicker = page.locator('[data-slot="os-menubar-workspace"]');
+async function project(name) {
+  await page.getByTestId("os-desktop").waitFor();
+  if ((await projectPicker.innerText()).includes(name)) return;
+  await projectPicker.click();
+  await page
+    .locator('[data-testid^="os-workspace-option-"]')
+    .filter({ hasText: name })
+    .first()
+    .click();
+  await expect(projectPicker).toContainText(name);
+}
+
+async function frame(folder, name, height = 1000, target = page, customViewport = false) {
+  if (!customViewport) await target.setViewportSize({ width: 1600, height });
+  await target.mouse.move(0, 0);
+  await target.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await mkdir(join(output, folder), { recursive: true });
+  await target.screenshot({
+    path: join(output, folder, `${name}.jpg`),
+    quality: 92,
+    animations: "disabled",
+    caret: "hide",
+    // The mock provider repeats notifications during recording. Keep the underlying app intact.
+    style: "[data-sonner-toaster] { visibility: hidden !important }",
+  });
+}
+
+async function capture(name, readme) {
+  await frame("landing", name);
+  if (readme) await frame("readme", readme, 1080);
+}
+
+async function scene(name, run) {
+  try {
+    await run();
+  } catch (error) {
+    failures.push(error);
+    console.error(`${name}: ${error.message}`);
+    await frame("review", name);
+  }
+}
+
+const cutover = "Cut settlement reads over to ledger v2";
+const clarify = "Pick the Pix QR layout for small screens";
+const investigation = "Investigate the rc-2026.11.3 settlement-replay failure";
+
+async function sessionsAndBoard() {
+  await scene("hero", async () => {
+    const win = await session("Release Watch");
+    await win
+      .getByText(/While you were away/i)
+      .first()
+      .waitFor();
+    await capture("s-hero-away", "hero");
+    await capture("s-reports");
+  });
+  await scene("proposals", async () => {
+    const win = await session("Issue Triager");
+    await win
+      .getByText(/proposal|pick/i)
+      .first()
+      .waitFor();
+    await capture("s-proposal");
+  });
+  await scene("clarify", async () => {
+    const win = await session(clarify);
+    await win.getByText(/QR/i).first().waitFor();
+    await capture("s-clarify");
+  });
+  await scene("session", async () => {
+    const win = await session(investigation);
+    await win.getByTestId("composer-context-button").waitFor();
+    await capture("s-session");
+    await projectPicker.click();
+    await page.locator('[data-testid^="os-workspace-option-"]').first().waitFor();
+    await capture("s-workspaces");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("os-menubar-profile").click();
+    await page.getByTestId("profile-switcher-all").waitFor();
+    await capture("s-profiles");
+    await page.keyboard.press("Escape");
+  });
+  await scene("subagents", async () => {
+    const win = await session(cutover);
+    await win.getByTestId("composer-subagents-button").click();
+    await win.getByText("Draft the read cutover flag", { exact: true }).first().waitFor();
+    await capture("s-subagents", "handoff");
+  });
+  await scene("files", async () => {
+    const win = await session("Cap settlement retries per partner window");
+    await win.getByTestId("session-actions-trigger").click();
+    await page.getByTestId("session-review-toggle").click();
+    await win.getByTestId("session-review-panel").waitFor();
+    await capture("s-files");
+  });
+  await scene("board", async () => {
+    const win = await session(clarify);
+    const view = win.getByRole("group", { name: "View", exact: true });
+    await view.getByRole("button", { name: "Kanban" }).click();
+    const board = win.getByTestId("sessions-board");
+    await board.locator('[data-testid^="session-board-card-select-"]').first().waitFor();
+    await capture("board", "board");
+    await board.getByText(clarify, { exact: true }).first().click();
+    await win.getByTestId("session-actions-trigger").waitFor();
+    await capture("clarify-board");
+  });
+}
+
+async function appWindows() {
+  await scene("agents", async () => {
+    const win = await visit("/agents", "agents");
+    await win.locator('[data-testid^="agent-card-"]').first().waitFor();
+    await capture("s-agents", "always-on");
+  });
+  await scene("heartbeat", async () => {
+    await project("payments-platform");
+    const win = await visit("/agents/release-watch/check-ins", "agents");
+    await win.getByRole("heading", { name: "Heartbeat" }).first().waitFor();
+    await capture("s-heartbeat");
+  });
+  await scene("automation", async () => {
+    await project("launch-hq");
+    const win = await visit("/automations/jobs/job_northstar_launch_briefing", "automations");
+    await win.getByText("Weekday launch briefing", { exact: true }).first().waitFor();
+    await capture("s-automations", "automations");
+  });
+  await scene("loop", async () => {
+    await project("launch-hq");
+    const win = await visit("/loops/launch-readiness/editor", "loops");
+    await win.getByTestId("loop-editor-node").first().waitFor();
+    await capture("s-dag");
+    const cdp = await context.newCDPSession(page);
+    try {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 1500,
+        height: 850,
+        deviceScaleFactor: 1.6,
+        mobile: false,
+      });
+      await frame("readme", "loops", 850, page, true);
+    } finally {
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
+      await cdp.detach();
+      await page.setViewportSize({ width: 1600, height: 1000 });
+    }
+  });
+  await scene("marketplace", async () => {
+    const win = await visit("/marketplace", "marketplace");
+    await win.getByTestId("marketplace-sections").waitFor();
+    await win.getByTestId("marketplace-stale").waitFor({ state: "hidden" });
+    await capture("s-market", "marketplace");
+    const large = await browser.newPage({
+      viewport: { width: 1600, height: 1000 },
+      deviceScaleFactor: 2,
+      locale: "en-US",
+      colorScheme: "dark",
+    });
+    try {
+      await large.goto(origin + "/marketplace");
+      await large.getByTestId("marketplace-sections").waitFor();
+      await large.getByTestId("marketplace-stale").waitFor({ state: "hidden" });
+      await frame("marketplace", "app-marketplace", 1000, large);
+    } finally {
+      await large.close();
+    }
+  });
+}
+
+async function terminalSplit() {
+  await project("checkout-web");
+  const win = await session(clarify);
+  const active = page.getByTestId("os-tab-bar").locator('[role="tab"][aria-selected="true"]');
+  const sessionsTab = await active.getAttribute("data-testid");
+  await page.locator('[data-slot="os-dock-item"][data-app="terminal"]:visible').click();
+  const id = sessionByName(clarify).workspace_id;
+  await page.getByTestId(`terminal-launcher-new-${id}`).click();
+  const terminal = shown("terminal");
+  await terminal.locator(".xterm-screen").click();
+  await page.keyboard.type("bun evidence/replay-pix.mjs");
+  await page.keyboard.press("Enter");
+  await terminal
+    .locator(".xterm-rows")
+    .getByText(/Residual drift/i)
+    .first()
+    .waitFor();
+  await capture("s-terminal");
+  const terminalTab = await active.getAttribute("data-testid");
+  await page.getByTestId(sessionsTab).click({ button: "right" });
+  await page.getByTestId(`os-tab-split-with-menu-${sessionsTab.slice("os-tab-".length)}`).click();
+  await page.getByTestId(`os-tab-split-with-${terminalTab.slice("os-tab-".length)}`).click();
+  await win.waitFor();
+  await terminal.waitFor();
+  await capture("s-desktops");
+}
+
+try {
+  await page.goto(origin);
+  await page.getByTestId("os-desktop").waitFor();
+  await sessionsAndBoard();
+  await appWindows();
+  await scene("terminal", terminalSplit);
+} finally {
+  await browser.close();
+}
+if (failures.length) throw new AggregateError(failures, "Some product captures need attention.");

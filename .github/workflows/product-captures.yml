@@ -1,0 +1,60 @@
+name: Product captures
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  northstar:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[capture]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          build-cache-job: go-build
+      - uses: ./.github/actions/setup-bun
+        with:
+          install-playwright: "true"
+      - name: Build the web app, daemon and mock provider
+        run: |
+          make web-build
+          go build -o bin/compozy ./cmd/compozy
+          go build -o bin/acpmock-driver ./internal/testutil/acpmock/cmd/acpmock-driver
+          go build -o bin/demo-seed ./scripts/demo-seed
+      - name: Capture the README and website with synthetic Northstar Pay data
+        shell: bash
+        run: |
+          set -euo pipefail
+          sandbox="$(mktemp -d "$RUNNER_TEMP/northstar.XXXXXX")"
+          demo_home="$sandbox/.compozy"
+          demo=(env -i PATH="$PATH" HOME="$sandbox" USER=demo LANG=C.UTF-8 SHELL=/bin/bash COMPOZY_HOME="$demo_home")
+          "${demo[@]}" bin/demo-seed --home "$demo_home" --recording-port 47931
+          "${demo[@]}" bin/demo-seed --home "$demo_home" --live --live-swarm=false > "$sandbox/live.log" 2>&1 &
+          live=$!
+          trap 'kill -INT "$live" 2>/dev/null || true; wait "$live" || true' EXIT
+          deadline=$((SECONDS + 180))
+          until grep -q '^Live states are running against ' "$sandbox/live.log"; do
+            if ! kill -0 "$live" 2>/dev/null || (( SECONDS >= deadline )); then
+              tail -n 15 "$sandbox/live.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          "${demo[@]}" bin/compozy session list --all-workspaces --all --limit 100 --json > "$sandbox/sessions.json"
+          node web/scripts/capture-product.mjs "$sandbox/sessions.json" "$RUNNER_TEMP/product-captures"
+      - name: Keep only the JPEG candidates for visual review
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: northstar-product-captures
+          path: ${{ runner.temp }}/product-captures/**/*.jpg
+          retention-days: 7
+          if-no-files-found: error
