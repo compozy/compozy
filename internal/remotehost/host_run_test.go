@@ -313,7 +313,8 @@ func TestHostPublishesDirectAddresses(t *testing.T) {
 			}
 		}
 		for _, name := range []string{"en0", "eth0", "wlan0", "utun8", "tailscale0", "wg0"} {
-			if !directInterface(net.Interface{Name: name, Flags: net.FlagUp}) || directInterface(net.Interface{Name: name}) {
+			if !directInterface(net.Interface{Name: name, Flags: net.FlagUp}) ||
+				directInterface(net.Interface{Name: name}) {
 				t.Errorf("direct discovery ignored link state for %q", name)
 			}
 		}
