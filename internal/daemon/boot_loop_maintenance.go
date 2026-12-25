@@ -44,6 +44,10 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	if err != nil {
 		return err
 	}
+	loops := state.loops
+	runtime.reactivateWorkers = func(ctx context.Context) (int, error) {
+		return d.reactivateQueuedLoopWorkers(ctx, loops)
+	}
 	worker := retention.NewPeriodicWorker("Loop maintenance", func(ctx context.Context) error {
 		result, err := runtime.runOnce(ctx)
 		if result.RecoveredLeases > 0 || result.ActivatedWorkers > 0 || result.StartedCoordinators > 0 {

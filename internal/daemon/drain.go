@@ -8,6 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type activeExecutionCounter interface {
@@ -74,8 +75,12 @@ func (d *Daemon) UndrainFor(ctx context.Context, owner string) error {
 		d.runtimeLogger().Info("daemon: new-work admission restored", "state", DrainStateActive)
 		d.mu.Lock()
 		sessions := d.sessions
+		loops := d.loops
 		d.mu.Unlock()
 		resumeQueuedInputDispatch(sessions)
+		if _, err := d.reactivateQueuedLoopWorkers(store.WithoutMutationCommitGuard(ctx), loops); err != nil {
+			d.runtimeLogger().Warn("daemon: reactivate queued Loop workers after drain", "error", err)
+		}
 	}
 	return nil
 }
