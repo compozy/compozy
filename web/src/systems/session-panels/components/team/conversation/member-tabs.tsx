@@ -4,7 +4,7 @@ import { cn } from "@compozy/ui";
 import { MessagesSquare, UserRound } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { observeEdgeFade } from "../../../lib/edge-fade";
+import { observeEdgeFade } from "@/lib/edge-fade";
 import { isOperator } from "../../../lib/team-run/activity-people";
 import { readerText } from "../../../lib/team-run/conversation-talk";
 import { MemberMark } from "../parts/member-mark";

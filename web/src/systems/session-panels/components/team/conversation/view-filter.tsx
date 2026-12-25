@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { cn, TalkKindIcon } from "@compozy/ui";
 import type { ReactNode } from "react";
 
-import { observeEdgeFade } from "../../../lib/edge-fade";
+import { observeEdgeFade } from "@/lib/edge-fade";
 import type { ConversationKind, ConversationView } from "../../../lib/team-run/conversation";
 import { kindPlural } from "./kind-look";
 

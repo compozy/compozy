@@ -13,6 +13,7 @@ import {
 import { ArrowUpRight, X } from "@compozy/ui/icons";
 import * as React from "react";
 
+import { observeEdgeFade } from "@/lib/edge-fade";
 import { cn } from "@/lib/utils";
 
 export function OsWindowToolbar() {
@@ -21,6 +22,8 @@ export function OsWindowToolbar() {
   return (
     <div
       data-slot="os-window-toolbar"
+      // A strip wider than the window scrolls to the side, and the fade shows that more follows.
+      ref={observeEdgeFade}
       className={cn(
         "no-scrollbar flex h-window-toolbar shrink-0 items-center gap-2.5 overflow-x-auto border-b border-line bg-canvas px-3",
         "[&_[data-slot=listing-toolbar]]:w-full [&_[data-slot=listing-toolbar]:not([data-wrap=true])]:flex-nowrap",
