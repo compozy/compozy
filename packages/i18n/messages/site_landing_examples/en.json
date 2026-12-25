@@ -58,6 +58,7 @@
     "site_landing_examples_filter_body": "Filter by Urgent to see just the sign-in fix and the payment retry.",
     "site_landing_examples_kanban": "Turn labels into columns. Moving a card changes only its priority.",
     "site_landing_examples_by_priority": "Kanban by priority",
+    "site_landing_examples_board_alt": "The Urgent and High columns show sessions from checkout-web, payments and auth-api, each with its own status.",
     "site_landing_examples_filter_alt": "Priority is Urgent narrows the list to the sign-in redirect and failed payments.",
     "site_landing_examples_list_alt": "The session list shows priority and area labels for each thread.",
     "site_landing_examples_urgent_alt": "The sign-in session has Urgent in Priority and Web in Area.",

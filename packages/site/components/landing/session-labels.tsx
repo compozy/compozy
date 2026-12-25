@@ -53,7 +53,7 @@ function LabelCapture({ view }: { view: ReturnType<typeof viewsFor>[number]["id"
             width={1280}
             height={736}
             src={ASSET.labelsBoard}
-            alt="The Urgent and High columns show sessions from checkout-web, payments and auth-api, each with its own status."
+            alt={m.site_landing_examples_board_alt({}, { locale })}
             draggable={false}
           />
         </div>

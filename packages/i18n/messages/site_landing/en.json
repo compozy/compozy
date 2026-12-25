@@ -82,6 +82,8 @@
     "site_landing_hero_away": "An always-on agent's main session with its While you were away card",
     "site_landing_hero_choice": "The sessions board with a session open beside it, asking a person to choose",
     "site_landing_hero_board": "The sessions board, sorted by who owns the next step",
+    "site_landing_hero_pause": "Pause the product screens",
+    "site_landing_hero_play": "Play the product screens",
     "site_landing_details": "And the details",
     "site_landing_previous": "Previous details",
     "site_landing_next": "Next details",
@@ -110,5 +112,6 @@
     "site_landing_review": "A pull request moves its session to In review on its own.",
     "site_landing_unavailable": "unavailable",
     "site_landing_installer": "Installer",
+    "site_landing_piece": "Piece",
     "site_landing_stack": "DIY stack"
 }

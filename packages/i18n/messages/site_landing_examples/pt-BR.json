@@ -58,6 +58,7 @@
     "site_landing_examples_filter_body": "Filtre por Urgente para ver só a correção do login e a nova tentativa de pagamento.",
     "site_landing_examples_kanban": "Transforme etiquetas em colunas. Ao mover um cartão, você só muda a prioridade.",
     "site_landing_examples_by_priority": "Kanban por prioridade",
+    "site_landing_examples_board_alt": "As colunas Urgente e Alta mostram sessões de checkout-web, payments e auth-api, cada uma com o próprio status.",
     "site_landing_examples_filter_alt": "O filtro de prioridade Urgente mostra apenas o redirecionamento de login e os pagamentos com falha.",
     "site_landing_examples_list_alt": "A lista exibe as etiquetas de prioridade e área de cada sessão.",
     "site_landing_examples_urgent_alt": "A sessão de login tem prioridade Urgente e área Web.",

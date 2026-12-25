@@ -82,6 +82,8 @@
     "site_landing_hero_away": "Sessão principal de um agente sempre ativo com o resumo do que aconteceu na sua ausência",
     "site_landing_hero_choice": "Quadro de sessões com uma sessão aberta ao lado que pede uma decisão",
     "site_landing_hero_board": "Quadro de sessões por responsável pela próxima etapa",
+    "site_landing_hero_pause": "Pausar as telas do produto",
+    "site_landing_hero_play": "Reproduzir as telas do produto",
     "site_landing_details": "E os detalhes",
     "site_landing_previous": "Detalhes anteriores",
     "site_landing_next": "Próximos detalhes",
@@ -110,5 +112,6 @@
     "site_landing_review": "Quando você abre um pull request, a sessão vai para Em revisão.",
     "site_landing_unavailable": "indisponível",
     "site_landing_installer": "Instalador",
+    "site_landing_piece": "Recurso",
     "site_landing_stack": "Stack própria"
 }

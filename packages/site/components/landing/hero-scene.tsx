@@ -4,16 +4,17 @@ import * as m from "@compozy/i18n/messages/site_landing";
 import type { Locale } from "@compozy/i18n";
 
 /** The hero's moving parts: the parallax plate, the dust, the lifting copy and the tilted product window. */
-import { cn } from "@compozy/ui";
+import { Button, cn } from "@compozy/ui";
+import { Pause, Play } from "@compozy/ui/icons";
 import { m as motion, type MotionStyle } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { ASSET } from "@/components/landing/assets";
 import { Dust } from "@/components/landing/fx/dust";
+import { STEP_MS, useHeroClip } from "@/components/landing/hooks/use-hero-clip";
 import { useHeroMotion } from "@/components/landing/hooks/use-hero-motion";
 import { CONTAINER, type Focus } from "@/components/site/layout";
 import { Camera, Plate, ProductWindow } from "@/components/site/primitives-client";
-import { useReducedMotionSafe } from "@/components/site/hooks/use-reduced-motion-safe";
 
 const WHOLE_FRAME: Focus = { x: 0, y: 0, w: 1 };
 const DRIFT: Focus = { x: 0.012, y: 0.012, w: 0.976 };
@@ -39,32 +40,15 @@ const frames = (
     to: DRIFT,
   },
 ];
-const STEP_MS = 5600;
 /** The hero window spans the page up to 1560px. */
 const HERO_SIZES = "(min-width: 1560px) 1560px, 100vw";
 const localizedFrames = { en: frames("en"), "pt-BR": frames("pt-BR") };
 
 /** Stands in for the recorded hero clip: real frames, filmed in the order the clip will follow. */
 function HeroClip() {
-  const CLIP = localizedFrames[useSiteLocale()];
-  const POSTER = CLIP.length - 1;
-  const reduced = useReducedMotionSafe();
-  const [frame, setFrame] = useState(0);
-  const [settled, setSettled] = useState(false);
-  useEffect(() => {
-    if (reduced) return;
-    const timer = window.setInterval(() => {
-      setSettled(false);
-      setFrame(current => (current + 1) % CLIP.length);
-    }, STEP_MS);
-    return () => window.clearInterval(timer);
-  }, [reduced, CLIP.length]);
-  useEffect(() => {
-    if (reduced) return;
-    const settle = window.setTimeout(() => setSettled(true), 500);
-    return () => window.clearTimeout(settle);
-  }, [frame, reduced]);
-  const shown = reduced ? POSTER : frame;
+  const locale = useSiteLocale();
+  const CLIP = localizedFrames[locale];
+  const { frame, settled, reduced, paused, togglePaused } = useHeroClip(CLIP.length);
   return (
     <>
       {CLIP.map((item, index) => (
@@ -72,32 +56,55 @@ function HeroClip() {
           key={item.src}
           src={item.src}
           alt={item.alt}
-          active={index === shown}
-          focus={index === shown && (settled || reduced) ? item.to : item.from}
+          active={index === frame}
+          focus={index === frame && settled ? item.to : item.from}
           duration={3.4}
           sizes={HERO_SIZES}
           load={index === 0 ? "priority" : "lazy"}
         />
       ))}
-      <div aria-hidden className="absolute inset-x-5 bottom-4 z-10 flex gap-1.5">
-        {CLIP.map((item, index) => (
-          <span
-            key={item.src}
-            className="h-[3px] flex-1 overflow-hidden rounded-pill bg-site-light-150"
+      <div className="absolute inset-x-5 bottom-4 z-10 flex items-center gap-3">
+        <div aria-hidden className="flex flex-1 gap-1.5">
+          {CLIP.map((item, index) => (
+            <span
+              key={item.src}
+              className="h-[3px] flex-1 overflow-hidden rounded-pill bg-site-light-150"
+            >
+              {index === frame && !reduced ? <FrameBar key={frame} paused={paused} /> : null}
+            </span>
+          ))}
+        </div>
+        {reduced ? null : (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label={
+              paused
+                ? m.site_landing_hero_play({}, { locale })
+                : m.site_landing_hero_pause({}, { locale })
+            }
+            onClick={togglePaused}
+            className="rounded-full bg-site-dark-600 backdrop-blur-md"
           >
-            {index === frame && !reduced ? (
-              <motion.span
-                key={frame}
-                className="block h-full origin-left bg-brand"
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ duration: STEP_MS / 1000, ease: "linear" }}
-              />
-            ) : null}
-          </span>
-        ))}
+            {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+          </Button>
+        )}
       </div>
     </>
+  );
+}
+
+/** How long the current frame has been on screen, or a full bar while the clip is paused. */
+function FrameBar({ paused }: { paused: boolean }) {
+  if (paused) return <span className="block h-full bg-brand" />;
+  return (
+    <motion.span
+      className="block h-full origin-left bg-brand"
+      initial={{ scaleX: 0 }}
+      animate={{ scaleX: 1 }}
+      transition={{ duration: STEP_MS / 1000, ease: "linear" }}
+    />
   );
 }
 
