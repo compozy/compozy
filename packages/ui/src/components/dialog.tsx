@@ -101,8 +101,10 @@ function DialogOverlay({ className, style, ...props }: DialogPrimitive.Backdrop.
 
 type DialogChromeVariant = "default" | "ruled";
 
+// The width, not only the ceiling, keeps the 16px side margins: a caller replaces `max-w-*`,
+// and a dialog in an app window can have a host that is narrower than its `sm:max-w-*`.
 const DIALOG_CONTENT_BASE =
-  "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover text-small-body text-fg shadow-overlay outline-none sm:max-w-sm";
+  "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover text-small-body text-fg shadow-overlay outline-none sm:max-w-sm";
 const DIALOG_CONTENT_FRAMED =
   "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain p-4";
 const DIALOG_CONTENT_UNFRAMED = "gap-0 p-0";
