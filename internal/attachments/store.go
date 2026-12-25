@@ -3,6 +3,7 @@ package attachments
 import (
 	"context"
 	"io"
+	"log/slog"
 	"time"
 )
 
@@ -62,6 +63,8 @@ type FilesystemStoreConfig struct {
 	Retention     AttachmentRetention
 	Limits        StoreLimits
 	RetentionPins RetentionPinSource
+	// Logger receives damaged entries and retention failures. Nil uses the default logger.
+	Logger *slog.Logger
 }
 
 // RetentionPinSource returns durable attachment IDs that retention must preserve.

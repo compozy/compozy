@@ -33,6 +33,20 @@ func TestSessionAttachmentsConfigDefaultsAndValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("Should let ordinary images reach the byte ceiling before the count ceiling", func(t *testing.T) {
+		t.Parallel()
+		const ordinaryImageBytes = 256 << 10
+		retention := DefaultSessionAttachmentsConfig().Retention
+		if held := int64(retention.MaxCount) * ordinaryImageBytes; held < retention.MaxBytes {
+			t.Fatalf(
+				"count ceiling %d holds %d bytes of ordinary images, want at least max_bytes %d",
+				retention.MaxCount,
+				held,
+				retention.MaxBytes,
+			)
+		}
+	})
+
 	cases := []struct {
 		name    string
 		mutate  func(*SessionAttachmentsConfig)

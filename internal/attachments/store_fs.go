@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,11 @@ type FilesystemAttachmentStore struct {
 	retentionPins RetentionPinSource
 	stagingPins   map[string]map[string][]string
 	deletedScopes map[string]struct{}
-	mu            sync.Mutex
+	logger        *slog.Logger
+	// index holds the readable attachments by content path. A nil index was not read from disk yet.
+	index   map[string]retainedAttachment
+	damaged map[string]error
+	mu      sync.Mutex
 }
 
 var _ Store = (*FilesystemAttachmentStore)(nil)
@@ -68,14 +73,19 @@ func (s *FilesystemAttachmentStore) AcquireScopeLease(
 		return nil, err
 	}
 	return &filesystemScopeLeaseGuard{
-		store: s,
-		keys:  []string{attachmentScopeKey(workspaceID, sessionID)},
+		store:  s,
+		scopes: []attachmentScope{{workspaceID: workspaceID, sessionID: sessionID}},
 	}, nil
+}
+
+type attachmentScope struct {
+	workspaceID string
+	sessionID   string
 }
 
 type filesystemScopeLeaseGuard struct {
 	store   *FilesystemAttachmentStore
-	keys    []string
+	scopes  []attachmentScope
 	deleted bool
 	once    sync.Once
 }
@@ -93,8 +103,9 @@ func (g *filesystemScopeLeaseGuard) Release() {
 	}
 	g.once.Do(func() {
 		if g.deleted {
-			for _, key := range g.keys {
-				g.store.deletedScopes[key] = struct{}{}
+			for _, scope := range g.scopes {
+				g.store.deletedScopes[attachmentScopeKey(scope.workspaceID, scope.sessionID)] = struct{}{}
+				g.store.dropScopeLocked(scope.workspaceID, scope.sessionID)
 			}
 		}
 		g.store.mu.Unlock()
@@ -106,6 +117,7 @@ func attachmentScopeKey(workspaceID string, sessionID string) string {
 }
 
 // OpenFilesystemAttachmentStore opens the canonical store and applies retention before use.
+// A retention failure is logged and does not stop the open, because the periodic sweep repeats it.
 func OpenFilesystemAttachmentStore(
 	ctx context.Context,
 	config FilesystemStoreConfig,
@@ -132,12 +144,23 @@ func OpenFilesystemAttachmentStore(
 		writeFile:     fileutil.AtomicWriteFile,
 		retentionPins: config.RetentionPins,
 		deletedScopes: make(map[string]struct{}),
+		logger:        config.Logger,
+	}
+	if store.logger == nil {
+		store.logger = slog.Default()
 	}
 	if err := store.ensureRoot(ctx); err != nil {
 		return nil, err
 	}
 	if err := store.Sweep(ctx); err != nil {
-		return nil, err
+		if ctxErr := attachmentContextErr(ctx); ctxErr != nil {
+			return nil, ctxErr
+		}
+		store.logger.WarnContext(
+			ctx,
+			"Cannot apply session attachment retention when the store opens. The next sweep tries again.",
+			"error", err,
+		)
 	}
 	return store, nil
 }
@@ -155,7 +178,7 @@ func (s *FilesystemAttachmentStore) Open(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.sweepLocked(ctx, 0, 0); err != nil {
+	if err := requireRegularAttachment(contentPath); err != nil {
 		return nil, AttachmentRef{}, err
 	}
 	file, err := os.Open(contentPath)
@@ -180,6 +203,9 @@ func (s *FilesystemAttachmentStore) Open(
 	if err != nil {
 		return nil, AttachmentRef{}, err
 	}
+	if err := s.requireRetainedLocked(ctx, sessionID, id, meta.CreatedAt); err != nil {
+		return nil, AttachmentRef{}, err
+	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, AttachmentRef{}, fmt.Errorf("rewind attachment: %w", err)
 	}
@@ -202,11 +228,11 @@ func (s *FilesystemAttachmentStore) Stat(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.sweepLocked(ctx, 0, 0); err != nil {
-		return AttachmentRef{}, err
-	}
 	meta, err := s.readMeta(ctx, contentPath, id)
 	if err != nil {
+		return AttachmentRef{}, err
+	}
+	if err := s.requireRetainedLocked(ctx, sessionID, id, meta.CreatedAt); err != nil {
 		return AttachmentRef{}, err
 	}
 	return attachmentRef(id, meta), nil
@@ -236,7 +262,11 @@ func (s *FilesystemAttachmentStore) Delete(
 	if _, err := s.readMeta(ctx, contentPath, id); err != nil {
 		return err
 	}
-	return s.removePair(contentPath)
+	if err := s.removePair(contentPath); err != nil {
+		return err
+	}
+	delete(s.index, contentPath)
+	return nil
 }
 
 // Sweep removes expired and over-budget attachments in deterministic creation order.
@@ -246,7 +276,27 @@ func (s *FilesystemAttachmentStore) Sweep(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.sweepLocked(ctx, 0, 0)
+	return s.sweepLocked(ctx)
+}
+
+// requireRetainedLocked hides an expired attachment that no pin protects, before a sweep removes it.
+func (s *FilesystemAttachmentStore) requireRetainedLocked(
+	ctx context.Context,
+	sessionID string,
+	id string,
+	createdAt time.Time,
+) error {
+	if s.now().UTC().Sub(createdAt) <= s.retention.MaxAge {
+		return nil
+	}
+	pins, err := s.pinsLocked(ctx, sessionID)
+	if err != nil {
+		return fmt.Errorf("read attachment retention pins for session %q: %w", sessionID, err)
+	}
+	if !pins.contains(id) {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *FilesystemAttachmentStore) validatedContentPath(

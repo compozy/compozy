@@ -1201,7 +1201,7 @@ max_files_per_prompt = 10
 allowed_mime = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/markdown", "text/plain"]
 
 [session.attachments.retention]
-max_count = 200
+max_count = 5000
 max_bytes = 1073741824
 max_age = "720h"
 ```
@@ -1211,11 +1211,13 @@ max_age = "720h"
 | `max_file_bytes`       | inteiro          | `10485760`       | Máximo de bytes armazenados por anexo.                        |
 | `max_files_per_prompt` | inteiro          | `10`             | Máximo de referências a anexos por prompt.                    |
 | `allowed_mime`         | array de strings | seis tipos da v1 | Tipos MIME exatos que o armazenamento aceita após a detecção. |
-| `retention.max_count`  | inteiro          | `200`            | Limite global de anexos mantidos.                             |
+| `retention.max_count`  | inteiro          | `5000`           | Limite global de anexos mantidos.                             |
 | `retention.max_bytes`  | inteiro          | `1073741824`     | Limite global de bytes mantidos.                              |
 | `retention.max_age`    | duração          | `720h`           | Tempo máximo de retenção antes da limpeza.                    |
 
-Todas as alterações de `session.attachments.*` têm o ciclo de vida `restart-required`. A limpeza ocorre na inicialização, nos acessos ao armazenamento e em intervalos regulares. Arquivar ou limpar uma conversa preserva os anexos. Excluir uma sessão remove o diretório de anexos dela. Remover o registro de um workspace exclui toda a árvore de anexos desse workspace. Os pacotes de suporte excluem os arquivos de anexos e os respectivos registros da árvore de diretórios.
+Todas as alterações de `session.attachments.*` têm o ciclo de vida `restart-required`. A limpeza ocorre na inicialização e a cada hora. Um envio também remove os arquivos mais antigos até que o novo arquivo caiba. O primeiro limite atingido remove arquivos, e um anexo que aguarda em um prompt na fila permanece. A leitura de um anexo que não está mais armazenado retorna HTTP 404 com o código `attachment_not_found`. Um arquivo danificado não interrompe os outros: o daemon registra um aviso, mantém o arquivo no disco e recusa somente esse anexo.
+
+Arquivar ou limpar uma conversa preserva os anexos. Excluir uma sessão remove o diretório de anexos dela. Remover o registro de um workspace exclui toda a árvore de anexos desse workspace. Os pacotes de suporte excluem os arquivos de anexos e os respectivos registros da árvore de diretórios.
 
 ### Como gerenciar as configurações de anexos
 

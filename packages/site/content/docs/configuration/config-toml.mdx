@@ -1435,7 +1435,7 @@ max_files_per_prompt = 10
 allowed_mime = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/markdown", "text/plain"]
 
 [session.attachments.retention]
-max_count = 200
+max_count = 5000
 max_bytes = 1073741824
 max_age = "720h"
 ```
@@ -1445,12 +1445,17 @@ max_age = "720h"
 | `max_file_bytes`       | integer         | `10485760`   | Maximum stored bytes for one attachment.         |
 | `max_files_per_prompt` | integer         | `10`         | Maximum attachment references on one prompt.     |
 | `allowed_mime`         | array of string | six v1 types | Exact detected MIME types accepted by the store. |
-| `retention.max_count`  | integer         | `200`        | Global retained attachment count ceiling.        |
+| `retention.max_count`  | integer         | `5000`       | Global retained attachment count ceiling.        |
 | `retention.max_bytes`  | integer         | `1073741824` | Global retained byte ceiling.                    |
 | `retention.max_age`    | duration        | `720h`       | Maximum retained age before sweep.               |
 
-All `session.attachments.*` changes are `restart-required`. A sweep runs at startup, during store
-access, and periodically. Archiving or clearing a conversation keeps its attachments; deleting a
+All `session.attachments.*` changes are `restart-required`. A sweep runs at startup and each hour. An
+upload also removes the oldest files until the new file fits. The first ceiling that is reached
+removes files, and an attachment that waits in a queued prompt stays. A read of an attachment that is
+no longer stored returns HTTP 404 with the code `attachment_not_found`. A damaged file does not stop
+the others: the daemon logs a warning, leaves the file on disk, and refuses only that attachment.
+
+Archiving or clearing a conversation keeps its attachments; deleting a
 session removes its attachment directory, and unregistering a workspace removes that workspace's
 complete attachment subtree. Support bundles exclude attachment files and their home-tree entries.
 
