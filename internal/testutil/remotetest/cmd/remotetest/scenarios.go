@@ -289,6 +289,17 @@ func prepareAccountHost(f *fixture, db *remotetest.Database, cloudURL, mock stri
 	f.Helper()
 	host := prepareDaemon(f, true)
 	configureLocalAgent(f, host, mock)
+	if m.Scenario == remoteSession {
+		paths, err := config.ResolveHomePathsFrom(host.Home)
+		if err != nil {
+			f.Fatal(err)
+		}
+		if _, err := acpmock.Register(paths, acpmock.RegisterOptions{
+			FixturePath: mock, FixtureAgent: remotetest.SSHAgent, AgentName: "remote-reviewer",
+		}); err != nil {
+			f.Fatal(err)
+		}
+	}
 	startDaemon(f, host, cloudURL)
 	signIn(f, host)
 	linked := cliJSON[contract.RemoteLinkResponse](f, host, cloudURL, "remote", "link")

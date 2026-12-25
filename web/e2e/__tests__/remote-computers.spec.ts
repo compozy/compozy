@@ -1490,6 +1490,69 @@ test.describe("Device revocation", () => {
 test.describe("Remote session terminal and files", () => {
   test.use({ scenario: "remote-session" });
 
+  test("A sessions-only grant can switch agents and continue a remote session", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const { session_title: title, session_id: id } = lab;
+    if (!host?.id || !host.socket || !title || !id) {
+      throw new Error("The remote operator fixture needs a named session and a linked host.");
+    }
+    const original = await readControllerDeviceScopes(host.socket, lab.controller.device_id);
+    const remote = `/c/${host.id}/api`;
+    try {
+      await setHostDeviceScopes(host.socket, original.deviceId, ["sessions:operate"]);
+      await expect
+        .poll(
+          async () => {
+            const response = await page.request.get(`/api/computers/${host.id}`);
+            if (!response.ok()) return null;
+            const computer = (await response.json()) as { status: string; scopes: string[] };
+            return computer.status === "connected" ? computer.scopes : null;
+          },
+          { timeout: 20_000 }
+        )
+        .toEqual(["sessions:operate"]);
+      expect((await page.request.get(`${remote}/agents`)).status()).toBe(403);
+      expect((await page.request.get(`${remote}/agent-instances`)).status()).toBe(403);
+      await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+      const session = appWindow(page, "session");
+      const sidebar = await sessionSidebar(session);
+      const row = sidebar
+        .locator(`[data-slot="session-list-row"][data-computer-id="${host.id}"]`)
+        .filter({ hasText: title });
+      await row.click();
+      await session.getByTestId("session-composer-agent-select").click();
+      const reviewer = page.getByTestId("agent-command-item-remote-reviewer");
+      await reviewer.click();
+      await expect(session.getByTestId("session-composer-agent-switch-note")).toBeVisible();
+      await session.getByTestId("session-composer-agent-switch-cancel").click();
+
+      const ui = sessionWindowSelectors(session, page);
+      await row.hover();
+      await ui.sessionRowActions(id).click();
+      await ui.sessionRowMenuItem("derive", id).click();
+      await ui.sessionRowMenuItem("continue", id).click();
+      const dialog = page.getByTestId("session-continue-dialog");
+      await dialog.getByTestId("session-continue-agent-select").click();
+      await reviewer.click();
+      const continued = page.waitForResponse(
+        response =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.startsWith(remote + "/workspaces/") &&
+          new URL(response.url()).pathname.endsWith(`/sessions/${id}/continue`)
+      );
+      await dialog.getByTestId("session-continue-submit").click();
+      const response = await continued;
+      expect(response.ok()).toBe(true);
+      expect(response.request().postDataJSON()).toMatchObject({ agent_name: "remote-reviewer" });
+      await expect(dialog).toBeHidden();
+    } finally {
+      await setHostDeviceScopes(host.socket, original.deviceId, original.scopes);
+    }
+  });
+
   test("E2E-004 open Terminal and Files on a remote session", async ({ page, lab }) => {
     const host = lab.computers[0];
     const {

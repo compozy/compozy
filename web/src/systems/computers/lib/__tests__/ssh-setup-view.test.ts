@@ -3,6 +3,7 @@
 // commands, Rule 19 post-link commit detection, 4-hop diagnosis, linger notices, and mismatch flags.
 import { describe, expect, it } from "vitest";
 
+import { normalizeHostedScopes } from "../hosted-browser-view";
 import { toComputerView, toLocalComputerView, toSSHHostSuggestionView } from "../computer-view";
 import {
   buildHostKeyRecoveryCommand,
@@ -366,4 +367,10 @@ describe("computer-view enrichments", () => {
     );
     expect(view("reason_of_a_newer_daemon", "en").remoteError).toBe("Reason of the daemon");
   });
+});
+
+it("preserves host browser grants for desktop and hosted browser sessions", () => {
+  const scopes = ["browsers:read", "browsers:operate"];
+  expect(toComputerView(makeComputer({ scopes }), {}).scopes).toEqual(scopes);
+  expect(normalizeHostedScopes(scopes)).toEqual(scopes);
 });

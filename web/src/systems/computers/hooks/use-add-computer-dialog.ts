@@ -109,7 +109,7 @@ export function useAddComputerDialog({
 
   const handleRetryFailed = () => {
     setSshStage("running");
-    toast.message(m.computers_resuming_setup_from_installing_compozyos_0_8_0({}, { locale }));
+    toast.message(m.computers_resuming_installation({}, { locale }));
   };
 
   return {

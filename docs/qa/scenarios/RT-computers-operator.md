@@ -123,3 +123,9 @@ Move the Sidecar session with its uncommitted prefix-search change. Confirm the 
 - Leave a session wait pending for more than six seconds. Complete the turn. Check for the final state.
 - Repeat with a slow tool and a transcript read. Cancel an active request and verify that the caller stops waiting.
 - Enable automatic direct access with Docker and a VPN active. Verify that the VPN appears and the container bridge does not.
+
+- Give the controller only `sessions:operate`. Choose another agent in the composer, cancel, then use **Continue** with that agent.
+  Confirm that the target creates the new session and still refuses the agent management APIs.
+- In **Settings → Computers**, give one desktop both Browser permissions. Change a different permission. Confirm the two grants remain.
+  Switch languages and turn off browser control only. Confirm that viewing still works. Verify that mobile devices only show the sessions permission.
+- Open an empty computer list. Confirm there is one **Add computer** action and it opens the dialog.

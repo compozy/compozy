@@ -69,6 +69,8 @@ export type DeviceKind = "desktop" | "browser" | "cli" | "mobile";
 export type RemoteScope =
   | "sessions:operate"
   | "terminal:operate"
+  | "browsers:read"
+  | "browsers:operate"
   | "files:read"
   | "files:write"
   | "tasks:operate"
@@ -98,6 +100,24 @@ export const DISPLAYED_REMOTE_SCOPES: readonly RemoteScopeMeta[] = [
     },
     get consequence() {
       return m.computers_scope_terminal_consequence();
+    },
+  },
+  {
+    scope: "browsers:read",
+    get label() {
+      return m.computers_scope_browser_read_label();
+    },
+    get consequence() {
+      return m.computers_scope_browser_read_consequence();
+    },
+  },
+  {
+    scope: "browsers:operate",
+    get label() {
+      return m.computers_scope_browser_operate_label();
+    },
+    get consequence() {
+      return m.computers_scope_browser_operate_consequence();
     },
   },
   {
@@ -141,12 +161,18 @@ export const DISPLAYED_REMOTE_SCOPES: readonly RemoteScopeMeta[] = [
 export const ALL_REMOTE_SCOPES: readonly RemoteScope[] = [
   "sessions:operate",
   "terminal:operate",
+  "browsers:read",
+  "browsers:operate",
   "files:read",
   "files:write",
   "tasks:operate",
   "settings:write",
   "remote:admin",
 ];
+
+export function isRemoteScope(value: string): value is RemoteScope {
+  return ALL_REMOTE_SCOPES.some(scope => scope === value);
+}
 
 export interface AccountDeviceFixture {
   id: string;

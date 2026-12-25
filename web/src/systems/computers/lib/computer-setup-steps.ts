@@ -43,7 +43,7 @@ export function buildSshSetupSteps(
 ): StepProgressItem[] {
   const installTitle = useExistingInstall
     ? m.computers_ssh_use_version({}, { locale })
-    : m.computers_ssh_install_version({}, { locale });
+    : m.computers_installing_compozyos({}, { locale });
 
   if (stage === "plan_limit") {
     return [
@@ -77,7 +77,7 @@ export function buildSshSetupSteps(
         id: "verify",
         title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
-        detail: "v0.8.0 · Sigstore",
+        detail: "Sigstore",
       },
       {
         id: "connect",
@@ -106,7 +106,7 @@ export function buildSshSetupSteps(
         id: "verify",
         title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
-        detail: "v0.8.0 · Sigstore",
+        detail: "Sigstore",
       },
       {
         id: "connect",
@@ -135,7 +135,7 @@ export function buildSshSetupSteps(
         id: "verify",
         title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
-        detail: "v0.8.0 · Sigstore",
+        detail: "Sigstore",
       },
       {
         id: "connect",
@@ -164,7 +164,7 @@ export function buildSshSetupSteps(
         id: "verify",
         title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
-        detail: "v0.8.0 · Sigstore",
+        detail: "Sigstore",
       },
       {
         id: "connect",
@@ -198,7 +198,7 @@ export function buildSshSetupSteps(
         id: "verify",
         title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
-        detail: "v0.8.0 · Sigstore",
+        detail: "Sigstore",
       },
       {
         id: "connect",
@@ -206,7 +206,7 @@ export function buildSshSetupSteps(
         status: "done",
         detail: `${targetAddress} · linux_x86_64`,
       },
-      { id: "install", title: installTitle, status: "done", detail: "v0.8.0" },
+      { id: "install", title: installTitle, status: "done" },
       {
         id: "service",
         title: m.computers_ssh_start_service({}, { locale }),
@@ -240,7 +240,7 @@ export function buildSshSetupSteps(
       id: "verify",
       title: m.computers_ssh_verify_release({}, { locale }),
       status: "done",
-      detail: "v0.8.0 · Sigstore",
+      detail: "Sigstore",
     },
     {
       id: "connect",
@@ -269,11 +269,11 @@ export function buildSshUpdateSteps(
     return [
       {
         id: "verify",
-        title: m.computers_ssh_verify_version({}, { locale }),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "failed",
         caption: m.computers_ssh_verification_failed({}, { locale }),
       },
-      { id: "install", title: m.computers_ssh_install_version({}, { locale }), status: "pending" },
+      { id: "install", title: m.computers_installing_compozyos({}, { locale }), status: "pending" },
       {
         id: "restart",
         title: m.computers_ssh_restart({ computer: computerName }, { locale }),
@@ -286,15 +286,14 @@ export function buildSshUpdateSteps(
     return [
       {
         id: "verify",
-        title: m.computers_ssh_verify_version({}, { locale }),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: m.computers_ssh_verified({}, { locale }),
       },
       {
         id: "install",
-        title: m.computers_ssh_install_version({}, { locale }),
+        title: m.computers_installing_compozyos({}, { locale }),
         status: "done",
-        detail: "v0.8.0",
       },
       {
         id: "restart",
@@ -314,13 +313,13 @@ export function buildSshUpdateSteps(
     return [
       {
         id: "verify",
-        title: m.computers_ssh_verify_version({}, { locale }),
+        title: m.computers_ssh_verify_release({}, { locale }),
         status: "done",
         detail: m.computers_ssh_verified({}, { locale }),
       },
       {
         id: "install",
-        title: m.computers_ssh_install_version({}, { locale }),
+        title: m.computers_installing_compozyos({}, { locale }),
         status: "running",
         detail: m.computers_ssh_upload({}, { locale }),
       },
@@ -333,8 +332,8 @@ export function buildSshUpdateSteps(
     ];
   }
   return [
-    { id: "verify", title: m.computers_ssh_verify_version({}, { locale }), status: "pending" },
-    { id: "install", title: m.computers_ssh_install_version({}, { locale }), status: "pending" },
+    { id: "verify", title: m.computers_ssh_verify_release({}, { locale }), status: "pending" },
+    { id: "install", title: m.computers_installing_compozyos({}, { locale }), status: "pending" },
     {
       id: "restart",
       title: m.computers_ssh_restart({ computer: computerName }, { locale }),

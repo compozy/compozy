@@ -185,7 +185,7 @@ export interface ComputerDetailsPermissionsTabProps {
  */
 export function ComputerDetailsPermissionsTab({
   computerName,
-  currentDeviceName = "MacBook Pro",
+  currentDeviceName,
   scopes,
   editable = false,
   suppressToast = false,
@@ -202,7 +202,10 @@ export function ComputerDetailsPermissionsTab({
         <p className="text-small-body text-muted-foreground">
           {editable
             ? m.computers_choose_what_current_device_name_is_allowed_to(
-                { current_device_name: currentDeviceName, computer_name: computerName },
+                {
+                  current_device_name: currentDeviceName || m.computers_this_device({}, { locale }),
+                  computer_name: computerName,
+                },
                 { locale }
               )
             : m.computers_permissions_granted_to_this_device_on_computer_name(

@@ -230,6 +230,7 @@ describe("ComputersSettingsPage", () => {
     renderComputersPage();
 
     expect(screen.getByTestId("computers-empty")).toBeInTheDocument();
+    expect(state.topbarSpy).toHaveBeenLastCalledWith({ actions: undefined });
     expect(screen.getByRole("switch", { name: "Run agents on this computer" })).toHaveAttribute(
       "aria-disabled",
       "true"

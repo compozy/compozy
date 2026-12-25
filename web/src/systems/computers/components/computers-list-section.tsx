@@ -225,7 +225,12 @@ export function ComputersListSection({
       {computers.length === 0 ? (
         <Empty
           action={
-            <Button onClick={onAddComputer} size="sm" type="button">
+            <Button
+              data-testid="computers-add-button"
+              onClick={onAddComputer}
+              size="sm"
+              type="button"
+            >
               <Plus aria-hidden="true" />
               {m.computers_add_computer({}, { locale })}
             </Button>

@@ -19,6 +19,12 @@ const REMOTE_SCOPE_LABELS = (locale: Locale): Readonly<Record<string, string>> =
   get "terminal:operate"() {
     return m.web_core_terminals({}, { locale });
   },
+  get "browsers:read"() {
+    return m.web_core_reading_browser_pages({}, { locale });
+  },
+  get "browsers:operate"() {
+    return m.web_core_operating_browser_pages({}, { locale });
+  },
   get "files:read"() {
     return m.web_core_reading_files({}, { locale });
   },

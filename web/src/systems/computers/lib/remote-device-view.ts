@@ -2,23 +2,13 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/computers";
 import type { AccountApprovalPayload, AccountDevicePayload } from "@/systems/account";
 
-import type {
-  AccountDeviceFixture,
-  DeviceKind,
-  PendingApprovalFixture,
-  RemoteScope,
+import {
+  isRemoteScope,
+  type AccountDeviceFixture,
+  type DeviceKind,
+  type PendingApprovalFixture,
 } from "../mocks/remote-computers-types";
 import type { RemoteDevicePayload } from "../types";
-
-const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
-  "sessions:operate",
-  "terminal:operate",
-  "files:read",
-  "files:write",
-  "tasks:operate",
-  "settings:write",
-  "remote:admin",
-]);
 
 function formatRelativeLabel(
   iso: string | null | undefined,
@@ -60,9 +50,7 @@ export function toRemoteDeviceView(
   accountDevicesById?: ReadonlyMap<string, AccountDevicePayload>,
   locale: Locale = getLocale()
 ): AccountDeviceFixture {
-  const scopesOnLocal = device.scopes.filter((scope): scope is RemoteScope =>
-    KNOWN_SCOPES.has(scope as RemoteScope)
-  );
+  const scopesOnLocal = device.scopes.filter(isRemoteScope);
   const accountDevice = accountDevicesById?.get(device.id);
   // The account owns device names; prefer it so a rename shows before the host re-reads it.
   const name = accountDevice?.name.trim() || device.name;

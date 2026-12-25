@@ -93,3 +93,6 @@ progress view. Try the first connection and changed-key fixtures. Verify that th
 fingerprints stay separately labeled, retain left-to-right chunk order in both layout directions
 and copy their original values. Keep the blocked connection blocked and the explanation visible.
 Check that a failed step and its action remain readable together.
+
+- Start an SSH connection that requests a password. Check that the countdown starts at two minutes.
+  Hide the tab, then return to it. Confirm the timer reflects elapsed time and the dialog does not name a fixed release.

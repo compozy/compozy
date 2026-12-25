@@ -101,6 +101,25 @@ describe("ComputerDetailsPanel", () => {
     );
   });
 
+  it("edits each browser permission independently", () => {
+    const onToggleScope = vi.fn();
+    render(
+      <ComputerDetailsPanel
+        computer={{ ...DETAILS_DEVBOX, scopes: ["browsers:read"] }}
+        editablePermissions
+        initialTab="permissions"
+        onToggleScope={onToggleScope}
+        open
+        placement="pane"
+      />
+    );
+    expect(screen.getByRole("switch", { name: /View browser pages/ })).toBeChecked();
+    const operate = screen.getByRole("switch", { name: /Control the browser/ });
+    expect(operate).not.toBeChecked();
+    fireEvent.click(operate);
+    expect(onToggleScope).toHaveBeenCalledWith("browsers:operate", true);
+  });
+
   it("counts one granted permission in the singular", () => {
     const computer: ComputerFixture = { ...DETAILS_DEVBOX, scopes: ["sessions:operate"] };
     expect(connectionCheckText(computer)).toMatch(/Signed in with 1 granted permission$/);

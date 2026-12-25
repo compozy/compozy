@@ -66,7 +66,8 @@ const EMPTY_DRAFT: SshTargetDraft = {
   name: "",
 };
 
-const SECRET_PROMPT_TIMEOUT_SECONDS = 180;
+// The SSH runner gives each prompt two minutes, separate from the command budget.
+const SECRET_PROMPT_TIMEOUT_SECONDS = 120;
 
 export interface UseLiveAddComputerInput {
   open: boolean;
@@ -256,11 +257,12 @@ export function useLiveAddComputer({
   // Countdown timer for active secret prompts.
   useEffect(() => {
     if (sshStage !== "password" && sshStage !== "agent_secret") return;
+    const deadline = Date.now() + SECRET_PROMPT_TIMEOUT_SECONDS * 1000;
     const timer = window.setInterval(() => {
-      setSecretCountdownSeconds(prev => (prev > 0 ? prev - 1 : 0));
+      setSecretCountdownSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [sshStage]);
+  }, [setupId, sshStage]);
 
   const resetSetup = useCallback(() => {
     setSetupId(null);
