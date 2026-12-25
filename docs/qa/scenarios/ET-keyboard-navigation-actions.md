@@ -60,3 +60,8 @@ Fork from here and Pause on a Loop step. A blocked card is dim, has no hover and
 workspace access field of an agent from an extension, the arrow keys move the focus and the choice
 stays. In the session sidebar, Needs you and Pinned are two buttons that report which one is pressed,
 and so are the desktops of a saved layout.
+
+qa-impact: 2026-12-25 visible focus. With the keyboard, the focus is visible on today and on the
+selected day of a date picker, on an open tab panel, on the bin of a delete button and on the edge of
+a session panel. The edge of a session panel starts a drag up to 8 px inside the panel, and the
+scrollbar beside it still works. The copy button of an ID reacts in an area of 24 by 24 px.

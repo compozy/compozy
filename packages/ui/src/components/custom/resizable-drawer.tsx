@@ -124,7 +124,8 @@ export function ResizableDrawer({
                 aria-valuemax={maxWidth}
                 aria-valuenow={Math.round(width)}
                 tabIndex={0}
-                className="absolute inset-y-0 -left-0.5 z-10 w-1 cursor-col-resize touch-none after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-0.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-line-strong hover:bg-line-strong focus-visible:bg-line-strong focus-visible:outline-none"
+                // The target grows into the drawer only: a scrollbar can end at the other side.
+                className="absolute inset-y-0 -left-0.5 z-10 w-1 cursor-col-resize touch-none before:absolute before:inset-y-0 before:left-0 before:-right-1.5 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-0.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-line-strong hover:bg-line-strong focus-visible:bg-line-focus focus-visible:outline-none"
                 onPointerDown={event => {
                   if (event.button !== 0) return;
                   event.preventDefault();

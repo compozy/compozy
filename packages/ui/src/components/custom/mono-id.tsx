@@ -15,7 +15,7 @@ export interface MonoIdProps extends Omit<React.ComponentProps<"span">, "childre
    * `preserveCase` for case-sensitive identifiers (e.g. `vault:` references).
    */
   value: string;
-  /** Renders an inline 14 × 14 copy button next to the identifier. */
+  /** Renders an inline 12 × 12 copy button next to the identifier, with a 24 × 24 target. */
   copy?: boolean;
   /** `default` = 10.5 px (`--text-mono-id`); `sm` = 10 px. */
   size?: MonoIdSize;
@@ -119,7 +119,7 @@ function MonoIdCopyButton({
         event.preventDefault();
         void handleCopy();
       }}
-      className="inline-flex size-3 shrink-0 items-center justify-center rounded-xs text-subtle transition-colors duration-base ease-out hover:bg-hover hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring"
+      className="relative inline-flex size-3 shrink-0 items-center justify-center rounded-xs text-subtle transition-colors duration-base ease-out hover:bg-hover hover:text-fg after:absolute after:-inset-1.5 focus-visible:outline-none focus-visible:shadow-focus-ring"
     >
       {copied ? <CheckIcon width={10} height={10} /> : <CopyIcon width={10} height={10} />}
     </button>
