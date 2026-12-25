@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/workspace";
+import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
 import type { WorktreeDisplayState } from "../types";
@@ -32,13 +35,17 @@ const CHIP_GLYPH: Record<WorktreeChipState, string> = {
  * mean "dirty". `failed` is the distinct lifecycle state of a creation that
  * rolled back (TechSpec N-004); the two are never merged.
  */
-const CHIP_LABEL: Record<WorktreeChipState, string> = {
-  pending: "pending",
-  discovered: "discovered",
-  missing: "missing",
-  error: "error",
-  failed: "failed",
+const CHIP_LABEL = {
+  pending: m.workspace_worktree_state_pending,
+  discovered: m.workspace_worktree_state_discovered,
+  missing: m.workspace_worktree_state_missing,
+  error: m.workspace_worktree_state_error,
+  failed: m.workspace_worktree_state_failed,
 };
+
+export function worktreeStateLabel(state: WorktreeChipState, locale: Locale) {
+  return CHIP_LABEL[state]({}, { locale });
+}
 
 export interface WorktreeStateChipProps extends Omit<React.ComponentProps<"span">, "children"> {
   state: WorktreeDisplayState;
@@ -52,6 +59,7 @@ export function WorktreeStateChip({
   className,
   ...props
 }: WorktreeStateChipProps) {
+  const locale = useLocale();
   if (state === "ready") return null;
 
   return (
@@ -70,7 +78,7 @@ export function WorktreeStateChip({
       {...props}
     >
       <span aria-hidden="true" className={cn("inline-block shrink-0", CHIP_GLYPH[state])} />
-      {CHIP_LABEL[state]}
+      {worktreeStateLabel(state, locale)}
     </span>
   );
 }

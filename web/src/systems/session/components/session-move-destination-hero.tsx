@@ -34,7 +34,15 @@ function TargetSkeleton() {
   );
 }
 
-function ProfileRow({ target, profile }: { target: string; profile: SessionMoveProfileChoice }) {
+function ProfileRow({
+  target,
+  profile,
+  disabled,
+}: {
+  target: string;
+  profile: SessionMoveProfileChoice;
+  disabled?: boolean;
+}) {
   const locale = useLocale();
 
   return (
@@ -42,7 +50,11 @@ function ProfileRow({ target, profile }: { target: string; profile: SessionMoveP
       <span className="text-muted-foreground">
         {m.session_moves_profile_on({}, { locale })} {target}
       </span>
-      <Select onValueChange={value => profile.onChange(String(value))} value={profile.value}>
+      <Select
+        disabled={disabled}
+        onValueChange={value => profile.onChange(String(value))}
+        value={profile.value}
+      >
         <SelectTrigger
           aria-label={m.session_moves_profile_on_target({ target }, { locale })}
           className="w-36"
@@ -179,7 +191,9 @@ export function SessionMoveDestinationHero(props: SessionMoveDestinationHeroProp
           )}
         </div>
       )}
-      {target && props.profile ? <ProfileRow profile={props.profile} target={target.name} /> : null}
+      {target && props.profile ? (
+        <ProfileRow disabled={pending} profile={props.profile} target={target.name} />
+      ) : null}
     </div>
   );
 }

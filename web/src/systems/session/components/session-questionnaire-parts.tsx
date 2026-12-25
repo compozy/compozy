@@ -112,7 +112,7 @@ export function QuestionnaireActions({ model }: ModelProps) {
   return (
     <Dock.Actions className="shrink-0 flex-wrap gap-1.5">
       <Button
-        className="-ml-2 mr-auto"
+        className="-ms-3.25 me-auto"
         data-testid="clarification-dock-cancel"
         disabled={model.submitting}
         onClick={model.requestCancel}

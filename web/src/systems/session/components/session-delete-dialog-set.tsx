@@ -325,6 +325,17 @@ function SessionDeleteSetChildChoice({
   ) : null;
 }
 
+function deletionState(result: SessionBatchResult | undefined, locale: Locale) {
+  if (!result || result.status === "pending") return null;
+  const label =
+    result.status === "done"
+      ? m.session_dialogs_deleted_2({}, { locale })
+      : result.status === "running"
+        ? m.session_dialogs_deleting({}, { locale })
+        : m.session_dialogs_failed({}, { locale });
+  return { label, glyph: <StateGlyph label={label} state={result.status} size="sm" /> };
+}
+
 /** Present a target and its latest deletion result without changing original set order. */
 function SessionDeleteResultRow({
   session,
@@ -340,37 +351,34 @@ function SessionDeleteResultRow({
   const locale = useLocale();
 
   const title = useSessionDisplayTitle(session);
+  const outcome = deletionState(result, locale);
   return (
     <li
       data-testid={`delete-dialog-row-${session.id}`}
       className={cn(
-        "grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body",
+        "grid grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2.5 px-3 py-1.5 text-small-body",
         className
       )}
       {...props}
     >
-      <SessionBadgeMark badge={session.badge} waitingOn={sessionWaitingOn(session)} />
+      {outcome?.glyph ?? (
+        <SessionBadgeMark badge={session.badge} waitingOn={sessionWaitingOn(session)} />
+      )}
       <span className="min-w-0 wrap-anywhere">{title}</span>
       <span
-        className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session), locale)}`}
+        aria-hidden={outcome ? true : undefined}
+        className={cn(
+          "text-micro",
+          outcome
+            ? "text-subtle"
+            : sessionBadgeWordClass(session.badge, sessionWaitingOn(session), locale)
+        )}
       >
-        {sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale).displayLabel}
-      </span>
-      <span className="grid size-3.5 place-items-center">
-        {result?.status === "done" ? (
-          <StateGlyph label={m.session_dialogs_deleted_2({}, { locale })} size="sm" state="done" />
-        ) : result?.status === "running" ? (
-          <StateGlyph
-            label={m.session_dialogs_deleting({}, { locale })}
-            size="sm"
-            state="running"
-          />
-        ) : result?.status === "failed" ? (
-          <StateGlyph label={m.session_dialogs_failed({}, { locale })} size="sm" state="failed" />
-        ) : null}
+        {outcome?.label ??
+          sessionBadgeSignal(session.badge, sessionWaitingOn(session), locale).displayLabel}
       </span>
       {showError ? (
-        <span className="col-start-2 col-end-5 text-micro wrap-anywhere text-destructive">
+        <span className="col-start-2 col-end-4 text-micro wrap-anywhere text-destructive">
           {m.session_dialogs_couldnt_delete({}, { locale })}
           {result?.error ? `: ${result.error}` : null}
         </span>
@@ -390,27 +398,18 @@ function SubagentDeleteResultRow({
   result?: SessionBatchResult;
 }) {
   const locale = useLocale();
+  const outcome = deletionState(result, locale);
 
   return (
     <li
       data-testid={`delete-dialog-subagent-${subagentId}`}
-      className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-small-body"
+      className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-x-2.5 px-3 py-1.5 text-small-body"
     >
-      <span aria-hidden="true" />
+      {outcome?.glyph ?? <span aria-hidden="true" />}
       <span className="min-w-0 wrap-anywhere">{title}</span>
-      <span className="text-micro text-subtle">{m.session_dialogs_subagent({}, { locale })}</span>
-      <span className="grid size-3.5 place-items-center">
-        {result?.status === "done" ? (
-          <StateGlyph label={m.session_dialogs_deleted_2({}, { locale })} size="sm" state="done" />
-        ) : result?.status === "running" ? (
-          <StateGlyph
-            label={m.session_dialogs_deleting({}, { locale })}
-            size="sm"
-            state="running"
-          />
-        ) : result?.status === "failed" ? (
-          <StateGlyph label={m.session_dialogs_failed({}, { locale })} size="sm" state="failed" />
-        ) : null}
+      <span className="text-micro text-subtle">
+        {m.session_dialogs_subagent({}, { locale })}
+        {outcome ? <span aria-hidden="true"> · {outcome.label}</span> : null}
       </span>
     </li>
   );

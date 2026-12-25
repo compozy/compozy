@@ -45,6 +45,12 @@ function triggerSurfaceClass(
   open: boolean,
   inert: boolean
 ): string {
+  if (variant === "field") {
+    return cn(
+      "h-input w-full min-w-0 justify-start gap-2 rounded-md border-line bg-canvas px-3 hover:border-line-strong focus-visible:shadow-focus-ring",
+      inert && "cursor-not-allowed opacity-60"
+    );
+  }
   if (variant === "composer") {
     return cn(
       "group h-(--size-button-icon-default) gap-1.5 border-0 bg-transparent px-2.5 shadow-none",
@@ -224,6 +230,7 @@ export function RuntimeSelectorTrigger({
         data-slot="runtime-selector-chevron"
         className={cn(
           "size-3.5 shrink-0 transition-[transform,color]",
+          variant === "field" && "ms-auto",
           variant === "composer" ? "text-fg-2" : "text-faint",
           variant === "composer" && !inert && "group-hover:text-fg",
           open && "rotate-180 text-fg"

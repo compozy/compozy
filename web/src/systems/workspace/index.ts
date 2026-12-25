@@ -314,7 +314,7 @@ export { useCreateDestination } from "./hooks/use-create-destination";
 export type { CreateDestination } from "./hooks/use-create-destination";
 export { WorktreeRefSelect } from "./components/worktree-ref-select";
 export type { WorktreeRefSelectProps } from "./components/worktree-ref-select";
-export { WorktreeStateChip } from "./components/worktree-state-chip";
+export { WorktreeStateChip, worktreeStateLabel } from "./components/worktree-state-chip";
 export type { WorktreeChipState, WorktreeStateChipProps } from "./components/worktree-state-chip";
 export { WorktreeStateDot } from "./components/worktree-state-dot";
 export type { WorktreeDotState, WorktreeStateDotProps } from "./components/worktree-state-dot";

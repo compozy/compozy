@@ -101,7 +101,7 @@ export function SessionContinueDialog({
             <SessionDerivePreviewLine
               onRetry={model.retryPreview}
               turnInProgressText={
-                model.replaceSource
+                model.waitingForTurn
                   ? m.session_dialogs_wait_for_the_current_turn_to_finish_before({}, { locale })
                   : undefined
               }

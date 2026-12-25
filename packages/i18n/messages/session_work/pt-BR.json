@@ -126,7 +126,7 @@
     "session_work_checked": "Verificado ",
     "session_work_worktree_details": "Detalhes da worktree",
     "session_work_worktree_name_is_missing_resolve": "Worktree {name} ausente — resolver",
-    "session_work_worktree_name_is_state_open_its_context": "Worktree {name} está {state} — abrir contexto",
+    "session_work_worktree_name_is_state_open_its_context": "Worktree {name} — {state}. Abrir contexto",
     "session_work_worktree_name_open_its_context": "Worktree {name} — abrir contexto",
     "session_work_missing": " · ausente",
     "session_work_resolve": "Resolver…",
@@ -196,5 +196,10 @@
     "session_work_terminal_create_failed": "Não foi possível criar um terminal",
     "session_work_terminal_open_failed": "Não foi possível abrir o terminal",
     "session_work_terminal_stop_failed": "Não foi possível parar o terminal",
-    "session_work_terminal_close_idle_failed": "Não foi possível fechar os terminais ociosos"
+    "session_work_terminal_close_idle_failed": "Não foi possível fechar os terminais ociosos",
+    "session_work_binding_pending": "Criando worktree",
+    "session_work_binding_discovered": "Worktree detectada",
+    "session_work_binding_missing": "Worktree ausente",
+    "session_work_binding_error": "Worktree ilegível",
+    "session_work_binding_failed": "Falha ao criar a worktree"
 }

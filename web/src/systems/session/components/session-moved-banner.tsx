@@ -5,7 +5,6 @@ import { ArrowRight, FolderGit2, GitFork } from "@compozy/ui/icons";
 
 import { Alert, Button } from "@compozy/ui";
 
-import { ComputerStatusChip } from "@/systems/computers/components/computer-status-chip";
 import type { ComputerStatus } from "@/systems/computers/mocks/remote-computers-types";
 
 import {
@@ -102,12 +101,9 @@ export function SessionMovedBanner({
                 </span>
               ) : null}
               {offline && !waiting ? (
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground">
-                  <span>
-                    {openName} {m.session_moves_is_offline({}, { locale })}
-                    {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
-                  </span>
-                  <ComputerStatusChip status="offline" />
+                <span className="text-meta text-muted-foreground">
+                  {openName} {m.session_moves_is_offline({}, { locale })}
+                  {target.lastSeenLabel ? ` ${target.lastSeenLabel}.` : null}
                 </span>
               ) : null}
               {forkNote ? (

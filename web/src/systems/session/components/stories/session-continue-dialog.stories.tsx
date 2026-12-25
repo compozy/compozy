@@ -24,9 +24,20 @@ function deriveParameters(
 ) {
   return storybookMswParameters({
     agent: [compozyApiMock.get("/api/agents", () => HttpResponse.json({ agents }))],
-    session: sessionDeriveHandlers(options),
+    session: [
+      ...(typeof options.preview === "object" && options.preview.source_turn_in_progress
+        ? [
+            compozyApiMock.get("/api/sessions/{session_id}", () =>
+              HttpResponse.json({ session: runningSource })
+            ),
+          ]
+        : []),
+      ...sessionDeriveHandlers(options),
+    ],
   });
 }
+
+const runningSource = { ...deriveSourceSessionFixture, state: "active", badge: "running" } as const;
 
 const baseArgs = {
   source: deriveSourceSessionFixture,
@@ -76,6 +87,7 @@ export const PreviewError: Story = { parameters: deriveParameters({ preview: "er
 
 /** A source whose running turn will not travel. */
 export const TurnInProgress: Story = {
+  args: { source: runningSource },
   parameters: deriveParameters({
     preview: {
       ...deriveTruncatedPreviewFixture,

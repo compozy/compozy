@@ -263,3 +263,11 @@ QA impact 2026-12-15 (session labels): Continuing a labeled root transfers effec
 3. Repeat the switch. Verify that A and B stop and C is current.
 4. Continue a stopped worker. Replace that continuation. Verify that the parent cannot switch while the replacement runs.
 5. Repeat with a plain continuation only. Check that it does not block the parent.
+
+## Active turn and replacement
+
+1. Start a turn, then open Continue with another agent.
+2. Select a different runtime. Check that the field shows the current choice.
+3. Check the wait message. Neither Continue nor Enter can submit a replacement during this turn.
+4. Let the turn finish. The wait message disappears and Continue becomes available without reopening the dialog.
+5. Connect an older remote computer without source replacement. Continue can still copy the completed conversation.

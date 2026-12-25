@@ -16,7 +16,7 @@ const SETUP = /^Setup failed on .+?: (.+)\.$/;
 const FALLBACK = /^Model (.+) is not available on .+\. Using (.+)\.$/;
 const WATCHED = /^Watching PR #(\d+) \(.*\) again\.$/;
 const UNWATCHED = /^Couldn't watch PR #(\d+) on .+\.$/;
-const CANCELED = "Canceled monitor: ";
+const CANCELED = /^Cancell?ed monitor: (.+)$/;
 
 export interface SessionMoveArrival {
   source: string;
@@ -42,6 +42,11 @@ function factLine(line: string): SessionMoveArrivalLine | null {
   return null;
 }
 
+/** Each pull request has its own outcome. The other facts occur once per move. */
+export function sessionMoveArrivalKey(fact: SessionMoveArrivalLine) {
+  return fact.kind === "pull-request" ? `${fact.kind}:${fact.label}:${fact.watched}` : fact.kind;
+}
+
 /** The arrival block at the head of a user message, or null when the message has none. */
 export function parseSessionMoveArrival(text: string): SessionMoveArrival | null {
   if (!text.startsWith(OPEN_TAG)) return null;
@@ -62,9 +67,10 @@ export function parseSessionMoveArrival(text: string): SessionMoveArrival | null
     rest: text.slice(end + CLOSE_TAG.length).trim(),
   };
   const cancelled: string[] = [];
-  const seen = new Set<SessionMoveArrivalLine["kind"]>();
+  const seen = new Set<string>();
   for (const line of body) {
     const branch = BRANCH.exec(line);
+    const monitor = CANCELED.exec(line);
     if (line.startsWith("Working directory: ")) {
       arrival.cwd = line.slice("Working directory: ".length);
     } else if (branch) {
@@ -74,15 +80,15 @@ export function parseSessionMoveArrival(text: string): SessionMoveArrival | null
         changedFiles: Number(branch[3]) + Number(branch[4]),
         sizeLabel: "",
       };
-    } else if (line.startsWith(CANCELED)) {
-      cancelled.push(line.slice(CANCELED.length));
+    } else if (monitor?.[1]) {
+      cancelled.push(monitor[1]);
     } else {
       const fact = factLine(line);
-      // One line per kind: the notice keys its lines by kind.
-      if (fact && !seen.has(fact.kind)) {
-        seen.add(fact.kind);
-        arrival.lines.push(fact);
-      }
+      if (!fact) continue;
+      const key = sessionMoveArrivalKey(fact);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      arrival.lines.push(fact);
     }
   }
   if (cancelled.length > 0) arrival.lines.push({ kind: "monitors-cancelled", names: cancelled });
