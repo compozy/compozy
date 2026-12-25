@@ -12,6 +12,7 @@ import { searchReads } from "./session-search-reads";
 import { sessionSearchStoreFor, withMatches } from "./session-search-store";
 import { listedSessions, type ListedSession } from "./session-threads";
 import { sessionsListStoreFor } from "./sessions-list-store";
+import { useFreshSessionsList } from "./use-sessions-list";
 
 /**
  * The sessions that the list draws: the loaded ones, what a search or a filter finds past them, and
@@ -68,6 +69,8 @@ export function useListedSession(ref: SessionRef, now: Date): ListedSession | nu
   const searchStore = sessionSearchStoreFor(data.sessions);
   const { list } = useSyncExternalStore(listStore.subscribe, listStore.getSnapshot);
   const { matches } = useSyncExternalStore(searchStore.subscribe, searchStore.getSnapshot);
+  // The sheet has the focus now, and it closes when its session leaves the list.
+  useFreshSessionsList();
   if (list.status !== "ready") return null;
   const computers = withMatches(list.computers, matches).filter(
     ({ computer }) => computer.computer.id === ref.computerId

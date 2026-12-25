@@ -276,7 +276,10 @@ export function createComputerNeedsYouApi(deps: ComputerNeedsYouDeps): NeedsYouA
     // The new stream does not repeat the changes that came before it.
     watch.changed.add(computerId);
     const handle: StreamHandle = sessions.watchList(computerId, {
-      onEvent: () => reportChange(watch, computerId),
+      onEvent: ({ activityOnly }) => {
+        // The progress of a turn neither opens nor closes a request.
+        if (!activityOnly) reportChange(watch, computerId);
+      },
       // The stream reports nothing while it is down, so the timer reads and opens a new one.
       onError: error => {
         if (!isSuspended(error)) drop();

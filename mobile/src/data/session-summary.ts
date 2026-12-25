@@ -64,11 +64,13 @@ const PAYLOAD_FIELDS = [
   "available_commands",
 ] as const satisfies readonly (keyof SessionPayload)[];
 
+type PayloadFields = Pick<SessionPayload, (typeof PAYLOAD_FIELDS)[number]>;
+
 /**
  * The session fields that the phone shows. The names and types follow the computer's DTO, because
  * `@compozy/client-core` reads the same names.
  */
-export interface SessionSummary extends Pick<SessionPayload, (typeof PAYLOAD_FIELDS)[number]> {
+export interface SessionSummary extends PayloadFields {
   runtime: SessionRuntimeSummary;
   /** Provider that runs the agent now, or that ran it last. It picks the provider mark. */
   provider: string | null;
@@ -101,14 +103,12 @@ function turnRunning(payload: SessionPayload): boolean {
   return Boolean(payload.activity?.turn_id?.trim()) || payload.badge === "running";
 }
 
-function pickFields(
-  payload: SessionPayload
-): Pick<SessionPayload, (typeof PAYLOAD_FIELDS)[number]> {
+function pickFields(payload: PayloadFields): PayloadFields {
   const picked: Partial<Record<keyof SessionPayload, unknown>> = {};
   for (const field of PAYLOAD_FIELDS) {
     if (payload[field] !== undefined) picked[field] = payload[field];
   }
-  return picked as Pick<SessionPayload, (typeof PAYLOAD_FIELDS)[number]>;
+  return picked as PayloadFields;
 }
 
 function runtimeSummary(runtime: RuntimePayload): SessionRuntimeSummary {
@@ -145,6 +145,38 @@ export function toSessionSummary(
     workspace_id: workspaceId,
     workspace_name: allProjects ? null : workspaceNames.get(workspaceId) || folderName(path),
     workspace_path: path,
+  };
+}
+
+/**
+ * A row of the list with the values of a later read of its session. The row keeps the fields that
+ * only a list read fills, and it does not take the ones that only an open session needs. The fields
+ * have the order of a list read, so `shareEqual` finds a row that did not change.
+ */
+export function updatedRow(
+  row: SessionSummary,
+  session: SessionSummary,
+  session_labels = row.session_labels
+): SessionSummary {
+  const { available_commands, instance_summary, label_root_id, queue } = row;
+  const { pending_interactions, runtime, provider, turn_running } = session;
+  const { workspace_id, workspace_name, workspace_path } = session;
+  return {
+    ...pickFields({
+      ...session,
+      session_labels,
+      available_commands,
+      instance_summary,
+      label_root_id,
+      queue,
+    }),
+    pending_interactions,
+    runtime,
+    provider,
+    turn_running,
+    workspace_id,
+    workspace_name,
+    workspace_path,
   };
 }
 

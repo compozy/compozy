@@ -1,12 +1,14 @@
 import * as m from "@compozy/i18n/messages/mobile_list";
 import { useLocale } from "@compozy/i18n/react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView, View } from "react-native";
 import { Easing, LinearTransition } from "react-native-reanimated";
 
+import { useStableHandler } from "@/lib/use-stable-handler";
 import { useThemeColor } from "@/theme/use-theme-color";
 
+import { isEqual } from "../share-equal";
 import { SessionFilterStrip } from "./session-filter-strip";
 import { filterGroups } from "./session-filter-options";
 import { SessionGroupHeader } from "./session-group-header";
@@ -26,7 +28,7 @@ import {
 } from "./session-list-items";
 import type { SessionsListState } from "./session-list-model";
 import type { SessionAction } from "./session-menu";
-import { MoreChildrenRow, SessionRow } from "./session-row";
+import { MoreChildrenRow, SessionRow, type SessionRowProps } from "./session-row";
 import { sessionLayout } from "./session-sections";
 import type { ListedSession } from "./session-threads";
 import { DEFAULT_VIEW, type SessionView } from "./session-view";
@@ -63,6 +65,26 @@ const CONTENT_PADDING = { paddingBottom: 32 } as const;
 /** Rows move to their new place when a thread folds or a session changes its section. */
 const MOVE = LinearTransition.duration(180).easing(Easing.bezier(0.22, 1, 0.36, 1));
 
+type SessionItemData = Extract<SessionListItem, { kind: "session" }>;
+
+interface SessionItemProps extends Pick<SessionRowProps, "now" | "onOpen" | "onMenu" | "onAction"> {
+  item: SessionItemData;
+  onToggle(item: SessionItemData): void;
+}
+
+/** A row draws again only when its session, its thread, or the time changed, not after each read. */
+const SessionItem = memo(function SessionItem({ item, onToggle, ...props }: SessionItemProps) {
+  return (
+    <SessionRow
+      {...props}
+      row={item.row}
+      child={item.child}
+      branch={item.branch}
+      onToggle={() => onToggle(item)}
+    />
+  );
+}, isEqual);
+
 /** The sessions of every computer, in threads, in the order and the groups of the view. */
 export function SessionsList(props: SessionsListProps) {
   const { state, filter = NO_FILTER, search = "", now, refreshing = false } = props;
@@ -83,6 +105,14 @@ export function SessionsList(props: SessionsListProps) {
   const groups = useMemo(
     () => (state.status === "ready" ? filterGroups(state.computers, filter, locale) : []),
     [state, filter, locale]
+  );
+  const openRow = useStableHandler((row: ListedSession) => props.onOpen?.(row));
+  const showMenu = useStableHandler((row: ListedSession) => props.onMenu?.(row));
+  const act = useStableHandler((action: SessionAction, row: ListedSession) =>
+    props.onAction?.(action, row)
+  );
+  const toggleThread = useStableHandler(({ threadKey, branch }: SessionItemData) =>
+    onFoldsChange?.(toggleFold(folds, threadKey, branch?.open === true))
   );
   const refreshControl = onRefresh ? (
     <RefreshControl
@@ -142,17 +172,13 @@ export function SessionsList(props: SessionsListProps) {
       );
     }
     return (
-      <SessionRow
-        row={item.row}
+      <SessionItem
+        item={item}
         now={now}
-        child={item.child}
-        branch={item.branch}
-        onOpen={props.onOpen}
-        onMenu={props.onMenu}
-        onAction={props.onAction}
-        onToggle={() =>
-          onFoldsChange?.(toggleFold(folds, item.threadKey, item.branch?.open === true))
-        }
+        onOpen={openRow}
+        onMenu={props.onMenu && showMenu}
+        onAction={act}
+        onToggle={toggleThread}
       />
     );
   };

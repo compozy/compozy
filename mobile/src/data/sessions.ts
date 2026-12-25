@@ -187,6 +187,13 @@ export interface StreamHandle {
 export interface SessionListChange {
   /** The sessions that changed. Empty when the change can concern every session. */
   sessionIds: readonly string[];
+  /** More than the named sessions changed: the labels, the folders, or a deleted session. */
+  wholeList?: boolean;
+  /**
+   * A running turn only used a tool or made progress. The state and the requests of the session are
+   * the same. A computer with an earlier release never says it.
+   */
+  activityOnly?: boolean;
 }
 
 /**
@@ -200,7 +207,10 @@ export interface SessionsApi extends SessionActionsApi {
    * subagents stay out, as in the desktop list. A text search finds them.
    */
   list(computerId: string, options?: SessionListOptions): Promise<SessionListPage>;
-  /** Reports that some session of the computer changed. It has no new values: read them again. */
+  /**
+   * Reports that some session of the computer changed. It has no new values: read them again. Every
+   * caller shares one stream of the computer. After an error, call it again for a new stream.
+   */
   watchList(computerId: string, handlers: StreamHandlers<SessionListChange>): StreamHandle;
   /** The encrypted list cache (Business Rule 35). Sign-out deletes it with the rest of the cache. */
   readCache(): Promise<CachedSessionList[]>;

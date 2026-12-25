@@ -211,6 +211,11 @@ describe("createComputerNeedsYouApi", () => {
       await api.list();
       expect(streams.map(({ id }) => id)).toEqual([online.computer.id]);
 
+      // A turn that only makes progress changes no request.
+      streams[0]!.handlers.onEvent({ sessionIds: ["ses_ledger_v2"], activityOnly: true });
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(onChange).not.toHaveBeenCalled();
+
       // Many events of one turn give one report.
       streams[0]!.handlers.onEvent({ sessionIds: [] });
       streams[0]!.handlers.onEvent({ sessionIds: [] });
