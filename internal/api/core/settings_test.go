@@ -2229,7 +2229,7 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		warning := resp.Header().Get("Warning")
 		if !strings.Contains(warning, "session_timeout is deprecated") ||
 			!strings.Contains(warning, "idle_release_after") ||
-			!strings.Contains(warning, "v0.5.0") {
+			!strings.Contains(warning, "v0.10.0") {
 			t.Fatalf("Warning = %q, want deprecation naming the replacement and removal release", warning)
 		}
 	})
