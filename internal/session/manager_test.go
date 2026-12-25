@@ -807,6 +807,29 @@ func TestAgentLimit(t *testing.T) {
 		})
 	})
 
+	t.Run("Should free the slot of a new background session when its first turn ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, WithAgentLimit(1))
+			first, err := createBackground(t.Context(), h)
+			if err != nil {
+				t.Fatalf("Create(first) error = %v", err)
+			}
+			cleanupSessionStop(t, h, first.ID)
+			startTurn(t, h, first.ID)()
+			synctest.Wait()
+			started := time.Now()
+			second, err := createBackground(t.Context(), h)
+			if err != nil {
+				t.Fatalf("Create(second) error = %v", err)
+			}
+			cleanupSessionStop(t, h, second.ID)
+			if waited := time.Since(started); waited >= agentLimitPollInterval {
+				t.Fatalf("second start waited %s, want no wait after the first turn", waited)
+			}
+		})
+	})
+
 	t.Run("Should refuse a spawn that finds no slot and start it after the turn", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {

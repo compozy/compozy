@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -97,26 +98,31 @@ func (m *Manager) workingAgents(exclude string) int {
 	// The lock comes before the session snapshot, so a start that ends now is counted once at least.
 	limit.mu.Lock()
 	defer limit.mu.Unlock()
-	live := make(map[string]bool)
-	for _, session := range m.activeSessions() {
-		live[session.ID] = session.IsPrompting()
-	}
 	now := m.now()
-	for id, startedAt := range limit.started {
-		prompting, present := live[id]
-		if !present || prompting || now.Sub(startedAt) >= newAgentSlotGrace {
-			delete(limit.started, id)
-			continue
-		}
-		live[id] = true
-	}
+	live := make(map[string]bool)
 	count := limit.starting
-	for id, working := range live {
-		if working && id != exclude {
+	for _, session := range m.activeSessions() {
+		live[session.ID] = true
+		working, hadTurn := session.agentTurnState()
+		startedAt, newSession := limit.started[session.ID]
+		if newSession && (hadTurn || now.Sub(startedAt) >= newAgentSlotGrace) {
+			delete(limit.started, session.ID)
+			newSession = false
+		}
+		if (working || newSession) && session.ID != exclude {
 			count++
 		}
 	}
+	maps.DeleteFunc(limit.started, func(id string, _ time.Time) bool { return !live[id] })
 	return count
+}
+
+// agentTurnState reports a turn in flight, and whether the session had a turn before or has one now.
+func (s *Session) agentTurnState() (working, hadTurn bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	working = s.isPromptingLocked()
+	return working, working || s.lastReleasedTurnID != ""
 }
 
 // holdBackgroundAgentSlot makes a start with background context wait for a slot. The wait ends with
@@ -145,12 +151,15 @@ func (m *Manager) holdSpawnAgentSlot(
 		// The mark keeps Create from a wait below the spawn locks.
 		return context.WithValue(ctx, agentSlotKey{}, struct{}{}), func(*Session) {}, nil
 	}
-	return m.holdAgentSlot(ctx, spawnAgentLimitWait, nil)
+	return m.holdAgentSlot(
+		ctx, spawnAgentLimitWait, func() error { return admission.CheckRuntime(ctx, m.workAdmission) },
+	)
 }
 
 // holdAgentSlot waits for a slot and holds it for one start. The caller ends the hold with the
 // started session, or with nil when no session started. A positive maxWait bounds the wait and ends
-// it with an AgentLimitError. The recheck function, when it is set, can end the wait.
+// it with an AgentLimitError. The recheck function, when it is set, runs before each slot check and
+// can end the wait, so a start that waited does not go through while the daemon drains.
 func (m *Manager) holdAgentSlot(
 	ctx context.Context,
 	maxWait time.Duration,
@@ -202,6 +211,11 @@ func (m *Manager) waitForAgentSlot(ctx context.Context, maxWait time.Duration, r
 		}
 	}()
 	for {
+		if recheck != nil {
+			if err := recheck(); err != nil {
+				return err
+			}
+		}
 		working := m.workingAgents("")
 		if working < limit.max {
 			limit.mu.Lock()
@@ -225,12 +239,6 @@ func (m *Manager) waitForAgentSlot(ctx context.Context, maxWait time.Duration, r
 			return fmt.Errorf("session: wait for an agent slot: %w", ctx.Err())
 		case <-expired:
 			return &AgentLimitError{Max: limit.max, Working: working}
-		}
-		if recheck == nil {
-			continue
-		}
-		if err := recheck(); err != nil {
-			return err
 		}
 	}
 }
