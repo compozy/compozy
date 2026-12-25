@@ -33,7 +33,7 @@ import {
   type ResultGroup,
 } from "@/components/docs/docs-search-results";
 import type { DocsFrameSection } from "@/components/docs/docs-frame";
-import { useDocsSearch, useWarmSearchIndex } from "@/components/docs/hooks/use-docs-search";
+import { useDocsSearch } from "@/components/docs/hooks/use-docs-search";
 
 const CHIP = cn(
   "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-pill border px-3 text-[13px] transition-colors",
@@ -239,7 +239,6 @@ function Palette(props: DocsSearchProps & { onClose: () => void }) {
 export function DocsSearch(props: DocsSearchProps) {
   const locale = useSiteLocale();
   const { search, close, searchOpener } = useDocsChrome();
-  useWarmSearchIndex(search);
   return (
     <Dialog open={search} onOpenChange={open => !open && close()}>
       <DialogContent

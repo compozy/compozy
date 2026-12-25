@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/compozy/compozy/internal/procutil"
 )
 
 // providerAuthCommandWaitDelay is the time between the stop signal and the kill. A command that
@@ -128,7 +128,7 @@ func runAuthStatusCommand(
 	var stderr bytes.Buffer
 	execCmd.Stdout = &stdout
 	execCmd.Stderr = &stderr
-	execCmd.Cancel = func() error { return requestCommandStop(execCmd.Process) }
+	execCmd.Cancel = func() error { return procutil.RequestStop(execCmd.Process) }
 	execCmd.WaitDelay = providerAuthCommandWaitDelay
 	err = execCmd.Run()
 	result := ProviderAuthCommandResult{
@@ -147,14 +147,4 @@ func runAuthStatusCommand(
 		return result, nil
 	}
 	return result, fmt.Errorf("provider auth: run command: %w", err)
-}
-
-// requestCommandStop lets the command finish its writes. Windows has no such signal, so the command
-// is killed there.
-func requestCommandStop(process *os.Process) error {
-	err := process.Signal(syscall.SIGTERM)
-	if err == nil || errors.Is(err, os.ErrProcessDone) {
-		return err
-	}
-	return process.Kill()
 }

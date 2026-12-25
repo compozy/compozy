@@ -108,12 +108,18 @@ describe("installChunkReloadGuard", () => {
 
   it("Should keep the page when a dialog opens while the server answers", async () => {
     serve("/assets/index-newer.js");
-    const readPage = vi.spyOn(DOMParser.prototype, "parseFromString");
-    onTestFinished(() => readPage.mockRestore());
 
     reportFailedChunk();
     openDialog();
-    await vi.waitFor(() => expect(readPage).toHaveBeenCalled());
+    // The guard looks for a dialog again when it has the answer, and decides at once.
+    const lookedAgain = Promise.withResolvers<void>();
+    const query = document.querySelector.bind(document);
+    const lookup = vi.spyOn(document, "querySelector").mockImplementation((selector: string) => {
+      if (selector.includes('role="dialog"')) lookedAgain.resolve();
+      return query(selector);
+    });
+    onTestFinished(() => lookup.mockRestore());
+    await lookedAgain.promise;
 
     expect(reload).not.toHaveBeenCalled();
   });

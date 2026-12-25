@@ -44,7 +44,10 @@ export interface CodeBlockProps extends Omit<React.ComponentProps<"div">, "child
 
 export type CodeBlockDensity = "default" | "compact";
 
-export interface CopyIconButtonProps extends Omit<React.ComponentProps<typeof Button>, "children"> {
+export interface CopyIconButtonProps extends Omit<
+  React.ComponentProps<typeof Button>,
+  "children" | "value"
+> {
   copiedLabel?: string;
   copiedToastLabel?: string;
   copyFailedLabel?: string;

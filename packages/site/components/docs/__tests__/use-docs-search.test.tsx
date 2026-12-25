@@ -8,16 +8,14 @@
 // Boundary IN: useDocsSearch's requests and returned state; resultGroups' rows; the rows and the
 //   status that the open palette shows.
 // Boundary OUT: The search index and the palette's look.
-import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DocsChromeContext } from "../docs-chrome-context";
 import type { DocsFrameSection } from "../docs-frame";
 import { DocsSearch } from "../docs-search";
 import { resultGroups } from "../docs-search-results";
-import { useDocsSearch, useWarmSearchIndex } from "../hooks/use-docs-search";
+import { useDocsSearch } from "../hooks/use-docs-search";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -106,24 +104,6 @@ describe("useDocsSearch", () => {
     expect(again.result.current).toMatchObject({ loading: false, failed: false });
     expect(again.result.current.hits.map(hit => hit.title)).toEqual(["Loops"]);
     expect(requests).toEqual(["/api/search/"]);
-  });
-});
-
-describe("useWarmSearchIndex", () => {
-  it("asks the route once for each language, when the palette opens", () => {
-    const fetch = vi.fn(async (_url: URL) => Response.json([]));
-    vi.stubGlobal("fetch", fetch);
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <LocaleProvider locale="pt-BR">{children}</LocaleProvider>
-    );
-    const palette = renderHook(({ open }) => useWarmSearchIndex(open), {
-      initialProps: { open: false },
-      wrapper,
-    });
-    expect(fetch).not.toHaveBeenCalled();
-    for (const open of [true, false, true]) palette.rerender({ open });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]?.[0].href).toMatch(/\/api\/search\/\?locale=pt-BR$/);
   });
 });
 

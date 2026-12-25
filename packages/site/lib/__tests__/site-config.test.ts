@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { cliHeadings } from "../cli-doc";
 import { contentRoot, siteRoot } from "../content-test-utils";
 import { bundledExtensions } from "../marketplace-bundled";
@@ -235,35 +235,35 @@ describe("public routes", () => {
     expect([...rules, ...redirects].filter(rule => /:\w+\*\//.test(rule.destination))).toEqual([]);
   });
 
-  it(
-    "opens the current page for each published address that moved",
-    { timeout: 30_000 },
-    async () => {
+  describe("published addresses that moved", () => {
+    let redirectOf: (url: string) => Promise<string | null>;
+
+    beforeAll(async () => {
       vi.stubGlobal("AsyncLocalStorage", AsyncLocalStorage);
       const { getRedirectUrl, unstable_getResponseFromNextConfig } =
         await import("next/experimental/testing/server");
       const { default: nextConfig } = await import("../../next.config.mjs");
+      redirectOf = async url =>
+        getRedirectUrl(await unstable_getResponseFromNextConfig({ url, nextConfig }));
+    });
 
-      async function follow(address: string): Promise<string> {
-        let url = address;
-        for (let hop = 0; hop < 3; hop += 1) {
-          const target = getRedirectUrl(
-            await unstable_getResponseFromNextConfig({ url, nextConfig })
-          );
-          if (!target) return url;
-          url = target;
-        }
-        return `${url} redirects again`;
+    async function follow(address: string): Promise<string> {
+      let url = address;
+      for (let hop = 0; hop < 3; hop += 1) {
+        const target = await redirectOf(url);
+        if (!target) return url;
+        url = target;
       }
-
-      for (const prefix of ["", "/pt-BR"]) {
-        for (const [published, current] of publishedAddresses) {
-          const address = absoluteUrl(prefix + published);
-          expect(await follow(address), address).toBe(absoluteUrl(prefix + current));
-        }
-      }
+      return `${url} redirects again`;
     }
-  );
+
+    it.each(publishedAddresses)("opens the current page of %s", async (published, current) => {
+      for (const prefix of ["", "/pt-BR"]) {
+        const address = absoluteUrl(prefix + published);
+        expect(await follow(address), address).toBe(absoluteUrl(prefix + current));
+      }
+    });
+  });
 
   it("redirects to pages and headings that exist, and hides no current page", async () => {
     const { default: nextConfig } = await import("../../next.config.mjs");

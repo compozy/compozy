@@ -58,22 +58,15 @@ function searchUrl(locale: Locale): URL {
 
 const warmed = new Set<Locale>();
 
-function warmSearchIndex(locale: Locale) {
-  if (warmed.has(locale)) return;
-  warmed.add(locale);
-  fetch(searchUrl(locale)).catch(() => {});
-}
-
 /**
  * Sends a request without a query when the palette opens. A server that just started then builds
  * its index while the reader types. Nothing waits for the answer, and the first query reports a
  * route that does not work.
  */
-export function useWarmSearchIndex(open: boolean) {
-  const locale = useSiteLocale();
-  useEffect(() => {
-    if (open) warmSearchIndex(locale);
-  }, [open, locale]);
+export function warmSearchIndex(locale: Locale) {
+  if (warmed.has(locale)) return;
+  warmed.add(locale);
+  fetch(searchUrl(locale)).catch(() => {});
 }
 
 interface SearchState {

@@ -28,6 +28,7 @@ const VALID_PARAMS: Record<ProductMethod, unknown> = {
   "files.list_open_targets": {},
   "files.open_with": { ...PARAMS, target: "cursor" },
   "attention.set_badge": { count: 1 },
+  "attention.reveal": {},
 };
 
 type Handler = (event: IpcMainInvokeEvent, method: unknown, params: unknown) => Promise<unknown>;

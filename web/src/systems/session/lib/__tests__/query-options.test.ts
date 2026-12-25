@@ -711,6 +711,7 @@ describe("session read invalidation", () => {
     async ({ key, invalidate }) => {
       const client = new QueryClient();
       const reads: Array<{ signal: AbortSignal; resolve: (value: string) => void }> = [];
+      const secondRead = Promise.withResolvers<void>();
       client.setQueryData(key, "before");
       const unsubscribe = new QueryObserver(client, {
         queryKey: key,
@@ -718,6 +719,7 @@ describe("session read invalidation", () => {
         queryFn: ({ signal }) =>
           new Promise<string>(resolve => {
             reads.push({ signal, resolve });
+            if (reads.length === 2) secondRead.resolve();
           }),
       }).subscribe(() => undefined);
       try {
@@ -725,7 +727,7 @@ describe("session read invalidation", () => {
         expect(reads).toHaveLength(1);
         expect(reads[0]!.signal.aborted).toBe(false);
         reads[0]!.resolve("first");
-        await vi.waitFor(() => expect(reads).toHaveLength(2));
+        await secondRead.promise;
         expect(client.getQueryData(key)).toBe("first");
         reads[1]!.resolve("second");
         await wakes;

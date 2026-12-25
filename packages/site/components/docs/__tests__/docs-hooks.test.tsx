@@ -3,20 +3,30 @@
 // drawer closes once the window reaches the rail breakpoint, and pressing ⌘K inside the open palette
 // keeps the element that first opened it. The section tab strip scrolls only when the current tab
 // is out of view. A page loaded with a fragment to an id inside a closed findable panel opens it.
-// The search fields name the keys that open the palette on the visitor's computer.
+// The search fields name the keys that open the palette on the visitor's computer. The first opening
+// of the palette asks the search route once for each language, so the index is ready for the query.
 // Boundary IN: useDocsOverlays, useCurrentTabInView, useOpenAtFragment, useSearchShortcut.
 // Boundary OUT: The drawer and palette markup; real layout (boxes are stubbed).
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useState, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCurrentTabInView } from "@/components/docs/hooks/use-current-tab-in-view";
 import { useDocsOverlays } from "@/components/docs/hooks/use-docs-overlays";
 import { useOpenAtFragment } from "@/components/docs/hooks/use-open-at-fragment";
 import { useSearchShortcut } from "@/components/docs/hooks/use-search-shortcut";
 
+const fetch = vi.fn(async (_url: URL) => Response.json([]));
+
+beforeEach(() => {
+  fetch.mockClear();
+  vi.stubGlobal("fetch", fetch);
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 
@@ -73,6 +83,19 @@ describe("useDocsOverlays", () => {
     screen.getByRole("textbox", { name: "Query" }).focus();
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(hook.result.current.searchOpener.current).toBe(opener);
+  });
+
+  it("asks the search route once for each language, when the palette opens", () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <LocaleProvider locale="pt-BR">{children}</LocaleProvider>
+    );
+    const hook = renderHook(() => useDocsOverlays("/docs/sessions"), { wrapper });
+    expect(fetch).not.toHaveBeenCalled();
+    act(() => hook.result.current.openSearch());
+    act(() => hook.result.current.close());
+    act(() => hook.result.current.openSearch());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0].href).toMatch(/\/api\/search\/\?locale=pt-BR$/);
   });
 });
 
