@@ -47,6 +47,8 @@ const ENTITY_MARKS: readonly (readonly [string, string])[] = [
   ["ﬂ°", "&"],
   ["¶ß", ";"],
 ];
+// The URL parser drops the control characters before an address, so it can hide behind one.
+const CONTROL_CHARACTER = /\p{Cc}/gu;
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})\s?|(\D))/gi;
 // Some diagrams drop `;` from a style, and the CSS compiler drops comments, so both can sit inside a
 // word. The URL parser drops a tab or line break inside an address and reads `\` as `/`.
@@ -84,7 +86,7 @@ function withoutCssComments(text: string): string {
 function loadsRemoteStyle(text: string): boolean {
   for (const source of [text, decodeEntities(text)]) {
     for (const reading of [source, withoutCssComments(source)]) {
-      const css = decodeCssEscapes(reading);
+      const css = decodeCssEscapes(reading).replace(CONTROL_CHARACTER, " ");
       if (REMOTE_CSS_FUNCTION.test(css) || CSS_IMAGE_SET.test(css)) return true;
     }
   }

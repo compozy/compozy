@@ -227,7 +227,11 @@ export const MermaidExternalImage: Story = {
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByText(/remote\.invalid/, {}, { timeout: 15000 })).toBeVisible();
+    // The highlighter splits the source into colored parts, so the assertion reads the whole block.
+    await waitFor(
+      () => expect(canvasElement.querySelector("code")).toHaveTextContent("remote.invalid"),
+      { timeout: 15000 }
+    );
     await expect(canvas.queryByRole("img")).toBeNull();
   },
 };
