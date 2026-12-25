@@ -319,7 +319,7 @@ test("operator manages a webhook trigger and verifies authentication replay and 
     const reenabledDelivery = await deliverWebhook(runtime, {
       deliveryID: uniqueName("delivery-reenabled"),
       endpoint,
-      payload: triggerPayload("deploy", "release"),
+      payload: triggerPayload("deploy", "main"),
       secret: webhookSecret,
       wantStatus: 200,
     });
@@ -481,8 +481,7 @@ test("operator manages a webhook trigger and verifies authentication replay and 
     const limited = await deliverWebhook(runtime, {
       deliveryID: uniqueName("delivery-fire-limit-second"),
       endpoint,
-      // One signature covers the second and the body, so an equal body is a replay.
-      payload: triggerPayload("deploy", "release"),
+      payload: triggerPayload("deploy", "main"),
       secret: webhookSecret,
       wantStatus: 409,
     });
@@ -940,6 +939,8 @@ function signWebhook(secret: string, timestamp: Date, payload: string): string {
 
 function triggerPayload(payload: string, branch: string): string {
   return JSON.stringify({
+    // One signature covers the second and the body, so an equal body in the same second is a replay.
+    message_id: randomUUID(),
     branch,
     payload,
     secret_probe: payloadSecret,
