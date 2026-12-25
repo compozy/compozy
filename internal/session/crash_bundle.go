@@ -13,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -85,12 +86,21 @@ func (m *Manager) attachPromptFailureDiagnostics(
 	if event.Failure == nil {
 		return event
 	}
+	proc := session.processHandle()
+	exited := proc != nil && isProcessDone(proc)
+	if !exited && isProviderRefusal(event.Failure) {
+		// The transcript and the event summaries keep the refusal of a live provider.
+		// A bundle for each one hides the real crashes.
+		event.Failure = normalizeSessionFailure(event.Failure, "")
+		event.Error = failureSummary(event.Failure, event.Error)
+		return event
+	}
 	var eventErr error
 	if strings.TrimSpace(event.Error) != "" {
 		eventErr = errors.New(event.Error)
 	}
 	stderr := ""
-	if proc := session.processHandle(); proc != nil && isProcessDone(proc) {
+	if exited {
 		stderr = proc.Stderr()
 	}
 	failure, err := m.attachCrashBundleToFailure(ctx, session, event.Failure, eventErr, stderr)
@@ -130,7 +140,7 @@ func (m *Manager) writeCrashBundleAtPath(
 	if info == nil {
 		return "", nil
 	}
-	dir := filepath.Join(m.homePaths.LogsDir, crashBundleDirName)
+	dir := crashBundleDir(m.homePaths.LogsDir)
 	if err := os.MkdirAll(dir, crashBundleDirMode); err != nil {
 		return "", fmt.Errorf("session: create crash bundle directory %q: %w", dir, err)
 	}
@@ -216,6 +226,26 @@ func failureShouldHaveCrashBundle(kind store.FailureKind) bool {
 	}
 }
 
+// isProviderRefusal reports a prompt failure that is a classified answer of the provider.
+func isProviderRefusal(failure *store.SessionFailure) bool {
+	if failure.Kind != store.FailurePrompt {
+		return false
+	}
+	diagnostic, ok := acp.ProviderFailureDiagnosticFromSummary(failure.Summary)
+	if !ok {
+		return false
+	}
+	switch diagnostic.Kind {
+	case acp.ProviderFailureRateLimited,
+		acp.ProviderFailureUnauthenticated,
+		acp.ProviderFailureInvalidModel,
+		acp.ProviderFailureModelUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 func crashBundleFileName(sessionID string, kind store.FailureKind, ts time.Time) string {
 	sessionName := sanitizeCrashBundleName(sessionID)
 	kindName := sanitizeCrashBundleName(string(kind))
@@ -232,7 +262,7 @@ func crashBundleFileName(sessionID string, kind store.FailureKind, ts time.Time)
 	if len(base) > crashBundleNameMaxBytes {
 		base = base[len(base)-crashBundleNameMaxBytes:]
 	}
-	return base + ".json"
+	return base + crashBundleExtension
 }
 
 func sanitizeCrashBundleName(value string) string {
@@ -267,7 +297,8 @@ func redactStringSlice(values []string) []string {
 		return nil
 	}
 	redacted := make([]string, 0, len(values))
-	for _, value := range values {
+	// A sensitive flag and its value are two separate arguments.
+	for _, value := range redact.Args(values) {
 		redacted = append(redacted, diagnostics.RedactAndBound(value, maxCrashEvidenceBytes))
 	}
 	return redacted
