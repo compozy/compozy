@@ -27,3 +27,13 @@ QA result 2026-11-10 (R4 walk, `next start`, 1440 and 390, dark): pass. Seven se
 QA impact 2026-12-24: the sidebar no longer loads every page that it lists. It loads a page when the pointer or the keyboard focus reaches its link. Walk a section with many pages: the network panel shows no request per visible link, a click still opens the page at once, and the opened folders and the scroll position stay.
 
 QA impact 2026-12-24 (first-run commands): the panel on `/docs/` lists `compozy daemon start`, `compozy account login` and `compozy session new --agent general --name first-run`. Run the three commands in that order on a new install, in a folder that is not registered, and check that the session starts.
+
+QA impact 2026-12-25 (rows, wide code and headings): a page now sends less navigation data, and the sidebar must look and behave as before. Walk at 1440 and 390, in English and Portuguese:
+
+1. Open a folder that has a landing page and a folder that has none. Go to another page of the section. Both folders stay open, and the breadcrumb names them.
+2. Read the page count of each sidebar group and the prompt that **Open in ChatGPT** and **Open in Claude** write. Both are in the language of the page.
+3. At 390, press Tab in a page with a long command and a wide table, such as `/docs/configuration/config-toml`. Each box that scrolls sideways takes the focus with a visible ring, and the arrow keys scroll it. A short command takes no focus.
+4. Open `/docs/migration`. The page has one title.
+5. Open `/docs` and `/docs/examples/morning-briefing-job`. The line beside the steps keeps its place, and a screen reader reads a list of steps.
+
+QA impact 2026-12-25 (search keys): the search fields of the docs show `⌘K` on macOS and `Ctrl K` on Windows and Linux. Open `/docs/` on Windows or Linux, read the two search fields, and press Ctrl+K.

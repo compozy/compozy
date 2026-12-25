@@ -49,3 +49,10 @@ QA impact 2026-12-24 (landing facts): the comparison table was checked again on 
 3. Wait on the tabs without a click. Check that they advance through **Remote access** to **Sessions**.
 
 QA impact 2026-12-24 (download button): the hero and the **Desktop** install tab say **Download CompozyOS** (**Baixar o CompozyOS**) on every platform, and the line under the hero button names the desktop app and the CLI for macOS, Linux and Windows. Open the landing on Windows or Linux, select the button and check that `/download` offers the file for that platform.
+
+QA impact 2026-12-25 (accessibility): the hero window has a pause button beside its progress bars. At 1440 and 390, in English and Portuguese:
+
+1. Select the button with the keyboard. The screens stop, and the button changes to play. Select it again: the screens continue.
+2. Reload with reduced motion. One screen shows, and there is no button.
+3. Read the comparison table with a screen reader. Each cell names its product and its row. At 390 the table takes the keyboard focus and the arrow keys scroll it.
+4. In Portuguese, check that the text of the **Kanban** capture in **Session labels** is in Portuguese.

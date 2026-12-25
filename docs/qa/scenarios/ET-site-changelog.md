@@ -36,3 +36,5 @@ QA impact 2026-12-24 (stored pages): the list and each release page are stored c
 4. Block `/api/changelog-search/`, reload and search for a release title. The matches show, with a line that says that the search read only the titles and the summaries.
 5. Open `/changelog/?betas=1#v0.3.0-beta.20` in a new tab. The page shows that beta.
 6. Open `/changelog/v99.0.0`. The page says that the version is not in the changelog.
+
+QA impact 2026-12-25 (release notes): the server renders the notes, and the page loads no Markdown parser. Compare `/changelog/v0.5.2` with its GitHub Release. Each code block keeps its lines, each table and list keeps its form, and pull request links work. A code block or table that is wider than the page scrolls inside its own box. On `/changelog/`, a screen reader can move from release to release by heading.
