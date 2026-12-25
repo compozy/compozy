@@ -6,6 +6,7 @@
 // drawn from the projection sit on the panes; a seam keeps a box to grab even at a zero gap. A
 // caller composing the seam (the Settings layout editor) can name it and overlay its own readout, but the shell's gap and limit label still win.
 // Owning layer: OsSplitView rendering a TabProjection's collapsed set. Projection math: lib/tab-projection.
+// The head's edge follows the window's own scroller, never a box inside the scrolled content.
 // Boundary OUT: window panes (renderWindow) and focus commands (onShowMember).
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -202,5 +203,44 @@ describe("OsSplitView", () => {
       node => node.getAttribute("aria-label")
     );
     expect(labels).toEqual(["Move to new tab", "Close window"]);
+  });
+
+  it("Should take the head's edge from the window's scroller, not from a box inside it", () => {
+    const { container } = render(
+      <UIProvider reducedMotion="never" skipAnimations>
+        <OsWindowSurface title="Session">
+          <div data-testid="strip" style={{ overflowX: "auto" }} />
+          <div data-testid="transcript" style={{ overflowY: "auto" }}>
+            <pre data-testid="output" style={{ overflowY: "auto" }} />
+          </div>
+        </OsWindowSurface>
+      </UIProvider>
+    );
+    const transcript = screen.getByTestId("transcript");
+    const output = screen.getByTestId("output");
+    for (const scroller of [transcript, output]) {
+      Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2_000 });
+      Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 400 });
+    }
+    const scrollTo = (scroller: HTMLElement, top: number) => {
+      scroller.scrollTop = top;
+      fireEvent.scroll(scroller);
+    };
+    const scrolledHead = () => container.querySelector("[data-scrolled]");
+
+    // A tool output scrolls while the transcript rests at its top.
+    scrollTo(output, 300);
+    expect(scrolledHead()).toBeNull();
+
+    scrollTo(transcript, 600);
+    expect(scrolledHead()).not.toBeNull();
+
+    // The output returns to its top and a strip scrolls sideways: the transcript did not move.
+    scrollTo(output, 0);
+    fireEvent.scroll(screen.getByTestId("strip"));
+    expect(scrolledHead()).not.toBeNull();
+
+    scrollTo(transcript, 0);
+    expect(scrolledHead()).toBeNull();
   });
 });

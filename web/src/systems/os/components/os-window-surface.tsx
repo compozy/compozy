@@ -13,6 +13,7 @@ import {
 import { ArrowUpRight, X } from "@compozy/ui/icons";
 import * as React from "react";
 
+import { isInNestedScroller, scrollsVertically } from "@/lib/scroll-owner";
 import { cn } from "@/lib/utils";
 
 export function OsWindowToolbar() {
@@ -33,6 +34,16 @@ export function OsWindowToolbar() {
   );
 }
 
+/** Where each scroller in a window body was at its last scroll event. */
+const observedScrollTops = new WeakMap<Element, number>();
+
+/** Whether a scroll event moved its scroller up or down: a sideways scroll leaves the offset. */
+function movedVertically(scroller: HTMLElement): boolean {
+  const moved = scroller.scrollTop !== (observedScrollTops.get(scroller) ?? 0);
+  observedScrollTops.set(scroller, scroller.scrollTop);
+  return moved;
+}
+
 function OsWindowBody({
   children,
   onScrolled,
@@ -43,9 +54,16 @@ function OsWindowBody({
   transitionName?: string;
 }) {
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const scrollTarget = event.target;
-    if (!(scrollTarget instanceof HTMLElement)) return;
-    onScrolled(scrollTarget.scrollTop > 2);
+    const body = event.currentTarget;
+    const scroller = event.target;
+    // React also reports the scroll of a menu that the content portals out of the window.
+    if (!(scroller instanceof HTMLElement) || !body.contains(scroller)) return;
+    if (!movedVertically(scroller)) return;
+    // A box inside the content that scrolls (a tool output) says nothing about the content's edge.
+    const nested =
+      scroller !== body &&
+      (scrollsVertically(body) || isInNestedScroller(scroller.parentElement, body));
+    if (!nested) onScrolled(scroller.scrollTop > 2);
   };
 
   return (
