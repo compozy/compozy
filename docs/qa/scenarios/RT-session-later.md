@@ -93,3 +93,9 @@ Label a root with Priority High, park it and search Later for High. Return it to
 work and compare its assignment revision. Parking and returning must preserve the selection.
 A child matching a separate shelf keeps the original root as context. A parked pin must
 stop carrying active rows until it returns.
+
+## Typed reason
+
+QA impact 2026-12-24 (web sweep): a press outside the Move to Later dialog keeps the reason and the
+date. Write a reason, pick a date and press the area around the dialog: the dialog stays open with
+both. Escape and Cancel still close it.

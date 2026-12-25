@@ -131,6 +131,21 @@ describe("SessionLaterDialog", () => {
     }
   });
 
+  it("Should keep the reason after an outside press and close with Escape", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderDialog({ onOpenChange });
+    const editor = await screen.findByRole("textbox", { name: "Reason" });
+    await waitFor(() => expect(editor).toHaveFocus());
+
+    await user.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(editor).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it("Should clear a picked return date", async () => {
     const user = userEvent.setup();
     const { onConfirm } = renderDialog();

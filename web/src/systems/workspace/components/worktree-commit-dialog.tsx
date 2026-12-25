@@ -221,7 +221,7 @@ export function WorktreeCommitDialog({
   if (!primary) return null;
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog disablePointerDismissal onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className={`grid-rows-[auto_minmax(6rem,1fr)_auto] ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-agent-staged={agentStagedState(onStagePrompt, onStartSession, promptStaged)}

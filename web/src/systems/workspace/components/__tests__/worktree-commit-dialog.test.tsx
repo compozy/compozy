@@ -119,3 +119,20 @@ describe("WorktreeCommitDialog scope", () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 });
+
+describe("WorktreeCommitDialog dismissal", () => {
+  it("Should keep the message after an outside press and close with Escape", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderDialog({ onOpenChange });
+    const message = screen.getByRole("textbox", { name: "Commit message" });
+    await user.type(message, "Retry the failed payments");
+
+    await user.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(message).toHaveValue("Retry the failed payments");
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything());
+  });
+});

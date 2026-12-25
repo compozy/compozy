@@ -231,6 +231,29 @@ describe("PR action preparation", () => {
     });
   });
 
+  it("Should keep the PR text after an outside press and close with Escape", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <WorktreePrDialog
+        open
+        onOpenChange={onOpenChange}
+        onSubmit={vi.fn()}
+        worktreeName="payments"
+        ladder={toWorktreeExitLadder(exitPlanOpenPrFixture)}
+      />
+    );
+    const title = screen.getByLabelText("Title");
+    await user.type(title, "Retry the failed payments");
+
+    await user.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(title).toHaveValue("Retry the failed payments");
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything());
+  });
+
   it("Should resolve a cold native capability before opening the PR dialog", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const prepared = { ...exitPlanOpenPrFixture, worktree_id: "wt_cold" };

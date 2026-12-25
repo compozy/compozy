@@ -92,7 +92,7 @@ export function WorktreePrDialog({
         : m.workspace_open_in_browser({}, { locale });
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog disablePointerDismissal onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className={`${showBody ? "grid-rows-[auto_minmax(6rem,1fr)_auto]" : "grid-rows-[auto_auto]"} ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-blocked={model.blockedReason ? "" : undefined}

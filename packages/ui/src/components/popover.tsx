@@ -13,6 +13,7 @@ import {
   type PopoverMotionContextValue,
   usePopoverMotion,
 } from "./hooks/use-popover-motion";
+import { usePopupOpener } from "./hooks/use-popup-opener";
 import { useInitialState } from "./use-initial-state";
 
 type PopoverRootProps = PopoverPrimitive.Root.Props;
@@ -64,9 +65,11 @@ function AnimatedPopoverPopup({
   children,
   inert,
   "aria-hidden": ariaHidden,
+  popupRef,
   ...props
-}: PopoverPrimitive.Popup.Props) {
+}: PopoverPrimitive.Popup.Props & { popupRef: React.RefObject<HTMLDivElement | null> }) {
   const { open } = usePopoverMotion();
+  usePopupOpener(popupRef);
 
   return (
     <PopoverPrimitive.Popup
@@ -123,6 +126,7 @@ function PopoverContent({
           >
             <AnimatedPopoverPopup
               ref={mergedPopupRef}
+              popupRef={popupRef}
               data-slot="popover-content"
               initialFocus={resolvedInitialFocus}
               render={
