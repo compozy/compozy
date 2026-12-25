@@ -1,6 +1,7 @@
 {
     "docs_search_search": "Search the docs",
     "docs_search_search_pages": "Search {count} pages",
+    "docs_search_loading": "Searching…",
     "docs_search_error": "Search is unavailable right now.",
     "docs_search_retry": "Try again",
     "docs_search_empty": "No page matches “{query}”.",
