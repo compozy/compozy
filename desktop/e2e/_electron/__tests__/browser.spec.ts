@@ -631,6 +631,19 @@ test.describe("A page that the app hosts", () => {
     expect(await selecting()).toBe(false);
     // The page did not get the key.
     expect(await inPage(desktop, page, "document.title")).toBe("invoice");
+
+    // The tools cover the page of a narrow window, so they are above it.
+    await annotate.click();
+    const tools = product.getByRole("complementary", { name: "Annotation tools" });
+    const comment = tools.getByRole("textbox", { name: "Comment", exact: true });
+    await comment.fill("Check the total");
+    await browser.evaluate(node => {
+      node.style.maxWidth = "566px";
+    });
+    await expectAbovePage(product, tab, tools);
+    await expect(comment).toHaveValue("Check the total");
+    await tools.getByRole("button", { name: "Cancel annotation", exact: true }).click();
+    await expect(tools).toHaveCount(0);
   });
 
   // Q-3. An agent can type in a page of the app only while the page has the keyboard, because

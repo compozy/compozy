@@ -40,6 +40,10 @@ Browser Quality · S7
 16. On **This computer**, open a page dialog that closes on Escape. Select **Annotate**, move the pointer over the page and press Escape.
     Verify that select mode ends and the page dialog stays open. Press Escape again. Verify that the page dialog closes.
     Draw a region and a line. Verify that you can see the marks above the page.
+17. On **This computer**, select **Annotate** in a wide window. Enter a comment, start a dictation and open **Live styles**.
+    Make the window or the split narrower than 48 rem. Verify that the tools move above the lower part of the page.
+    Check that you can write, select a session, attach the selection and cancel. The dictation must continue.
+    Make the window wide again. Verify that the tools are beside the page with the same comment. Repeat with a larger text size.
 
 ## Profile and All Projects coverage
 

@@ -66,19 +66,22 @@ export function DesktopWindowLayer({
 
 /**
  * Puts its content above a native page, on the place of the nearest positioned parent. Content
- * that takes the pointer sets `pointer-events-auto`.
+ * that takes the pointer sets `pointer-events-auto`. Content that does not cover the page stays in
+ * its window.
  */
 export function AbovePage({
   className = "z-1",
+  covers = true,
   children,
 }: {
   className?: string;
+  covers?: boolean;
   children: ReactNode;
 }) {
   const tabId = useContext(NativePageContext);
   const [pane, setPane] = useState<HTMLElement | null>(null);
   const [, setLayer] = useDesktopLayer(pane);
-  if (!tabId) return children;
+  if (!tabId || !covers) return children;
   return (
     <>
       <div ref={setPane} className="pointer-events-none absolute inset-0" />
