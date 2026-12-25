@@ -133,6 +133,25 @@ export const DetailContextHero: Story = {
   ),
 };
 
+/** The project uses submodules that Git left empty in this worktree. The command fills them. */
+export const DetailContextEmptySubmodules: Story = {
+  args: { ladder: toWorktreeExitLadder(exitPlanCommitFixture), onAction: () => {} },
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <WorktreeDetailDialog
+      model={detailModel({
+        ladder: toWorktreeExitLadder(exitPlanCommitFixture),
+        worktree: {
+          ...worktreeReadyDirtyRunningFixture,
+          empty_submodules: ["libs/shared", "vendor/sdk"],
+        },
+      })}
+      onOpenChange={() => {}}
+      open
+    />
+  ),
+};
+
 /** VC-37 — a dirty tree: Commit leads. */
 export const CommitPosition: Story = {
   args: { ladder: toWorktreeExitLadder(exitPlanCommitFixture), onAction: () => {} },

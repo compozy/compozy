@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,6 +102,15 @@ func TestWorktreeOwnerProjection(t *testing.T) {
 			payload.ProfileColor != "#5FBF85" || payload.ProfileIcon != "circle" ||
 			payload.ProfileEmoji != "🛠️" || !payload.ProfileArchived {
 			t.Fatalf("WorktreePayloadFromInspection() owner = %#v, want complete owner label", payload)
+		}
+	})
+
+	t.Run("Should project the empty submodule folders", func(t *testing.T) {
+		t.Parallel()
+
+		payload := WorktreePayloadFromInspection(&worktree.Inspection{EmptySubmodules: []string{"libs/shared"}})
+		if !slices.Equal(payload.EmptySubmodules, []string{"libs/shared"}) {
+			t.Fatalf("payload empty submodules = %q, want libs/shared", payload.EmptySubmodules)
 		}
 	})
 }

@@ -18,6 +18,8 @@ type Inspection struct {
 	ForgeStatus   *ForgeStatus
 	Repo          RepoState
 	AgentActivity AgentActivity
+	// EmptySubmodules lists the submodule folders that have files in the project folder and none in this worktree.
+	EmptySubmodules []string
 }
 
 type DetailedListing struct {
@@ -46,6 +48,9 @@ func (s *Service) Inspect(ctx context.Context, workspaceID, ref string) (*Inspec
 		return nil, err
 	}
 	inspection.Repo = repo
+	if repo.GitAvailable && item.State == StateReady {
+		inspection.EmptySubmodules = submoduleFolders(item.Path, s.projectSubmodules(ctx, workspace.Root), false)
+	}
 	inspection.ForgeStatus = s.readDisplayPullRequest(ctx, *item)
 	return &inspection, nil
 }
@@ -66,10 +71,17 @@ func (s *Service) ListDetails(
 		Discovered: listing.Discovered,
 		Repo:       listing.Repo,
 	}
+	var submodules []string
+	if listing.Repo.GitAvailable && len(listing.Worktrees) > 0 {
+		submodules = s.projectSubmodules(ctx, listing.projectRoot)
+	}
 	for _, item := range listing.Worktrees {
 		inspection, inspectErr := s.inspectItem(ctx, item)
 		if inspectErr != nil {
 			return nil, inspectErr
+		}
+		if item.State == StateReady {
+			inspection.EmptySubmodules = submoduleFolders(item.Path, submodules, false)
 		}
 		if refresh && item.State == StateReady {
 			status, statusErr := s.Status(ctx, item.WorkspaceID, item.ID, true)

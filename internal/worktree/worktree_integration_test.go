@@ -306,6 +306,45 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should name the submodules in use that a new worktree leaves empty", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		module := newRealGitFixture(t)
+		root := f.workspace.Root
+		for _, folder := range []string{"libs/shared", "libs/unused"} {
+			f.git(root, "-c", "protocol.file.allow=always", "submodule", "add", module.workspace.Root, folder)
+		}
+		f.git(root, "commit", "-am", "add submodules")
+		f.git(root, "submodule", "deinit", "--force", "libs/unused")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Submodule notice",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEmptySubmodules := func(want ...string) {
+			t.Helper()
+			inspection, err := f.service.Inspect(t.Context(), f.workspace.ID, item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listing, err := f.service.ListDetails(t.Context(), f.workspace.ID, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(listing.Worktrees) != 1 {
+				t.Fatalf("listed worktrees = %d, want 1", len(listing.Worktrees))
+			}
+			if listed := listing.Worktrees[0].EmptySubmodules; !slices.Equal(inspection.EmptySubmodules, want) ||
+				!slices.Equal(listed, want) {
+				t.Fatalf("empty submodules = %q, listed %q, want %q", inspection.EmptySubmodules, listed, want)
+			}
+		}
+		assertEmptySubmodules("libs/shared")
+		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+		assertEmptySubmodules()
+	})
+
 	t.Run("Should preserve Git refusal for populated submodules before forced synchronous removal", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)

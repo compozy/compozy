@@ -9,6 +9,9 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 )
 
+// worktreeFillSubmodulesCommand fills the submodule folders that Git leaves empty in a new worktree.
+const worktreeFillSubmodulesCommand = "git submodule update --init --recursive"
+
 func worktreeRecordBundle(item WorktreeRecord) outputBundle {
 	return outputBundle{
 		jsonValue: item,
@@ -89,18 +92,35 @@ func worktreeInspectBundle(item WorktreeInspectRecord) outputBundle {
 		jsonValue: item,
 		human: func() (string, error) {
 			table, err := worktreeRecordBundle(item.Worktree).human()
-			if err != nil || item.Worktree.CreateError == "" {
+			title, rows := worktreeNotice(item.Worktree)
+			if err != nil || title == "" {
 				return table, err
 			}
-			failure, err := renderHumanSectionResult("Creation Failure", []keyValue{
-				{Label: "Phase", Value: stringOrDash(humanState("worktree_phase.", item.Worktree.PendingPhase))},
-				{Label: "Cause", Value: item.Worktree.CreateError},
-			})
-			return table + "\n" + failure, err
+			notice, err := renderHumanSectionResult(title, rows)
+			return table + "\n" + notice, err
 		},
 		toon: func() (string, error) {
 			return worktreeRecordBundle(item.Worktree).toon()
 		},
+	}
+}
+
+// worktreeNotice returns the section that tells the reader what the worktree needs. The title is empty when it needs
+// nothing. Only a ready worktree has empty submodules, and a ready worktree has no creation failure.
+func worktreeNotice(item WorktreeRecord) (title string, rows []keyValue) {
+	switch {
+	case item.CreateError != "":
+		return "Creation Failure", []keyValue{
+			{Label: "Phase", Value: stringOrDash(humanState("worktree_phase.", item.PendingPhase))},
+			{Label: "Cause", Value: item.CreateError},
+		}
+	case len(item.EmptySubmodules) > 0:
+		return "Empty Submodules", []keyValue{
+			{Label: "Folders", Value: strings.Join(item.EmptySubmodules, ", ")},
+			{Label: "Run in the worktree", Value: worktreeFillSubmodulesCommand},
+		}
+	default:
+		return "", nil
 	}
 }
 

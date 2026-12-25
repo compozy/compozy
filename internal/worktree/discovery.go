@@ -40,6 +40,8 @@ type Listing struct {
 	Worktrees  []Worktree
 	Discovered []DiscoveredWorktree
 	Repo       RepoState
+
+	projectRoot string
 }
 
 func (s *Service) invalidateDiscovery(workspaceID string) {
@@ -88,7 +90,7 @@ func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*
 	if err != nil {
 		return nil, err
 	}
-	listing := &Listing{Repo: repo}
+	listing := &Listing{Repo: repo, projectRoot: workspace.Root}
 	rows, err := s.store.List(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: list registry rows: %w", err)
