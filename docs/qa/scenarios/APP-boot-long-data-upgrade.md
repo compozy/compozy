@@ -100,3 +100,7 @@ recovery. The daemon log has one line with `duration_ms` for each pass: `daemon:
 complete`, `daemon: boot interaction recovery complete`, `daemon: derived session event reconciliation
 complete`, `daemon: boot session history repair complete` and `daemon: session health recovery complete`.
 Walk steps 2 and 8 again. Validation for this change is CI-only.
+
+QA impact 2026-12-25 (one damaged session): a session database that cannot be upgraded no longer stops the
+boot window with an error. The upgrade continues with the other sessions, the count reaches its total, and
+`daemon: retained session databases ready` reports `refused_sessions`. `RT-boot-broken-items` owns the steps.
