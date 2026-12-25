@@ -103,6 +103,18 @@ func TestDoctorCommandWithoutDaemon(t *testing.T) {
 		}
 	})
 
+	t.Run("Should run the local checks when this computer is selected by name", func(t *testing.T) {
+		t.Parallel()
+		deps, homePaths := newStoppedDaemonTestDeps(t)
+		writeFile(t, homePaths.ConfigFile, "[defaults\n")
+
+		report, err := runDoctorJSON(t, deps, "--computer", "local", "--only", "config")
+		if err == nil {
+			t.Fatal("doctor error = nil, want the configuration error")
+		}
+		doctorTestItem(t, &report, doctorLocalConfigID)
+	})
+
 	t.Run("Should name a configuration that does not load", func(t *testing.T) {
 		t.Parallel()
 		deps, homePaths := newStoppedDaemonTestDeps(t)

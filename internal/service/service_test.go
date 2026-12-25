@@ -280,6 +280,15 @@ func TestUserServiceStop(t *testing.T) {
 				if err := manager.Stop(t.Context()); err != nil || !unloaded {
 					t.Fatalf("Stop() = %v, unloaded = %t; want an unloaded job", err, unloaded)
 				}
+				if err := writeService(manager.plistPath(), []byte("<plist/>")); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := manager.Uninstall(t.Context()); err != nil {
+					t.Fatalf("Uninstall() = %v, want the LaunchAgent removed", err)
+				}
+				if _, err := os.Stat(manager.plistPath()); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("LaunchAgent file after Uninstall() = %v, want no file", err)
+				}
 			})
 		}
 	})

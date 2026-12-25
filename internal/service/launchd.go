@@ -129,11 +129,8 @@ func (m *Manager) uninstallMac(ctx context.Context) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	target := domain + "/" + launchLabel
-	if _, err := m.command(ctx, "launchctl", "print", target); err == nil {
-		if _, err := m.command(ctx, "launchctl", "bootout", target); err != nil {
-			return result, err
-		}
+	if _, err := m.unloadMac(ctx, domain); err != nil {
+		return result, err
 	}
 	err = os.Remove(m.plistPath())
 	if errors.Is(err, os.ErrNotExist) {

@@ -66,10 +66,8 @@ The daemon runs all other checks.`,
 func runDoctor(cmd *cobra.Command, deps commandDeps, query DoctorQuery) (*DoctorRecord, error) {
 	started := deps.now()
 	local, remote := splitDoctorQuery(query)
-	if deps.computerTarget != nil {
-		if _, otherComputer := deps.computerTarget(); otherComputer {
-			local, remote = nil, &query
-		}
+	if otherComputerSelected(deps) {
+		local, remote = nil, &query
 	}
 	items := []contract.DiagnosticItem{}
 	if local != nil {

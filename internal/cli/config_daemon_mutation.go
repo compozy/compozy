@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -37,6 +38,11 @@ func maybeApplyConfigSetViaDaemon(
 	switch {
 	case isSkillSourceMutation(path):
 		result, err = applyDaemonSkillSourceValue(cmd, deps, client, target, workspaceRef, path, value)
+		if _, notLoaded := errors.AsType[*configNotLoadedError](err); notLoaded {
+			// The same local write as below can correct a rejected skill source.
+			deps.warnConfigNotLoaded(err)
+			return nil, nil
+		}
 	case path[0] == compozyconfig.ProviderUsageConfigKey:
 		result, err = applyDaemonProviderUsageValue(cmd, deps, client, path, value)
 	case isProviderAdaptersMutation(path):
@@ -307,13 +313,16 @@ func maybeReloadConfigAfterLocalWrite(
 	}
 	// The reload also applies other live edits. They do not make a key active that waits for a restart.
 	keyWaitsForRestart := record.RestartRequired && result.RestartRequired
-	if !keyWaitsForRestart {
+	// Another key waits for the restart, and this live key already has its value.
+	otherKeyWaits := !record.RestartRequired && result.RestartRequired && !result.Applied
+	keepRecord := keyWaitsForRestart || otherKeyWaits
+	if !keepRecord {
 		record.Lifecycle = string(result.Lifecycle)
 	}
 	record.ApplyRecordID = result.ApplyRecordID
 	record.ActiveGeneration = result.ActiveGeneration
 	record.ActiveConfigHash = result.ActiveConfigHash
-	if record.Status != configStatusOverridden {
+	if record.Status != configStatusOverridden && !otherKeyWaits {
 		record.Applied = result.Applied && !keyWaitsForRestart
 		record.NextAction = string(result.NextAction)
 	}
