@@ -3471,6 +3471,7 @@ export type DaemonStatusPayload = {
   active_sessions: number;
   http_host: string;
   http_port: number;
+  keep_awake_active?: boolean | null;
   min_app_version: string;
   os?: string;
   pid: number;
@@ -12866,6 +12867,7 @@ export type SettingsConfigPathsPayload = {
 };
 
 export type SettingsDaemonPayload = {
+  keep_awake?: string;
   memory_report_interval: string;
   reload_timeouts: SettingsDaemonReloadTimeoutsPayload;
   socket: string;
@@ -12902,6 +12904,7 @@ export type SettingsDefaultsPayload = {
 };
 
 export type SettingsDesktopPayload = {
+  close_behavior?: string;
   editor_command: string;
 };
 

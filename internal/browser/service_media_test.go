@@ -1670,7 +1670,15 @@ func TestBrowserMediaEvents(t *testing.T) {
 				last["steady"].Size != 32 {
 				t.Fatalf("Steady file = %v, last = %+v", states["steady"], last["steady"])
 			}
-			s.tab.startTransfer(t.Context(), mediaTransfer{id: "trickle", request: "trickle", name: "trickle.zip", generation: s.tab.driver.DriverGeneration()})
+			s.tab.startTransfer(
+				t.Context(),
+				mediaTransfer{
+					id:         "trickle",
+					request:    "trickle",
+					name:       "trickle.zip",
+					generation: s.tab.driver.DriverGeneration(),
+				},
+			)
 			s.tab.workers.Wait()
 			events := read(s.window)
 			if len(events) == 0 || events[len(events)-1].Reason != transferExpired || reads["trickle"] < 2 {

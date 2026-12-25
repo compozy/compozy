@@ -435,6 +435,22 @@ func TestLogConfigDefaultsAndValidation(t *testing.T) {
 	}
 }
 
+func TestDaemonKeepAwake(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultWithHome(HomePaths{})
+	if cfg.Daemon.KeepAwake != "off" || cfg.Desktop.CloseBehavior != "quit" {
+		t.Fatal("A default configuration must allow idle sleep and quit on window close.")
+	}
+	for _, mode := range []string{"working", "always", "off"} {
+		if err := ValidateKeepAwake(mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ValidateKeepAwake("never"); err == nil {
+		t.Fatal("Accepted an unknown wake behavior.")
+	}
+}
+
 func TestDaemonMemoryReportIntervalDefaultsAndValidation(t *testing.T) {
 	t.Parallel()
 

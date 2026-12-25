@@ -87,3 +87,11 @@ QA impact 2026-12-24 (a window always shows the product or an action, walk pendi
 
 `shell.spec.ts`, `runtime-health-monitor.test.ts`, `shell-routes.test.ts` and
 `crash-recovery-policy.test.ts` own the automated checks. The real sheets need a packaged app.
+
+## Idle sleep
+
+- Set **Keep computer awake** to **While agents work** in **General → Advanced**. Restart the daemon.
+- Start two agent turns. Check `compozy daemon status -o json` for `keep_awake_active: true`.
+- Stop one turn. Verify that the assertion remains active. End the other. Verify release after 15 seconds.
+- Repeat with **Allow sleep**, then **While the daemon runs**. Check inactive and active status respectively.
+- On Linux without inhibitor permission, verify that the daemon stays available and reports no active assertion.

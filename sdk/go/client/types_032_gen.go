@@ -15,6 +15,7 @@ type SettingsConfigPathsPayload struct {
 
 // SettingsDaemonPayload is a daemon API value.
 type SettingsDaemonPayload struct {
+	KeepAwake            string                              `json:"keep_awake,omitempty"`
 	Socket               string                              `json:"socket"`
 	MemoryReportInterval string                              `json:"memory_report_interval"`
 	ReloadTimeouts       SettingsDaemonReloadTimeoutsPayload `json:"reload_timeouts"`
@@ -55,6 +56,7 @@ type SettingsDefaultsPayload struct {
 
 // SettingsDesktopPayload is a daemon API value.
 type SettingsDesktopPayload struct {
+	CloseBehavior string `json:"close_behavior,omitempty"`
 	EditorCommand string `json:"editor_command"`
 }
 

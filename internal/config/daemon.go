@@ -30,6 +30,7 @@ const DefaultDaemonSubprocessHealthEscalationThreshold = 3
 
 // DaemonConfig controls daemon-local socket, runtime reporting, and hot-reload settings.
 type DaemonConfig struct {
+	KeepAwake                           string                     `toml:"keep_awake"`
 	ShutdownGrace                       time.Duration              `toml:"shutdown_grace"`
 	Socket                              string                     `toml:"socket"`
 	MemoryReportInterval                time.Duration              `toml:"memory_report_interval"`
@@ -47,6 +48,7 @@ type DaemonReloadTimeoutsConfig struct {
 
 func defaultDaemonConfig(homePaths HomePaths) DaemonConfig {
 	return DaemonConfig{
+		KeepAwake:                           "off",
 		ShutdownGrace:                       30 * time.Second,
 		Socket:                              homePaths.DaemonSocket,
 		MemoryReportInterval:                DefaultDaemonMemoryReportInterval,
@@ -66,6 +68,9 @@ func DefaultDaemonReloadTimeoutsConfig() DaemonReloadTimeoutsConfig {
 
 // Validate ensures daemon config values are internally consistent.
 func (c DaemonConfig) Validate() error {
+	if err := ValidateKeepAwake(c.KeepAwake); err != nil {
+		return err
+	}
 	if c.ShutdownGrace < 0 || c.ShutdownGrace > 5*time.Minute {
 		return fmt.Errorf("daemon.shutdown_grace must be between 0s and 5m: %s", c.ShutdownGrace)
 	}
@@ -116,4 +121,14 @@ func validateDaemonReloadTimeout(path string, value time.Duration, maxDuration t
 		return fmt.Errorf("%s must be between %s and %s: %s", path, minDaemonReloadTimeout, maxDuration, value)
 	}
 	return nil
+}
+
+// ValidateKeepAwake accepts an omitted mode from older clients.
+func ValidateKeepAwake(mode string) error {
+	switch mode {
+	case "", "off", "working", "always":
+		return nil
+	default:
+		return ValidationError{Path: "daemon.keep_awake", Message: "must be off, working, or always"}
+	}
 }

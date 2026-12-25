@@ -3,6 +3,7 @@ package config
 import "time"
 
 type daemonOverlay struct {
+	KeepAwake                           *string                     `toml:"keep_awake"`
 	ShutdownGrace                       *time.Duration              `toml:"shutdown_grace"`
 	Socket                              *string                     `toml:"socket"`
 	MemoryReportInterval                *time.Duration              `toml:"memory_report_interval"`
@@ -23,6 +24,9 @@ type daemonReloadTimeoutsOverlay struct {
 }
 
 func (o daemonOverlay) Apply(dst *DaemonConfig) {
+	if o.KeepAwake != nil {
+		dst.KeepAwake = *o.KeepAwake
+	}
 	if o.ShutdownGrace != nil {
 		dst.ShutdownGrace = *o.ShutdownGrace
 	}

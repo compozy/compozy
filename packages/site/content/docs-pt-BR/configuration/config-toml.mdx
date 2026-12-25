@@ -809,6 +809,12 @@ local_load_balancing_weight = 50
 
 ## `[daemon]`
 
+Defina `daemon.keep_awake` como `off` (padrão), `working` ou `always`. Reinicie o daemon depois de alterar a preferência.
+O modo `working` impede a suspensão por inatividade durante turnos dos agentes, inclusive em Loops e automações.
+O pedido termina 15 segundos depois do último turno. O modo `always` mantém o pedido enquanto o daemon roda.
+A tela pode apagar. Fechar a tampa do notebook ou forçar a suspensão ainda pode suspender o computador.
+Consulte `keep_awake_active` em `compozy daemon status -o json`. No Linux, o host precisa permitir o uso de `systemd-inhibit`.
+
 O padrão de `shutdown_grace` é `"30s"`. O campo aceita durações de `"0s"` a `"5m"`. Em uma reinicialização solicitada, esse prazo permite que os turnos admitidos terminem antes de o CompozyOS registrar interrupções e encerrar os processos dos provedores em paralelo. A espera usa o menor valor entre `shutdown_grace` e 5 segundos. Ela termina assim que nenhum turno está em execução e ignora os turnos que aguardam uma aprovação ou uma resposta. O próximo início retoma um turno interrompido a partir do ponto de controle, por isso uma espera maior só atrasa a reinicialização. O valor `"0s"` desativa a espera. O prazo total de encerramento também reserva tempo para as etapas de término das sessões e para a limpeza de recursos. O auxiliar de reinicialização aguarda esse prazo. A parada explícita do daemon não aguarda a continuação e nunca retoma o trabalho automaticamente. Alterar esse campo exige reinicialização.
 
 | Campo                                    | Tipo              | Padrão                      | Valores válidos                              | Descrição                                                                                                                                                |
@@ -888,6 +894,11 @@ Configurações → Geral → Atualizações mostra o horário da última verifi
 Alterar qualquer uma das chaves exige a reinicialização do daemon.
 
 ## `[desktop]`
+
+Defina `desktop.close_behavior` como `quit` (padrão), `ask` ou `tray` em **Configurações → Geral → Avançado**.
+A opção `tray` oculta a janela. A bandeja abre a janela de novo e mostra trabalho e pedidos pendentes.
+Sem bandeja, fechar a janela encerra o app. **Sair** e reinicializações pelo instalador sempre encerram o app.
+Use `compozy config set desktop.close_behavior tray` para alterar a mesma preferência pela CLI.
 
 Configurações do aplicativo para desktop. A seção pertence à máquina e só vale em `$COMPOZY_HOME/config.toml`. Uma camada de workspace que a define não carrega e retorna `desktop settings are global-only`. Uma camada de perfil a rejeita com `profile_config_key_denied`.
 

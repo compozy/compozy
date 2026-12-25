@@ -47,6 +47,9 @@ func daemonStatusBundle(status DaemonStatus, now func() time.Time) outputBundle 
 				{Label: "Total Sessions", Value: OutputHuman.count(status.TotalSessions)},
 				{Label: versionValue, Value: stringOrDash(status.Version)},
 			}
+			if status.KeepAwakeActive != nil {
+				rows = append(rows, keyValue{Label: "Keep Awake Active", Value: humanBool(*status.KeepAwakeActive)})
+			}
 			return renderHumanSection("Daemon", runtimeRestartRows(rows, &status)), nil
 		},
 		toon: func() (string, error) {
@@ -75,6 +78,10 @@ func daemonStatusBundle(status DaemonStatus, now func() time.Time) outputBundle 
 				status.Version,
 			}
 
+			if status.KeepAwakeActive != nil {
+				labels = append(labels, "keep_awake_active")
+				values = append(values, strconv.FormatBool(*status.KeepAwakeActive))
+			}
 			labels, values = runtimeRestartFields(labels, values, &status)
 			return renderToonObject(daemonDaemonKey, labels, values), nil
 		},

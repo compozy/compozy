@@ -13293,6 +13293,10 @@
           "http_port": {
             "type": "integer"
           },
+          "keep_awake_active": {
+            "nullable": true,
+            "type": "boolean"
+          },
           "min_app_version": {
             "type": "string"
           },
@@ -47672,6 +47676,9 @@
       },
       "SettingsDaemonPayload": {
         "properties": {
+          "keep_awake": {
+            "type": "string"
+          },
           "memory_report_interval": {
             "type": "string"
           },
@@ -47788,6 +47795,9 @@
       },
       "SettingsDesktopPayload": {
         "properties": {
+          "close_behavior": {
+            "type": "string"
+          },
           "editor_command": {
             "type": "string"
           }

@@ -45,6 +45,13 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if cfg.HTTP.Port != desired.HTTP.Port {
 		changed = append(changed, "http.port")
 	}
+	if desired.Daemon.KeepAwake != "" && cfg.Daemon.KeepAwake != desired.Daemon.KeepAwake {
+		changed = append(changed, "daemon.keep_awake")
+	}
+	if desired.Desktop != nil && desired.Desktop.CloseBehavior != "" &&
+		cfg.Desktop.CloseBehavior != desired.Desktop.CloseBehavior {
+		changed = append(changed, "desktop.close_behavior")
+	}
 	if cfg.Daemon.Socket != desired.Daemon.Socket {
 		changed = append(changed, "daemon.socket")
 	}
@@ -121,7 +128,21 @@ func applyGeneralSettings(
 			return err
 		}
 	}
+	// Omitted fields from older clients must leave the existing preferences intact.
+	if slices.Contains(changed, "daemon.keep_awake") {
+		if err := editor.SetValue([]string{sectionsDaemonKey, "keep_awake"}, settings.Daemon.KeepAwake); err != nil {
+			return err
+		}
+	}
 	if settings.Desktop != nil {
+		if slices.Contains(changed, "desktop.close_behavior") {
+			if err := editor.SetValue(
+				[]string{sectionsDesktopKey, "close_behavior"},
+				settings.Desktop.CloseBehavior,
+			); err != nil {
+				return err
+			}
+		}
 		if err := editor.SetValue(
 			[]string{sectionsDesktopKey, sectionsEditorCommandKey},
 			settings.Desktop.EditorCommand,
