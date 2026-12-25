@@ -1,0 +1,132 @@
+---
+title: Uninstall CompozyOS
+description: Remove the user service, the desktop app, the compozy command, the stored keys and, if you want, your data.
+---
+
+To remove only the program and keep your data, do steps 2 to 6. You can install CompozyOS again later and use the
+same data.
+
+<OperatorNote>
+  The CompozyOS home contains your sessions, the Vault key and the managed worktrees. After you
+  delete it, no command can bring the data back.
+</OperatorNote>
+
+## 1. Save your data
+
+Do this step if you will delete the data, or if you are not sure.
+
+- [Back up the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home).
+- Commit or copy the changes in your managed worktrees. By default, they are in `$COMPOZY_HOME/worktrees/`.
+  To list the worktrees of a project, run `git worktree list` in the project folder.
+
+## 2. Remove this computer from your account
+
+While the daemon runs, sign out:
+
+```bash
+compozy account logout --unlink
+```
+
+The command signs out on this computer and stops remote access to it. To delete the account itself, read
+[Deleting your account](/docs/account/sign-in#deleting-your-account).
+
+## 3. Stop CompozyOS
+
+1. Quit the desktop app.
+2. If you ran `compozy service install`, remove the user service. Otherwise the service starts the daemon again:
+
+   ```bash
+   compozy service uninstall
+   ```
+
+3. Stop the daemon and remove its runtime files:
+
+   ```bash
+   compozy uninstall
+   ```
+
+This command removes `daemon.sock`, `daemon.lock` and `daemon.json`. It keeps the configuration, the sessions and
+all other data. It does not remove the desktop app or the `compozy` command.
+
+If `COMPOZY_MANAGED` is set, `compozy uninstall` changes nothing and shows the command of the package manager. In
+that case, run `compozy daemon stop`.
+
+## 4. Delete the data
+
+Skip this step if you want to keep the data. This command does the same as `compozy uninstall`, and then deletes
+the complete home:
+
+```bash
+compozy uninstall --purge --force
+```
+
+The command deletes the databases, the sessions, the Vault key, the configuration, the extensions and the managed
+worktrees. It also deletes `bin/compozy`, the runtime of the desktop app. `--purge` without `--force` deletes
+nothing. On Windows, the program cannot delete its own file while it runs. Do step 5 first, then delete
+`%USERPROFILE%\.compozy` in File Explorer.
+
+These files are not in the home. Delete them if you do not need them:
+
+| Files                                             | Location                                                                                                       |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Agents, skills and configuration of a project     | The `.compozy/` directory in the project folder. It can be part of the Git repository, so ask your team first. |
+| Managed worktrees in a different location         | The `[worktrees]` [root of your configuration](/docs/worktrees/configuration)                                  |
+| Chromium that a daemon without the app downloaded | macOS: `~/Library/Caches/compozy/`. Linux: `~/.cache/compozy/`. Windows: `%LocalAppData%\compozy\`             |
+
+After you delete worktrees, run `git worktree prune` in each project folder. Git then removes the records of the
+worktrees that do not exist. The branches stay.
+
+## 5. Remove the desktop app
+
+| Installation    | Do this                                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS           | Move **CompozyOS** from the Applications folder to the Trash.                                                                            |
+| Windows         | Open **Settings → Apps → Installed apps**, select **CompozyOS**, then **Uninstall**. The uninstaller keeps the home.                     |
+| Linux, `.deb`   | Run `sudo apt remove compozyos`.                                                                                                         |
+| Linux, AppImage | Delete the AppImage file, `~/.local/share/applications/compozyos.desktop` and `~/.local/share/icons/hicolor/512x512/apps/compozyos.png`. |
+
+## 6. Remove the `compozy` command
+
+| Installation            | Do this                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| Install script          | Delete the file that `command -v compozy` shows: `/usr/local/bin/compozy` or `~/.local/bin/compozy`. |
+| Link from the macOS app | Delete the same file. It is a link to `~/.compozy/bin/compozy`.                                      |
+| Homebrew                | Run `brew uninstall compozy/compozy/compozy`.                                                        |
+| npm                     | Run `npm uninstall -g @compozy/cli`.                                                                 |
+| Linux, `.deb` command   | Run `sudo apt remove compozy`.                                                                       |
+| Linux, `.rpm` command   | Run `sudo dnf remove compozy`.                                                                       |
+| Windows                 | Delete `compozy.exe`, and remove its directory from the user `Path` if you added it.                 |
+
+## 7. Delete the stored keys
+
+CompozyOS stores keys in the credential store of the operating system: Keychain Access on macOS, the Secret
+Service keyring on Linux, and Credential Manager on Windows. Search for `compozy` and delete these items:
+
+| Item                       | Content                                                                                                    |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `compozy.account`          | The keys of this computer for your account.                                                                |
+| `compozy-vault`            | The Vault key, only if you [moved it to the keychain](/docs/configuration/vault#opt-in-to-the-os-keyring). |
+| `CompozyOS browser logins` | The key of imported Chrome sign-ins, only on macOS.                                                        |
+
+If you keep the home, keep `compozy-vault` and `CompozyOS browser logins`. Without them, the stored secrets and the
+imported sign-ins do not open.
+
+## 8. Check the result
+
+Open a new terminal on macOS or Linux, and run these commands:
+
+```bash
+command -v compozy
+pgrep -fl 'compozy daemon start'
+ls ~/Library/LaunchAgents/com.compozy.daemon.plist ~/.config/systemd/user/compozy.service
+ls -d "${COMPOZY_HOME:-$HOME/.compozy}"
+```
+
+The first two commands must show nothing, and the third command must report that the files do not exist. The last
+command shows the home only if you kept the data.
+
+## Related pages
+
+- [Back up, restore and move](/docs/operations/backup-and-restore) helps you keep the data.
+- [Installation](/docs/getting-started/installation) installs CompozyOS again.
+- [File Locations](/docs/configuration/file-locations) describes each file.

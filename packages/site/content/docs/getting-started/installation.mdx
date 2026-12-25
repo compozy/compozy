@@ -137,6 +137,25 @@ Tagged releases publish archive checksums, `checksums.txt.sigstore.json`, SBOMs,
 and `.rpm` packages. Download the package for your architecture from the GitHub release, verify it
 against `checksums.txt`, then install it with your distribution package manager.
 
+### Option 5: Windows archive
+
+On Windows, the [desktop app](/docs/getting-started/desktop-app#install-on-windows) is the recommended installation. It
+contains the command. To install only the command on an x64 computer:
+
+1. Download `compozy_windows_x86_64.zip` and `checksums.txt` from the
+   [GitHub release](https://github.com/compozy/compozy/releases/latest).
+2. In PowerShell, compare the hash of the archive with its line in `checksums.txt`. The two hashes must be the same:
+
+   ```powershell
+   (Get-FileHash .\compozy_windows_x86_64.zip -Algorithm SHA256).Hash
+   Select-String compozy_windows_x86_64.zip .\checksums.txt
+   ```
+
+3. Extract the archive into a directory of your user, for example `%LocalAppData%\Programs\compozy`.
+4. Add that directory to your user `Path` in **Edit environment variables for your account**.
+
+To install a new release, run `compozy daemon stop` and replace `compozy.exe`.
+
 ### Build from source
 
 Building from source is documented in the
@@ -205,6 +224,9 @@ the hosted installer (<CurrentReleaseTag />). Windows direct-binary installs rem
 first cut.
 `compozy uninstall` removes runtime launch artifacts and preserves `~/.compozy` unless you
 explicitly pass `--purge --force`. You can uninstall while signed out or with the daemon stopped.
+
+[Uninstall CompozyOS](/docs/operations/uninstall) has the steps to remove the service, the app, the command, the
+stored keys and the data.
 
 ## Sanity Check the Runtime Inputs
 

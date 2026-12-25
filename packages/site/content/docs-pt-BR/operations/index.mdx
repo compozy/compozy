@@ -13,7 +13,7 @@ Use esta seção após a primeira execução bem-sucedida. As páginas de introd
   identificar a causa.
 </OperatorNote>
 
-O CompozyOS tem duas camadas de persistência, o catálogo global e os bancos de eventos de cada sessão. Por isso, a administração dos bancos de dados tem uma página própria. Se uma sessão parecer incorreta na interface ou na CLI, verifique primeiro o daemon. Depois, inspecione o banco correspondente e siga as regras de backup e recuperação desta seção.
+O CompozyOS tem duas camadas de persistência, o catálogo global e os bancos de eventos de cada sessão. Por isso, a administração dos bancos de dados tem uma página própria. Se uma sessão parecer incorreta na interface ou na CLI, verifique primeiro o daemon. Depois, inspecione o banco correspondente e siga as regras de recuperação dessa página.
 
 Consulte [Computadores](/docs/computers) para executar agentes e acessar o daemon em outro dispositivo.
 
@@ -49,11 +49,11 @@ Consulte [Computadores](/docs/computers) para executar agentes e acessar o daemo
     meta="Integração"
   />
   <RouteRow
-    href="/docs/operations/database"
-    label="Banco de dados"
-    title="Operações de banco de dados"
-    description="Aprenda a fazer backup do SQLite, inspecionar sessões salvas e remover diretórios de sessões desativadas."
-    meta="Estado"
+    href="/docs/operations/backup-and-restore"
+    label="Backup"
+    title="Backup, restauração e mudança de computador"
+    description="Copie os seus dados e a chave do Vault, restaure-os ou leve-os para outro computador."
+    meta="Dados"
   />
   <RouteRow
     href="/docs/operations/upgrade-and-rollback"
@@ -61,6 +61,20 @@ Consulte [Computadores](/docs/computers) para executar agentes e acessar o daemo
     title="Atualizar e voltar a uma versão anterior"
     description="Copie seus dados antes de uma atualização e volte a uma versão anterior do CompozyOS."
     meta="Versão"
+  />
+  <RouteRow
+    href="/docs/operations/uninstall"
+    label="Desinstalação"
+    title="Desinstalar o CompozyOS"
+    description="Remova o serviço, o app, o comando, as chaves armazenadas e, se quiser, os seus dados."
+    meta="Remoção"
+  />
+  <RouteRow
+    href="/docs/operations/database"
+    label="Banco de dados"
+    title="Operações de banco de dados"
+    description="Inspecione sessões salvas, arquive diretórios de sessões antigas ou recupere um banco danificado."
+    meta="Estado"
   />
   <RouteRow
     href="/docs/operations/support-bundles"

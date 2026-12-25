@@ -380,7 +380,7 @@ Swarm upgrades each store to schema 22 the first time it opens that store for wr
 A schema 17 binary cannot open the upgraded store. It does not reverse the migration.
 
 Before the upgrade, keep a schema 22 binary available for recovery.
-A [complete home backup](/docs/operations/database#back-up-the-complete-home-before-an-upgrade) includes Swarm stores under the home.
+A [complete home backup](/docs/operations/backup-and-restore#back-up-the-complete-home) includes Swarm stores under the home.
 The database commands alone omit these stores.
 To copy them separately, follow these steps while the daemon is offline.
 

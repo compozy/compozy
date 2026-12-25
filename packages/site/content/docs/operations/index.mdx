@@ -20,8 +20,8 @@ then keep troubleshooting and production readiness nearby for incidents and rele
 
 The database page is intentionally separate from the daemon page because CompozyOS has two persistence
 layers: the global catalog and per-session event stores. When a session looks wrong in the UI or CLI,
-check daemon health first, then inspect the relevant database path with the backup and recovery rules
-from this section.
+check daemon health first, then inspect the relevant database path with the recovery rules from that
+page.
 
 See [Computers](/docs/computers) to run agents and reach your daemon from another device.
 
@@ -57,11 +57,11 @@ See [Computers](/docs/computers) to run agents and reach your daemon from anothe
     meta="Integration"
   />
   <RouteRow
-    href="/docs/operations/database"
-    label="Database"
-    title="Database operations"
-    description="Use this page when backing up SQLite, inspecting stored sessions, or retiring session directories."
-    meta="State"
+    href="/docs/operations/backup-and-restore"
+    label="Backup"
+    title="Back up, restore and move"
+    description="Use this page to copy your data and the Vault key, restore them, or move to another computer."
+    meta="Data"
   />
   <RouteRow
     href="/docs/operations/upgrade-and-rollback"
@@ -69,6 +69,20 @@ See [Computers](/docs/computers) to run agents and reach your daemon from anothe
     title="Update and roll back"
     description="Use this page to copy your data before an update and to go back to an older release."
     meta="Release"
+  />
+  <RouteRow
+    href="/docs/operations/uninstall"
+    label="Uninstall"
+    title="Uninstall CompozyOS"
+    description="Use this page to remove the service, the app, the command, the stored keys and, if you want, your data."
+    meta="Removal"
+  />
+  <RouteRow
+    href="/docs/operations/database"
+    label="Database"
+    title="Database operations"
+    description="Use this page when inspecting stored sessions, retiring session directories, or recovering a damaged database."
+    meta="State"
   />
   <RouteRow
     href="/docs/operations/support-bundles"

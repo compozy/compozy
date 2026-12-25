@@ -31,8 +31,7 @@ Example:
 sudo install -d -o compozy -g compozy -m 0750 /var/lib/compozy
 ```
 
-CompozyOS creates its standard subdirectories with normal directory permissions, and the live UDS socket is
-chmodded to `0600`.
+CompozyOS creates its standard subdirectories with the mode `0700`. The live UDS socket has the mode `0600`.
 
 ## 2. Harden configuration
 
@@ -88,6 +87,16 @@ The service manager should:
 
 For concrete service files, see [Daemon Operations](/docs/operations/daemon).
 
+For the daemon of your own user on macOS or Linux, CompozyOS can write and start the service:
+
+| Command                     | Result                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| `compozy service install`   | Installs and starts the user service: a LaunchAgent on macOS, a systemd user unit on Linux. |
+| `compozy service status`    | Shows if the user service is installed and if it runs.                                      |
+| `compozy service uninstall` | Stops the user service and removes it.                                                      |
+
+A dedicated OS user needs a service file that you write. Windows has no user service in CompozyOS.
+
 ## 4. Configure log retention
 
 CompozyOS writes structured logs to `$COMPOZY_HOME/logs/compozy.log`. Detached daemon startup also appends child
@@ -137,24 +146,18 @@ Alert on:
 
 ## 6. Back up state
 
-Back up at least:
+[Back up the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home) on a schedule, while the
+daemon is stopped. If you cannot stop the daemon, use
+[the backup for a running daemon](/docs/operations/backup-and-restore#back-up-while-the-daemon-runs). It contains less.
 
-- `$COMPOZY_HOME/compozy.db` and SQLite sidecars
-- `$COMPOZY_HOME/sessions/`
-- `$COMPOZY_HOME/config.toml`
-- `$COMPOZY_HOME/agents/`
-- `$COMPOZY_HOME/skills/`
-
-Use one of the backup paths in [Database Operations](/docs/operations/database). For
-unattended hosts, prefer a scheduled cold backup when the daemon can be stopped. If it cannot be
-stopped, use SQLite `.backup` instead of copying only the main database files.
-
-| Check         | Pass condition                                                                        |
-| ------------- | ------------------------------------------------------------------------------------- |
-| Frequency     | Backup frequency matches the amount of session history you can afford to lose.        |
-| Coverage      | Backups include global and per-session databases plus config and content directories. |
-| Restore drill | A restore has been tested on a separate `COMPOZY_HOME`.                               |
-| Retention     | Old backups expire according to your storage and compliance needs.                    |
+| Check         | Pass condition                                                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Vault key     | You have a copy of `vault.key`, or of the key in `COMPOZY_VAULT_KEY` or the system keychain. Without it, no stored secret opens. |
+| Coverage      | The backup contains the complete home. External worktrees and project folders have their own backup.                             |
+| Frequency     | Backup frequency matches the amount of session history you can afford to lose.                                                   |
+| Access        | Only operators can read the backup, and it is encrypted when it leaves the host.                                                 |
+| Restore drill | A restore has been tested on [a separate computer or virtual machine](/docs/operations/backup-and-restore#test-a-backup).        |
+| Retention     | Old backups expire according to your storage and compliance needs.                                                               |
 
 ## 7. Reserve host resources
 
@@ -211,8 +214,12 @@ confirm status and health.
 | Sessions         | Create a test session, attach while it is active, stop it, then confirm status and history remain readable. |
 | Recovery         | Operators know how to restore a backup into a separate `COMPOZY_HOME` before touching production state.     |
 
+The gate fails if the backup does not contain the Vault key. Do
+[the restore procedure](/docs/operations/backup-and-restore#restore-a-backup) one time before you need it.
+
 ## Related pages
 
 - [Daemon Operations](/docs/operations/daemon) shows service manager setup.
-- [Database Operations](/docs/operations/database) gives backup and inspection commands.
+- [Back up, restore and move](/docs/operations/backup-and-restore) gives the backup and restore commands.
+- [Database Operations](/docs/operations/database) gives inspection commands.
 - [Troubleshooting](/docs/operations/troubleshooting) maps common failures to fixes.

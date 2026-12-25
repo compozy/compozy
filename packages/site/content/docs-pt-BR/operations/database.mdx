@@ -1,14 +1,14 @@
 ---
 title: "Operações de banco de dados"
-description: "Faça backup, consulte dados e libere espaço nos bancos SQLite do CompozyOS."
+description: "Localize, consulte e organize os bancos SQLite do CompozyOS e recupere um arquivo danificado."
 ---
 
-Use este guia para fazer backup do estado do CompozyOS, consultar sessões armazenadas ou arquivar diretórios de sessões antigas.
+Use este guia para consultar sessões armazenadas, arquivar diretórios de sessões antigas ou recuperar um banco danificado. Para copiar os seus dados, use a página [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore).
 
 <OperatorNote>
   O CompozyOS usa SQLite no modo WAL. Para copiar os dados com o daemon ativo, inclua o arquivo do
-  banco e os arquivos auxiliares `-wal` e `-shm` ou use o comando de backup do SQLite. A opção
-  segura mais simples é fazer o backup com o daemon parado.
+  banco e os arquivos auxiliares `-wal` e `-shm` ou use o comando de backup do SQLite. A opção mais
+  segura é copiar todo o diretório inicial com o daemon parado.
 </OperatorNote>
 
 ## Localização dos bancos de dados
@@ -67,76 +67,15 @@ Não edite o registro de propriedade nem as tabelas de migração. Não mova ape
   caption="O CompozyOS mantém o estado do catálogo global separado do histórico de eventos de cada sessão."
 />
 
-## Backup com o daemon parado
+## Backup e restauração
 
-Este exemplo copia os bancos de dados e os arquivos de sessão. Antes de uma atualização, [copie todo o diretório inicial](#back-up-the-complete-home-before-an-upgrade). Impeça reinícios automáticos até o fim do backup.
+<a id="back-up-while-the-daemon-is-stopped"></a>
+<a id="back-up-the-complete-home-before-an-upgrade"></a>
+<a id="back-up-a-live-daemon-with-sqlite"></a>
 
-```bash
-export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-backup="$HOME/compozy-backups/$(date +%Y%m%d-%H%M%S)"
+Copie [todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home), e não apenas os bancos de dados. Os bancos não contêm a chave do Vault, os arquivos anexados, os perfis, os agentes e os dados de extensões. Sem a chave do Vault, os segredos armazenados em `compozy.db` não abrem.
 
-compozy daemon stop
-mkdir -p "$backup"
-cp -a "$COMPOZY_HOME"/compozy.db* "$backup"/
-cp -a "$COMPOZY_HOME/sessions" "$backup"/sessions
-```
-
-Esses comandos copiam os bancos global e de telemetria, os arquivos auxiliares WAL, os bancos de eventos das sessões e seus metadados. Se você usa Swarm, [copie os dados de cada workspace e perfil](/docs/extensions/swarm#recover-after-a-swarm-upgrade) para `$backup/extension-data/` com o daemon parado.
-
-Após verificar o backup, reinicie o daemon.
-
-```bash
-compozy daemon start
-```
-
-## Backup de todo o diretório inicial antes de uma atualização
-
-Feche o app desktop. Se o daemon estiver em execução, use `compozy daemon stop` e aguarde o encerramento. Mantenha ambos parados até a conclusão da cópia. Execute os comandos Bash a seguir no macOS ou no Linux.
-
-```bash
-(
-  set -eu
-  umask 077
-  source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
-  destination="$(cd "$HOME" && pwd -P)"
-  case "$destination/" in
-    "${source_dir%/}/"*)
-      echo "Choose a backup location outside the CompozyOS home." >&2
-      exit 1
-      ;;
-  esac
-  backup="$(mktemp -d "$destination/compozy-backup.XXXXXXXX")"
-  cp -a "$source_dir" "$backup/home"
-  printf '%s\n' "$backup/home"
-)
-```
-
-O comando mostra o caminho da nova cópia em um diretório privado. A cópia inclui configurações, perfis, agentes, skills, dados de extensões, bancos, arquivos auxiliares e arquivos de sessão do diretório inicial. Se você usa Swarm, [verifique os dados de cada workspace e perfil](/docs/extensions/swarm#recover-after-a-swarm-upgrade) na cópia. A cópia preserva os links simbólicos. Proteja-a como dado privado. Mantenha backups separados dos workspaces externos, dos destinos dos links e das credenciais no chaveiro do sistema.
-
-Mantenha o backup original intacto. Para recuperação, use uma cópia de trabalho separada com a versão correspondente do daemon. Preserve o diretório inicial atualizado antes de colocar a cópia de trabalho no local original. Verifique os IDs dos workspaces e a configuração antes de retomar o trabalho.
-
-## Backup com o daemon ativo usando o SQLite
-
-Use o comando de backup do SQLite se não puder parar o daemon. Esse procedimento exclui os dados e as capturas do Swarm.
-
-```bash
-export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-backup="$HOME/compozy-backups/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$backup/sessions"
-
-sqlite3 "$COMPOZY_HOME/compozy.db" ".backup '$backup/compozy.db'"
-sqlite3 "$COMPOZY_HOME/compozy.db.telemetry.db" ".backup '$backup/compozy.db.telemetry.db'"
-
-find "$COMPOZY_HOME/sessions" -mindepth 2 -maxdepth 2 -name events.db -type f -print0 |
-while IFS= read -r -d '' db; do
-  session_dir="$(basename "$(dirname "$db")")"
-  mkdir -p "$backup/sessions/$session_dir"
-  sqlite3 "$db" ".backup '$backup/sessions/$session_dir/events.db'"
-  cp -a "$(dirname "$db")/meta.json" "$backup/sessions/$session_dir/meta.json"
-done
-```
-
-O SQLite lê cada banco com o estado confirmado no WAL. Cada arquivo reflete o momento do próprio backup. Se precisar de um único ponto de restauração consistente para todos os arquivos, faça o backup com o daemon parado.
+A página [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) traz os procedimentos para o daemon parado, para o daemon em execução, para a restauração e para a mudança de computador.
 
 ## Consulta do catálogo global
 
@@ -194,7 +133,7 @@ A sequência `search` segue outra regra, porque o arquivo dela é derivado. Se o
 
 ### Bancos de dados depois de uma atualização
 
-A maioria das versões acrescenta migrações, e uma versão anterior recusa os bancos migrados. Uma atualização não faz backup deles. [Copie todo o diretório inicial](#back-up-the-complete-home-before-an-upgrade) antes de atualizar. A página [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback) lista as versões que alteram um banco e traz as etapas para voltar a uma versão anterior. Nunca reduza manualmente a versão do schema.
+A maioria das versões acrescenta migrações, e uma versão anterior recusa os bancos migrados. Uma atualização não faz backup deles. [Copie todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home) antes de atualizar. A página [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback) lista as versões que alteram um banco e traz as etapas para voltar a uma versão anterior. Nunca reduza manualmente a versão do schema.
 
 ### Consulta do schema ativo
 
@@ -312,7 +251,7 @@ Se o banco estiver aberto em outro programa, como o shell `sqlite3`, o daemon n�
    compozy daemon stop
    ```
 
-3. Faça o backup de `COMPOZY_HOME` conforme as etapas acima para o daemon parado.
+3. [Faça backup de todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home).
 
 4. Mova o diretório da sessão antiga já parada para o local de arquivamento.
 
@@ -341,13 +280,14 @@ Nesse caso, siga estas etapas.
 1. Pare o daemon e mantenha-o parado durante a recuperação.
 2. Com o daemon parado, copie todo o conjunto de arquivos em `COMPOZY_HOME` ou `.compozy` do workspace, incluindo todos os bancos e arquivos auxiliares do SQLite.
 3. Faça o diagnóstico na cópia. Não execute operações de reparo ou migração que gravem nos arquivos originais.
-4. Restaure um conjunto completo em boas condições. Se puder descartar o estado anterior, selecione um novo `COMPOZY_HOME` separado.
+4. [Restaure um conjunto completo em boas condições](/docs/operations/backup-and-restore#restore-a-backup). Se puder descartar o estado anterior, selecione um novo `COMPOZY_HOME` separado.
 5. Inicie o daemon e execute `compozy doctor`.
 
 Não restaure apenas o arquivo `.db` com arquivos auxiliares de outro momento. O conjunto original serve como evidência para a recuperação. Mantenha também backups independentes.
 
 ## Páginas relacionadas
 
+- A página [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) copia e restaura todo o diretório inicial.
 - A página [Operações do daemon](/docs/operations/daemon) descreve os arquivos do runtime que apontam para esses bancos.
 - A página [Eventos de sessão](/docs/sessions/events) explica o fluxo de eventos de sessão armazenado em `events.db`.
 - A página [Locais dos arquivos](/docs/configuration/file-locations) mostra a estrutura completa de `COMPOZY_HOME`.
