@@ -14,7 +14,6 @@ import {
 } from "@compozy/ui/icons";
 
 import {
-  ActionResultBanner,
   Alert,
   AlertDescription,
   Button,
@@ -208,7 +207,7 @@ function UpgradeSheetHeader({ done, onClose }: { done: boolean; onClose: () => v
     <EntityDialogHeader
       description={
         done
-          ? m.account_your_pro_plan_is_active_across_your_account({}, { locale })
+          ? m.account_unlimited_computers_hosted_routes_phone_access_and_hosted({}, { locale })
           : m.account_everything_on_this_computer_stays_free_pro_adds_remote_scale_and(
               {},
               { locale }
@@ -419,17 +418,12 @@ function UpgradeComplete({ planTitle }: { planTitle: string }) {
   const locale = useLocale();
 
   return (
-    <div className="flex flex-col gap-4">
-      <ActionResultBanner
-        description={m.account_unlimited_computers_hosted_routes_phone_access_and_hosted(
-          {},
-          { locale }
-        )}
-        icon={CheckCircle2}
-        title={m.account_youre_on_pro({}, { locale })}
-        tone="success"
-      />
-      <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
+    <div>
+      {/* The dialog title shows the result. A changed title is not announced, so this is. */}
+      <p className="sr-only" role="status">
+        {m.account_youre_on_pro({}, { locale })}
+      </p>
+      <div className="flex flex-col divide-y divide-line-soft">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
           <span className="text-muted-foreground">
             {m.account_remote_computers({}, { locale })}

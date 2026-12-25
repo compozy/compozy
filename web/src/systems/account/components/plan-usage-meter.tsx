@@ -18,7 +18,10 @@ export interface PlanUsageMeterProps {
    * - `>10` = continuous Progress bar
    */
   limit: number | null;
-  /** Plural noun for contextual readout, e.g. "remote computers" or "hosted routes". */
+  /**
+   * Plural noun for the readout, e.g. "remote computers" or "hosted routes". The full layout shows
+   * the label beside the number, so there only the accessible name carries the noun.
+   */
   unitLabel?: string;
   /** Copy when `limit === 0`, default "Part of Pro". */
   lockedLabel?: string;
@@ -99,14 +102,18 @@ export function PlanUsageMeter({
     );
   }
 
-  const readout = m.account_used_of_limit_unit_suffix(
+  const accessibleReadout = m.account_used_of_limit_unit_suffix(
     { used, limit, unit_suffix: unitSuffix },
     { locale }
   );
+  const readout = compact
+    ? accessibleReadout
+    : m.account_used_of_limit_unit_suffix({ used, limit, unit_suffix: "" }, { locale });
 
   if (limit <= MAX_DISCRETE_SEGMENTS) {
     return (
       <DiscreteUsageMeter
+        accessibleReadout={accessibleReadout}
         action={action}
         ariaPrefix={ariaPrefix}
         className={className}
@@ -121,6 +128,7 @@ export function PlanUsageMeter({
 
   return (
     <ContinuousUsageMeter
+      accessibleReadout={accessibleReadout}
       action={action}
       ariaPrefix={ariaPrefix}
       className={className}
@@ -137,6 +145,9 @@ type UsageMeterViewProps = Pick<
   PlanUsageMeterProps,
   "action" | "className" | "compact" | "label" | "used"
 > & { ariaPrefix: string };
+
+/** `readout` is what the row shows; `accessibleReadout` also names the unit. */
+type UsageReadoutProps = { accessibleReadout: string; limit: number; readout: string };
 
 type CapStateProps = Pick<PlanUsageMeterProps, "action" | "className" | "compact" | "label">;
 
@@ -198,7 +209,9 @@ function UnlimitedUsageMeter({
       <div className="flex items-center gap-2">
         <span className="text-meta text-muted-foreground tabular-nums">
           {used}
-          {unitSuffix}
+          {unitSuffix ? (
+            <span className={compact ? undefined : "sr-only"}>{unitSuffix}</span>
+          ) : null}
         </span>
         <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
         <span className="text-meta text-subtle">
@@ -279,6 +292,7 @@ function DowngradedUsageMeter({
 }
 
 function ContinuousUsageMeter({
+  accessibleReadout,
   action,
   ariaPrefix,
   className,
@@ -287,7 +301,7 @@ function ContinuousUsageMeter({
   limit,
   readout,
   used,
-}: UsageMeterViewProps & { limit: number; readout: string }) {
+}: UsageMeterViewProps & UsageReadoutProps) {
   const state = used >= limit ? "at-limit" : "within-limit";
   const pct = Math.max(0, Math.min(100, Math.round((used / limit) * 100)));
 
@@ -299,7 +313,7 @@ function ContinuousUsageMeter({
         data-state={state}
       >
         <meter
-          aria-label={`${ariaPrefix}: ${readout}`}
+          aria-label={`${ariaPrefix}: ${accessibleReadout}`}
           className="sr-only"
           max={limit}
           min={0}
@@ -339,6 +353,7 @@ function ContinuousUsageMeter({
 }
 
 function DiscreteUsageMeter({
+  accessibleReadout,
   action,
   ariaPrefix,
   className,
@@ -347,10 +362,7 @@ function DiscreteUsageMeter({
   limit,
   readout,
   used,
-}: UsageMeterViewProps & {
-  limit: number;
-  readout: string;
-}) {
+}: UsageMeterViewProps & UsageReadoutProps) {
   const fillClass = used >= limit ? "bg-brand" : "bg-fg";
 
   if (compact) {
@@ -361,7 +373,7 @@ function DiscreteUsageMeter({
         data-state={used >= limit ? "at-limit" : "within-limit"}
       >
         <meter
-          aria-label={`${ariaPrefix}: ${readout}`}
+          aria-label={`${ariaPrefix}: ${accessibleReadout}`}
           className="sr-only"
           max={limit}
           min={0}
@@ -403,7 +415,7 @@ function DiscreteUsageMeter({
         </div>
       </div>
       <meter
-        aria-label={`${ariaPrefix}: ${readout}`}
+        aria-label={`${ariaPrefix}: ${accessibleReadout}`}
         className="sr-only"
         max={limit}
         min={0}

@@ -41,6 +41,7 @@ function makeView(overrides: Record<string, unknown> = {}) {
     account: ACCOUNT_PRESETS.pro,
     isGraceMode: false,
     devices: ACCOUNT_DEVICES,
+    devicesState: "ready",
     currentDevice: ACCOUNT_DEVICES[0],
     currentDeviceIsAdmin: true,
     approvals: PENDING_APPROVALS,
@@ -150,6 +151,17 @@ describe("AccountSettingsPage", () => {
     rerender(<AccountSettingsPage />);
     expect(screen.getByText(/complimentary until Jun 1, 2027/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Manage billing/i })).not.toBeInTheDocument();
+  });
+
+  it("names each plan resource once on screen and in full for assistive technology", () => {
+    render(<AccountSettingsPage />);
+
+    const plan = within(screen.getByTestId("account-plan"));
+    expect(plan.getByText("Hosted routes")).toBeInTheDocument();
+    expect(plan.getByText("3 of 10")).toBeInTheDocument();
+    expect(
+      plan.getByRole("meter", { name: "Hosted routes: 3 of 10 hosted routes" })
+    ).toBeInTheDocument();
   });
 
   it("names the store on store Pro and hides Manage billing", () => {
