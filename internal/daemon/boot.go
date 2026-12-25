@@ -49,6 +49,7 @@ import (
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
+	"github.com/compozy/compozy/internal/version"
 	"github.com/compozy/compozy/internal/voice/localmodel"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -266,7 +267,8 @@ func (d *Daemon) boot(ctx context.Context) (err error) {
 	if err := WriteInfo(d.homePaths.DaemonInfo, readyInfo); err != nil {
 		state.logger.WarnContext(ctx, "daemon: publish ready phase in daemon info", "error", err)
 	}
-	state.logger.InfoContext(ctx, "daemon: boot complete", "duration_ms", time.Since(bootStarted).Milliseconds())
+	state.logger.InfoContext(ctx, "daemon: boot complete", "duration_ms", time.Since(bootStarted).Milliseconds(),
+		"version", version.Current().Version, "pid", state.info.PID)
 	return nil
 }
 
