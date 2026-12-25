@@ -11739,6 +11739,67 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not decide a request from an agent shell above the level of its session", func(t *testing.T) {
+		t.Parallel()
+		cfg := testConfig(t, testHomePaths(t))
+		cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+		for _, tc := range []struct {
+			name  string
+			scope toolspkg.Scope
+			want  toolspkg.PermissionMode
+		}{
+			{
+				name: "Should lower a call that names no session", scope: toolspkg.Scope{ShellSessionID: "sess-reads"},
+				want: toolspkg.PermissionModeApproveReads,
+			},
+			{
+				name:  "Should lower a call that names another session",
+				scope: toolspkg.Scope{ShellSessionID: "sess-reads", SessionID: "sess-all"},
+				want:  toolspkg.PermissionModeApproveReads,
+			},
+			{
+				name:  "Should never raise the level of the named session",
+				scope: toolspkg.Scope{ShellSessionID: "sess-all", SessionID: "sess-reads"},
+				want:  toolspkg.PermissionModeApproveReads,
+			},
+			{
+				name:  "Should keep the global level for a session that does not exist",
+				scope: toolspkg.Scope{ShellSessionID: "sess-gone"}, want: toolspkg.PermissionModeApproveAll,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				info := func(id string, level compozyconfig.PermissionMode) *session.Info {
+					return &session.Info{
+						ID: id, ProfileID: store.DefaultProfileID, AgentName: "coder", State: session.StateActive,
+						Type: session.SessionTypeUser, EffectivePermissions: string(level),
+					}
+				}
+				resolver, err := newNativeToolPolicyResolver(nativeToolPolicyResolverDeps{
+					Config: &cfg,
+					Sessions: &fakeSessionManager{infos: []*session.Info{
+						info("sess-reads", compozyconfig.PermissionModeApproveReads),
+						info("sess-all", compozyconfig.PermissionModeApproveAll),
+					}},
+					AgentResolver: &nativeToolPolicyAgentResolverStub{agent: compozyconfig.AgentDef{
+						Name: "coder", Provider: "opencode", Prompt: "Write code.",
+					}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				tc.scope.Operator, tc.scope.AgentShell = true, true
+				inputs, err := resolver.Resolve(t.Context(), tc.scope)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if inputs.SystemPermissionMode != tc.want {
+					t.Fatalf("mode = %q, want %q", inputs.SystemPermissionMode, tc.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should resolve daemon policy without treating its audit label as an authored agent", func(t *testing.T) {
 		t.Parallel()
 
