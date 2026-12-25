@@ -62,5 +62,6 @@
     "onboarding_saves_as_your_default": "Saves as your default",
     "onboarding_nothing_selected_yet_pick_a_provider_and_model": "Nothing selected yet — pick a provider and model.",
     "onboarding_projects": "Projects",
-    "onboarding_needs_an_answer": "Needs an answer"
+    "onboarding_needs_an_answer": "Needs an answer",
+    "onboarding_couldnt_save": "Couldn't save"
 }
