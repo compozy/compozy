@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/compozy/compozy/internal/cloud/auth"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
@@ -105,6 +107,7 @@ func writeAuthResult(w http.ResponseWriter, value any, err error) {
 func WriteAuthError(w http.ResponseWriter, err error) {
 	f, ok := errors.AsType[*auth.Failure](err)
 	if !ok {
+		slog.Warn("Cloud authentication failed", "cause", observe.ErrorClass(err))
 		writeUnavailable(w)
 		return
 	}

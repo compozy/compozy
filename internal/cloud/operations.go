@@ -121,7 +121,8 @@ func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.
 
 func (a *App) reportOperation(ctx context.Context, operation string, fn func(context.Context) error) {
 	if err := fn(ctx); err != nil && ctx.Err() == nil {
-		a.logger.WarnContext(ctx, "Cloud operation failed", "operation", operation)
+		a.logger.WarnContext(ctx, "Cloud operation failed",
+			"operation", operation, "cause", observe.ErrorClass(err))
 		a.reporter.Capture(ctx, operation, observe.Client{})
 	}
 }

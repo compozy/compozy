@@ -126,7 +126,20 @@ func (r *Resend) DeleteContact(ctx context.Context, address string) error {
 
 type resendStatus int
 
-func (s resendStatus) Error() string { return fmt.Sprintf("Resend request failed with status %d", s) }
+func (s resendStatus) Error() string {
+	if s == 0 {
+		return "cannot reach Resend"
+	}
+	return fmt.Sprintf("Resend request failed with status %d", int(s))
+}
+
+// ErrorClass names the failure for logs. A status of zero means that no answer arrived.
+func (s resendStatus) ErrorClass() string {
+	if s == 0 {
+		return "resend_unreachable"
+	}
+	return fmt.Sprintf("resend_%d", int(s))
+}
 
 func statusIs(err error, status int) bool { return errors.Is(err, resendStatus(status)) }
 
@@ -152,7 +165,7 @@ func (r *Resend) request(ctx context.Context, apiKey, method, path, key string, 
 	}
 	res, err := r.client.Do(req)
 	if err != nil {
-		return errors.New("cannot reach Resend")
+		return resendStatus(0)
 	}
 	defer func() {
 		_, drainErr := io.Copy(io.Discard, res.Body)

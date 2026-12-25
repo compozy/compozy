@@ -5,6 +5,7 @@ package cloud
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
@@ -29,6 +30,7 @@ func (a *App) Serve(ctx context.Context, listener net.Listener) error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 		BaseContext:       func(net.Listener) context.Context { return lifetime },
+		ErrorLog:          slog.NewLogLogger(a.logger.Handler(), slog.LevelWarn),
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- server.Serve(listener) }()

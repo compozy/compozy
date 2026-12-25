@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -32,6 +33,7 @@ func (r *Router) RegisterAccountMetrics(db AccountMetricsStore, bearer string) {
 		defer cancel()
 		metrics, err := accountMetrics(ctx, db, r.now())
 		if err != nil {
+			slog.WarnContext(ctx, "Cloud account metrics failed", "cause", observe.ErrorClass(err))
 			writeUnavailable(w)
 			return
 		}

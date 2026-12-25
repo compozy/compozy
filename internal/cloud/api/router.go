@@ -74,14 +74,13 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		writeUnavailable(w)
 		return
 	}
-	if r.metrics != nil || r.reporter != nil {
-		w = &observedResponse{ResponseWriter: w, router: r, request: req}
-	}
+	observed := &observedResponse{ResponseWriter: w, router: r, request: req, started: time.Now()}
+	defer observed.finish()
 	if rejectAccountTokenOutsideExchange(req) {
-		WriteAuthError(w, auth.AccountTokenRouteError())
+		WriteAuthError(observed, auth.AccountTokenRouteError())
 		return
 	}
-	r.mux.ServeHTTP(w, req)
+	r.mux.ServeHTTP(observed, req)
 }
 
 func (r *Router) UseSigningKeySource(source func(context.Context) (remoteproto.JWKS, error)) {

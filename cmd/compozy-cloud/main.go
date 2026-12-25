@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/compozy/compozy/internal/cloud"
 	"github.com/compozy/compozy/internal/cloud/store"
@@ -21,6 +22,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	slog.SetDefault(logger)
 	err := run(ctx, os.Args[1:], os.Getenv, os.Stdout, logger)
 	stop()
 	if err != nil {
@@ -58,13 +60,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, out io.
 		return sendPrivacyReply(ctx, args[3], args[4], getenv)
 	case slices.Equal(args, []string{"backup", "security-events"}):
 		return shipEvents(ctx, getenv, out)
+	case len(args) == 3 && slices.Equal(args[:2], []string{"backup", "heartbeat"}):
+		return reportBackup(ctx, args[2], time.Now(), getenv)
 	case len(args) == 4 && slices.Equal(args[:3], []string{"restore", "finalize", "--restore-point"}):
 		return restoreFinalize(ctx, args[3], getenv, out, logger)
 	default:
 		return errors.New(
 			"usage: compozy-cloud serve | migrate up | keys {generate|jwk|publish|retire} | " +
 				"email privacy-reply --request-id <id> <file> | broadcast send | " +
-				"backup security-events | restore finalize --restore-point <time>",
+				"backup {security-events | heartbeat <security-events|dump>} | restore finalize --restore-point <time>",
 		)
 	}
 }
