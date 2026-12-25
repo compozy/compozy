@@ -107,6 +107,8 @@ A permissão `sessions:verdict` (`session.verdict`) é distinta de `sessions:wri
 
 Leitura e escrita sempre têm áreas distintas. Assim, uma extensão de revisão somente leitura nunca solicita permissão para alterar dados. Os métodos de coleções paginadas (`loops/executions/list`, `automation/jobs`, `automation/triggers`) limitam o tamanho da resposta e incluem metadados de paginação. Leia o campo da coleção junto com os metadados da página. A resposta é um objeto que contém ambos.
 
+`logs/list` retorna um array com uma página de eventos. Sem `limit`, a página tem 200 eventos. O máximo é de 1.000 eventos. Uma página completa pode ter mais eventos para o mesmo filtro. Para ler eventos mais antigos, repita a chamada com os mesmos filtros e use em `before_seq` o menor `sequence` da página. Uma chamada com `after_seq` lê para a frente a partir do maior `sequence`.
+
 ## Limites por origem
 
 A origem da instalação determina quais permissões da lista declarada a extensão pode receber.

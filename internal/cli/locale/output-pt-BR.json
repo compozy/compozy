@@ -2816,6 +2816,7 @@
     "Next: compozy account login": "Próximo passo: compozy account login",
     "cli: actor must use kind:id format": "cli: use o formato kind:id para o ator",
     "cli: decode logs stream event": "cli: falha ao decodificar o evento do fluxo de logs",
+    "cli: the daemon returned an incomplete log page without a new cursor": "cli: o daemon retornou uma página de logs incompleta sem um novo cursor",
     "update_status.up-to-date": "em dia",
     "update_status.available": "disponível",
     "update_status.accepted": "aceita",

@@ -99,6 +99,13 @@ Inicie outra leitura quando o catálogo de origem mudar. Consulte os [esquemas d
 1. [Observabilidade](/docs/api/observe) — visão geral da tela inicial, métricas em tempo real e busca em eventos com dados sensíveis ocultos.
 2. [Loops](/docs/api/loops) — definições, execuções, tentativas de execução, paginação de resultados e recuperação em lote de nós em quarentena.
 
+3. [Logs](/docs/api/logs) — eventos do runtime em páginas de tamanho limitado e um stream ao vivo.
+
+`GET /api/logs` retorna uma página. Sem `limit`, a página tem 200 linhas. O máximo é de 1.000 linhas.
+Quando `truncated` é `true`, há mais linhas para o mesmo filtro. Para ler linhas mais antigas, repita a consulta com os
+mesmos filtros e use em `before_seq` o valor recebido em `next_before_seq`. Uma consulta com `after_seq` lê para a frente:
+use em `after_seq` o valor recebido em `next_after_seq`. Pare quando `truncated` for `false`. O comando `compozy logs` lê
+todas as páginas sozinho.
 ### Integrar a configuração do runtime
 
 1. [Configurações](/docs/api/settings) — leia e altere as configurações do daemon.

@@ -106,6 +106,13 @@ pages. Start a new read when the source catalog changes. See the
 1. [Observe](/docs/api/observe) — Home overview, live metrics, and redacted event search.
 2. [Loops](/docs/api/loops) — Loop definitions, runs, execution attempts, result paging, and bulk
    quarantine recovery.
+3. [Logs](/docs/api/logs) — runtime events in bounded pages, and a live stream.
+
+`GET /api/logs` returns one page. Without `limit` a page has 200 rows. The maximum is 1,000 rows.
+When `truncated` is `true`, more rows match. To read older rows, send the same filters again with
+`before_seq` set to the returned `next_before_seq`. A request with `after_seq` reads forward: set
+`after_seq` to the returned `next_after_seq`. Stop when `truncated` is `false`. `compozy logs` reads
+all pages by itself.
 
 ### Integrating runtime configuration
 

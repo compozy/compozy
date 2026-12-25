@@ -10132,7 +10132,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			toolspkg.Scope{Operator: true},
 			toolspkg.CallRequest{
 				ToolID: toolspkg.ToolIDListLogs,
-				Input:  json.RawMessage(`{"workspace":"ws-native","limit":1}`),
+				Input:  json.RawMessage(`{"workspace":"ws-native","limit":2}`),
 			},
 		)
 		if err != nil {
@@ -16222,6 +16222,159 @@ func TestNativeGrantSelection(t *testing.T) {
 		}
 		if policy.last.Target.ProfileID != "p2" || policy.last.Target.Kind != workspaceaccess.TargetUser {
 			t.Fatalf("profile authorization = %+v", policy.last)
+		}
+	})
+}
+
+// nativeLedgerObserver answers for a ledger of head rows without keeping them. The summary of each row in
+// deploys contains the searched text.
+type nativeLedgerObserver struct {
+	nativeObserverStub
+	head    int64
+	deploys []int64
+	rows    int
+}
+
+func (o *nativeLedgerObserver) QueryEvents(
+	_ context.Context,
+	query store.EventSummaryQuery,
+) ([]store.EventSummary, error) {
+	first, last := max(query.AfterSequence+1, 1), o.head
+	if query.BeforeSequence > 0 {
+		last = query.BeforeSequence - 1
+	}
+	if query.ReadsForward() {
+		last = min(last, first+int64(query.Limit)-1)
+	} else {
+		first = max(first, last-int64(query.Limit)+1)
+	}
+	events := make([]store.EventSummary, 0, query.Limit)
+	for sequence := first; sequence <= last; sequence++ {
+		event := store.EventSummary{
+			ID: fmt.Sprintf("evt-%d", sequence), Sequence: sequence, Summary: "review",
+			Timestamp: time.Unix(sequence, 0).UTC(),
+		}
+		if slices.Contains(o.deploys, sequence) {
+			event.Summary = "deploy completed"
+		}
+		events = append(events, event)
+	}
+	o.rows += len(events)
+	return events, nil
+}
+
+// Invariant: one log tool call reads a bounded part of the ledger, and its cursor reaches every other row.
+func TestNativeLogToolsReadBoundedPages(t *testing.T) {
+	t.Parallel()
+
+	type logsPage struct {
+		Logs          []contract.LogEventPayload `json:"logs"`
+		Events        []contract.LogEventPayload `json:"events"`
+		Truncated     bool                       `json:"truncated"`
+		NextBeforeSeq int64                      `json:"next_before_seq"`
+		NextAfterSeq  int64                      `json:"next_after_seq"`
+	}
+	call := func(t *testing.T, observer *nativeLedgerObserver, toolID toolspkg.ToolID, input string) (logsPage, []string) {
+		t.Helper()
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Observer: observer, Sessions: nativeTestSessionManager("ws-1"), Workspaces: nativeUserWorkspaceService{},
+		}, nativeApproveAllPolicyInputs())
+		result, err := registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true, ProfileID: "profile-user"},
+			toolspkg.CallRequest{ToolID: toolID, Input: json.RawMessage(input)},
+		)
+		if err != nil {
+			t.Fatalf("Registry.Call(%s, %s) error = %v", toolID, input, err)
+		}
+		var page logsPage
+		if err := json.Unmarshal(result.Structured, &page); err != nil {
+			t.Fatalf("decode %s result: %v", toolID, err)
+		}
+		ids := []string{}
+		for index := range page.Logs {
+			ids = append(ids, page.Logs[index].ID)
+		}
+		for index := range page.Events {
+			ids = append(ids, page.Events[index].ID)
+		}
+		return page, ids
+	}
+
+	for _, tc := range []struct {
+		name          string
+		toolID        toolspkg.ToolID
+		input         string
+		wantIDs       []string
+		wantTruncated bool
+		wantBefore    int64
+		wantAfter     int64
+	}{
+		{
+			name: "Should list the newest rows", toolID: toolspkg.ToolIDListLogs,
+			input:   `{"workspace":"@user","limit":2}`,
+			wantIDs: []string{"evt-2599", "evt-2600"}, wantTruncated: true, wantBefore: 2599,
+		},
+		{
+			name: "Should list older rows", toolID: toolspkg.ToolIDListLogs,
+			input:   `{"workspace":"@user","limit":2,"before_seq":2599}`,
+			wantIDs: []string{"evt-2597", "evt-2598"}, wantTruncated: true, wantBefore: 2597,
+		},
+		{
+			name: "Should list the last page", toolID: toolspkg.ToolIDListLogs,
+			input:   `{"workspace":"@user","limit":5,"before_seq":3}`,
+			wantIDs: []string{"evt-1", "evt-2"},
+		},
+		{
+			name: "Should find the newest match", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"Deploy","limit":1}`,
+			wantIDs: []string{"evt-2500"}, wantTruncated: true, wantBefore: 2500,
+		},
+		{
+			name: "Should return all matches in event order", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"deploy"}`,
+			wantIDs: []string{"evt-5", "evt-2500"},
+		},
+		{
+			name: "Should find older matches", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"deploy","before_seq":2500}`,
+			wantIDs: []string{"evt-5"},
+		},
+		{
+			name: "Should search forward", toolID: toolspkg.ToolIDObserveSearch,
+			input:   `{"workspace":"@user","query":"deploy","after_seq":1,"limit":1}`,
+			wantIDs: []string{"evt-5"}, wantTruncated: true, wantAfter: 5,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			observer := &nativeLedgerObserver{head: 2600, deploys: []int64{5, 2500}}
+			page, ids := call(t, observer, tc.toolID, tc.input)
+			if !slices.Equal(ids, tc.wantIDs) || page.Truncated != tc.wantTruncated ||
+				page.NextBeforeSeq != tc.wantBefore || page.NextAfterSeq != tc.wantAfter {
+				t.Fatalf("page = %v truncated=%t before=%d after=%d, want %v truncated=%t before=%d after=%d",
+					ids, page.Truncated, page.NextBeforeSeq, page.NextAfterSeq,
+					tc.wantIDs, tc.wantTruncated, tc.wantBefore, tc.wantAfter)
+			}
+		})
+	}
+
+	t.Run("Should stop a search without matches and continue it from the cursor", func(t *testing.T) {
+		t.Parallel()
+
+		observer := &nativeLedgerObserver{head: nativeLogSearchRows + 1500, deploys: []int64{7}}
+		page, ids := call(t, observer, toolspkg.ToolIDObserveSearch, `{"workspace":"@user","query":"deploy"}`)
+		if len(ids) != 0 || page.Events == nil || !page.Truncated || page.NextBeforeSeq <= 0 {
+			t.Fatalf("bounded search = %v, %+v, want an empty truncated page with a cursor", ids, page)
+		}
+		if observer.rows > nativeLogSearchRows+store.MaxEventSummaryLimit {
+			t.Fatalf("one search read %d rows, want at most about %d", observer.rows, nativeLogSearchRows)
+		}
+		page, ids = call(t, observer, toolspkg.ToolIDObserveSearch,
+			fmt.Sprintf(`{"workspace":"@user","query":"deploy","before_seq":%d}`, page.NextBeforeSeq))
+		if !slices.Equal(ids, []string{"evt-7"}) || page.Truncated {
+			t.Fatalf("continued search = %v truncated=%t, want evt-7 and no more rows", ids, page.Truncated)
 		}
 	})
 }
