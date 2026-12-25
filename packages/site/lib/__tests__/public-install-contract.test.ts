@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -63,7 +64,7 @@ const cosignDigests = {
 const installerReleaseGuaranteeSnippets = [
   VERIFIED_INSTALLER_COMMAND,
   "Requires:",
-  "curl, tar, and sha256sum or shasum.",
+  "curl, tar, awk, sed, find, and sha256sum or shasum.",
   "Uses compatible local cosign v3 when available; otherwise downloads a pinned temporary cosign verifier.",
   'COSIGN_VERSION="v3.1.3"',
   'COSIGN_BASE_URL="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"',
@@ -75,9 +76,15 @@ const installerReleaseGuaranteeSnippets = [
   "resolve_cosign()",
   'candidate_cosign="$(command -v cosign)"',
   'candidate_version="$("$candidate_cosign" version 2>/dev/null)"',
-  '*"GitVersion:"*"v3."*)',
+  '$1 == "GitVersion:" { print $2; exit }',
+  'case "${git_version#v}" in',
+  "3.[0-9]*)",
+  'TUF_ROOT="$TMP_DIR/tuf"',
+  'curl -fL --retry 3 --connect-timeout 15 --speed-limit 1024 --speed-time 60 "$progress" "$1" -o "$2"',
+  "progress=--progress-bar",
+  "progress=-sS",
   'COSIGN_BIN="$candidate_cosign"',
-  'curl -fsSL "$COSIGN_URL" -o "$COSIGN_PATH"',
+  'download "$COSIGN_URL" "$COSIGN_PATH" "$COSIGN_NAME"',
   'verify_file_sha256 "$COSIGN_PATH" "$COSIGN_SHA256" "cosign verifier"',
   'COSIGN_BIN="$COSIGN_PATH"',
   'BUNDLE_URL="${BASE_URL}/checksums.txt.sigstore.json"',
@@ -91,7 +98,7 @@ const installerReleaseGuaranteeSnippets = [
   "shasum -a 256 -c - >/dev/null",
 ];
 const installerCriticalErrorSnippets = [
-  "release version must be an explicit v-prefixed tag",
+  "Use a release version such as v1.2.3 or 1.2.3.",
   "unsupported operating system:",
   "unsupported architecture:",
   "unsupported cosign verifier platform:",
@@ -102,8 +109,8 @@ const installerCriticalErrorSnippets = [
   "checksums.txt does not include",
   "archive did not contain a compozy binary",
   "warning: ${INSTALL_DIR} is not on PATH",
-  "add it to PATH or run ${TARGET} directly",
-  "no interactive terminal detected; run this next:",
+  "Run this command and add it to $profile.",
+  "no interactive terminal detected",
   "compozy install",
 ];
 const ttyPermissionProbePattern =
@@ -147,7 +154,7 @@ function runInstallScript(
     return spawnSync("sh", [scriptPath, ...args, "--dir", installDir], {
       cwd: siteRoot,
       encoding: "utf8",
-      env: { ...hermeticInstallEnv(), ...languages },
+      env: { ...hermeticInstallEnv(), HOME: root, ...languages },
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -367,9 +374,13 @@ function blocksHermeticInstallEnv(key: string): boolean {
 describe("public install contract", () => {
   it("keeps the installer template safe for the public curl entrypoint", () => {
     const script = readInstallTemplate();
-    const downloadIndex = script.indexOf('curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_PATH"');
-    const checksumDownloadIndex = script.indexOf('curl -fsSL "$CHECKSUM_URL" -o "$CHECKSUM_PATH"');
-    const bundleDownloadIndex = script.indexOf('curl -fsSL "$BUNDLE_URL" -o "$BUNDLE_PATH"');
+    const downloadIndex = script.indexOf('download "$ARCHIVE_URL" "$ARCHIVE_PATH" "$ARCHIVE_NAME"');
+    const checksumDownloadIndex = script.indexOf(
+      'download "$CHECKSUM_URL" "$CHECKSUM_PATH" "checksums.txt"'
+    );
+    const bundleDownloadIndex = script.indexOf(
+      'download "$BUNDLE_URL" "$BUNDLE_PATH" "checksums.txt.sigstore.json"'
+    );
     const provenanceVerifyIndex = script.indexOf("verifying checksum provenance");
     const checksumVerifyIndex = script.indexOf('log "verifying checksum"');
     const extractIndex = script.indexOf('tar -xzf "$ARCHIVE_PATH" -C "$EXTRACT_DIR"');
@@ -390,7 +401,7 @@ describe("public install contract", () => {
       "COSIGN_CERT_IDENTITY_REGEXP='^https://github\\.com/compozy/compozy/\\.github/workflows/release\\.yml@refs/heads/main$'"
     );
     expect(script).toContain(`VERSION="\${COMPOZY_VERSION:-${INSTALL_VERSION_PLACEHOLDER}}"`);
-    expect(script).toContain("v[0-9][A-Za-z0-9._-]*)");
+    expect(script).toContain('ENVIRON["TAG"] !~ /^v[0-9]+\\.[0-9]+\\.[0-9]+');
     expect(script).toContain(
       'COSIGN_CERT_OIDC_ISSUER="https://token.actions.githubusercontent.com"'
     );
@@ -403,8 +414,10 @@ describe("public install contract", () => {
     expect(script).toContain('CHECKSUM_CMD="sha256sum"');
     expect(script).toContain('CHECKSUM_CMD="shasum"');
     expect(script).toContain("shasum -a 256 -c - >/dev/null");
-    expect(script).toContain("trap cleanup EXIT INT TERM");
-    expect(script).toContain('TMP_TARGET="${INSTALL_DIR}/.compozy.tmp.$$"');
+    expect(script).toContain("trap cleanup EXIT");
+    expect(script).toContain("trap 'exit 130' INT");
+    expect(script).toContain("trap 'exit 143' TERM");
+    expect(script).toContain('TMP_TARGET="$(mktemp "${INSTALL_DIR}/.compozy.tmp.XXXXXX")"');
     expect(script).toContain('chmod 0755 "$TMP_TARGET"');
     expect(script).toContain('mv "$TMP_TARGET" "$TARGET"');
     expect(script).toContain('"$TARGET" version >/dev/null');
@@ -552,6 +565,69 @@ describe("public install contract", () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
+  it("plans a native install under Rosetta and warns about the first command on PATH", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "compozy-install-plan-"));
+    try {
+      const script = writeRenderedInstallScript(root, renderedTestTag);
+      const stub = (name: string, command: string) =>
+        writeFileSync(join(root, name), "#!/bin/sh\n" + command + "\n", { mode: 0o755 });
+      stub("uname", 'if [ "$1" = -s ]; then echo Darwin; else echo x86_64; fi');
+      stub("sysctl", '[ "$2" = hw.optional.arm64 ] && echo 1');
+      stub("compozy", "echo compozy 0.7.2");
+      const run = (args: string[], env: Record<string, string> = {}) =>
+        spawnSync("sh", [script, "--dry-run", ...args], {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            PATH: root + ":/usr/bin:/bin",
+            SHELL: "/bin/zsh",
+            HOME: root,
+            COMPOZY_SKIP_BOOTSTRAP: "false",
+            ...env,
+          },
+        });
+
+      const plan = run(["--dir", "own/bin/", "--version", "0.8.17"]);
+      expect(plan.status, plan.stderr).toBe(0);
+      expect(plan.stdout).toContain("darwin/arm64");
+      expect(plan.stdout).toContain("/v0.8.17/compozy_darwin_arm64.tar.gz");
+      expect(plan.stdout).toContain("bootstrap: interactive");
+      expect(plan.stdout).toContain("/own/bin/compozy");
+      expect(plan.stdout).toContain("/compozy 0.7.2 first");
+      expect(plan.stdout).toContain("~/.zshrc");
+      expect(plan.stdout).toContain('/own/bin\':"$PATH"');
+      expect(run([], { HOME: "" }).stderr).toContain("--dir");
+      expect(run(["--version", "v1.2.3/other"]).status).toBe(1);
+
+      stub("id", "echo 0");
+      expect(run(["--dir", "bin"], { SUDO_USER: "dora" }).stdout).toContain("bootstrap: skipped");
+      mkdirSync(join(root, ".compozy"));
+      writeFileSync(join(root, ".compozy/config.toml"), "");
+      expect(run(["--dir", "bin"]).stdout).toContain("bootstrap: skipped");
+      mkdirSync(join(root, "bin"));
+      symlinkSync(join(root, ".compozy/bin/compozy"), join(root, "bin/compozy"));
+      const linked = run(["--dir", "bin"]);
+      expect(linked.status).toBe(1);
+      expect(linked.stderr).toContain("desktop app");
+      stub("uname", "echo MINGW64_NT");
+      expect(run([]).stderr).toContain("https://compozy.com/download");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a download cut between complete installer commands", () => {
+    const script = renderInstallScript(readInstallTemplate(), renderedTestTag);
+    const cut = script.indexOf('log "verified compozy version"');
+    expect(cut).toBeGreaterThan(0);
+    const result = spawnSync("sh", ["-s", "--", "--dry-run"], {
+      input: script.slice(0, cut),
+      encoding: "utf8",
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toBe("");
+  });
+
   it("keeps public installer release guarantees and recovery text in source", () => {
     const script = readInstallTemplate();
 
@@ -562,16 +638,16 @@ describe("public install contract", () => {
       expect(script, snippet).toContain(snippet);
     }
     expect(script).toContain("printf 'compozy installer: %s\\n' \"$*\" >&2");
-    expect(script).toContain('curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_PATH"');
-    expect(script).toContain('curl -fsSL "$CHECKSUM_URL" -o "$CHECKSUM_PATH"');
-    expect(script).toContain('curl -fsSL "$BUNDLE_URL" -o "$BUNDLE_PATH"');
+    expect(script).toContain('download "$ARCHIVE_URL" "$ARCHIVE_PATH" "$ARCHIVE_NAME"');
+    expect(script).toContain('download "$CHECKSUM_URL" "$CHECKSUM_PATH" "checksums.txt"');
+    expect(script).toContain('download "$BUNDLE_URL" "$BUNDLE_PATH" "checksums.txt.sigstore.json"');
     expect(script).toContain(
       'printf \'%s\\n\' "$CHECKSUM_LINE" | (cd "$TMP_DIR" && sha256sum -c - >/dev/null)'
     );
     expect(script).toContain(
       'printf \'%s\\n\' "$CHECKSUM_LINE" | (cd "$TMP_DIR" && shasum -a 256 -c - >/dev/null)'
     );
-    expect(script).toContain('log "next: compozy install"');
+    expect(script).toContain('log "next: $NEXT install"');
   });
 
   it("bootstraps a pinned temporary cosign verifier when none is on PATH", async () => {
@@ -632,6 +708,7 @@ describe("public install contract", () => {
   });
 
   describe.each([
+    { label: "Homebrew v3", version: "3.1.7", versionStatus: 0, bootstraps: false },
     { label: "compatible v3", version: "v3.1.3", versionStatus: 0, bootstraps: false },
     { label: "incompatible v2", version: "v2.6.2", versionStatus: 0, bootstraps: true },
     { label: "unreadable version", version: "", versionStatus: 1, bootstraps: true },

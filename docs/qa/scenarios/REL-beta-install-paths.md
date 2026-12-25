@@ -4,7 +4,7 @@ area: REL
 title: Install CompozyOS through a documented stable channel
 persona: Dora
 journey: J-evaluate-compozy-beta
-expected: The hosted installer, `brew install compozy/compozy/compozy` and `npm install -g @compozy/cli` each install the same latest published stable release (v0.4.0 or later); `https://compozy.com/install.sh` and the site install surfaces resolve that tag dynamically (no hand-maintained version literal anywhere), never select a prerelease while a stable release exists, and keep the last good tag when GitHub does not answer; the hosted installer does not replace a newer `compozy` with its default version; the hosted installer opens bootstrap when it has an interactive terminal, while Homebrew and npm require `compozy install`.
+expected: The hosted installer, `brew install compozy/compozy/compozy` and `npm install -g @compozy/cli` each install the same latest published stable release (v0.4.0 or later); `https://compozy.com/install.sh` and the site install surfaces resolve that tag dynamically (no hand-maintained version literal anywhere), never select a prerelease while a stable release exists, and keep the last good tag when GitHub does not answer; the hosted installer does not replace a newer `compozy` with its default version; the hosted installer opens bootstrap on a first interactive installation without sudo, while Homebrew and npm require `compozy install`.
 entry_points: README Installation; compozy.com install section; compozy.com/docs/getting-started/installation; npm registry
 qa_status: untested
 bug_ids: BUG-20260814-go-install-replace-directives
@@ -79,3 +79,13 @@ installed `compozy` with its default version. Walk on macOS and Linux:
 2. Repeat the interactive and noninteractive installations. Check the review screen and the saved settings.
 3. Confirm that the agent and permissions stay unchanged. Check that the selected provider and model apply.
 4. Run `sudo compozy install` in a disposable home. Verify refusal before the command creates a file.
+
+## Standalone installation and upgrades
+
+1. Start the installer in a clean home with an interactive terminal. Complete the wizard.
+2. Set a custom agent and permission mode. Run the installer again and confirm it preserves both without another wizard.
+3. Put an earlier binary first on PATH. Verify the final shell command selects the new binary.
+4. Select a folder with a desktop link. Confirm the installer preserves the link and suggests a different folder.
+5. On Apple silicon, use a Rosetta terminal. Confirm the plan selects the arm64 archive.
+6. Use an isolated system folder with sudo. Confirm the wizard does not create a user home.
+7. Run the installer with Homebrew cosign v3. Confirm it verifies the archive without another verifier download.
