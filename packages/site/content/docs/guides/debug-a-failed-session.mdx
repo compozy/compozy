@@ -160,6 +160,9 @@ data-loss problem.
 
 ## Common symptoms
 
+If the session shows an error from the provider, such as a usage limit, a missing sign-in, or an npm
+failure, start with [Provider and session failures](/docs/operations/troubleshooting#provider-and-session-failures).
+
 | Symptom                                    | First check                                                     | Then read                                         |
 | ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------- |
 | `compozy session prompt` hangs             | `compozy session events sess_1234 --follow`                     | [Event Streaming](/docs/sessions/events)          |
@@ -182,6 +185,9 @@ compozy session repair sess_1234 --dry-run -o json
 Do not include raw secrets, provider API keys, OAuth tokens, or claim tokens in bug reports. CompozyOS
 redacts sensitive runtime fields in the bundle, but copied terminal context and session transcripts
 may still contain private project or prompt content.
+
+[Get help and report a problem](/docs/operations/troubleshooting#get-help-and-report-a-problem) shows where
+to look for an answer and where to file the bug.
 
 ## Next steps
 

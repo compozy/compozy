@@ -1,6 +1,6 @@
 ---
 title: "Solução de problemas"
-description: "Diagnostique e resolva problemas comuns do daemon, dos sockets, dos agentes, das sessões e dos bancos de dados do CompozyOS."
+description: "Encontre a mensagem que você vê e corrija problemas comuns com provedores, sessões e o daemon do CompozyOS."
 ---
 
 Use este guia se um comando de operação falhar ou se o daemon apresentar um comportamento inesperado. Cada tópico descreve os sintomas, o diagnóstico e as etapas para resolver o problema.
@@ -10,6 +10,137 @@ Use este guia se um comando de operação falhar ou se o daemon apresentar um co
   três fontes indicam se a falha está na detecção do processo, no funcionamento do runtime ou em uma
   etapa anterior da inicialização.
 </OperatorNote>
+
+## Falhas do provedor e da sessão
+
+Um provedor é o programa de agente que a sessão usa, como o Claude Code ou o Codex. Estas falhas aparecem na conversa, no formulário de nova sessão ou na saída de um comando `compozy`. Encontre a sua mensagem na tabela. A seção correspondente traz os passos.
+
+| Mensagem                                                                                                         | Significado                                                    | O que fazer                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `rate limit`, `usage limit`, `quota exceeded` ou HTTP `429`                                                      | A sua conta no provedor atingiu um limite.                     | [Espere ou continue com outro agente](#usage-limit-or-rate-limit)                            |
+| `Authentication required`                                                                                        | O provedor está sem um login válido.                           | [Entre no provedor](#authentication-required)                                                |
+| `npx adapter package preparation failed`, `npx could not resolve` ou `npx launched but ACP initialize timed out` | O pacote npm do provedor não foi instalado ou não iniciou.     | [Corrija o problema do npm e tente de novo](#the-npm-package-of-the-provider-does-not-start) |
+| `model is not available`, `unknown model`, `model not found` ou `unknown provider for model`                     | O provedor não oferece este modelo para a sua conta.           | [Escolha outro modelo](#the-model-is-not-available)                                          |
+| `requires approve-all permissions`                                                                               | Uma opção do provedor pede mais acesso do que a sessão tem.    | [Mude a opção ou o nível de permissão](#a-provider-option-requires-full-access)              |
+| `exceeds permission ceiling` ou `outside the folders that this agent instance can use`                           | Um agente sempre ativo usou uma pasta fora do projeto dele.    | [Use uma pasta permitida](#an-always-on-agent-uses-a-folder-outside-its-project)             |
+| Um erro que cita `session/load`                                                                                  | O provedor não abriu a conversa antiga.                        | [Envie o prompt de novo](#the-provider-does-not-open-the-old-conversation)                   |
+| `This chat uses openai, but your current provider is`                                                            | A configuração do provedor mudou depois do início da conversa. | [Continue ou restaure a configuração](#the-chat-belongs-to-another-provider)                 |
+| `mcp: hosted tool projection failed` ou `mcp: hosted MCP bind did not establish`                                 | A sessão não recebeu as ferramentas do CompozyOS a tempo.      | [Inicie a sessão de novo](#the-compozyos-tools-do-not-connect)                               |
+| `workspace root directory no longer exists`, `worktree_missing` ou `acp: canonicalize additional_dirs`           | Uma pasta de que a sessão precisa não está no disco.           | [Restaure ou remova a pasta](#a-folder-or-a-worktree-is-missing)                             |
+| `ENOTFOUND`, `ECONNREFUSED` ou `no such host`                                                                    | O computador não alcançou o provedor ou o registro do npm.     | [Verifique a rede e o proxy](#no-network-dns-or-proxy)                                       |
+| Uma recusa que cita uma política de uso ou de segurança                                                          | O provedor não responde a esta solicitação.                    | [Mude a solicitação](#the-provider-refuses-the-request)                                      |
+
+### Limite de uso ou de requisições
+
+O provedor recusou a solicitação porque a sua conta atingiu um limite. O CompozyOS não reenvia o seu prompt por conta própria.
+
+1. Leia o erro na sessão. Muitos provedores informam nele o horário em que o limite é renovado.
+2. Envie o prompt de novo depois desse horário ou continue o trabalho com outro agente:
+
+```bash
+compozy session continue <session-id> --agent <agent-name>
+```
+
+No aplicativo, abra o menu da sessão e selecione **Continuar com outro agente…**. A nova sessão recebe o contexto da sessão de origem, que continua como estava.
+
+A página [Uso dos provedores](/docs/agents/provider-usage) mostra quanto resta de cada limite. Uma [sequência de rotas alternativas](/docs/agents/definitions#fallback-chain) escolhe outra rota quando o provedor recusa uma sessão no início. Ela não atua depois que a conversa começa.
+
+### Login obrigatório
+
+Verifique o login e entre pela CLI do provedor:
+
+```bash
+compozy provider auth status <provider>
+compozy provider auth login <provider>
+```
+
+No aplicativo, abra **Configurações → Provedores**, abra o provedor e selecione **Verificar login**.
+
+Quando o login desaparece durante um prompt, a sessão mostra **Aguardando login no provedor…**. O CompozyOS tenta de novo por dez minutos. Se você entrar nesse período, o prompt continua. Depois dele, entre no provedor e envie um novo prompt. O CompozyOS abre a mesma conversa. Para mudar a espera, consulte [`[session.auth_recovery]`](/docs/configuration/config-toml#sessionauth_recovery).
+
+### O pacote npm do provedor não inicia
+
+Alguns provedores iniciam por meio do `npx`, que instala um pacote do registro do npm. O CompozyOS prepara o pacote antes da negociação do Agent Client Protocol (ACP).
+
+| Mensagem                                                  | O que fazer                                                                                                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npx adapter package preparation failed`                  | Verifique a conexão com o registro do npm e as permissões das pastas do npm. Depois, tente iniciar a sessão de novo.                              |
+| `npx could not resolve the configured package or version` | Corrija o nome do pacote, a versão ou o registro no comando do provedor.                                                                          |
+| `npx launched but ACP initialize timed out`               | Tente iniciar a sessão de novo. Se a mensagem voltar, execute o comando do provedor em um terminal para ver o erro do npm. Depois, tente de novo. |
+
+A preparação tem um limite de cinco minutos, que inclui a espera por outra preparação. A negociação mantém o limite de 30 segundos.
+
+Uma instalação interrompida pode deixar um bloqueio do npm. O npm corrige esse bloqueio na próxima preparação. Não exclua o cache do npm. Não é preciso reiniciar o CompozyOS.
+
+O `compozy doctor` mostra a falha por sete dias ou até que uma sessão posterior desse provedor inicie. A seção [Primeira instalação de adaptadores pelo npm](/docs/agents/spawning#cold-npm-adapter-installs) descreve as formas aceitas do comando `npx`.
+
+### O modelo não está disponível
+
+Liste os modelos que o provedor oferece agora:
+
+```bash
+compozy provider models list <provider> --refresh
+```
+
+Escolha um desses modelos na caixa de mensagem. Se todas as novas sessões de um agente falharem, corrija `model` na [definição do agente](/docs/agents/definitions). Se o erro citar um provedor desconhecido para o modelo, confirme que `provider` e `model` combinam.
+
+### Uma opção do provedor exige Acesso total
+
+A mensagem completa é `acp: unrestricted ACP mode "bypassPermissions" requires approve-all permissions` ou cita outra opção. A opção permite que o provedor aja sem aprovação, mas a sessão tem um nível de permissão menor.
+
+- Para manter o nível de permissão, remova a opção de `acp_options` do agente ou escolha outro modo na sessão.
+- Para permitir que o agente aja sem aprovação, selecione **Acesso total** na página **Permissões** do agente. Faça isso apenas em agentes de confiança.
+
+A seção [Modos de permissão](/docs/sessions/permissions#permission-modes) descreve cada nível e o nome dele no aplicativo.
+
+### Um agente sempre ativo usa uma pasta fora do projeto
+
+Um agente sempre ativo e as sessões que ele inicia só podem usar as pastas do projeto e as worktrees desse projeto. O CompozyOS registra essas pastas quando você cria o agente no projeto. Ele recusa uma sessão que começa em outra pasta ou que inclui outra pasta.
+
+Inicie a sessão em uma pasta do projeto. Para trabalhar em outro projeto, use um agente desse projeto.
+
+### O provedor não abre a conversa antiga
+
+O CompozyOS guarda uma cópia própria de cada conversa, então o seu histórico está seguro. Quando você envia um prompt a uma sessão parada, o CompozyOS pede ao provedor que abra a conversa antiga com `session/load`. Se o provedor não a tiver mais, o CompozyOS inicia uma nova conversa no provedor e envia uma cópia curta do histórico. Em outras falhas, envie o prompt de novo.
+
+Se a falha voltar, leia o histórico e continue em uma nova sessão:
+
+```bash
+compozy session recap <session-id>
+compozy session continue <session-id> --agent <agent-name>
+```
+
+A página [Reconexão e reconstrução do histórico](/docs/sessions/resume#restoring-a-stopped-session-rebuilds-a-bounded-context) explica o que a cópia contém.
+
+### A conversa pertence a outro provedor
+
+O Codex só abre uma conversa com o `model_provider` que a iniciou. Quando essa configuração muda, o CompozyOS inicia uma nova conversa no provedor, envia uma cópia curta do histórico e mostra um aviso na sessão. Você pode continuar o trabalho.
+
+Se você não queria essa mudança, restaure `model_provider` na configuração do Codex.
+
+### As ferramentas do CompozyOS não conectam
+
+O CompozyOS entrega as próprias ferramentas a cada sessão por meio de um servidor MCP local. Um computador sobrecarregado pode perder o prazo dessa conexão. Espere a carga diminuir e inicie a sessão de novo. Se a mensagem voltar, execute `compozy doctor`.
+
+### Uma pasta ou uma worktree está ausente
+
+| Mensagem                                                                                          | O que fazer                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace root directory no longer exists`, `workspace_root_missing` ou **Pasta não encontrada** | Coloque a pasta do projeto de volta no mesmo caminho ou conecte a unidade em que ela está. O histórico continua disponível para leitura. Consulte [Workspaces](/docs/workspaces). |
+| `acp: canonicalize additional_dirs`                                                               | Restaure a pasta extra ou remova-a com `compozy workspace edit <name-or-id> --remove-dir <path>`. Consulte [Workspaces com várias raízes](/docs/workspaces/multi-root).           |
+| `worktree_missing`                                                                                | Restaure o checkout e adote-o ou dispense o registro. Consulte [Recupere um caminho ausente](/docs/worktrees/removal-and-recovery#recover-a-missing-path).                        |
+
+### Sem rede, DNS ou proxy
+
+1. Confirme que um navegador no mesmo computador abre o site do provedor.
+2. Se a rede usa um proxy, defina `HTTPS_PROXY`, `HTTP_PROXY` e `NO_PROXY` no ambiente que inicia o CompozyOS. Os agentes recebem esse ambiente. Depois, reinicie o CompozyOS.
+3. Se a rede inspeciona o tráfego TLS, consulte [Confiança em autoridades certificadoras nas redes com inspeção TLS](/docs/configuration/env-vars#ca-trust-on-networks-with-tls-inspection).
+
+`ECONNREFUSED` com `localhost` ou `127.0.0.1` indica um programa local que não está em execução, como um servidor de modelos local. Inicie esse programa.
+
+### O provedor recusa a solicitação
+
+O provedor aplica a política de uso dele ao conteúdo da solicitação. O mesmo prompt recebe a mesma recusa, então não adianta tentar de novo. Mude a solicitação ou continue o trabalho com outro agente.
 
 ## O daemon informa que já está em execução
 
@@ -275,6 +406,27 @@ Em instalações com systemd ou launchd, defina `COMPOZY_HOME` no ambiente do se
 | Solução     | Interrompa outros processos que editam o arquivo e permita a gravação no arquivo e no diretório. Na próxima leitura, o carregador arquiva o conteúdo atual e registra `config.retired_keys_archived`. O aviso deixa de aparecer. As configurações descontinuadas já não têm efeito e dispensam outras alterações.                                                                                                  |
 
 Consulte [Arquivamento das configurações descontinuadas](/docs/configuration/config-toml#archived-retired-settings) para saber o que o carregador arquiva.
+
+## Obter ajuda e relatar um problema
+
+1. Crie um [pacote de suporte](/docs/operations/support-bundles). Ele contém dados do runtime com informações sensíveis ocultas e não inclui conversas:
+
+   ```bash
+   compozy support bundle
+   ```
+
+   Se o aplicativo para desktop não iniciar, use `compozy app diagnose --bundle --yes`.
+
+2. Pesquise nas [issues abertas e fechadas](https://github.com/compozy/compozy/issues?q=is%3Aissue). O problema já pode ter uma resposta.
+3. Se não encontrar uma issue, [abra uma nova](https://github.com/compozy/compozy/issues/new/choose). No aplicativo, abra **Ajuda** e selecione **Relatar um problema**. Informe a versão, o sistema operacional, os passos e a mensagem exata.
+
+As issues do GitHub são públicas. Leia o pacote antes de anexá-lo. Não inclua chaves de API, tokens nem prompts privados.
+
+| Assunto                                  | Contato                                                                                   |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Uma dúvida sobre o uso do CompozyOS      | [GitHub Discussions](https://github.com/compozy/compozy/discussions)                      |
+| A sua conta, o seu plano ou um pagamento | [support@compozy.com](mailto:support@compozy.com)                                         |
+| Uma vulnerabilidade de segurança         | [Um relato privado no GitHub](https://github.com/compozy/compozy/security/advisories/new) |
 
 ## Páginas relacionadas
 

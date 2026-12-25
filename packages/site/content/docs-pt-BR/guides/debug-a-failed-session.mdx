@@ -131,6 +131,8 @@ O CompozyOS evita repetir automaticamente o prompt interrompido porque os efeito
 
 ## Sintomas comuns
 
+Se a sessão mostrar um erro do provedor, como um limite de uso, a falta de login ou uma falha do npm, comece por [Falhas do provedor e da sessão](/docs/operations/troubleshooting#provider-and-session-failures).
+
 | Sintoma                                      | Primeira verificação                                           | Leitura seguinte                                        |
 | -------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
 | `compozy session prompt` trava               | `compozy session events sess_1234 --follow`                    | [Streaming de eventos](/docs/sessions/events)           |
@@ -151,6 +153,8 @@ compozy session repair sess_1234 --dry-run -o json
 ```
 
 Exclua dos relatos de bugs os segredos brutos, as chaves de API dos providers, os tokens OAuth e os tokens de reivindicação. O CompozyOS oculta campos sensíveis do runtime no pacote. O texto copiado do terminal e as transcrições ainda podem conter dados privados de projetos ou prompts.
+
+A seção [Obter ajuda e relatar um problema](/docs/operations/troubleshooting#get-help-and-report-a-problem) mostra onde procurar uma resposta e onde relatar o bug.
 
 ## Próximos passos
 

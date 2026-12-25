@@ -214,6 +214,14 @@ O CompozyOS registra essas sessões como `spawned`, com a linhagem da sessão m�
 
 Consulte [Criação segura de sessões](/docs/sessions/safe-spawn) para ver as flags do comando, as restrições e os hooks de ciclo de vida.
 
+## Primeira instalação de adaptadores pelo npm
+
+Para comandos de pacote com `npx`, o CompozyOS prepara o pacote antes de iniciar a negociação do Agent Client Protocol (ACP). A preparação tem um prazo próprio de cinco minutos, que inclui a espera por outra preparação. A inicialização do ACP mantém o prazo de 30 segundos. O sistema preserva o comando configurado, o seletor de versão do pacote, o diretório de trabalho e o ambiente. O seletor `@latest` continua acompanhando os lançamentos.
+
+Binários locais e comandos com `--no-install` mantêm a forma de busca do npm. A preparação usa as opções `--package` e `--call` do npm. O sistema aceita argumentos posicionais comuns, as opções `--package` e `-p` e a combinação de pacote com `--call`. Use `--option=value` para opções adicionais do npm. Opções desconhecidas com valor separado seguem sem preparação para preservar o comportamento dos comandos existentes.
+
+Se o pacote não for instalado ou não responder, siga [O pacote npm do provedor não inicia](/docs/operations/troubleshooting#the-npm-package-of-the-provider-does-not-start).
+
 ## Casos especiais
 
 | Caso                                                              | Comportamento                                                                                                |
@@ -236,11 +244,3 @@ Consulte [Criação segura de sessões](/docs/sessions/safe-spawn) para ver as f
 - [Providers](/docs/agents/providers) lista os comandos dos providers integrados.
 - [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica como uma sessão persistente do CompozyOS gerencia o processo criado.
 - [Criação segura de sessões](/docs/sessions/safe-spawn) descreve as sessões filhas iniciadas por agentes.
-
-### Primeira instalação de adaptadores pelo npm
-
-Para comandos de pacote com `npx`, o CompozyOS prepara o pacote antes de iniciar a negociação do Agent Client Protocol (ACP). A preparação tem um prazo próprio de cinco minutos, que inclui a espera por outra preparação. A inicialização do ACP mantém o prazo de 30 segundos. O sistema preserva o comando configurado, o seletor de versão do pacote, o diretório de trabalho e o ambiente. O seletor `@latest` continua acompanhando os lançamentos.
-
-Binários locais e comandos com `--no-install` mantêm a forma de busca do npm. A preparação usa as opções `--package` e `--call` do npm. O sistema aceita argumentos posicionais comuns, as opções `--package` e `-p` e a combinação de pacote com `--call`. Use `--option=value` para opções adicionais do npm. Opções desconhecidas com valor separado seguem sem preparação para preservar o comportamento dos comandos existentes.
-
-Uma instalação interrompida pode deixar um bloqueio do npm. Tente iniciar a sessão novamente. O npm pode recuperar o bloqueio abandonado dentro do prazo de preparação. Não exclua o cache do npm. Se a inicialização continuar excedendo o prazo, a falha da sessão e `compozy doctor` mostrarão instruções de recuperação. Execute o comando do adaptador configurado localmente para diagnosticar falhas no registro ou no sistema de arquivos. Depois, tente de novo. Não é preciso reiniciar o CompozyOS.
