@@ -59,7 +59,7 @@ func (s *FilesystemAttachmentStore) pinsLocked(ctx context.Context, session stri
 			return nil, nil
 		}
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read attachment retention pins for session %q: %w", session, err)
 		}
 		maps.Copy(pins, durable)
 	}
@@ -106,6 +106,7 @@ func (s *FilesystemAttachmentStore) PutStagedBatch(ctx context.Context, batch []
 
 // requireBatchCapacityLocked refuses a batch that does not fit beside the pinned attachments. It counts
 // the oldest files out first and reads their pins only while the store and the batch exceed the bounds.
+// Unreadable pins keep each file of their session, so they refuse the batch only when no other file yields.
 func (s *FilesystemAttachmentStore) requireBatchCapacityLocked(ctx context.Context, sizes map[string]int64) error {
 	if s.index == nil {
 		if err := s.rebuildIndexLocked(ctx); err != nil {
@@ -126,6 +127,7 @@ func (s *FilesystemAttachmentStore) requireBatchCapacityLocked(ctx context.Conte
 	}
 	slices.SortFunc(others, compareRetainedAttachments)
 	bySession := make(map[string]sessionPins)
+	var unreadable error
 	for index := range others {
 		if !usage.exceeds(s.retention) {
 			return nil
@@ -135,7 +137,12 @@ func (s *FilesystemAttachmentStore) requireBatchCapacityLocked(ctx context.Conte
 		if !ok {
 			var err error
 			if pins, err = s.pinsLocked(ctx, item.sessionID); err != nil {
-				return err
+				if ctxErr := attachmentContextErr(ctx); ctxErr != nil {
+					return ctxErr
+				}
+				unreadable = errors.Join(unreadable, err)
+				// Nil pins keep each file of the session.
+				pins = nil
 			}
 			bySession[item.sessionID] = pins
 		}
@@ -145,7 +152,10 @@ func (s *FilesystemAttachmentStore) requireBatchCapacityLocked(ctx context.Conte
 		}
 	}
 	if usage.exceeds(s.retention) {
-		return fmt.Errorf("%w: attachment batch exceeds retention capacity", ErrTooLarge)
+		return errors.Join(
+			fmt.Errorf("%w: attachment batch exceeds retention capacity", ErrTooLarge),
+			unreadable,
+		)
 	}
 	return nil
 }
