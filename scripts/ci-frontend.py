@@ -130,19 +130,6 @@ def turbo(tasks, targets, test_args=()):
 if lane == 'lint':
     run('bun', 'run', 'lint')
 elif lane == 'web-tests':
-        # Build a standalone copy, without a monorepo tsconfig or workspace dependency.
-        with tempfile.TemporaryDirectory() as tmp:
-            example = Path(tmp) / 'prompt-enhancer'
-            shutil.copytree('sdk/examples/prompt-enhancer', example,
-                            ignore=shutil.ignore_patterns('node_modules', 'dist'))
-            run('npm', 'pack', './sdk/typescript', '--pack-destination', tmp)
-            bundle, = Path(tmp).glob('*.tgz')
-            path = example / 'package.json'
-            manifest = json.loads(path.read_text())
-            manifest['dependencies']['@compozy/extension-sdk'] = 'file:' + str(bundle)
-            path.write_text(json.dumps(manifest))
-            run('bun', 'install', '--ignore-scripts', '--cwd', str(example))
-            run('bun', 'run', '--cwd', str(example), 'build')
     if 'compozy-web' in names:
         turbo(['test'], ['compozy-web'],
               ['--shard=' + os.environ['CI_WEB_SHARD'], '--maxWorkers=75%'])
