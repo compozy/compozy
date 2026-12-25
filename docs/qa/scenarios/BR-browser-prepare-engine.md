@@ -27,5 +27,8 @@ Integrated Browser · S1 · US-003 · IT-003 · UT-048
 7. Enter an address during installation. Verify the byte count and one automatic open after installation.
 8. Copy the Linux setup command. Compare it with the daemon response.
 9. Retry a failed installation. Verify that the tab limit alert gives the count and a close action.
+10. Open a headless tab in each of two browser profiles. Close the tab of the first profile.
+    Suspend its Chromium with `kill -STOP` before the idle timeout. At the timeout, open another tab in the second profile.
+    Verify that this tab opens at once. Open a tab in the first profile. Verify that it opens after the old process ends.
 
 2026-12-19 · Local scope. Two concurrent tabs used Chromium on macOS. The runtime suite checked limits. No missing-library Linux host or sandbox override walk.
