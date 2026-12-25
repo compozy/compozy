@@ -114,6 +114,9 @@ func (t *liveTab) observeFrame(ctx context.Context, sid string) error {
 	work, cancel := context.WithTimeout(ctx, childGuardTimeout/2)
 	defer cancel()
 	err := t.enablePage(work, sid)
+	if err == nil {
+		t.emulateFrame(work, sid, frameEmulation{})
+	}
 	if err == nil || ctx.Err() != nil || errors.Is(err, cdp.ErrTargetDetached) {
 		return err
 	}

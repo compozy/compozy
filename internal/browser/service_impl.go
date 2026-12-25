@@ -116,6 +116,7 @@ type liveTab struct {
 	info                    TabSnapshot
 	frames                  map[string]string
 	frameParents            map[string]string
+	emulation               frameEmulation
 	requests                map[string]pendingRequest
 	networkAt               time.Time
 	blocked                 uint64

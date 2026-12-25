@@ -1266,7 +1266,7 @@ func TestBrowserMediaEvents(t *testing.T) {
 	t.Run("Should follow the operator theme only with System appearance", func(t *testing.T) {
 		t.Parallel()
 		var schemes []string
-		page := mockPage{call: func(_ context.Context, _ string, _ uint64, method string, params, _ any) error {
+		page := mockPage{call: func(_ context.Context, sid string, _ uint64, method string, params, _ any) error {
 			if method != "Emulation.setEmulatedMedia" {
 				t.Fatalf("unexpected method %s", method)
 			}
@@ -1278,10 +1278,11 @@ func TestBrowserMediaEvents(t *testing.T) {
 			if !ok || len(features) != 1 || features[0][fieldName] != "prefers-color-scheme" {
 				t.Fatal(params)
 			}
-			schemes = append(schemes, features[0][fieldValue])
+			schemes = append(schemes, sid+features[0][fieldValue])
 			return nil
 		}}
 		s := testInputStream(t, AttachOperate, page)
+		s.tab.frames = map[string]string{"": "", "frame:": "frame of another site"}
 		s.tab.hub.viewers[s.viewer] = struct{}{}
 		s.tab.info.Scale = 1
 		s.tab.info.ColorScheme = systemColorScheme
@@ -1293,7 +1294,8 @@ func TestBrowserMediaEvents(t *testing.T) {
 		}
 		requireOK(t, s.tab.setAppearance(t.Context(), 1, "dark", nil))
 		requireOK(t, s.setDisplay(t.Context(), displayRequest{DPR: 1, CSSWidth: 1280, CSSHeight: 800, Theme: "dark"}))
-		if strings.Join(schemes, ",") != "dark,light,dark" {
+		s.tab.emulateFrame(t.Context(), "new:", frameEmulation{})
+		if strings.Join(schemes, ",") != "dark,frame:dark,light,frame:light,dark,frame:dark,new:dark" {
 			t.Fatal(schemes)
 		}
 	})

@@ -367,7 +367,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 	})
 	t.Run("Should copy only the focused frame selection without taking agent control", func(t *testing.T) {
 		t.Parallel()
-		m, agent, _ := chromiumServiceWithSiteIsolation(t, true)
+		m, agent, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if req.URL.Path == "/" {
 				fmt.Fprintf(w, `<!doctype html><iframe src="/local"></iframe><iframe src="http://%s/remote"></iframe>`,
@@ -1712,7 +1712,7 @@ func TestBrowserStreamReport(t *testing.T) {
 	}))
 	defer site.Close()
 	for _, density := range []int{2, 0} {
-		m, a, _ := chromiumServiceAtDensity(t, false, density)
+		m, a, _ := chromiumServiceAtDensity(t, density)
 		tab, err := m.Open(
 			ctx,
 			a,

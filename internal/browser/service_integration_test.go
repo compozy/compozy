@@ -38,7 +38,7 @@ import (
 
 func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
-	return chromiumServiceWithSiteIsolation(t, false)
+	return chromiumServiceAtDensity(t, 0)
 }
 
 func chromiumInstaller(t *testing.T) *headless.Installer {
@@ -53,11 +53,7 @@ func chromiumInstaller(t *testing.T) *headless.Installer {
 	return installer
 }
 
-func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
-	t.Helper()
-	return chromiumServiceAtDensity(t, sitePerProcess, 0)
-}
-func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*Manager, Actor, *workspacedb.DB) {
+func chromiumServiceAtDensity(t *testing.T, density int) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
 	ctx := t.Context()
 	actor := Actor{
@@ -78,7 +74,7 @@ func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*
 		Installer:      installer,
 		ProfileRoot:    t.TempDir(),
 		DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
-		SitePerProcess: sitePerProcess, RenderDensity: density,
+		RenderDensity:  density,
 	})
 	m := NewService(
 		&ServiceConfig{
@@ -1699,8 +1695,7 @@ func TestBrowserInteractions(t *testing.T) {
 	})
 	t.Run("Should pick and click inside scrolled frames and reject an overlay in the parent", func(t *testing.T) {
 		t.Parallel()
-		// Headless Shell needs --site-per-process to give the cross-site frame its own CDP session.
-		m, a, _ := chromiumServiceWithSiteIsolation(t, true)
+		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
 				fmt.Fprintf(w, `<!doctype html><style>
@@ -1767,6 +1762,51 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Act(ctx, a, id, ActRequest{Action: actionClick, Ref: formRef(t, snap, `button "remote"`)})
 		requireCode(t, err, ErrorCodeStaleRef)
+	})
+	t.Run("Should isolate the frames of another site and give them the appearance of the page", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				fmt.Fprintf(w, `<!doctype html><body><script>
+				onmessage = e => document.body.setAttribute("data-" + e.data, "")
+				const embed = name => {
+					const frame = document.createElement("iframe")
+					frame.src = "http://%s/" + name
+					document.body.append(frame)
+				}
+				embed("first")</script>`, strings.Replace(r.Host, "127.0.0.1", "localhost", 1))
+				return
+			}
+			fmt.Fprintf(w, `<!doctype html><script>
+			const dark = matchMedia("(prefers-color-scheme: dark)")
+			const tell = () => parent.postMessage(%q + (dark.matches ? "-dark" : "-light"), "*")
+			dark.onchange = tell
+			tell()</script>`, strings.TrimPrefix(r.URL.Path, "/"))
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		appearance := func(scheme, frame string) {
+			t.Helper()
+			_, err := m.Act(ctx, a, tab.TabID, ActRequest{Action: actionSetAppearance, ColorScheme: scheme})
+			requireOK(t, err)
+			_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "body[data-" + frame + "-" + scheme + "]"})
+			requireOK(t, err)
+		}
+		appearance("dark", "first")
+		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `embed("second")`})
+		requireOK(t, err)
+		appearance("dark", "second")
+		appearance("light", "second")
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		if len(live.frames) != 3 {
+			t.Fatalf("The page and its two frames have %d sessions.", len(live.frames))
+		}
 	})
 	t.Run("Should keep a page with workers open and guard the requests of its workers", func(t *testing.T) {
 		t.Parallel()
