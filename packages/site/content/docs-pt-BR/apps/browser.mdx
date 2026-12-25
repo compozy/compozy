@@ -72,6 +72,8 @@ A tabela a seguir é gerada a partir do mesmo registro de operações que contro
 
 Origens externas do navegador continuam sem acesso a recursos privilegiados. Isso inclui execução no Terminal, navegação no sistema de arquivos, configurações, Vault, gerenciamento de extensões, chamadas de ferramentas, núcleo dos agentes, acompanhamento de casos, gerenciamento de computadores e de tokens de app. A interface web do próprio CompozyOS mantém o acesso de mesma origem. O computador só autentica tokens de app no serviço HTTP local.
 
+Uma imagem, um script, um frame ou um link de outro site também não chega à API. O daemon responde `403` a cada solicitação à API que uma página de outro site inicia sem um token de app. Um endereço digitado no navegador, a CLI e os SDKs mantêm o acesso. Busque os dados com o token em vez de colocar um endereço da API em um elemento `img` ou `script`.
+
 ## Segurança
 
 Um token de app que permite enviar prompts autoriza a origem a pedir que um agente aja com as permissões da sessão. A lista de origens permitidas não isola a execução do agente. Use um workspace e um agente dedicados com as permissões de que o app precisa. Forneça tokens apenas a origens que você controla e considera confiáveis. Revogue-os quando o acesso deixar de ser necessário. O navegador precisa ter o token para enviá-lo. O código executado nessa origem também pode usá-lo. A lista de permissões não protege contra um app autorizado que tenha sido comprometido.

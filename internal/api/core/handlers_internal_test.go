@@ -344,6 +344,46 @@ func (r *bridgedUploadWriter) SetReadDeadline(time.Time) error {
 	return nil
 }
 
+// Invariant: a bridged response has each browser policy once. A browser ignores a policy that it finds twice.
+func TestBridgedResponseBrowserPolicy(t *testing.T) {
+	t.Parallel()
+	policy := http.Header{
+		"X-Frame-Options": {
+			"DENY",
+		},
+		"X-Content-Type-Options":       {"nosniff"},
+		"Cross-Origin-Resource-Policy": {"same-origin"},
+	}
+	handlers := &BaseHandlers{Computers: remoteComputerStub{
+		roundTrip: func(*http.Request) (*http.Response, error) {
+			header := policy.Clone()
+			header.Set("Content-Type", "image/png")
+			return &http.Response{StatusCode: http.StatusOK, Header: header, Body: http.NoBody}, nil
+		},
+	}}
+	for _, local := range []http.Header{policy, {}} {
+		router := gin.New()
+		router.Use(func(c *gin.Context) {
+			for name := range local {
+				c.Header(name, local.Get(name))
+			}
+		})
+		router.Any(ComputerBridgeRoute, handlers.BridgeComputer)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequestWithContext(
+			t.Context(), http.MethodGet, "/c/cmp_fixture/api/sessions", http.NoBody,
+		))
+		if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("bridged response = %d %v", response.Code, response.Header())
+		}
+		for name := range policy {
+			if got := response.Header().Values(name); len(got) != 1 || got[0] != policy.Get(name) {
+				t.Errorf("%s with local policy %v = %q, want one %q", name, local, got, policy.Get(name))
+			}
+		}
+	}
+}
+
 // Invariant: a request body for another computer can take as long as its bytes keep coming, and the limit
 // for its reads never ends the response.
 func TestBridgedUploadLimit(t *testing.T) {

@@ -65,7 +65,7 @@ func (s *Server) admitAppTokenRequest(c *gin.Context, limiter *remotehost.AuthFa
 	if origin != "" {
 		allowedOrigin, ownOrigin := resolveAllowedOrigin(
 			origin,
-			requestorigin.RequestSchemeForTarget(c.Request, false),
+			requestorigin.RequestSchemeForTarget(c.Request),
 			c.Request.Host,
 			s.host,
 		)

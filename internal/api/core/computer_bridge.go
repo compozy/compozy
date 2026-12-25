@@ -71,6 +71,17 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 		Transport: computerBridgeTransport{
 			service: h.Computers, id: remoteproto.ComputerID(id),
 		},
+		ModifyResponse: func(response *http.Response) error {
+			// The proxy adds to the headers of this listener, and a browser ignores a policy that it finds twice.
+			for _, name := range []string{
+				"X-Frame-Options", contentTypeOptionsHeader, "Cross-Origin-Resource-Policy",
+			} {
+				if c.Writer.Header().Get(name) != "" {
+					response.Header.Del(name)
+				}
+			}
+			return nil
+		},
 		ErrorHandler: func(_ http.ResponseWriter, _ *http.Request, err error) {
 			h.computerResult(c, 0, nil, err)
 		},

@@ -12,7 +12,6 @@ func ResolveAllowedOriginForTarget(
 	requestScheme string,
 	requestHost string,
 	boundHost string,
-	allowForwardedTarget bool,
 ) (string, bool) {
 	parsed, err := url.Parse(strings.TrimSpace(origin))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -29,9 +28,6 @@ func ResolveAllowedOriginForTarget(
 		return "", false
 	}
 
-	if originSpec.canonical == requestSpec.canonical && allowForwardedTarget {
-		return origin, true
-	}
 	boundSpec, ok := canonicalOriginFromHost(boundHost, requestSpec.scheme, requestSpec.port)
 	if !ok || !requestTargetCompatible(requestSpec, boundSpec) {
 		return "", false
@@ -54,16 +50,13 @@ func HasBrowserRequestMetadata(request *http.Request) bool {
 		strings.TrimSpace(request.Header.Get("Sec-Fetch-Site")) != ""
 }
 
-func RequestTargetAllowedForMode(request *http.Request, boundHost string, allowForwardedTarget bool) bool {
+func RequestTargetAllowedForMode(request *http.Request, boundHost string) bool {
 	if request == nil {
 		return false
 	}
-	requestSpec, ok := canonicalOriginFromHost(request.Host, RequestSchemeForTarget(request, allowForwardedTarget), "")
+	requestSpec, ok := canonicalOriginFromHost(request.Host, RequestSchemeForTarget(request), "")
 	if !ok {
 		return false
-	}
-	if allowForwardedTarget {
-		return true
 	}
 	boundSpec, ok := canonicalOriginFromHost(boundHost, requestSpec.scheme, requestSpec.port)
 	return ok && requestTargetCompatible(requestSpec, boundSpec)
@@ -97,16 +90,9 @@ const (
 	secureRequestScheme  = "https"
 )
 
-func RequestSchemeForTarget(r *http.Request, allowForwardedTarget bool) string {
+func RequestSchemeForTarget(r *http.Request) string {
 	if r == nil {
 		return defaultRequestScheme
-	}
-	peer, _, err := net.SplitHostPort(r.RemoteAddr)
-	if allowForwardedTarget && err == nil && net.ParseIP(peer).IsLoopback() {
-		forwarded := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")))
-		if forwarded == secureRequestScheme || forwarded == defaultRequestScheme {
-			return forwarded
-		}
 	}
 	if r.TLS != nil {
 		return secureRequestScheme

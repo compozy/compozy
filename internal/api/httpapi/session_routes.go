@@ -162,7 +162,7 @@ func registerSessionFileRoutes(api operatorRouteGroups, path string, handlers *H
 	reads.GET("/:session_id/files/find", handlers.FindSessionFiles)
 	reads.GET("/:session_id/files/search", handlers.SearchSessionFileContents)
 	reads.GET("/:session_id/files/content", handlers.ReadSessionFileContent)
-	reads.GET("/:session_id/files/raw/*path", sameOriginFetchGuard, handlers.ReadSessionFileBytes)
+	reads.GET("/:session_id/files/raw/*path", handlers.ReadSessionFileBytes)
 	reads.GET("/:session_id/changes", handlers.GetSessionChanges)
 	reads.GET("/:session_id/changes/patches", handlers.GetSessionChangePatches)
 	reads.GET("/:session_id/changes/contents", handlers.GetSessionChangeContents)

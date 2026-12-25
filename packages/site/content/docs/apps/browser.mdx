@@ -89,6 +89,11 @@ management, tool invocation, agent kernel, case tracking, computer management, a
 foreign browser origins. The daemon's own CompozyOS web UI retains its existing same-origin access.
 App tokens authenticate only on the computer’s local HTTP listener.
 
+An image, a script, a frame or a link of another site also cannot reach the API. The daemon answers
+`403` to each API request that a page of another site starts without an app token. An address that you
+type in the browser, the CLI, and the SDKs keep access. Fetch data with the token instead of putting
+an API address in an `img` or `script` element.
+
 ## Security
 
 An app token that can prompt sessions lets the allowed origin ask an agent to act with that session's
