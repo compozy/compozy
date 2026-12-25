@@ -312,7 +312,7 @@ function AutomationSkeleton() {
 
 function AccountSkeleton() {
   return (
-    <SettingsPageSkeleton subhead={1} testId={pageTestId("account")}>
+    <SettingsPageSkeleton testId={pageTestId("account")}>
       <SettingsGroupSkeleton rows={[{ id: "profile", description: 1, control: "button" }]} />
       <SettingsGroupSkeleton
         description={1}

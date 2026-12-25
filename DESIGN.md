@@ -1293,6 +1293,9 @@ creating: redefining an exported name in `web/` or `packages/site/` fails the
   `muted-foreground` text, no plate — so a state never reads as a button. Identifier
   chips should use `<MonoId>` unless the product specifically needs pill
   chrome.
+- `<MetaLine>`: a quiet line of short facts, for example under a page head. It
+  draws the dot between two facts, and no wrapped line starts or ends with one.
+  Do not write a `·` between facts that can wrap.
 - `<PillGroup>`: segmented selector. The active segment takes the `surface-2`
   plate with full ink — never a ring, never solid brand.
 - `<Tabs>`: route/content navigation. Line tabs use the foreground underline;

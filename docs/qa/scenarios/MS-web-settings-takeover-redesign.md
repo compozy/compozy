@@ -161,3 +161,8 @@ Compare the Appearance loading state to its final pane. Four text controls follo
 
 
 QA impact 2026-12-15 (session labels): Settings includes `/settings/labels` under Workspace beside Profiles (searchable by "labels", "session labels", "groups", and registered as `settings.labels` in the command palette). Deep links (`?computer=&profile=`) and picker "Manage labels" open the initiating owner directly without silently falling back to local, support zero sessions, keyboard reorder (`Move up`/`Move down`), inline stale 409 reload, Single-mode conflict diagnostics, and Archived restore without generic config save or restart. Owning coverage: UT-004 (`sections.test.ts`, `settings-window-nav.test.tsx`, `session-label-settings.test.tsx`), E2E-002 (`settings.spec.ts`).
+
+QA impact 2026-12-24: not walked. Open General, Layouts, Shortcuts and Computers at 390px, in English
+and in Portuguese. The facts below the head wrap, and no line starts or ends with a dot. The sentence
+that described the Account page and the Computers page is gone, also in the views that ask for a
+sign-in. In Plugin marketplaces the long button goes below the group title.
