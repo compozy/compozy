@@ -72,6 +72,12 @@ export class PendingOpens implements NotificationOpens {
 
   hasPending = (): boolean => this.pending !== null;
 
+  clear(): void {
+    if (!this.pending) return;
+    this.pending = null;
+    this.emit();
+  }
+
   take(): NotificationTarget | null {
     const open = this.pending;
     if (!open) return null;

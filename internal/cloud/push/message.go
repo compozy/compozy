@@ -12,6 +12,7 @@ import (
 
 // Message is one provider request.
 type Message struct {
+	DeviceID    remoteproto.DeviceID
 	ExpiresAt   time.Time
 	Token       string
 	Environment string
@@ -52,6 +53,9 @@ func (m Message) Data() map[string]string {
 	data := map[string]string{
 		"event_id": m.EventID, "kind": m.Kind, "session_id": m.SessionID, "workspace_id": m.WorkspaceID,
 		"computer_id": string(m.ComputerID), "group_key": m.GroupKey, "seq": strconv.FormatInt(m.Seq, 10),
+	}
+	if m.DeviceID != "" {
+		data["device_id"] = string(m.DeviceID)
 	}
 	if m.RequestID != "" {
 		data["request_id"] = m.RequestID

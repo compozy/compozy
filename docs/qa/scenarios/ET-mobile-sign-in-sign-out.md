@@ -105,3 +105,11 @@ QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
 or production cloud with real APNs and FCM credentials, and the always-on demo computer. Record the
 app build numbers, the CompozyOS version on each computer, and the `cloud-v*` tag in the report.
+
+### Sign out offline
+
+1. Enable notifications. Lock the phone and confirm delivery of a new question.
+2. Disable the network. Sign out and close the app during the cloud request.
+3. Restart the app offline. Verify the signed-out screen and an empty notification tray.
+4. Trigger another question on the old account. Restore the network and check for late alerts.
+5. Sign in to another account. Confirm delivery only for its questions and check notification taps.

@@ -126,7 +126,7 @@ func (s *Service) deliver(ctx context.Context, entry store.PushOutboxEntry) erro
 		)
 	}
 	message := Message{
-		Token: target.Token, Environment: target.Environment, Kind: entry.Kind, EventID: entry.EventID,
+		Token: target.Token, Environment: target.Environment, Kind: entry.Kind, EventID: entry.EventID, DeviceID: entry.DeviceID,
 		SessionID: entry.SessionID, WorkspaceID: route.WorkspaceID, RequestID: entry.RequestID,
 		ComputerID: entry.ComputerID, GroupKey: entry.GroupKey, Seq: entry.Seq, Silent: route.Silent,
 		JWE: route.JWE, ExpiresAt: providerDeadline(now, route.ExpiresAt),

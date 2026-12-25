@@ -248,7 +248,7 @@ your computers. If you lose the phone, revoke it.
   data. The next sign-in adds a new device. The app waits at most 10 seconds for Compozy Cloud.
   Without an answer, it still deletes the keys and the data, and the phone may still be in the device
   list. Revoke it then from another device. If you close the app during the sign-out, the next start
-  completes it.
+  completes it. The app also requests removal from the push provider and clears delivered alerts.
 - To remove a lost phone, revoke it from an admin device: **Settings → Account → Devices** in the
   desktop app, or `compozy remote devices revoke <device>` on a linked computer. A phone can also
   revoke other phones of the account, but not a computer or a browser.

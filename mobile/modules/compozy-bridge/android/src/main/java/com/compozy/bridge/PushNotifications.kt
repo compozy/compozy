@@ -64,7 +64,17 @@ object PushNotifications {
   }
 
   @Synchronized
+  fun clear(context: Context) {
+    changes.clear()
+    manager(context).cancelAll()
+  }
+
+  @Synchronized
   fun receive(context: Context, data: Map<String, String>) {
+    // Token deletion can fail offline. Drop even a generic alert for an old sign-in.
+    if (SignOutMark(context).isSet) return
+    val active = runCatching { SecureStore(context).loadSession()?.deviceId }.getOrNull() ?: return
+    if (data["device_id"]?.let { it != active } == true) return
     val tag = data["group_key"]?.takeIf { it.isNotEmpty() } ?: return
     if (data["kind"] == "resolved") {
       dismiss(context, tag, data["request_id"])

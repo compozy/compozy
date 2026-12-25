@@ -79,6 +79,12 @@ describe("the target of a notification (US-020.AC-2)", () => {
 });
 
 describe("PendingOpens", () => {
+  it("Should forget a queued tap at sign-out", () => {
+    const opens = new PendingOpens(createMemoryStore());
+    opens.receive(readNotificationOpen(FIELDS));
+    opens.clear();
+    expect(opens.take()).toBeNull();
+  });
   it("Should give a tap once, also when Android starts the app with the same link again", () => {
     const store = createMemoryStore();
     const first = new PendingOpens(store);

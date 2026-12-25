@@ -2,6 +2,7 @@ package com.compozy.bridge
 
 import android.content.Context
 import android.net.Uri
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -108,7 +109,10 @@ class CloudSession private constructor(private val context: Context) {
       deviceId = required("device_id"),
       accountId = account.optString("id"),
       accountJson = account.toString(),
-    ).also(store::saveSession)
+    ).also {
+      store.saveSession(it)
+      runCatching { FirebaseMessaging.getInstance().isAutoInitEnabled = true }
+    }
   }
 
   /** Deletes the key of an enrollment that failed. A newer enrollment keeps its key. */
@@ -128,6 +132,7 @@ class CloudSession private constructor(private val context: Context) {
    */
   suspend fun signOut(): Boolean {
     signOutMark.set()
+    stopPush()
     // The revoke does not need this key. Without it, a notification shows no text of a session.
     runCatching { PushKey.delete(context) }
     val revoked = finishSignOut()
@@ -141,11 +146,22 @@ class CloudSession private constructor(private val context: Context) {
    */
   fun resumeSignOut(): Boolean {
     if (!signOutMark.isSet) return false
+    stopPush()
     // JavaScript empties its store after this answer and asks for a key. A later deletion would
     // take the key of a store in use.
     runCatching { store.clearStorageKey() }
     scope.launch { finishSignOut() }
     return true
+  }
+
+  /** The network must never delay local sign-out. The receiver also checks the session. */
+  private fun stopPush() {
+    runCatching {
+      val messaging = FirebaseMessaging.getInstance()
+      messaging.isAutoInitEnabled = false
+      messaging.deleteToken()
+    }
+    runCatching { PushNotifications.clear(context) }
   }
 
   private suspend fun finishSignOut(): Boolean {
@@ -205,6 +221,7 @@ class CloudSession private constructor(private val context: Context) {
     synchronized(lock) {
       if (started != generation) return
       val signingOut = signOutMark.isSet
+      if (!signingOut) stopPush()
       wipe()
       // JavaScript already knows that this phone signs out.
       if (signingOut) return
