@@ -1129,6 +1129,20 @@ func addSettingsMCPHeaderPresence(t *testing.T, baseline map[string]any) {
 	}
 }
 
+// The released session_timeout field names v0.10.0, because v0.5.0 shipped without its removal.
+func correctSessionTimeoutRemovalRelease(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	for _, path := range [][]string{
+		{"get", "responses", "200", "content", "application/json", "schema"},
+		{"patch", "requestBody", "content", "application/json", "schema"},
+	} {
+		schema := nodeAt(t, nodeAt(t, baseline, "paths", "/api/settings/general"), path...)
+		nodeAt(t, schema, "properties", "config", "properties", "session_timeout")["description"] =
+			"Deprecated: mirrors session.limits.timeout, which no session enforces. " +
+				"Use idle_release_after. Removed in v0.10.0."
+	}
+}
+
 // The transcript settings stay readable and writable until v0.10.0, and the storage limit is a warning level.
 func deprecateObservabilityTranscriptSettings(t *testing.T, baseline map[string]any) {
 	t.Helper()

@@ -2795,6 +2795,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSettingsMCPHeaderPresence(t, baseline)
 		addMCPFailureClass(t, baseline)
 		deprecateRetiredWindowManagerSettings(t, baseline)
+		correctSessionTimeoutRemovalRelease(t, baseline)
 		deprecateObservabilityTranscriptSettings(t, baseline)
 		deprecateRetiredWindowManagerWireFields(t, baseline)
 		addWindowManagerValidationDocument(t, baseline)
