@@ -99,7 +99,8 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 // adds them after the authored-context guard: a diagnostic such as "env: node: No such file or directory"
 // matches the guard, and a refused answer would hide the failure that the reader asks for.
 func addSessionRecordStatus(response *contract.SessionStatusResponse, info *session.Info) {
-	record := SessionPayloadFromInfo(info)
+	// The status answer has no spawn budget, so the limit does not matter here.
+	record := SessionPayloadFromInfo(info, 0)
 	response.StopReason = record.StopReason
 	response.StopDetail = diagnostics.RedactAndBound(record.StopDetail, maxDiagnosticPayloadBytes)
 	response.Failure = record.Failure

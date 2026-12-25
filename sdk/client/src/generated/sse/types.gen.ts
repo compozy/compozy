@@ -1330,6 +1330,7 @@ export type SessionAttentionEventPayload = {
 };
 
 export type SessionCatalogEventPayload = {
+  activity_only?: boolean;
   execution_location_changed?: boolean;
   kind: string;
   name?: string;

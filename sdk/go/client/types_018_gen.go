@@ -4,6 +4,49 @@ package client
 
 import "time"
 
+// MarketplaceListingPayload is a daemon API value.
+type MarketplaceListingPayload struct {
+	Category         string                       `json:"category"`
+	CategoryLabel    string                       `json:"category_label"`
+	Featured         bool                         `json:"featured"`
+	SourceRef        string                       `json:"source_ref,omitempty"`
+	Icon             string                       `json:"icon,omitempty"`
+	Layout           string                       `json:"layout,omitempty"`
+	Installable      bool                         `json:"installable"`
+	InstallBlocker   string                       `json:"install_blocker,omitempty"`
+	DigestSHA256     string                       `json:"digest_sha256"`
+	NameConflict     *MarketplaceOriginPayload    `json:"name_conflict,omitzero"`
+	EntryID          string                       `json:"entry_id"`
+	Name             string                       `json:"name"`
+	Description      string                       `json:"description"`
+	Version          string                       `json:"version,omitempty"`
+	Author           string                       `json:"author,omitempty"`
+	InstallSlug      string                       `json:"install_slug"`
+	Source           string                       `json:"source"`
+	Tier             string                       `json:"tier,omitempty"`
+	Format           string                       `json:"format,omitempty"`
+	PublishedAt      *time.Time                   `json:"published_at,omitempty"`
+	UpdatedAt        *time.Time                   `json:"updated_at,omitempty"`
+	Installed        bool                         `json:"installed"`
+	InstalledName    string                       `json:"installed_name,omitempty"`
+	InstalledVersion string                       `json:"installed_version,omitempty"`
+	UpdateAvailable  bool                         `json:"update_available"`
+	ManagePath       string                       `json:"manage_path,omitempty"`
+	Trust            *ExtensionTrustReportPayload `json:"trust,omitzero"`
+}
+
+// MarketplaceOriginPayload is a daemon API value.
+type MarketplaceOriginPayload struct {
+	Source    string `json:"source"`
+	SourceRef string `json:"source_ref"`
+	EntryID   string `json:"entry_id"`
+}
+
+// MarketplaceRefreshResponse is a daemon API value.
+type MarketplaceRefreshResponse struct {
+	Sources []MarketplaceRefreshSourcePayload `json:"sources"`
+}
+
 // MarketplaceRefreshSourcePayload is a daemon API value.
 type MarketplaceRefreshSourcePayload struct {
 	Source     string `json:"source"`
@@ -400,49 +443,4 @@ type MoveIdentity struct {
 	ComputerID string `json:"computer_id"`
 	Name       string `json:"computer_name,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
-}
-
-// MoveManifest is a daemon API value.
-type MoveManifest struct {
-	Protocol           string               `json:"protocol"`
-	MoveID             string               `json:"move_id"`
-	AccountID          string               `json:"account_id"`
-	Attempt            int64                `json:"attempt"`
-	Generation         int64                `json:"generation"`
-	ChainRoot          MoveIdentity         `json:"chain_root"`
-	Source             MoveIdentity         `json:"source"`
-	Target             MoveTarget           `json:"target"`
-	SourceSigningKID   string               `json:"source_signing_kid"`
-	Session            MoveSessionSummary   `json:"session"`
-	RepositoryKey      string               `json:"repository_key"`
-	OriginURL          string               `json:"origin_url"`
-	Git                MoveGit              `json:"git"`
-	Parts              []MovePart           `json:"parts"`
-	Monitors           []MoveMonitor        `json:"monitors"`
-	ContinuationPrompt string               `json:"continuation_prompt"`
-	StoppedWriters     []MoveWriter         `json:"stopped_writers"`
-	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
-	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
-	PolicyDigest       string               `json:"policy_digest"`
-}
-
-// MoveMonitor is a daemon API value.
-type MoveMonitor struct {
-	Branch      string `json:"branch,omitempty"`
-	Undelivered bool   `json:"undelivered,omitempty"`
-	ID          string `json:"id,omitempty"`
-	Kind        string `json:"kind"`
-	Repository  string `json:"repository,omitempty"`
-	Number      int    `json:"number,omitempty"`
-	Summary     string `json:"summary,omitempty"`
-}
-
-// MovePart is a daemon API value.
-type MovePart struct {
-	Name         string `json:"name"`
-	Bytes        int64  `json:"bytes"`
-	SHA256       string `json:"sha256"`
-	Items        int    `json:"items,omitzero"`
-	OmittedCount int    `json:"omitted_count,omitzero"`
-	FileName     string `json:"file_name,omitempty"`
 }

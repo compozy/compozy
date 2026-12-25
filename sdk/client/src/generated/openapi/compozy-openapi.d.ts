@@ -12356,6 +12356,7 @@ export interface components {
       agent_name?: string;
       badge?: string;
       detail: string;
+      failure_streak?: number;
       finished: boolean;
       generation: number;
       id: string;
@@ -12367,6 +12368,7 @@ export interface components {
       node_id?: string;
       /** Format: date-time */
       occurred_at: string;
+      paused_job?: boolean;
       redacted: boolean;
       request_kind?: string;
       resource?: string;
@@ -12421,7 +12423,9 @@ export interface components {
     AutomationLastRunPayload: {
       /** Format: date-time */
       ended_at?: string | null;
+      failure_streak?: number;
       id: string;
+      paused_job?: boolean;
       skip_reason?: string;
       /** Format: date-time */
       started_at?: string | null;
@@ -14290,6 +14294,7 @@ export interface components {
       enabled?: boolean | null;
       /** Format: date-time */
       expires_at?: string | null;
+      failure_limit?: number | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
       name: string;
@@ -16624,6 +16629,7 @@ export interface components {
     };
     HostedStatus: {
       diagnosis?: string;
+      diagnosis_code?: string;
       enabled: boolean;
       hostname: string | null;
       state: string;
@@ -16736,6 +16742,7 @@ export interface components {
       enabled: boolean;
       /** Format: date-time */
       expires_at?: string | null;
+      failure_limit?: number;
       fire_limit: components["schemas"]["FireLimitConfig"];
       id: string;
       last_read_status?: components["schemas"]["JobReadStatus"] | null;
@@ -20887,6 +20894,10 @@ export interface components {
     RemoteDevicesResponse: {
       devices: components["schemas"]["RemoteDeviceResponse"][];
     };
+    RemoteDiagnosis: {
+      code: string;
+      message: string;
+    };
     RemoteLinkRequest: {
       link_token?: string;
     };
@@ -20919,6 +20930,7 @@ export interface components {
       cloud_route: components["schemas"]["HostedStatus"];
       computer_id: string;
       control_link: string;
+      diagnosis?: components["schemas"]["RemoteDiagnosis"] | null;
       direct: components["schemas"]["DirectStatus"];
       enabled: boolean;
       entitlement: components["schemas"]["EntitlementStatus"] | null;
@@ -21853,6 +21865,7 @@ export interface components {
       working: number;
     };
     SessionCatalogEventPayload: {
+      activity_only?: boolean;
       execution_location_changed?: boolean;
       kind: string;
       name?: string;
@@ -23459,10 +23472,14 @@ export interface components {
         | "unknown"
         | "needs-attention"
         | "waiting";
+      computer_move?: components["schemas"]["ComputerMovePayload"] | null;
+      /** Format: date-time */
+      created_at?: string | null;
       derivation?: components["schemas"]["SessionDerivationPayload"] | null;
       diagnostics?: components["schemas"]["DiagnosticItem"][];
       eligible_for_wake: boolean;
       escalated?: boolean | null;
+      failure?: components["schemas"]["SessionFailurePayload"] | null;
       /** @enum {string} */
       health: "healthy" | "degraded" | "stale" | "dead" | "unknown";
       /** @enum {string} */
@@ -23480,9 +23497,26 @@ export interface components {
       pending_interactions: components["schemas"]["PendingInteractionPayload"][];
       queue?: components["schemas"]["SessionQueueSummaryPayload"] | null;
       reply_watches?: components["schemas"]["ReplyWatchPayload"][];
+      runtime?: components["schemas"]["SessionRuntimePayload"] | null;
       session_id: string;
       /** @enum {string} */
       state: "idle" | "prompting" | "stopped" | "detached";
+      stop_detail?: string;
+      /** @enum {string} */
+      stop_reason?:
+        | "completed"
+        | "owner_released"
+        | "user_canceled"
+        | "max_iterations"
+        | "loop_detected"
+        | "timeout"
+        | "budget_exceeded"
+        | "error"
+        | "agent_crashed"
+        | "hook_stopped"
+        | "shutdown"
+        | "session_move";
+      supervision?: components["schemas"]["SupervisionState"] | null;
       /** Format: date-time */
       updated_at: string;
       verified?: boolean | null;
@@ -27729,6 +27763,7 @@ export interface components {
       enabled?: boolean | null;
       /** Format: date-time */
       expires_at?: string | null;
+      failure_limit?: number | null;
       fire_limit?: components["schemas"]["FireLimitConfig"] | null;
       loop_input_command?: string | null;
       loop_target?: components["schemas"]["LoopTarget"] | null;
@@ -45179,7 +45214,7 @@ export interface operations {
             | components["schemas"]["ExtensionOperationErrorPayload"];
         };
       };
-      /** @description Extension trust decision or package validation failure */
+      /** @description Extension trust decision, package validation failure, or an extension that did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -45636,7 +45671,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Extension trust or input configuration is required */
+      /** @description Extension trust or input configuration is required, or the new version did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -45778,7 +45813,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorPayload"];
         };
       };
-      /** @description Extension trust or input configuration is required */
+      /** @description Extension trust or input configuration is required, or the new version did not start */
       422: {
         headers: {
           [name: string]: unknown;
@@ -46026,7 +46061,7 @@ export interface operations {
           "application/json": components["schemas"]["ExtensionOperationErrorPayload"];
         };
       };
-      /** @description Extension inputs are required, or experimental: its dependencies are unmet */
+      /** @description Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet */
       422: {
         headers: {
           [name: string]: unknown;
@@ -50282,9 +50317,7 @@ export interface operations {
     parameters: {
       query?: {
         /** @description Selection scope */
-        scope?: "global" | "workspace";
-        /** @description Workspace selection lens */
-        workspace_id?: string;
+        scope?: "global";
       };
       header?: never;
       path?: never;

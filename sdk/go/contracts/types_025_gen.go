@@ -4,6 +4,95 @@ package contracts
 
 import "time"
 
+type SessionRuntimeRecoveryReason string
+
+type SessionRuntimeRecoveryStartedPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	RunID           string    `json:"run_id"`
+	Attempt         int       `json:"attempt"`
+	MaxAttempts     int       `json:"max_attempts"`
+	Generation      int64     `json:"generation"`
+	FailureKind     string    `json:"failure_kind,omitempty"`
+	FailureDetail   string    `json:"failure_detail,omitempty"`
+}
+
+type SessionRuntimeRecoverySucceededPayload struct {
+	Event           HookEvent `json:"event"`
+	Timestamp       time.Time `json:"timestamp"`
+	LineageKind     string    `json:"lineage_kind,omitempty"`
+	ParentSessionID string    `json:"parent_session_id,omitempty"`
+	ProfileID       string    `json:"profile_id,omitempty"`
+	SessionID       string    `json:"session_id,omitempty"`
+	SessionName     string    `json:"session_name,omitempty"`
+	SessionType     string    `json:"session_type,omitempty"`
+	AgentName       string    `json:"agent_name,omitempty"`
+	WorkspaceID     string    `json:"workspace_id,omitempty"`
+	Workspace       string    `json:"workspace,omitempty"`
+	WorktreeID      string    `json:"worktree_id,omitempty"`
+	ACPSessionID    string    `json:"acp_session_id,omitempty"`
+	State           string    `json:"state,omitempty"`
+	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
+	SoulDigest      string    `json:"soul_digest,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	TurnID          string    `json:"turn_id,omitempty"`
+	RunID           string    `json:"run_id"`
+	Attempt         int       `json:"attempt"`
+	MaxAttempts     int       `json:"max_attempts"`
+	Generation      int64     `json:"generation"`
+	FailureKind     string    `json:"failure_kind,omitempty"`
+	FailureDetail   string    `json:"failure_detail,omitempty"`
+}
+
+type SessionRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+type SessionRuntimeSetParams struct {
+	WorkspaceID      string                         `json:"workspace_id"`
+	SessionID        string                         `json:"session_id"`
+	Runtime          SessionRuntimeSelectionPayload `json:"runtime"`
+	ExpectedRevision *int64                         `json:"expected_revision"`
+}
+
+type SessionRuntimeStatus string
+
+type SessionRuntimeTransition string
+
+type SessionSoulRefreshParams struct {
+	WorkspaceID    string `json:"workspace_id"`
+	SessionID      string `json:"session_id"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+type SessionSoulRefreshRequest struct {
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
 type SessionStatus struct {
 	SessionID   string                `json:"session_id"`
 	Name        string                `json:"name,omitempty"`
@@ -46,6 +135,13 @@ type SessionStatusResponse struct {
 	PendingInteractions []PendingInteractionPayload      `json:"pending_interactions"`
 	Lineage             *SessionLineagePayload           `json:"lineage,omitempty"`
 	Derivation          *SessionDerivationPayload        `json:"derivation,omitempty"`
+	StopReason          StopReason                       `json:"stop_reason,omitempty"`
+	StopDetail          string                           `json:"stop_detail,omitempty"`
+	Failure             *SessionFailurePayload           `json:"failure,omitempty"`
+	Runtime             *SessionRuntimePayload           `json:"runtime,omitempty"`
+	Supervision         *SupervisionState                `json:"supervision,omitempty"`
+	ComputerMove        *ComputerMovePayload             `json:"computer_move,omitempty"`
+	CreatedAt           *time.Time                       `json:"created_at,omitempty"`
 	UpdatedAt           time.Time                        `json:"updated_at"`
 }
 
@@ -141,79 +237,4 @@ type SessionsChildCreateResult struct {
 	Worktree            *SessionChildWorktreeInfo `json:"worktree,omitempty"`
 	UncommittedInCaller int                       `json:"uncommitted_in_caller"`
 	Grant               string                    `json:"grant,omitempty"`
-}
-
-type SessionsCreateParams struct {
-	Agent     string `json:"agent"`
-	Workspace string `json:"workspace,omitempty"`
-}
-
-type SessionsListParams struct {
-	Workspace  string                   `json:"workspace,omitempty"`
-	Archive    string                   `json:"archive,omitempty"`
-	Annotation *SessionAnnotationFilter `json:"annotation,omitempty"`
-	Cursor     string                   `json:"cursor,omitempty"`
-	Limit      int                      `json:"limit,omitempty"`
-}
-
-type SessionsPromptParams struct {
-	RequireSenderReservation bool                           `json:"require_sender_reservation,omitempty"`
-	ExtensionNotice          bool                           `json:"extension_notice,omitempty"`
-	WorkspaceID              string                         `json:"workspace_id"`
-	SessionID                string                         `json:"session_id"`
-	Message                  string                         `json:"message"`
-	MessageID                string                         `json:"message_id"`
-	IdempotencyKey           string                         `json:"idempotency_key"`
-	Mode                     PromptMode                     `json:"mode,omitempty"`
-	ExpectedTurnID           string                         `json:"expected_turn_id,omitempty"`
-	Runtime                  *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	InvocationID             string                         `json:"invocation_id,omitempty"`
-	Wait                     PromptWait                     `json:"wait,omitempty"`
-	RefuseIfStoppedBy        []string                       `json:"refuse_if_stopped_by,omitempty"`
-	WhenBusy                 PromptWhenBusy                 `json:"when_busy,omitempty"`
-}
-
-type SessionsUsageSummaryParams struct {
-	WorkspaceID string                  `json:"workspace_id"`
-	Annotation  SessionAnnotationFilter `json:"annotation"`
-	Windows     []SessionUsageWindow    `json:"windows,omitempty"`
-	Turns       []SessionUsageTurns     `json:"turns,omitempty"`
-}
-
-type SessionsUsageSummaryResult struct {
-	Sessions []SessionUsageRow  `json:"sessions"`
-	Complete bool               `json:"complete"`
-	Turns    []SessionTurnUsage `json:"turns,omitempty"`
-}
-
-type SessionsVerdictParams struct {
-	Workspace    string                         `json:"workspace,omitempty"`
-	Agent        string                         `json:"agent"`
-	Prompt       string                         `json:"prompt"`
-	Contract     string                         `json:"contract,omitempty"`
-	Runtime      *PromptRuntimeSelectionPayload `json:"runtime,omitempty"`
-	TimeoutMS    int64                          `json:"timeout_ms,omitempty"`
-	MaxTokens    int64                          `json:"max_tokens,omitempty"`
-	InvocationID string                         `json:"invocation_id,omitempty"`
-}
-
-type SessionsVerdictResult struct {
-	SessionID      string `json:"session_id"`
-	Text           string `json:"text"`
-	Tokens         *int64 `json:"tokens,omitempty"`
-	TokensReported bool   `json:"tokens_reported"`
-	Status         string `json:"status"`
-	StopReason     string `json:"stop_reason"`
-	StopError      string `json:"stop_error,omitempty"`
-	ArchiveError   string `json:"archive_error,omitempty"`
-	DurationMS     int64  `json:"duration_ms"`
-}
-
-type ShutdownRequest struct {
-	Reason     string `json:"reason"`
-	DeadlineMS int64  `json:"deadline_ms"`
-}
-
-type ShutdownResponse struct {
-	Acknowledged bool `json:"acknowledged"`
 }

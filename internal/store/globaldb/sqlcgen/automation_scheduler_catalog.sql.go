@@ -78,7 +78,7 @@ const hydrateAutomationJobCatalog = `-- name: HydrateAutomationJobCatalog :many
 WITH requested(job_id, ordinal) AS (
   SELECT CAST(value AS TEXT), CAST(key AS INTEGER) FROM json_each(?1)
 )
-SELECT j.target_instance_scope, j.expires_at, j.delivery_mode, j.respect_quiet_window, j.required_reads, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
+SELECT j.target_instance_scope, j.expires_at, j.delivery_mode, j.respect_quiet_window, j.required_reads, j.failure_limit, j.grant_ceiling, j.profile_id, j.id, j.scope, j.name, j.agent_name, j.workspace_id, j.prompt, j.schedule, j.task,
   CASE WHEN j.source IN ('config', 'package') AND o.enabled_override IS NOT NULL
     THEN o.enabled_override ELSE j.enabled END AS enabled,
   j.retry, j.fire_limit, j.source, j.target_kind, j.loop_workspace_id,
@@ -95,6 +95,7 @@ type HydrateAutomationJobCatalogRow struct {
 	DeliveryMode        string         `json:"delivery_mode"`
 	RespectQuietWindow  int64          `json:"respect_quiet_window"`
 	RequiredReads       string         `json:"required_reads"`
+	FailureLimit        int64          `json:"failure_limit"`
 	GrantCeiling        string         `json:"grant_ceiling"`
 	ProfileID           string         `json:"profile_id"`
 	ID                  string         `json:"id"`
@@ -134,6 +135,7 @@ func (q *Queries) HydrateAutomationJobCatalog(ctx context.Context, idsJson any) 
 			&i.DeliveryMode,
 			&i.RespectQuietWindow,
 			&i.RequiredReads,
+			&i.FailureLimit,
 			&i.GrantCeiling,
 			&i.ProfileID,
 			&i.ID,

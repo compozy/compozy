@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+// HeartbeatAuthorityPayload is a daemon API value.
+type HeartbeatAuthorityPayload struct {
+	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
+	Actions       []ActionDecl        `json:"actions"`
+	Digest        string              `json:"digest"`
+	Status        string              `json:"status"`
+	CheckIns      CheckInsPolicy      `json:"check_ins"`
+}
+
+// HeartbeatConfigProvenancePayload is a daemon API value.
+type HeartbeatConfigProvenancePayload struct {
+	Digest string                       `json:"digest"`
+	Subset HeartbeatConfigSubsetPayload `json:"subset"`
+}
+
+// HeartbeatConfigSubsetPayload is a daemon API value.
+type HeartbeatConfigSubsetPayload struct {
+	Enabled                      bool   `json:"enabled"`
+	MaxBodyBytes                 int64  `json:"max_body_bytes"`
+	ContextProjectionBytes       int64  `json:"context_projection_bytes"`
+	MinInterval                  string `json:"min_interval"`
+	DefaultInterval              string `json:"default_interval"`
+	WakeCooldown                 string `json:"wake_cooldown"`
+	MaxWakesPerCycle             int    `json:"max_wakes_per_cycle"`
+	ActiveSessionOnly            bool   `json:"active_session_only"`
+	AllowActiveHoursPreferences  bool   `json:"allow_active_hours_preferences"`
+	WakeEventRetention           string `json:"wake_event_retention"`
+	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
+	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
+}
+
 // HeartbeatContextProjectionPayload is a daemon API value.
 type HeartbeatContextProjectionPayload struct {
 	Sources []Ref    `json:"sources,omitempty"`
@@ -399,10 +430,11 @@ type HostedPeer struct {
 
 // HostedStatus is a daemon API value.
 type HostedStatus struct {
-	Enabled   bool    `json:"enabled"`
-	State     string  `json:"state"`
-	Hostname  *string `json:"hostname"`
-	Diagnosis string  `json:"diagnosis,omitempty"`
+	Enabled       bool    `json:"enabled"`
+	State         string  `json:"state"`
+	Hostname      *string `json:"hostname"`
+	Diagnosis     string  `json:"diagnosis,omitempty"`
+	DiagnosisCode string  `json:"diagnosis_code,omitempty"`
 }
 
 // Identity is a daemon API value.
@@ -415,36 +447,4 @@ type Identity struct {
 type IgnoredMoveEntry struct {
 	Path  string
 	Bytes int64
-}
-
-// IgnoredMoveInventory is a daemon API value.
-type IgnoredMoveInventory struct {
-	Entries            []IgnoredMoveEntry
-	Count              int
-	Bytes              int64
-	BytesPartial       bool
-	RegenerablePresent []string
-}
-
-// Image is a daemon API value.
-type Image struct {
-	URL   string `json:"url,omitempty"`
-	Token string `json:"token,omitempty"`
-	Emoji string `json:"emoji,omitempty"`
-}
-
-// ImporterState is a daemon API value.
-type ImporterState string
-
-// IngressBindRequest is a daemon API value.
-type IngressBindRequest struct {
-	SubjectKind string `json:"subject_kind"`
-	SubjectID   string `json:"subject_id"`
-	Confirmed   bool   `json:"confirmed"`
-}
-
-// IngressBindingResponse is a daemon API value.
-type IngressBindingResponse struct {
-	Binding IngressPayload `json:"binding"`
-	Changed bool           `json:"changed"`
 }

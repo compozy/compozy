@@ -888,6 +888,7 @@ export interface AutomationJobCreateParams {
   enabled?: boolean;
   retry?: RetryConfig;
   fire_limit?: FireLimitConfig;
+  failure_limit?: number;
 }
 
 export interface AutomationJobPostFirePayload {
@@ -949,6 +950,7 @@ export interface AutomationJobUpdateParams {
   enabled?: boolean;
   retry?: RetryConfig;
   fire_limit?: FireLimitConfig;
+  failure_limit?: number;
 }
 
 export interface AutomationJobsParams {
@@ -984,6 +986,7 @@ export interface Job {
   enabled: boolean;
   retry: RetryConfig;
   fire_limit: FireLimitConfig;
+  failure_limit?: number;
   source: JobSource;
   created_at: ISODateTime;
   updated_at: ISODateTime;
@@ -1141,6 +1144,8 @@ export interface AutomationLastRunPayload {
   started_at?: ISODateTime;
   ended_at?: ISODateTime;
   skip_reason?: SchedulerSkipReason;
+  failure_streak?: number;
+  paused_job?: boolean;
 }
 
 export interface Trigger {
@@ -5947,6 +5952,91 @@ export interface SessionDerivationPayload {
   copy_omitted_count?: number;
 }
 
+export type FailureReasonCode = string;
+
+export interface SessionFailurePayload {
+  kind: FailureKind;
+  reason_code?: FailureReasonCode;
+  summary?: string;
+  crash_bundle_path?: string;
+}
+
+export type WorkSignalKind = string;
+
+export interface WorkSignal {
+  held_reason?: string;
+  held_instance_id?: string;
+  kind: WorkSignalKind;
+  since: ISODateTime;
+  ref?: string;
+}
+
+export interface SignalSourceState {
+  kind: WorkSignalKind;
+  state: string;
+  ref?: string;
+  error?: string;
+}
+
+export interface QuietWarning {
+  quiet_since: ISODateTime;
+  warned_at: ISODateTime;
+  stop_at?: ISODateTime;
+}
+
+export interface SupervisionState {
+  work_signals: WorkSignal[];
+  sources: SignalSourceState[];
+  quiet_warning?: QuietWarning;
+}
+
+export interface ComputerMoveWriterPayload {
+  kind: string;
+  id: string;
+  name: string;
+  command?: string;
+}
+
+export interface ComputerMoveWritersPayload {
+  revision: number;
+  current: ComputerMoveWriterPayload[];
+  confirmed: ComputerMoveWriterPayload[];
+}
+
+export interface ComputerMoveLocationPayload {
+  computer_id: string;
+  computer_name: string;
+  session_id: string;
+}
+
+export interface ComputerMoveWorktreePayload {
+  disposition: string;
+  reason?: string;
+}
+
+export interface ComputerMoveErrorPayload {
+  code: string;
+  message: string;
+  stopped_writers?: ComputerMoveWriterPayload[];
+}
+
+export interface ComputerMovePayload {
+  move_id: string;
+  role: string;
+  phase: string;
+  pending_reason?: string;
+  writers?: ComputerMoveWritersPayload;
+  prepare_step?: string;
+  deadline_at?: ISODateTime;
+  generation: number;
+  source: ComputerMoveLocationPayload;
+  target: ComputerMoveLocationPayload;
+  worktree?: ComputerMoveWorktreePayload;
+  retained_until?: ISODateTime;
+  error?: ComputerMoveErrorPayload;
+  updated_at: ISODateTime;
+}
+
 export interface SessionStatusResponse {
   diagnostics?: DiagnosticItem[];
   reply_watches?: ReplyWatchPayload[];
@@ -5969,6 +6059,13 @@ export interface SessionStatusResponse {
   pending_interactions: PendingInteractionPayload[];
   lineage?: SessionLineagePayload;
   derivation?: SessionDerivationPayload;
+  stop_reason?: StopReason;
+  stop_detail?: string;
+  failure?: SessionFailurePayload;
+  runtime?: SessionRuntimePayload;
+  supervision?: SupervisionState;
+  computer_move?: ComputerMovePayload;
+  created_at?: ISODateTime;
   updated_at: ISODateTime;
 }
 

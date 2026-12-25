@@ -94,6 +94,9 @@ SELECT count(DISTINCT account_id) FROM subscriptions
 WHERE (source = 'complimentary' AND ends_at > $1::timestamptz)
    OR (source = 'stripe' AND status IN ('active', 'trialing', 'past_due')
        AND price_id IN ($2::text, $3::text))
+   OR (source IN ('apple', 'google_play') AND status <> 'sandbox_blocked'
+       AND store_status IN ('active', 'grace', 'billing_retry', 'cancelled')
+       AND current_period_end > $1::timestamptz)
 `
 
 type CloudProAccountsParams struct {
@@ -102,6 +105,7 @@ type CloudProAccountsParams struct {
 	Annual  string
 }
 
+// Counts the accounts with a subscription that Subscription.Entitled in internal/cloud/plan accepts.
 func (q *Queries) CloudProAccounts(ctx context.Context, arg CloudProAccountsParams) (int64, error) {
 	row := q.db.QueryRow(ctx, cloudProAccounts, arg.AsOf, arg.Monthly, arg.Annual)
 	var count int64

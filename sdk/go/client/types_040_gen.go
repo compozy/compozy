@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// WindowManagerClientView is a daemon API value.
+type WindowManagerClientView struct {
+	WorkspaceID          WindowmanagerWorkspaceID     `json:"workspace_id"`
+	ClientID             WindowmanagerClientID        `json:"client_id"`
+	Kind                 ClientKind                   `json:"kind"`
+	PresentationRevision WindowManagerRevision        `json:"presentation_revision"`
+	ContextRevision      WindowManagerRevision        `json:"context_revision"`
+	ActiveDesktopID      DesktopID                    `json:"active_desktop_id"`
+	FocusedWindowID      *WindowID                    `json:"focused_window_id,omitzero"`
+	FocusOrder           []WindowID                   `json:"focus_order"`
+	ActiveTab            map[string]string            `json:"active_tab"`
+	StackActive          map[string]string            `json:"stack_active"`
+	PaletteContext       WindowManagerPaletteContext  `json:"palette_context"`
+	GlobalShortcuts      []GlobalShortcutRegistration `json:"global_shortcuts"`
+	ConnectedAt          time.Time                    `json:"connected_at"`
+	AttachmentToken      string                       `json:"attachment_token,omitempty"`
+}
+
+// WindowManagerClientsResponse is a daemon API value.
+type WindowManagerClientsResponse struct {
+	WorkspaceID WindowmanagerWorkspaceID  `json:"workspace_id"`
+	Clients     []WindowManagerClientView `json:"clients"`
+}
+
+// WindowManagerCommandID is a daemon API value.
+type WindowManagerCommandID string
+
 // WindowManagerCommandRequest is a daemon API value.
 type WindowManagerCommandRequest struct {
 	WorkspaceID      WindowmanagerWorkspaceID  `json:"workspace_id"`
@@ -412,28 +439,4 @@ type WorktreeExitCommitScope struct {
 	UntrackedFiles     []string `json:"untracked_files"`
 	UntrackedTotal     int      `json:"untracked_total"`
 	UntrackedTruncated bool     `json:"untracked_truncated,omitzero"`
-}
-
-// WorktreeExitForgeCapabilities is a daemon API value.
-type WorktreeExitForgeCapabilities struct {
-	Provider           string   `json:"provider"`
-	RequestNoun        string   `json:"request_noun"`
-	OpenActionLabel    string   `json:"open_action_label"`
-	ViewActionLabel    string   `json:"view_action_label"`
-	SupportsDraft      bool     `json:"supports_draft"`
-	CompareURLTemplate string   `json:"compare_url_template,omitempty"`
-	CredentialSource   string   `json:"credential_source,omitempty"`
-	DefaultBranch      string   `json:"default_branch,omitempty"`
-	TemplatePaths      []string `json:"template_paths,omitempty"`
-}
-
-// WorktreeExitOperationResponse is a daemon API value.
-type WorktreeExitOperationResponse struct {
-	OperationID string `json:"op_id"`
-}
-
-// WorktreeExitPRPrefill is a daemon API value.
-type WorktreeExitPRPrefill struct {
-	Title string `json:"title,omitempty"`
-	Body  string `json:"body,omitempty"`
 }

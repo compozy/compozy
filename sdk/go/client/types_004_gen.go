@@ -305,6 +305,8 @@ type AttentionNotificationPayload struct {
 	Badge          string                `json:"badge,omitempty"`
 	AgentName      string                `json:"agent_name,omitempty"`
 	RunID          string                `json:"run_id,omitempty"`
+	FailureStreak  int                   `json:"failure_streak,omitempty"`
+	PausedJob      bool                  `json:"paused_job,omitempty"`
 	NodeID         string                `json:"node_id,omitempty"`
 	ItemIndex      int                   `json:"item_index"`
 	Generation     int                   `json:"generation"`
@@ -375,11 +377,13 @@ type AutomationHealthPayload struct {
 
 // AutomationLastRunPayload is a daemon API value.
 type AutomationLastRunPayload struct {
-	ID         string              `json:"id"`
-	Status     RunStatus           `json:"status"`
-	StartedAt  *time.Time          `json:"started_at,omitzero"`
-	EndedAt    *time.Time          `json:"ended_at,omitzero"`
-	SkipReason SchedulerSkipReason `json:"skip_reason,omitempty"`
+	ID            string              `json:"id"`
+	Status        RunStatus           `json:"status"`
+	StartedAt     *time.Time          `json:"started_at,omitzero"`
+	EndedAt       *time.Time          `json:"ended_at,omitzero"`
+	SkipReason    SchedulerSkipReason `json:"skip_reason,omitempty"`
+	FailureStreak int                 `json:"failure_streak,omitempty"`
+	PausedJob     bool                `json:"paused_job,omitempty"`
 }
 
 // AutomationResourceStatusPayload is a daemon API value.
@@ -431,20 +435,4 @@ type AutomationSuggestionResponse struct {
 // AutomationSuggestionsResponse is a daemon API value.
 type AutomationSuggestionsResponse struct {
 	Suggestions []AutomationSuggestionPayload `json:"suggestions"`
-}
-
-// AutonomyMatcher is a daemon API value.
-type AutonomyMatcher struct {
-	TaskID               string `json:"task_id,omitempty"`
-	RunID                string `json:"run_id,omitempty"`
-	LoopRunID            string `json:"loop_run_id,omitempty"`
-	LoopName             string `json:"loop_name,omitempty"`
-	NodeID               string `json:"node_id,omitempty"`
-	WorkflowID           string `json:"workflow_id,omitempty"`
-	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
-	ParentSessionID      string `json:"parent_session_id,omitempty"`
-	RootSessionID        string `json:"root_session_id,omitempty"`
-	ChildSessionID       string `json:"child_session_id,omitempty"`
-	SpawnRole            string `json:"spawn_role,omitempty"`
-	ReleaseReason        string `json:"release_reason,omitempty"`
 }

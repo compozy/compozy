@@ -4,6 +4,25 @@ package client
 
 import "time"
 
+// ComputerMoveListResponse is a daemon API value.
+type ComputerMoveListResponse struct {
+	Moves []ComputerMoveStatusResponse `json:"moves"`
+}
+
+// ComputerMoveLocation is a daemon API value.
+type ComputerMoveLocation struct {
+	Location ComputerMoveParty `json:"location"`
+	Hops     int               `json:"hops"`
+	LastSeen bool              `json:"last_seen"`
+}
+
+// ComputerMoveLocationPayload is a daemon API value.
+type ComputerMoveLocationPayload struct {
+	ComputerID   string `json:"computer_id"`
+	ComputerName string `json:"computer_name"`
+	SessionID    string `json:"session_id"`
+}
+
 // ComputerMoveMonitor is a daemon API value.
 type ComputerMoveMonitor struct {
 	ID               string `json:"id"`
@@ -427,20 +446,4 @@ type ControlAction string
 // ControlRequest is a daemon API value.
 type ControlRequest struct {
 	Action ControlAction `json:"action"`
-}
-
-// ControlResult is a daemon API value.
-type ControlResult struct {
-	TabID   string       `json:"tab_id"`
-	Control ControlState `json:"control"`
-}
-
-// ControlState is a daemon API value.
-type ControlState struct {
-	Owner      string `json:"owner"`
-	Epoch      uint64 `json:"epoch"`
-	Draining   bool   `json:"draining"`
-	Annotating bool   `json:"annotating"`
-	DevTools   bool   `json:"devtools"`
-	LoginReqID string `json:"login_req_id,omitempty"`
 }

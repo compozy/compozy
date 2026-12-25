@@ -7,6 +7,76 @@ import (
 	"time"
 )
 
+// SessionInspectResponse is a daemon API value.
+type SessionInspectResponse struct {
+	SessionID    string                             `json:"session_id"`
+	Health       SessionHealthPayload               `json:"health"`
+	WakeState    *HeartbeatWakeStatePayload         `json:"wake_state,omitempty"`
+	WakeEvents   []HeartbeatWakeEventPayload        `json:"wake_events,omitempty"`
+	PolicyDigest string                             `json:"policy_digest,omitempty"`
+	ConfigDigest string                             `json:"config_digest,omitempty"`
+	Diagnostics  []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// SessionInstanceSummary is a daemon API value.
+type SessionInstanceSummary struct {
+	InstanceID               string     `json:"instance_id"`
+	State                    string     `json:"state"`
+	PauseReason              string     `json:"pause_reason"`
+	ChecksEnabled            bool       `json:"checks_enabled"`
+	NextWakeAt               *time.Time `json:"next_wake_at"`
+	ActiveSchedulesCount     int64      `json:"active_schedules_count"`
+	PendingProposalsCount    int64      `json:"pending_proposals_count"`
+	PendingSkillReviewsCount int64      `json:"pending_skill_reviews_count"`
+	UnreadFailuresCount      int64      `json:"unread_failures_count"`
+	LastCheckStatus          string     `json:"last_check_status"`
+	LastCheckAt              *time.Time `json:"last_check_at"`
+	DailyBudgetExceeded      bool       `json:"daily_budget_exceeded"`
+}
+
+// SessionInteractionOutcomeResponse is a daemon API value.
+type SessionInteractionOutcomeResponse struct {
+	RequestID  string                     `json:"request_id"`
+	Kind       string                     `json:"kind"`
+	Status     string                     `json:"status"`
+	Request    *PendingInteractionPayload `json:"request,omitempty"`
+	Decision   string                     `json:"decision,omitempty"`
+	Answer     string                     `json:"answer,omitempty"`
+	ResolvedBy string                     `json:"resolved_by,omitempty"`
+	ResolvedAt *time.Time                 `json:"resolved_at,omitempty"`
+}
+
+// SessionInteractionsResponse is a daemon API value.
+type SessionInteractionsResponse struct {
+	Interactions []PendingInteractionPayload `json:"interactions"`
+}
+
+// SessionLabel is a daemon API value.
+type SessionLabel struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	NameKey  string  `json:"name_key"`
+	Color    string  `json:"color"`
+	GroupID  *string `json:"group_id"`
+	Position int     `json:"position"`
+	Archived bool    `json:"archived"`
+}
+
+// SessionLabelBucket is a daemon API value.
+type SessionLabelBucket struct {
+	LabelID       *string       `json:"label_id"`
+	Total         int           `json:"total"`
+	ArchivedLabel *SessionLabel `json:"archived_label,omitzero"`
+}
+
+// SessionLabelCatalog is a daemon API value.
+type SessionLabelCatalog struct {
+	Revision string              `json:"revision"`
+	Groups   []SessionLabelGroup `json:"groups"`
+	Labels   []SessionLabel      `json:"labels"`
+	Page     *SessionLabelPage   `json:"page,omitzero"`
+}
+
 // SessionLabelEdit is a daemon API value.
 // SessionLabelEdit preserves its custom JSON wire representation.
 type SessionLabelEdit = json.RawMessage
@@ -375,72 +445,3 @@ type SessionProcessPayload struct {
 
 // SessionProcessPolicy is a daemon API value.
 type SessionProcessPolicy string
-
-// SessionProcessResult is a daemon API value.
-type SessionProcessResult struct {
-	PID       int                   `json:"pid"`
-	StartedAt time.Time             `json:"started_at"`
-	Outcome   SessionProcessOutcome `json:"outcome"`
-	Error     string                `json:"error,omitempty"`
-}
-
-// SessionProcessSummaryPayload is a daemon API value.
-type SessionProcessSummaryPayload struct {
-	Supported  bool  `json:"supported"`
-	Background int   `json:"background"`
-	Terminals  int   `json:"terminals"`
-	Total      int   `json:"total"`
-	Ports      []int `json:"ports"`
-	Trees      int   `json:"trees,omitempty"`
-}
-
-// SessionProcessTarget is a daemon API value.
-type SessionProcessTarget struct {
-	PID       int       `json:"pid"`
-	StartedAt time.Time `json:"started_at"`
-}
-
-// SessionProcessTreePayload is a daemon API value.
-type SessionProcessTreePayload struct {
-	ID       string                 `json:"id"`
-	Kind     SessionProcessKind     `json:"kind"`
-	Root     SessionProcessTarget   `json:"root"`
-	Lead     SessionProcessTarget   `json:"lead"`
-	Wrappers []SessionProcessTarget `json:"wrappers"`
-	Members  []SessionProcessTarget `json:"members"`
-	Ports    []int                  `json:"ports"`
-}
-
-// SessionProcessesResponse is a daemon API value.
-type SessionProcessesResponse struct {
-	Supported bool                        `json:"supported"`
-	ScannedAt time.Time                   `json:"scanned_at"`
-	Items     []SessionProcessPayload     `json:"items"`
-	Trees     []SessionProcessTreePayload `json:"trees,omitempty"`
-}
-
-// SessionProfileFacetsPayload is a daemon API value.
-type SessionProfileFacetsPayload struct {
-	ProfileID string                      `json:"profile_id"`
-	Facets    SessionCatalogFacetsPayload `json:"facets"`
-}
-
-// SessionPromptCancelResponse is a daemon API value.
-type SessionPromptCancelResponse struct {
-	SessionID string `json:"session_id"`
-	Outcome   string `json:"outcome"`
-	TurnID    string `json:"turn_id,omitempty"`
-}
-
-// SessionProviderOptionPayload is a daemon API value.
-type SessionProviderOptionPayload struct {
-	Name             string                   `json:"name"`
-	DisplayName      string                   `json:"display_name,omitempty"`
-	Harness          string                   `json:"harness,omitempty"`
-	RuntimeProvider  string                   `json:"runtime_provider,omitempty"`
-	RuntimeStrategy  ProviderRuntimeStrategy  `json:"runtime_strategy,omitempty"`
-	RuntimeLiveApply ProviderRuntimeLiveApply `json:"runtime_live_apply,omitempty"`
-	AuthMode         string                   `json:"auth_mode,omitempty"`
-	EnvPolicy        string                   `json:"env_policy,omitempty"`
-	HomePolicy       string                   `json:"home_policy,omitempty"`
-}

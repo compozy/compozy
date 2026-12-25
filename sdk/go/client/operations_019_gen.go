@@ -214,8 +214,7 @@ func (c *Client) GetProfile(ctx context.Context, params GetProfileParams) (*Prof
 
 // GetProfileSelectionsParams carries the path, query, and header parameters.
 type GetProfileSelectionsParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
+	Scope *string `url:"scope"`
 }
 
 // GetProfileSelectionsFrame preserves each response payload; select its variant using the event name or HTTP status.
@@ -266,9 +265,6 @@ func (c *Client) GetProfileSelections(ctx context.Context, params GetProfileSele
 	query := url.Values{}
 	if params.Scope != nil {
 		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

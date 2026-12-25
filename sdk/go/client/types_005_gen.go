@@ -4,6 +4,22 @@ package client
 
 import "time"
 
+// AutonomyMatcher is a daemon API value.
+type AutonomyMatcher struct {
+	TaskID               string `json:"task_id,omitempty"`
+	RunID                string `json:"run_id,omitempty"`
+	LoopRunID            string `json:"loop_run_id,omitempty"`
+	LoopName             string `json:"loop_name,omitempty"`
+	NodeID               string `json:"node_id,omitempty"`
+	WorkflowID           string `json:"workflow_id,omitempty"`
+	CoordinatorSessionID string `json:"coordinator_session_id,omitempty"`
+	ParentSessionID      string `json:"parent_session_id,omitempty"`
+	RootSessionID        string `json:"root_session_id,omitempty"`
+	ChildSessionID       string `json:"child_session_id,omitempty"`
+	SpawnRole            string `json:"spawn_role,omitempty"`
+	ReleaseReason        string `json:"release_reason,omitempty"`
+}
+
 // AvailableComputer is a daemon API value.
 type AvailableComputer struct {
 	ID     ComputerID `json:"id"`
@@ -429,22 +445,4 @@ type CaseEvent struct {
 	StatedBy  string       `json:"stated_by,omitempty"`
 	Outcome   *CaseOutcome `json:"outcome,omitempty"`
 	Evidence  string       `json:"evidence"`
-}
-
-// CaseEventsPage is a daemon API value.
-type CaseEventsPage struct {
-	Events          []CaseEvent `json:"events"`
-	Total           int         `json:"total"`
-	TotalUnfiltered int         `json:"total_unfiltered"`
-	CompleteFrom    string      `json:"complete_from,omitempty"`
-	NextCursor      string      `json:"next_cursor"`
-}
-
-// CaseGap is a daemon API value.
-type CaseGap struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind"`
-	Between []string `json:"between,omitempty"`
-	At      string   `json:"at,omitempty"`
-	Detail  string   `json:"detail,omitempty"`
 }

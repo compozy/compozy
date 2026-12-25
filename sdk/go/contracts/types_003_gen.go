@@ -205,6 +205,7 @@ type AutomationJobCreateParams struct {
 	Enabled             *bool              `json:"enabled,omitempty"`
 	Retry               *RetryConfig       `json:"retry,omitempty"`
 	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
+	FailureLimit        *int               `json:"failure_limit,omitempty"`
 }
 
 type AutomationJobPostFirePayload struct {

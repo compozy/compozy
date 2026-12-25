@@ -1417,6 +1417,7 @@ export type AttentionNotificationPayload = {
   agent_name?: string;
   badge?: string;
   detail: string;
+  failure_streak?: number;
   finished: boolean;
   generation: number;
   id: string;
@@ -1427,6 +1428,7 @@ export type AttentionNotificationPayload = {
   mcp_auth?: MCPAuthNoticePayload | null;
   node_id?: string;
   occurred_at: string;
+  paused_job?: boolean;
   redacted: boolean;
   request_kind?: string;
   resource?: string;
@@ -1481,7 +1483,9 @@ export type AutomationHealthPayload = {
 
 export type AutomationLastRunPayload = {
   ended_at?: string | null;
+  failure_streak?: number;
   id: string;
+  paused_job?: boolean;
   skip_reason?: string;
   started_at?: string | null;
   status: "scheduled" | "running" | "delegated" | "completed" | "failed" | "canceled";
@@ -3354,6 +3358,7 @@ export type CreateJobRequest = {
   delivery_mode?: string;
   enabled?: boolean | null;
   expires_at?: string | null;
+  failure_limit?: number | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -5695,6 +5700,7 @@ export type HostedPeer = {
 
 export type HostedStatus = {
   diagnosis?: string;
+  diagnosis_code?: string;
   enabled: boolean;
   hostname: string | null;
   state: string;
@@ -5816,6 +5822,7 @@ export type JobPayload = {
   delivery_mode?: string;
   enabled: boolean;
   expires_at?: string | null;
+  failure_limit?: number;
   fire_limit: FireLimitConfig;
   id: string;
   last_read_status?: JobReadStatus | null;
@@ -9885,6 +9892,11 @@ export type RemoteDevicesResponse = {
   devices: Array<RemoteDeviceResponse>;
 };
 
+export type RemoteDiagnosis = {
+  code: string;
+  message: string;
+};
+
 export type RemoteLinkRequest = {
   link_token?: string;
 };
@@ -9921,6 +9933,7 @@ export type RemoteStatusResponse = {
   cloud_route: HostedStatus;
   computer_id: string;
   control_link: string;
+  diagnosis?: RemoteDiagnosis | null;
   direct: DirectStatus;
   enabled: boolean;
   entitlement: EntitlementStatus | null;
@@ -12404,10 +12417,13 @@ export type SessionStatusResponse = {
     | "unknown"
     | "needs-attention"
     | "waiting";
+  computer_move?: ComputerMovePayload | null;
+  created_at?: string | null;
   derivation?: SessionDerivationPayload | null;
   diagnostics?: Array<DiagnosticItem>;
   eligible_for_wake: boolean;
   escalated?: boolean | null;
+  failure?: SessionFailurePayload | null;
   health: "healthy" | "degraded" | "stale" | "dead" | "unknown";
   ineligibility_reason?:
     | "session_prompt_active"
@@ -12422,8 +12438,24 @@ export type SessionStatusResponse = {
   pending_interactions: Array<PendingInteractionPayload>;
   queue?: SessionQueueSummaryPayload | null;
   reply_watches?: Array<ReplyWatchPayload>;
+  runtime?: SessionRuntimePayload | null;
   session_id: string;
   state: "idle" | "prompting" | "stopped" | "detached";
+  stop_detail?: string;
+  stop_reason?:
+    | "completed"
+    | "owner_released"
+    | "user_canceled"
+    | "max_iterations"
+    | "loop_detected"
+    | "timeout"
+    | "budget_exceeded"
+    | "error"
+    | "agent_crashed"
+    | "hook_stopped"
+    | "shutdown"
+    | "session_move";
+  supervision?: SupervisionState | null;
   updated_at: string;
   verified?: boolean | null;
   wake_state?: HeartbeatWakeStatePayload | null;
@@ -16637,6 +16669,7 @@ export type UpdateJobRequest = {
   delivery_mode?: string | null;
   enabled?: boolean | null;
   expires_at?: string | null;
+  failure_limit?: number | null;
   fire_limit?: FireLimitConfig | null;
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
@@ -28441,7 +28474,7 @@ export type InstallExtensionErrors = {
    */
   409: ErrorPayload | ExtensionOperationErrorPayload;
   /**
-   * Extension trust decision or package validation failure
+   * Extension trust decision, package validation failure, or an extension that did not start
    */
   422: ErrorPayload | ExtensionOperationErrorPayload | ExtensionValidationErrorPayload;
   /**
@@ -28780,7 +28813,7 @@ export type UpdateExtensionsErrors = {
    */
   404: ErrorPayload;
   /**
-   * Extension trust or input configuration is required
+   * Extension trust or input configuration is required, or the new version did not start
    */
   422: ErrorPayload | ExtensionOperationErrorPayload;
   /**
@@ -28960,7 +28993,7 @@ export type UpdateExtensionErrors = {
    */
   404: ErrorPayload;
   /**
-   * Extension trust or input configuration is required
+   * Extension trust or input configuration is required, or the new version did not start
    */
   422: ErrorPayload | ExtensionOperationErrorPayload;
   /**
@@ -29067,7 +29100,7 @@ export type SetExtensionEnablementErrors = {
    */
   409: ExtensionOperationErrorPayload;
   /**
-   * Extension inputs are required, or experimental: its dependencies are unmet
+   * Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet
    */
   422: ExtensionOperationErrorPayload;
   /**
@@ -32531,11 +32564,7 @@ export type GetProfileSelectionsData = {
     /**
      * Selection scope
      */
-    scope?: "global" | "workspace";
-    /**
-     * Workspace selection lens
-     */
-    workspace_id?: string;
+    scope?: "global";
   };
   url: "/api/profiles/selection";
 };

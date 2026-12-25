@@ -4032,6 +4032,7 @@ export type {
   RemoteDevicePatchRequest,
   RemoteDeviceResponse,
   RemoteDevicesResponse,
+  RemoteDiagnosis,
   RemoteLinkRequest,
   RemoteLinkResponse,
   RemotePatchRequest,

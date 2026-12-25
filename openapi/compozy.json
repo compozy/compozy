@@ -5249,6 +5249,9 @@
           "detail": {
             "type": "string"
           },
+          "failure_streak": {
+            "type": "integer"
+          },
           "finished": {
             "type": "boolean"
           },
@@ -5289,6 +5292,9 @@
           "occurred_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "paused_job": {
+            "type": "boolean"
           },
           "redacted": {
             "type": "boolean"
@@ -5484,8 +5490,14 @@
             "nullable": true,
             "type": "string"
           },
+          "failure_streak": {
+            "type": "integer"
+          },
           "id": {
             "type": "string"
+          },
+          "paused_job": {
+            "type": "boolean"
           },
           "skip_reason": {
             "type": "string"
@@ -12822,6 +12834,10 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "failure_limit": {
+            "nullable": true,
+            "type": "integer"
           },
           "fire_limit": {
             "oneOf": [
@@ -20796,6 +20812,9 @@
           "diagnosis": {
             "type": "string"
           },
+          "diagnosis_code": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -21163,6 +21182,9 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "failure_limit": {
+            "type": "integer"
           },
           "fire_limit": {
             "$ref": "#/components/schemas/FireLimitConfig"
@@ -36148,6 +36170,21 @@
         ],
         "type": "object"
       },
+      "RemoteDiagnosis": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "RemoteLinkRequest": {
         "properties": {
           "link_token": {
@@ -36247,6 +36284,19 @@
           },
           "control_link": {
             "type": "string"
+          },
+          "diagnosis": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteDiagnosis"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "direct": {
             "$ref": "#/components/schemas/DirectStatus"
@@ -39668,6 +39718,9 @@
       },
       "SessionCatalogEventPayload": {
         "properties": {
+          "activity_only": {
+            "type": "boolean"
+          },
           "execution_location_changed": {
             "type": "boolean"
           },
@@ -46038,6 +46091,24 @@
             ],
             "type": "string"
           },
+          "computer_move": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMovePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "derivation": {
             "oneOf": [
               {
@@ -46063,6 +46134,19 @@
           "escalated": {
             "nullable": true,
             "type": "boolean"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "health": {
             "enum": [
@@ -46133,6 +46217,19 @@
             },
             "type": "array"
           },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionRuntimePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "session_id": {
             "type": "string"
           },
@@ -46144,6 +46241,39 @@
               "detached"
             ],
             "type": "string"
+          },
+          "stop_detail": {
+            "type": "string"
+          },
+          "stop_reason": {
+            "enum": [
+              "completed",
+              "owner_released",
+              "user_canceled",
+              "max_iterations",
+              "loop_detected",
+              "timeout",
+              "budget_exceeded",
+              "error",
+              "agent_crashed",
+              "hook_stopped",
+              "shutdown",
+              "session_move"
+            ],
+            "type": "string"
+          },
+          "supervision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SupervisionState"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "updated_at": {
             "format": "date-time",
@@ -59125,6 +59255,10 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "failure_limit": {
+            "nullable": true,
+            "type": "integer"
           },
           "fire_limit": {
             "oneOf": [
@@ -86962,7 +87096,7 @@
                 }
               }
             },
-            "description": "Extension trust decision or package validation failure"
+            "description": "Extension trust decision, package validation failure, or an extension that did not start"
           },
           "500": {
             "content": {
@@ -87605,7 +87739,7 @@
                 }
               }
             },
-            "description": "Extension trust or input configuration is required"
+            "description": "Extension trust or input configuration is required, or the new version did not start"
           },
           "500": {
             "content": {
@@ -87963,7 +88097,7 @@
                 }
               }
             },
-            "description": "Extension trust or input configuration is required"
+            "description": "Extension trust or input configuration is required, or the new version did not start"
           },
           "500": {
             "content": {
@@ -88163,7 +88297,7 @@
                 }
               }
             },
-            "description": "Extension inputs are required, or experimental: its dependencies are unmet"
+            "description": "Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet"
           },
           "503": {
             "content": {
@@ -94691,17 +94825,8 @@
             "name": "scope",
             "schema": {
               "enum": [
-                "global",
-                "workspace"
+                "global"
               ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Workspace selection lens",
-            "in": "query",
-            "name": "workspace_id",
-            "schema": {
               "type": "string"
             }
           }
