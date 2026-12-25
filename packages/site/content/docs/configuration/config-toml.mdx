@@ -25,7 +25,8 @@ CompozyOS archives them on load instead of failing; see
   chosen.
 </OperatorNote>
 
-Before the first upgrade from global schema 255 to 256, [back up the complete home](/docs/operations/database#upgrade-from-global-schema-255-to-256).
+An older CompozyOS release refuses a `config.toml` with a key that it does not know. Before you install an older
+release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 
 ## Quick Reference
 
@@ -48,7 +49,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[defaults]`                                                 | Default agent and session runtime (provider, model, reasoning effort) resolution.         | `agent = "general"`, `provider = ""`                                                                  |
 | `[roles.auto_title]`                                         | Automatic-title session routing.                                                          | enabled, inherits the invoking agent                                                                  |
 | `[limits]`                                                   | Daemon-level concurrently running agent cap.                                              | `max_concurrent_agents = 20`                                                                          |
-| `[session.limits]`                                           | Deprecated. `timeout` has no effect and is removed in v0.5.0.                             | `timeout = "0s"`                                                                                      |
+| `[session.limits]`                                           | Deprecated. `timeout` still loads and has no effect.                                      | `timeout = "0s"`                                                                                      |
 | `[session.supervision]`                                      | Activity heartbeat, progress, hung-turn watchdog, and idle runtime release controls.      | heartbeat 30 seconds, progress 10 minutes, quiet 30 minutes, stop grace 10 minutes, idle release 30m  |
 | `[session.auth_recovery]`                                    | How long a turn waits for a lost provider sign-in before it fails.                        | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                                                  | OpenUI authoring catalog in the startup prompt.                                           | `component_catalog = true`                                                                            |
@@ -149,9 +150,8 @@ For each file that holds any of them, the loader:
    `keys=hooks.declarations.matcher.compaction_reason,memory,roles.dream`.
 
 The archived values stay in the file as comments and no longer apply. The next load finds nothing to
-archive, leaves the file byte for byte unchanged, and logs nothing. The archive step is a
-compatibility shim that CompozyOS removes in v0.7.0. v0.6.1 shipped without it, so a file that still
-held these settings stopped CompozyOS from starting; v0.6.2 restores it.
+archive, leaves the file byte for byte unchanged, and logs nothing. v0.6.1 shipped without the archive
+step, so a file that still held these settings stopped CompozyOS from starting. v0.6.2 restored the step.
 
 Archiving these settings never stops the load. The rewrite is guarded against concurrent edits: just before it
 writes, the loader re-reads the file and requires the same file with the same bytes. If an editor,
@@ -251,7 +251,7 @@ group_by = "project"
 computers = "separate"
 # Always-on agents in the Session List: "inline", "strip", or "drawer".
 always_on = "inline"
-# Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
+# Deprecated since v0.4.0. Use group_by. Values: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
 [user_scope]
@@ -320,7 +320,7 @@ acp_options = [{ id = "thinking", bool_value = true }]
 max_concurrent_agents = 20
 
 [session.limits]
-# Deprecated: no session enforces this key; it is removed in v0.5.0.
+# Deprecated: this key still loads, but no session enforces it.
 # Use session.supervision.idle_release_after for idle sessions.
 timeout = "0s"
 
@@ -449,7 +449,7 @@ mode = "approve-all"
 [worktrees]
 # Empty uses $COMPOZY_HOME/worktrees/<workspace>/<name> for new managed checkouts.
 root = ""
-# Lowercase, slash-terminated namespace for task per-run branches.
+# Lowercase, slash-terminated namespace for the branches of Loop runs.
 run_branch_namespace = "run/"
 # Relative Git pathspecs for ignored, untracked files copied during managed creation.
 copy_list = []
@@ -1076,7 +1076,7 @@ the global defaults.
 | `group_by`  | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
 | `computers` | string | `separate`  | `together`, `separate`                                    | Sets the default computer layout for List and Kanban.                                    |
 | `always_on` | string | `inline`    | `inline`, `strip`, `drawer`                               | Sets how always-on agents appear in the Session List.                                    |
-| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent; kept through v0.4.0, removed in v0.5.0.           |
+| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent. It still loads. Use `group_by`.                   |
 
 Created keeps parent and nested child rows still while agents work. Name orders the visible title
 case-insensitively using Unicode lowercase, then creation time descending and ID descending; unnamed
@@ -1110,16 +1110,15 @@ values fail with `shell.sessions.always_on: must be inline, strip or drawer`.
 ### `scope` deprecation
 
 Which projects you see is now decided by the topbar globe (**All projects**), not by a config key.
-Through v0.4.0, `scope` stays stored and is returned as written. Old clients and scripts may keep
-writing it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
+`scope` is deprecated since v0.4.0. It still loads, and CompozyOS returns it as written. Old clients and
+scripts can still write it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
 globe. While `group_by` is unset, either `scope` value reads `group_by = "project"`, the default; an
 explicit `group_by` always wins. `GET /api/settings/shell` reports `warnings` and
 `legacy_scope: { value, explicit, revision }`. The Web turns on All projects only for an explicit
 `all-workspaces` written after it last looked, never from the default.
 
-In v0.5.0 the loader turns `scope = "all-workspaces"` into `group_by = "project"` when grouping is
-unset, drops `scope` with a logged notice, and the next apply removes it from `config.toml`. A
-leftover `scope` key never blocks the daemon from starting. To migrate now:
+A `scope` key in `config.toml` does not block the daemon from starting. A later release removes the key.
+To migrate now:
 
 ```bash
 compozy config unset shell.sessions.scope
@@ -1153,6 +1152,27 @@ compozy config set shell.appearance.mono_font "JetBrains Mono Variable"
 compozy config set shell.appearance.text_size large
 compozy config unset shell.appearance.text_size
 ```
+
+## `[user_scope]`
+
+```toml
+[user_scope]
+work_dir = "~"
+```
+
+The User scope resolves its execution directory from this setting. A personal profile overlay can
+replace it. After `~` expansion the value must name an existing absolute directory; invalid values
+fail resolution with `user_scope_work_dir_invalid`. Validation happens when work starts, so a missing
+directory does not prevent existing work from being listed. Changes apply to later starts.
+
+The execution directory does not contribute workspace or workspace-profile configuration. User
+resolution has no workspace registration. Neither the operator home nor `COMPOZY_HOME` can be
+registered as a project (`workspace_home_forbidden`); new project names cannot be `user`, `global`,
+or start with `@` (`workspace_name_reserved`).
+
+`@user` is the explicit User reference; the CLI forwards it without a workspace lookup. A route that
+requires a project returns `user_scope_unsupported`, or `user_scope_worktree_unsupported` for worktrees.
+See [User scope](/docs/user-scope) for the walkthrough.
 
 ## `[cmd_palette]`
 
@@ -1211,13 +1231,12 @@ apply them to the measured work area; normalized durable geometry never stores p
 
 ### Retired `[window_manager]` keys
 
-CompozyOS v0.7.0 removed floating windows, minimize, zoom, and snapping. These keys still load until
-v0.8.0, are ignored, and print one warning each (for example `warning: window_manager.raise_on_focus
-is retired and ignored; remove it before v0.8.0.`): `raise_on_focus`, `drag_away_policy`,
+CompozyOS v0.7.0 removed floating windows, minimize, zoom, and snapping. These keys still load.
+CompozyOS ignores them and prints one warning for each key: `raise_on_focus`, `drag_away_policy`,
 `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`,
 `snap.repeat_ratios`, `bindings.top_center`, and `bindings.bottom_center`. `new_window_policy =
-"floating"` loads as `"tab"` with a warning. The same applies to workspace overrides. Remove them
-before v0.8.0, which deletes this compatibility path.
+"floating"` loads as `"tab"` with a warning. The same applies to workspace overrides. Remove these
+keys, because a later release deletes this compatibility path.
 
 ### `[window_manager.shortcuts]`
 
@@ -1365,20 +1384,6 @@ authored agent remains visible as `role_agent_not_found`; an unknown role return
 | ----------------------- | ------- | ------- | ----------------- | ------------------------------------------------------------ |
 | `max_concurrent_agents` | integer | `20`    | Positive integer. | Daemon-wide cap for concurrently running agent subprocesses. |
 
-## `[subagents]`
-
-```toml
-[subagents]
-result_max_chars = 60000
-```
-
-`result_max_chars` limits the result returned by the subagent tools to 1,000–1,000,000
-characters (default 60,000). The complete answer stays in the child session transcript.
-A truncated result includes a hint to use `compozy__session_history` on `child_session_id`.
-Workspace overlays override the global value only for that workspace. The service reads the
-current value when the subagent settles; changes apply to subsequent results without a restart.
-Subagents have no depth, count, or TTL caps.
-
 ## `[session.restart]`
 
 | Field           | Type     | Default | Valid values    | Description                                                        |
@@ -1412,14 +1417,14 @@ writes are rejected. They follow the restart-required settings lifecycle. See
 
 <Callout type="warn">
   `session.limits.timeout` is deprecated and has no effect: no session is ended or stopped when it
-  elapses. It stays readable and writable through v0.4 so existing files and scripts keep loading,
-  and a non-zero value logs a deprecation warning at load. It is removed in v0.5.0. To free the
-  agent of an idle session, use [`session.supervision.idle_release_after`](#sessionsupervision).
+  elapses. It stays readable and writable so existing files and scripts keep loading, and a non-zero
+  value logs a deprecation warning at load. A later release removes it. To free the agent of an idle
+  session, use [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Field     | Type     | Default | Valid values                  | Description                                                            |
-| --------- | -------- | ------- | ----------------------------- | ---------------------------------------------------------------------- |
-| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated; not enforced. Removed in v0.5.0. Use `idle_release_after`. |
+| Field     | Type     | Default | Valid values                  | Description                                            |
+| --------- | -------- | ------- | ----------------------------- | ------------------------------------------------------ |
+| `timeout` | duration | `0s`    | Zero or positive Go duration. | Deprecated and not enforced. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1597,12 +1602,56 @@ the current value. Changing it requires a daemon restart.
 | `stop_grace`                  | duration | `10m`   | Zero or positive.     | Continued turn silence after the warning before stopping. Zero disables only auto stop.  |
 | `timeout_cancel_grace`        | duration | `30s`   | Positive Go duration. | Grace after explicit prompt-budget cancellation.                                         |
 
-The released `inactivity_warning_after` and `inactivity_timeout` keys remain readable and writable
-through the v0.4 compatibility window and emit a deprecation warning. Remove them before v0.5.0.
+The older `inactivity_warning_after` and `inactivity_timeout` keys are deprecated. They remain readable
+and writable and emit a deprecation warning. A later release removes them.
 A file using only those keys retains their independent absolute timers, including disabled warnings
 and equal warning/stop thresholds. Setting either new timing key selects the new zero semantics;
 explicit new values override the corresponding translated legacy value. With ordinary positive
 legacy thresholds, migrate the warning threshold to `quiet_after` and their difference to `stop_grace`.
+
+## Follow-up behavior and steering capability
+
+`session.busy_input.default_mode` defaults to `steer`; choose `queue` to defer busy follow-ups.
+Changes to this default through General Settings apply to subsequent admissions without a daemon
+restart. The older `interrupt` default is deprecated. It still loads with a warning, and a later
+release removes it. Interrupt remains an explicit per-send action.
+
+For providers without native steering, `steer_boundary_timeout` waits up to `45s` for all active
+tools to finish before canceling and reprompting. Set it to `"0s"` for immediate cancellation.
+Negative durations are rejected. Without observed tool events from the runtime, steering queues
+until the turn ends. Explicit interrupt always cancels immediately. Changes to
+`steer_boundary_timeout` take effect after a daemon restart.
+
+## Agent message budget and reply watches
+
+`session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
+(default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.
+The count comes from durable admissions, so retries of an admitted message are not counted twice. A send
+past the budget is refused with `message_rate_limited` (HTTP 429), and the error details carry `limit`,
+`window`, and `retry_after_seconds`. The refusal affects only that send; neither session is stopped or
+canceled. `session.messaging.reply_watch_ttl` (default `24h`; `0s` never expires a watch;
+otherwise 1m–30d): it releases an outstanding `notify_on_complete` reply watch, including one
+waiting for a follow-up. At the original deadline the `expired` outcome wakes the sender and the
+watch stops counting as work. `session.messaging.queue_promote_after` (default `2m`, `0s` or
+10s–24h) delivers a `queue` message from another session into a long-running target: once the target has
+been in the same turn this long and its provider supports injected steering, the oldest waiting agent
+message is injected into the live turn with its original message id, so its reply watch still follows it.
+Coalesced monitor wakes promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
+turn to end, and it never runs while operator input is waiting. `0s` disables it. These values apply when the
+daemon starts.
+
+`providers.<name>.steer_capability` accepts `steer_ext`, `concurrent_prompt`, or `none`.
+An advertised steering extension takes precedence over this override. Otherwise the daemon uses
+the override, then a binary-verified provider table entry, then `none`. Unverified providers have
+no assumed injection support. This setting applies when a provider process initializes.
+
+```toml
+[providers.custom]
+command = "my-acp-agent"
+steer_capability = "none"
+```
+
+See [Session control plane](/docs/sessions/control-plane) for delivery outcomes and strict fences.
 
 ## Session component catalog
 
@@ -1735,9 +1784,14 @@ is bounded by narrowing-only permissions, the active-turn requirement, and the s
 setting caps how much of a subagent's answer reaches the parent, so one subagent cannot flood the
 parent's context.
 
-| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                   |
-| ------------------ | ------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true`; the full text stays in the subagent's session transcript. |
+```toml
+[subagents]
+result_max_chars = 60000
+```
+
+| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                                                                                                |
+| ------------------ | ------- | ------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true` and tells the parent to use `compozy__session_history` on `child_session_id`. The full text stays in the subagent's session transcript. |
 
 The value is read when a subagent settles, so a reload applies to subagents that finish afterwards.
 An invalid value fails config validation with the key path, for example
@@ -1843,14 +1897,108 @@ authored files express bounded preferences only. See
 | `session_health_stale_after`       | duration | `2m`    | Positive Go duration.                                | Idle age before metadata-only presence becomes `stale` for wake eligibility.                                                 |
 | `session_health_hook_min_interval` | duration | `1m`    | Positive Go duration.                                | Minimum interval between `session.health.update.after` hook fires for the same session; metadata-only touches are coalesced. |
 
-`[agents.heartbeat]` does not own task-run lease heartbeat (`task_runs` + `ClaimNextRun` +
-`HeartbeatRunLease`), `[session.supervision]` activity heartbeat, or other runtime policy
-greet presence. Those four authorities remain independent.
+`[agents.heartbeat]` does not control the heartbeat of a
+[Loop execution lease](/docs/loops/executions) or the activity heartbeat of `[session.supervision]`.
+These three mechanisms are independent.
 
 `HEARTBEAT.md` snapshot digest covers the normalized body, canonical frontmatter JSON, and a
 canonical digest of the resolved `[agents.heartbeat]` config subset. Editing any field that
 affects parsing, preference resolution, eligibility, retention, or coalescing invalidates the
 digest and triggers a fresh resolution at the next wake decision.
+
+## Proactive checks
+
+The `[agents.always_on]` section bounds instance lifecycle and triage execution. These settings apply after a daemon restart.
+
+v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
+`[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
+old config paths, and the error names the `agents.always_on` replacement. See
+[the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
+`agents.always_on.*`.
+
+| Key                        | Default     | Constraint                       |
+| -------------------------- | ----------- | -------------------------------- |
+| `rotation_threshold`       | `0.8`       | Greater than 0, at most 1        |
+| `max_active_instances`     | `10`        | Positive                         |
+| `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables        |
+| `approval_timeout`         | `"12h"`     | 1m–72h                           |
+| `max_proposals`            | `2`         | 1–20                             |
+| `triage_timeout`           | `"10m"`     | Positive duration                |
+| `check_in_tools`           | `"enabled"` | `enabled` or `disabled`          |
+| `check_in_max_tool_calls`  | `25`        | 1–100 attempts per check-in      |
+| `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in |
+| `check_in_audit_retention` | `"720h"`    | 24h–8760h                        |
+
+Checks use `[agents.heartbeat]` for `max_concurrent_triage` (default 2, positive) and
+`max_interval` (default `"24h"`, at least `quiet_backoff_cap`), alongside enablement,
+default interval, batch size, and wake event retention.
+Interrupted occurrences are finalized before the scheduler begins checking due instances.
+Pausing an instance cancels its running check-in. That occurrence finishes as
+`cancelled`, without adding fatigue or a failure report. A working turn already
+in progress finishes. Each reported or failed check counts once toward
+`unattended_turn_limit`; quiet and cancelled checks do not count. Replaying a
+completed occurrence does not add another count or repeat its pause effects.
+
+Consecutive quiet timer checks double the delay up to `quiet_backoff_cap`; failed timer checks
+use `max_interval` as their ceiling. A reported
+outcome resets the delay to the resolved cadence. Explicit checks update streaks without
+moving the timer deadline. Retrying an already committed outcome does not increase the delay.
+
+Repeated proposals are suppressed for 24 hours within the same instance, including proposals
+already delivered. Matching uses item keys, or the normalized title when there are no keys.
+New proposals in a mixed batch are retained. A fully repeated batch produces no new report.
+
+### Triage provider and models
+
+`agents.heartbeat.triage_provider` overrides the provider used for hidden proactive checks
+while keeping the agent's main session provider unchanged. Leave it empty (the default) to
+use the agent's own provider. Set it to a configured provider name (for example `"claude"`
+or `"codex"`) when the main provider cannot run the required read-only triage mode.
+
+`[agents.heartbeat.triage_models]` selects a model per provider for hidden proactive
+checks. The default empty map uses the agent's model. A provider omitted from the
+map also uses the agent's model. A more specific layer replaces the map; an empty
+table clears the overrides. Provider names and model IDs must be nonempty and trimmed.
+
+```toml
+[agents.heartbeat]
+triage_provider = "claude"
+
+[agents.heartbeat.triage_models]
+claude = "claude-haiku-5-5"
+```
+
+If the provider rejects the configured model or runtime options, the check finishes
+`failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
+This configuration diagnostic does not count toward `fatigue_limit`, so the agent is
+never paused for it. Timer checks retry it only after `max_interval`. Correct the model,
+then run a manual check or wait for the next timer check.
+
+### `[agents.heartbeat.sources]`
+
+These settings are daemon-wide and require a restart. Workspace and profile overlays are ignored with a warning.
+
+```toml
+[agents.heartbeat.sources]
+scripts_enabled = true
+timeout = "30s"
+max_concurrent_polls = 4
+max_per_agent = 8
+max_items = 20
+max_output_bytes = 262144
+max_state_bytes = 16384
+failure_threshold = 3
+env_allow = []
+```
+
+`timeout` must be 1s–5m; concurrent polls and sources per agent 1–32; items 1–100; output 4 KiB–4 MiB; state 1 KiB–256 KiB; failure threshold 1–20. Scripts require operator hash approval even when enabled. `env_allow` names daemon variables explicitly passed to scripts.
+
+### Auto-accept limit
+
+`[agents.always_on].auto_accept_per_day` limits auto-accepted check-in proposals per
+instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
+Set it to `0` to disable auto picks. An action must still have operator-approved
+`auto_accept: true` authority; the limit grants no tool permissions.
 
 ## `[cases]`
 
@@ -1925,8 +2073,9 @@ A workspace override alone does not stop the running proxy.
 The effective tool-result cap is the lower positive value of this setting and the tool descriptor.
 A descriptor can tighten the configured bound but cannot raise it. Loop action completion uses the
 same configured outer bound; `0` selects the 16 MiB platform ceiling rather than unlimited storage.
-Accepted action results above 16 KiB are stored by content reference and read through the task-run
-result paging surface. No separate Settings control or additional config key is required.
+CompozyOS stores accepted action results above 16 KiB by content reference. Read them in pages with
+[`compozy loop execution result`](/docs/loops/executions#inspect-executions). No separate Settings control or
+additional config key is required.
 
 ## `[tools.artifacts]`
 
@@ -2127,8 +2276,8 @@ Provider keys override built-ins with the same name or create a custom provider.
 `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`,
 `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway`, and `xai`. The retired built-ins `hermes`,
 `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq`,
-and `minimax` keep resolving with a `provider.retired_builtin` warning until v0.5.0; declare them
-here with their own `command` to keep using them. See
+and `minimax` still resolve with a `provider.retired_builtin` warning. A later release removes this
+fallback. To keep using them, declare them here with their own `command`. See
 [Retired built-in providers](/docs/agents/providers#retired-built-in-providers).
 
 | Field                   | Type                        | Default                                                                           | Valid values                                               | Description                                                                                                                                                                                                                                                                                                                                               |
@@ -2849,7 +2998,7 @@ Top-level `[loops]` configures workspace execution capacity and terminal-executi
 
 Both keys are mutable through `compozy config set` and `compozy__config_*`, return
 `lifecycle="restart-required"`, and apply on daemon restart. If a config layer omits
-`loops.max_active_executions_per_workspace` and still carries a pre-v0.9.0
+`loops.max_active_executions_per_workspace` and still carries a pre-v0.8.5
 `task.orchestration.max_active_runs_per_workspace` key, the loader honors that legacy key for that
 layer without rewriting your config file; an explicit `loops.max_active_executions_per_workspace` in
 the same layer always wins.
@@ -3008,13 +3157,13 @@ validate the same allowlist and bounds, write desired state at global or workspa
 
 ## Retired Task, Autonomy, and Coordinator keys
 
-In v0.9.0, `[task]` (including `[task.orchestration]`, `[task.orchestration.profile]`,
+In v0.8.5, `[task]` (including `[task.orchestration]`, `[task.orchestration.profile]`,
 `[task.orchestration.review]`, and `[task.recovery]`), `[autonomy]`, and `[roles.coordinator]`
 were retired. CompozyOS permanently recognizes those keys on load without rewriting your config
 files, logs one warning per process naming `compozy config unset <key>`, and preserves them during
 other `compozy config set` writes. Only `task.orchestration.max_active_runs_per_workspace` remains
 translated per layer as a fallback for `loops.max_active_executions_per_workspace`. See the
-[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+[v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 Config and hook mutation tools return lifecycle truth in their structured payloads. Writes under
 `hooks.*` and `extensions.*` are persisted as desired state with `applied=false`,
@@ -3164,161 +3313,3 @@ Read the result with `compozy remote status --json` (`push.enabled` and `push.pr
 - [Providers](/docs/agents/providers) covers `[providers.<id>.models]` shape and `models.discovery` defaults.
 - [Provider Model Catalog](/docs/agents/model-catalog) explains the catalog projection, OpenAI-compatible endpoint, and extension `model.source`.
 - [File Locations](/docs/configuration/file-locations) lists the exact global and workspace paths.
-
-### Follow-up behavior and steering capability
-
-`session.busy_input.default_mode` defaults to `steer`; choose `queue` to defer busy follow-ups.
-Changes to this default through General Settings apply to subsequent admissions without a daemon
-restart. The historical `interrupt` default remains accepted with a warning through v0.4 and is
-scheduled for removal in v0.5.0. Interrupt remains an explicit per-send action.
-
-For providers without native steering, `steer_boundary_timeout` waits up to `45s` for all active
-tools to finish before canceling and reprompting. Set it to `"0s"` for immediate cancellation.
-Negative durations are rejected. Without observed tool events from the runtime, steering queues
-until the turn ends. Explicit interrupt always cancels immediately. Changes to
-`steer_boundary_timeout` take effect after a daemon restart.
-
-### Agent message budget and reply watches
-
-`session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
-(default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.
-The count comes from durable admissions, so retries of an admitted message are not counted twice. A send
-past the budget is refused with `message_rate_limited` (HTTP 429), and the error details carry `limit`,
-`window`, and `retry_after_seconds`. The refusal affects only that send; neither session is stopped or
-canceled. `session.messaging.reply_watch_ttl` (default `24h`; `0s` never expires a watch;
-otherwise 1m–30d): it releases an outstanding `notify_on_complete` reply watch, including one
-waiting for a follow-up. At the original deadline the `expired` outcome wakes the sender and the
-watch stops counting as work. `session.messaging.queue_promote_after` (default `2m`, `0s` or
-10s–24h) delivers a `queue` message from another session into a long-running target: once the target has
-been in the same turn this long and its provider supports injected steering, the oldest waiting agent
-message is injected into the live turn with its original message id, so its reply watch still follows it.
-Coalesced monitor wakes promote the same way. Promotion only injects: it never interrupts or cancels the active turn, a refused injection waits for the
-turn to end, and it never runs while operator input is waiting. `0s` disables it. These values apply when the
-daemon starts.
-
-`providers.<name>.steer_capability` accepts `steer_ext`, `concurrent_prompt`, or `none`.
-An advertised steering extension takes precedence over this override. Otherwise the daemon uses
-the override, then a binary-verified provider table entry, then `none`. Unverified providers have
-no assumed injection support. This setting applies when a provider process initializes.
-
-```toml
-[providers.custom]
-command = "my-acp-agent"
-steer_capability = "none"
-```
-
-See [Session control plane](/docs/sessions/control-plane) for delivery outcomes and strict fences.
-
-## `[user_scope]`
-
-```toml
-[user_scope]
-work_dir = "~"
-```
-
-The User scope resolves its execution directory from this setting. A personal profile overlay can
-replace it. After `~` expansion the value must name an existing absolute directory; invalid values
-fail resolution with `user_scope_work_dir_invalid`. Validation happens when work starts, so a missing
-directory does not prevent existing work from being listed. Changes apply to later starts.
-
-The execution directory does not contribute workspace or workspace-profile configuration. User
-resolution has no workspace registration. Neither the operator home nor `COMPOZY_HOME` can be
-registered as a project (`workspace_home_forbidden`); new project names cannot be `user`, `global`,
-or start with `@` (`workspace_name_reserved`).
-
-`@user` is the explicit User reference; the CLI forwards it without a workspace lookup. A route that
-requires a project returns `user_scope_unsupported`, or `user_scope_worktree_unsupported` for worktrees.
-See [User scope](/docs/user-scope) for the walkthrough.
-
-## Proactive checks
-
-The `[agents.always_on]` section bounds instance lifecycle and triage execution. These settings apply after a daemon restart.
-
-The section was renamed in v0.5.1. The old table name and its CLI/native config paths are rejected
-in the release after v0.5.2. Errors identify the corresponding `agents.always_on` replacement. See
-[the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
-`agents.always_on.*`.
-
-| Key                        | Default     | Constraint                       |
-| -------------------------- | ----------- | -------------------------------- |
-| `rotation_threshold`       | `0.8`       | Greater than 0, at most 1        |
-| `max_active_instances`     | `10`        | Positive                         |
-| `unattended_turn_limit`    | `300`       | Nonnegative; `0` disables        |
-| `approval_timeout`         | `"12h"`     | 1m–72h                           |
-| `max_proposals`            | `2`         | 1–20                             |
-| `triage_timeout`           | `"10m"`     | Positive duration                |
-| `check_in_tools`           | `"enabled"` | `enabled` or `disabled`          |
-| `check_in_max_tool_calls`  | `25`        | 1–100 attempts per check-in      |
-| `check_in_max_write_calls` | `5`         | 0–50 allowed writes per check-in |
-| `check_in_audit_retention` | `"720h"`    | 24h–8760h                        |
-
-Checks use `[agents.heartbeat]` for `max_concurrent_triage` (default 2, positive) and
-`max_interval` (default `"24h"`, at least `quiet_backoff_cap`), alongside enablement,
-default interval, batch size, and wake event retention.
-Interrupted occurrences are finalized before the scheduler begins checking due instances.
-Pausing an instance cancels its running check-in. That occurrence finishes as
-`cancelled`, without adding fatigue or a failure report. A working turn already
-in progress finishes. Each reported or failed check counts once toward
-`unattended_turn_limit`; quiet and cancelled checks do not count. Replaying a
-completed occurrence does not add another count or repeat its pause effects.
-
-Consecutive quiet timer checks double the delay up to `quiet_backoff_cap`; failed timer checks
-use `max_interval` as their ceiling. A reported
-outcome resets the delay to the resolved cadence. Explicit checks update streaks without
-moving the timer deadline. Retrying an already committed outcome does not increase the delay.
-
-Repeated proposals are suppressed for 24 hours within the same instance, including proposals
-already delivered. Matching uses item keys, or the normalized title when there are no keys.
-New proposals in a mixed batch are retained. A fully repeated batch produces no new report.
-
-### Triage provider and models
-
-`agents.heartbeat.triage_provider` overrides the provider used for hidden proactive checks
-while keeping the agent's main session provider unchanged. Leave it empty (the default) to
-use the agent's own provider. Set it to a configured provider name (for example `"claude"`
-or `"codex"`) when the main provider cannot run the required read-only triage mode.
-
-`[agents.heartbeat.triage_models]` selects a model per provider for hidden proactive
-checks. The default empty map uses the agent's model. A provider omitted from the
-map also uses the agent's model. A more specific layer replaces the map; an empty
-table clears the overrides. Provider names and model IDs must be nonempty and trimmed.
-
-```toml
-[agents.heartbeat]
-triage_provider = "claude"
-
-[agents.heartbeat.triage_models]
-claude = "claude-haiku-5-5"
-```
-
-If the provider rejects the configured model or runtime options, the check finishes
-`failed` with reason `triage_config_unavailable` and a detail naming the rejected value.
-This configuration diagnostic does not count toward `fatigue_limit`, so the agent is
-never paused for it. Timer checks retry it only after `max_interval`. Correct the model,
-then run a manual check or wait for the next timer check.
-
-### `[agents.heartbeat.sources]`
-
-These settings are daemon-wide and require a restart. Workspace and profile overlays are ignored with a warning.
-
-```toml
-[agents.heartbeat.sources]
-scripts_enabled = true
-timeout = "30s"
-max_concurrent_polls = 4
-max_per_agent = 8
-max_items = 20
-max_output_bytes = 262144
-max_state_bytes = 16384
-failure_threshold = 3
-env_allow = []
-```
-
-`timeout` must be 1s–5m; concurrent polls and sources per agent 1–32; items 1–100; output 4 KiB–4 MiB; state 1 KiB–256 KiB; failure threshold 1–20. Scripts require operator hash approval even when enabled. `env_allow` names daemon variables explicitly passed to scripts.
-
-### Auto-accept limit
-
-`[agents.always_on].auto_accept_per_day` limits auto-accepted check-in proposals per
-instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
-Set it to `0` to disable auto picks. An action must still have operator-approved
-`auto_accept: true` authority; the limit grants no tool permissions.

@@ -18,7 +18,7 @@ Chaves TOML desconhecidas geram erros. Use as seções compatíveis descritas a 
   O CompozyOS lê os arquivos `.env` do workspace antes de resolver `$COMPOZY_HOME`. Assim, `<workspace>/.env` pode definir `COMPOZY_HOME` para esse workspace antes de o sistema escolher o caminho da configuração global.
 </OperatorNote>
 
-Antes da primeira atualização do esquema global da versão 255 para a 256, [faça backup de todo o diretório de dados](/docs/operations/database#upgrade-from-global-schema-255-to-256).
+Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela não conhece. Antes de instalar uma versão anterior, leia [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback).
 
 ## Referência rápida
 
@@ -41,7 +41,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[defaults]`                                               | Resolução do agente padrão e do runtime da sessão, incluindo provedor, modelo e nível de raciocínio.                               | `agent = "general"`, `provider = ""`                                                                                                                                  |
 | `[roles.auto_title]`                                       | Roteamento das sessões que geram títulos automáticos.                                                                              | ativado, herda o agente que fez a chamada                                                                                                                             |
 | `[limits]`                                                 | Limite de agentes em execução simultânea no daemon.                                                                                | `max_concurrent_agents = 20`                                                                                                                                          |
-| `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.5.0.                                                                      | `timeout = "0s"`                                                                                                                                                      |
+| `[session.limits]`                                         | Obsoleto. O sistema ainda lê `timeout`, mas ele não tem efeito.                                                                    | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
@@ -128,7 +128,7 @@ Em cada arquivo que contém essas opções, o carregador executa as etapas a seg
 3. Regrava o arquivo de forma atômica somente após decodificar as opções restantes.
 4. Registra um único aviso `config.retired_keys_archived` com `path` do arquivo e o campo `keys`. Esse campo lista as opções arquivadas em ordem, separadas por vírgulas, por exemplo, `keys=hooks.declarations.matcher.compaction_reason,memory,roles.dream`.
 
-Os valores arquivados permanecem no arquivo como comentários e deixam de ter efeito. Na leitura seguinte, o carregador não encontra nada para arquivar, preserva cada byte do arquivo e não registra avisos. O CompozyOS removerá esse mecanismo temporário de compatibilidade na v0.7.0. A v0.6.1 saiu sem esse mecanismo. Por isso, arquivos que ainda continham essas configurações impediam a inicialização do CompozyOS. A v0.6.2 restaura o mecanismo.
+Os valores arquivados permanecem no arquivo como comentários e deixam de ter efeito. Na leitura seguinte, o carregador não encontra nada para arquivar, preserva cada byte do arquivo e não registra avisos. A v0.6.1 saiu sem esse arquivamento. Por isso, arquivos que ainda continham essas configurações impediam a inicialização do CompozyOS. A v0.6.2 restaurou o arquivamento.
 
 O arquivamento dessas opções nunca interrompe a leitura. Para evitar conflitos com edições simultâneas, o carregador relê o arquivo antes de gravar e verifica se é o mesmo arquivo com os mesmos bytes. Se um editor, outro processo ou outro daemon tiver alterado ou substituído o arquivo, o carregador não grava nada. O mesmo ocorre quando não há permissão de gravação no arquivo ou no diretório. O arquivo permanece intacto. O carregador registra um aviso `config.retired_keys_archive_failed` com `path` do arquivo e `reason` e carrega as demais opções. As opções descontinuadas ficam inativas, mas permanecem no arquivo até que o arquivamento tenha êxito. Ao receber o aviso, permita a gravação no arquivo ou diretório ou conclua a edição. Na próxima leitura, o carregador arquiva o conteúdo atual e registra `config.retired_keys_archived`. O daemon inicia em ambos os casos.
 
@@ -213,7 +213,7 @@ group_by = "project"
 computers = "separate"
 # Agentes always-on na lista de sessões: "inline", "strip" ou "drawer".
 always_on = "inline"
-# Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
+# Deprecated since v0.4.0. Use group_by. Values: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
 [user_scope]
@@ -282,7 +282,7 @@ acp_options = [{ id = "thinking", bool_value = true }]
 max_concurrent_agents = 20
 
 [session.limits]
-# Deprecated: no session enforces this key; it is removed in v0.5.0.
+# Deprecated: this key still loads, but no session enforces it.
 # Use session.supervision.idle_release_after for idle sessions.
 timeout = "0s"
 
@@ -411,7 +411,7 @@ mode = "approve-all"
 [worktrees]
 # Empty uses $COMPOZY_HOME/worktrees/<workspace>/<name> for new managed checkouts.
 root = ""
-# Lowercase, slash-terminated namespace for task per-run branches.
+# Lowercase, slash-terminated namespace for the branches of Loop runs.
 run_branch_namespace = "run/"
 # Relative Git pathspecs for ignored, untracked files copied during managed creation.
 copy_list = []
@@ -961,7 +961,7 @@ As preferências da lista de sessões têm efeito imediato nas janelas que segue
 | `group_by`  | string | `project`   | `none`, `project`, `profile`                              | Agrupa a lista de sessões por projeto (em Todos os projetos) ou por perfil (em Todos os perfis).      |
 | `computers` | string | `separate`  | `together`, `separate`                                    | Define a disposição padrão dos computadores na lista e no Kanban.                                     |
 | `always_on` | string | `inline`    | `inline`, `strip`, `drawer`                               | Define como os agentes always-on aparecem na lista de sessões.                                        |
-| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Descontinuado.** Indicação antiga de abrangência, mantida até a v0.4.0 e removida na v0.5.0.        |
+| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Descontinuado.** Indicação antiga de abrangência. O sistema ainda lê a chave. Use `group_by`.       |
 
 A ordem Criação mantém as linhas das sessões principais e das filhas no lugar enquanto os agentes trabalham. Ela usa a data de criação decrescente e depois o ID decrescente. A ordem Nome compara o título visível em minúsculas Unicode e depois usa a data de criação e o ID, ambos decrescentes. As sessões sem nome usam `New session` na ordenação. Quando o título automático chega após o primeiro turno, a ordem Nome pode mover a linha uma vez, e as renomeações seguintes também podem movê-la. A ordem Criação não muda.
 
@@ -975,9 +975,9 @@ O valor `group_by = "project"` só vale em Todos os projetos, e `profile` só va
 
 ### Descontinuação de `scope`
 
-O globo da barra superior (**Todos os projetos**) agora define os projetos que você vê. Essa escolha não depende mais de uma chave de configuração. Até a v0.4.0, o sistema mantém `scope` e o retorna como você o gravou. Clientes e scripts antigos podem continuar gravando a chave. Cada gravação retorna um aviso de descontinuação que cita `shell.sessions.group_by` e o globo. Enquanto `group_by` não tem definição, os dois valores de `scope` equivalem a `group_by = "project"`, o padrão. Um `group_by` explícito sempre prevalece. `GET /api/settings/shell` informa `warnings` e `legacy_scope: { value, explicit, revision }`. A Web só ativa Todos os projetos quando encontra um `all-workspaces` explícito gravado depois da última consulta, nunca a partir do padrão.
+O globo da barra superior (**Todos os projetos**) agora define os projetos que você vê. Essa escolha não depende mais de uma chave de configuração. A chave `scope` está descontinuada desde a v0.4.0. O sistema ainda a lê e a retorna como você a gravou. Clientes e scripts antigos ainda podem gravar a chave. Cada gravação retorna um aviso de descontinuação que cita `shell.sessions.group_by` e o globo. Enquanto `group_by` não tem definição, os dois valores de `scope` equivalem a `group_by = "project"`, o padrão. Um `group_by` explícito sempre prevalece. `GET /api/settings/shell` informa `warnings` e `legacy_scope: { value, explicit, revision }`. A Web só ativa Todos os projetos quando encontra um `all-workspaces` explícito gravado depois da última consulta, nunca a partir do padrão.
 
-Na v0.5.0, o carregador converte `scope = "all-workspaces"` em `group_by = "project"` quando o agrupamento não tem definição, remove `scope` e registra um aviso no log. A próxima aplicação remove a chave de `config.toml`. Uma chave `scope` restante nunca impede o início do daemon. Para migrar agora:
+Uma chave `scope` em `config.toml` não impede o início do daemon. Uma versão futura remove a chave. Para migrar agora:
 
 ```bash
 compozy config unset shell.sessions.scope
@@ -1004,6 +1004,19 @@ compozy config set shell.appearance.mono_font "JetBrains Mono Variable"
 compozy config set shell.appearance.text_size large
 compozy config unset shell.appearance.text_size
 ```
+
+## `[user_scope]`
+
+```toml
+[user_scope]
+work_dir = "~"
+```
+
+O escopo Usuário obtém o diretório de execução desta opção. Uma camada de perfil pessoal pode substituir o valor. Após expandir `~`, o valor deve indicar o caminho absoluto de um diretório existente. Valores inválidos impedem a resolução com `user_scope_work_dir_invalid`. A validação ocorre quando o trabalho começa. A ausência do diretório não impede a listagem de trabalhos existentes. Mudanças afetam as próximas inicializações.
+
+O diretório de execução não fornece configurações de workspace nem de perfil do workspace. A resolução do escopo Usuário dispensa o registro de um workspace. Não é possível registrar o diretório pessoal do operador ou `COMPOZY_HOME` como projeto (`workspace_home_forbidden`). Nomes de novos projetos não podem ser `user`, `global` nem começar com `@` (`workspace_name_reserved`).
+
+`@user` é a referência explícita ao escopo Usuário. A CLI encaminha o valor sem consultar um workspace. Uma rota que exige um projeto retorna `user_scope_unsupported` ou, para worktrees, `user_scope_worktree_unsupported`. Consulte o passo a passo em [Escopo Usuário](/docs/user-scope).
 
 ## `[cmd_palette]`
 
@@ -1043,9 +1056,8 @@ O limite `nav_stack_limit` se aplica quando `compozy window navigate --mode push
 
 ### Chaves descontinuadas de `[window_manager]`
 
-A versão v0.7.0 do CompozyOS removeu as janelas flutuantes e as ações de minimizar, ampliar e encaixar. Até a v0.8.0, o sistema ainda lê e ignora as chaves a seguir e emite um aviso por chave (por exemplo, `warning: window_manager.raise_on_focus
-is retired and ignored; remove it before v0.8.0.`). As chaves são `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`, `snap.repeat_ratios`, `bindings.top_center` e `bindings.bottom_center`. O sistema lê `new_window_policy =
-"floating"` como `"tab"` e emite um aviso. A mesma regra vale para as substituições do workspace. Remova essas chaves antes da v0.8.0, que elimina esse mecanismo de compatibilidade.
+A versão v0.7.0 do CompozyOS removeu as janelas flutuantes e as ações de minimizar, ampliar e encaixar. O sistema ainda lê as chaves a seguir, mas as ignora e emite um aviso por chave. As chaves são `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`, `snap.repeat_ratios`, `bindings.top_center` e `bindings.bottom_center`. O sistema lê `new_window_policy =
+"floating"` como `"tab"` e emite um aviso. A mesma regra vale para as substituições do workspace. Remova essas chaves, porque uma versão futura elimina esse mecanismo de compatibilidade.
 
 ### `[window_manager.shortcuts]`
 
@@ -1146,15 +1158,6 @@ O HTTP e o UDS oferecem as mesmas representações `GET /api/roles` e `GET /api/
 | ----------------------- | ------- | ------ | ----------------- | -------------------------------------------------------------------------- |
 | `max_concurrent_agents` | inteiro | `20`   | Inteiro positivo. | Limite de subprocessos de agentes em execução simultânea em todo o daemon. |
 
-## `[subagents]`
-
-```toml
-[subagents]
-result_max_chars = 60000
-```
-
-`result_max_chars` limita o resultado das ferramentas de subagente a um valor entre 1.000 e 1.000.000 de caracteres. O padrão é 60.000. A resposta completa permanece na transcrição da sessão filha. Quando o sistema corta o resultado, ele indica como usar `compozy__session_history` em `child_session_id`. As camadas de workspace substituem o valor global apenas no respectivo workspace. O serviço lê o valor atual quando o subagente termina. As mudanças valem para os próximos resultados sem exigir reinicialização. Subagentes não têm limites de profundidade, quantidade ou tempo de vida.
-
 ## `[session.restart]`
 
 | Campo           | Tipo     | Padrão | Valores válidos | Descrição                                                                          |
@@ -1180,15 +1183,15 @@ Por padrão, o sistema tenta novamente após 15 s, depois de mais 30 s e a cada 
 
 <Callout type="warn">
   `session.limits.timeout` está obsoleto e não tem efeito. O fim desse prazo não encerra nem
-  interrompe sessões. Até o fim da v0.4, o sistema aceita leituras e gravações para manter a
-  compatibilidade com arquivos e scripts. Um valor diferente de zero gera um aviso de descontinuação
-  no carregamento. A v0.5.0 remove essa chave. Para liberar o agente de uma sessão ociosa, use
+  interrompe sessões. O sistema ainda aceita leituras e gravações para manter a compatibilidade com
+  arquivos e scripts. Um valor diferente de zero gera um aviso de descontinuação no carregamento.
+  Uma versão futura remove essa chave. Para liberar o agente de uma sessão ociosa, use
   [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                                                 |
-| --------- | ------- | ------ | --------------------------------------------------- | ------------------------------------------------------------------------- |
-| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. A v0.5.0 remove a opção. Use `idle_release_after`. |
+| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                        |
+| --------- | ------- | ------ | --------------------------------------------------- | ------------------------------------------------ |
+| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1292,7 +1295,27 @@ Configurações → Geral → **Pausar agentes ociosos após** permite editar `i
 | `stop_grace`                  | duração | `10m`  | Zero ou positivo.                  | Tempo adicional de silêncio após o aviso até interromper o turno. Zero desativa apenas a parada automática.                |
 | `timeout_cancel_grace`        | duração | `30s`  | Duração positiva no formato do Go. | Período de tolerância após o cancelamento explícito por limite de tempo do prompt.                                         |
 
-O sistema continua a ler e gravar as chaves `inactivity_warning_after` e `inactivity_timeout` durante o período de compatibilidade da v0.4 e emite um aviso de descontinuação. Remova-as antes da v0.5.0. Um arquivo que usa apenas essas chaves mantém os temporizadores absolutos independentes, inclusive avisos desativados e prazos iguais para aviso e parada. Definir qualquer uma das novas chaves de tempo ativa as novas regras para zero. Valores novos explícitos substituem os respectivos valores antigos convertidos. Para limites antigos positivos comuns, use o prazo de aviso em `quiet_after` e a diferença entre os prazos em `stop_grace`.
+As chaves antigas `inactivity_warning_after` e `inactivity_timeout` estão descontinuadas. O sistema ainda as lê e grava e emite um aviso de descontinuação. Uma versão futura as remove. Um arquivo que usa apenas essas chaves mantém os temporizadores absolutos independentes, inclusive avisos desativados e prazos iguais para aviso e parada. Definir qualquer uma das novas chaves de tempo ativa as novas regras para zero. Valores novos explícitos substituem os respectivos valores antigos convertidos. Para limites antigos positivos comuns, use o prazo de aviso em `quiet_after` e a diferença entre os prazos em `stop_grace`.
+
+## Comportamento de mensagens adicionais e suporte a orientações durante o turno
+
+`session.busy_input.default_mode` usa `steer` por padrão. Escolha `queue` para adiar mensagens adicionais enquanto o agente estiver ocupado. Alterar esse padrão nas Configurações gerais afeta as próximas mensagens aceitas sem exigir reinicialização. O antigo padrão `interrupt` está descontinuado. O sistema ainda o aceita com um aviso, e uma versão futura o remove. Interromper continua a exigir uma ação explícita em cada envio.
+
+Para provedores sem suporte nativo a orientações durante o turno, `steer_boundary_timeout` aguarda até `45s` pela conclusão de todas as ferramentas ativas antes de cancelar e reenviar o prompt. Defina `"0s"` para cancelar imediatamente. O sistema rejeita durações negativas. Sem observar eventos de ferramentas do runtime, o sistema mantém as orientações na fila até o fim do turno. Uma interrupção explícita sempre cancela de imediato. Alterações em `steer_boundary_timeout` entram em vigor após reiniciar o daemon.
+
+## Limites de mensagens de agentes e monitoramento de respostas
+
+`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
+
+`providers.<name>.steer_capability` aceita `steer_ext`, `concurrent_prompt` ou `none`. Uma extensão de orientação anunciada pelo provedor tem prioridade sobre essa opção. Nos demais casos, o daemon usa o valor configurado, depois uma entrada da tabela de provedores verificada pelo binário e, por último, `none`. O daemon não presume suporte à inserção de mensagens em provedores sem verificação. A opção entra em vigor ao iniciar o processo do provedor.
+
+```toml
+[providers.custom]
+command = "my-acp-agent"
+steer_capability = "none"
+```
+
+Consulte [Controle de sessões](/docs/sessions/control-plane) para conhecer os resultados de entrega e os limites estritos.
 
 ## Catálogo de componentes da sessão
 
@@ -1384,9 +1407,14 @@ Valores inválidos impedem a validação da configuração e geram mensagens com
 
 `[subagents]` controla os [subagentes](/docs/sessions/subagents), sessões filhas de agentes às quais um agente delega uma tarefa com `compozy__subagent_delegate`. Subagentes não têm limite de profundidade, quantidade ou tempo de vida. As permissões só podem diminuir, a delegação exige um turno ativo e as paradas se propagam às sessões filhas. Essas regras limitam a recursão. A única opção limita o tamanho da resposta repassada à sessão de origem para evitar que um subagente ocupe todo o contexto.
 
-| Campo              | Tipo    | Padrão  | Valores válidos       | Descrição                                                                                                                                                                                                                        |
-| ------------------ | ------- | ------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | inteiro | `60000` | De `1000` a `1000000` | Limite de tamanho de `result` nas respostas de `compozy__subagent_status`, da CLI e das APIs HTTP e UDS. Um resultado cortado define `result_truncated: true`. O texto completo permanece na transcrição da sessão do subagente. |
+```toml
+[subagents]
+result_max_chars = 60000
+```
+
+| Campo              | Tipo    | Padrão  | Valores válidos       | Descrição                                                                                                                                                                                                                                                                                            |
+| ------------------ | ------- | ------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | inteiro | `60000` | De `1000` a `1000000` | Limite de tamanho de `result` nas respostas de `compozy__subagent_status`, da CLI e das APIs HTTP e UDS. Um resultado cortado define `result_truncated: true` e indica como usar `compozy__session_history` em `child_session_id`. O texto completo permanece na transcrição da sessão do subagente. |
 
 O sistema lê o valor ao concluir o trabalho de um subagente. Uma recarga afeta os subagentes que terminarem depois dela. Um valor inválido gera um erro de validação com o caminho da chave, como `subagents.result_max_chars must be between 1000 and 1000000: 999`. O arquivo `.compozy/config.toml` de um workspace pode substituir o limite para as sessões desse workspace.
 
@@ -1458,9 +1486,73 @@ Somente o operador pode gravar nesta tabela. Edite o arquivo ou execute `compozy
 | `session_health_stale_after`       | duração  | `2m`    | Duração positiva no formato do Go.                                 | Tempo de inatividade até que a presença indicada apenas pelos metadados passe a `stale` para fins de ativação.                                                       |
 | `session_health_hook_min_interval` | duração  | `1m`    | Duração positiva no formato do Go.                                 | Intervalo mínimo entre execuções do hook `session.health.update.after` para a mesma sessão. O sistema agrupa atualizações que alteram apenas os metadados.           |
 
-`[agents.heartbeat]` não controla o sinal de atividade da concessão de execução de tarefa (`task_runs` + `ClaimNextRun` + `HeartbeatRunLease`), o sinal de atividade de `[session.supervision]` nem as demais regras de presença na saudação do runtime. Os quatro mecanismos continuam independentes.
+`[agents.heartbeat]` não controla o sinal de atividade da [concessão de uma execução de Loop](/docs/loops/executions) nem o sinal de atividade de `[session.supervision]`. Os três mecanismos são independentes.
 
 O resumo da versão salva de `HEARTBEAT.md` abrange o corpo normalizado, o JSON canônico do cabeçalho e um resumo canônico do subconjunto resolvido da configuração `[agents.heartbeat]`. Alterar qualquer campo que afete leitura, resolução de preferências, elegibilidade, retenção ou agrupamento invalida o resumo. A próxima decisão de ativação resolve os valores novamente.
+
+## Verificações proativas
+
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Essas opções entram em vigor após reiniciar o daemon.
+
+A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
+
+| Chave                      | Padrão      | Restrição                                      |
+| -------------------------- | ----------- | ---------------------------------------------- |
+| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
+| `max_active_instances`     | `10`        | Positivo                                       |
+| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
+| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
+| `max_proposals`            | `2`         | 1–20                                           |
+| `triage_timeout`           | `"10m"`     | Duração positiva                               |
+| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                        |
+| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
+| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
+| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
+
+As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
+
+Verificações consecutivas por temporizador sem novidades dobram o intervalo até `quiet_backoff_cap`. Verificações por temporizador com falha usam `max_interval` como limite. Um resultado comunicado restaura o intervalo definido pela configuração em vigor. Verificações explícitas atualizam as sequências sem alterar o prazo do temporizador. Repetir um resultado já registrado não aumenta o intervalo.
+
+O sistema omite propostas repetidas na mesma instância durante 24 horas, inclusive as já entregues. Ele compara as chaves dos itens ou, na ausência de chaves, o título normalizado. Se um lote misturar propostas novas e repetidas, o sistema preservará as novas. Um lote inteiramente repetido não gera outro relatório.
+
+### Provedor e modelos de triagem
+
+`agents.heartbeat.triage_provider` substitui o provedor usado nas verificações proativas ocultas e mantém o provedor da sessão principal do agente. Deixe o campo vazio (padrão) para usar o provedor do agente. Se o provedor principal não aceitar o modo de triagem somente leitura exigido, informe um provedor configurado, como `"claude"` ou `"codex"`.
+
+`[agents.heartbeat.triage_models]` seleciona um modelo por provedor para as verificações proativas ocultas. O mapa vazio padrão usa o modelo do agente. Um provedor ausente do mapa também usa esse modelo. Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia remove as substituições. Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
+
+```toml
+[agents.heartbeat]
+triage_provider = "claude"
+
+[agents.heartbeat.triage_models]
+claude = "claude-haiku-5-5"
+```
+
+Se o provedor recusar o modelo ou as opções do runtime, a verificação termina como `failed`, com o motivo `triage_config_unavailable` e um detalhe que identifica o valor recusado. Esse diagnóstico de configuração não conta para `fatigue_limit` e nunca pausa o agente. Verificações por temporizador só repetem a tentativa após `max_interval`. Corrija o modelo e execute uma verificação manual ou aguarde a próxima verificação programada.
+
+### `[agents.heartbeat.sources]`
+
+Essas configurações valem para todo o daemon e exigem reinicialização. O sistema ignora camadas de workspace e de perfil e emite um aviso.
+
+```toml
+[agents.heartbeat.sources]
+scripts_enabled = true
+timeout = "30s"
+max_concurrent_polls = 4
+max_per_agent = 8
+max_items = 20
+max_output_bytes = 262144
+max_state_bytes = 16384
+failure_threshold = 3
+env_allow = []
+```
+
+`timeout` deve ficar entre 1 s e 5 min. As consultas simultâneas e as fontes por agente aceitam de 1 a 32. O limite de itens vai de 1 a 100, o de saída de 4 KiB a 4 MiB e o de estado de 1 KiB a 256 KiB. O limite de falhas vai de 1 a 20. Scripts exigem aprovação do hash pelo operador mesmo quando estão ativados. `env_allow` lista as variáveis do daemon fornecidas explicitamente aos scripts.
+
+### Limite de aceitação automática
+
+`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
 
 ## `[cases]`
 
@@ -1516,7 +1608,7 @@ invoke` pelas ferramentas canônicas de descoberta.
 
 O daemon lê `tools.hosted_mcp_enabled` ao iniciar. Altere a opção na configuração do usuário e reinicie o daemon. Uma substituição apenas no workspace não interrompe o proxy em execução.
 
-O limite efetivo do resultado de uma ferramenta é o menor valor positivo entre esta opção e o descritor da ferramenta. O descritor só pode reduzir o limite configurado. A conclusão de ações de Loops usa o mesmo limite máximo. `0` seleciona o teto da plataforma de 16 MiB e não oferece armazenamento ilimitado. O sistema armazena resultados aceitos acima de 16 KiB por referência ao conteúdo. Consulte-os pela interface de paginação de resultados da execução da tarefa. Isso dispensa um controle separado em Configurações e chaves adicionais.
+O limite efetivo do resultado de uma ferramenta é o menor valor positivo entre esta opção e o descritor da ferramenta. O descritor só pode reduzir o limite configurado. A conclusão de ações de Loops usa o mesmo limite máximo. `0` seleciona o teto da plataforma de 16 MiB e não oferece armazenamento ilimitado. O sistema armazena resultados aceitos acima de 16 KiB por referência ao conteúdo. Leia-os em páginas com [`compozy loop execution result`](/docs/loops/executions#inspect-executions). Isso dispensa um controle separado em Configurações e chaves adicionais.
 
 ## `[tools.artifacts]`
 
@@ -1647,7 +1739,7 @@ O HTTP com streaming na versão 2026-07-28 do protocolo também ignora nomes que
 
 ## `[providers.<name>]`
 
-As chaves de provedores substituem os provedores integrados de mesmo nome ou criam um provedor personalizado. Os provedores integrados são `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`, `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway` e `xai`. Os antigos provedores integrados `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax` continuam disponíveis com um aviso `provider.retired_builtin` até a v0.5.0. Para continuar a usá-los, declare-os aqui com o próprio `command`. Consulte [Provedores integrados descontinuados](/docs/agents/providers#retired-built-in-providers).
+As chaves de provedores substituem os provedores integrados de mesmo nome ou criam um provedor personalizado. Os provedores integrados são `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`, `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway` e `xai`. Os antigos provedores integrados `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax` continuam disponíveis com um aviso `provider.retired_builtin`. Uma versão futura remove essa alternativa. Para continuar a usá-los, declare-os aqui com o próprio `command`. Consulte [Provedores integrados descontinuados](/docs/agents/providers#retired-built-in-providers).
 
 | Campo                   | Tipo                             | Padrão                                                                                              | Valores válidos                                                     | Descrição                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2172,7 +2264,7 @@ A chave de nível superior `[loops]` configura a capacidade de execução do wor
 | `max_active_executions_per_workspace` | inteiro | `16`   | Inteiro igual ou superior a zero.  | Máximo de execuções ativas de Loops com concessões vigentes por workspace de projeto. `0` desativa o limite. O escopo Usuário (`@user`) está isento.                    |
 | `reconcile_interval`                  | duração | `1m`   | Duração positiva no formato do Go. | Intervalo da varredura do daemon que finaliza os registros de execução de Loops já encerrados ou ausentes. A inicialização sempre faz esse reparo antes da recuperação. |
 
-Você pode alterar as duas chaves com `compozy config set` e `compozy__config_*`. As operações retornam `lifecycle="restart-required"` e entram em vigor ao reiniciar o daemon. Se uma camada omitir `loops.max_active_executions_per_workspace` e ainda contiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.9.0, o carregador usará a chave antiga nessa camada e preservará o arquivo. Um valor explícito de `loops.max_active_executions_per_workspace` na mesma camada sempre tem prioridade.
+Você pode alterar as duas chaves com `compozy config set` e `compozy__config_*`. As operações retornam `lifecycle="restart-required"` e entram em vigor ao reiniciar o daemon. Se uma camada omitir `loops.max_active_executions_per_workspace` e ainda contiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.8.5, o carregador usará a chave antiga nessa camada e preservará o arquivo. Um valor explícito de `loops.max_active_executions_per_workspace` na mesma camada sempre tem prioridade.
 
 ## `[loops.defaults.*]`
 
@@ -2281,7 +2373,7 @@ Para agentes, a operação equivalente é `compozy__config_set`, após consultar
 
 ## Chaves descontinuadas de tarefas, autonomia e coordenação
 
-A versão v0.9.0 descontinuou `[task]` (inclusive `[task.orchestration]`, `[task.orchestration.profile]`, `[task.orchestration.review]` e `[task.recovery]`), `[autonomy]` e `[roles.coordinator]`. O CompozyOS continuará a reconhecer essas chaves na leitura sem reescrever os arquivos de configuração. Ele registra um aviso por processo com o nome `compozy config unset <key>` e preserva essas chaves em outras gravações de `compozy config set`. Apenas `task.orchestration.max_active_runs_per_workspace` ainda é convertido por camada como alternativa a `loops.max_active_executions_per_workspace`. Consulte o [Guia de migração para a versão 0.9.0](/docs/migration#loop-substrate-0-9-0).
+A v0.8.5 descontinuou `[task]` (inclusive `[task.orchestration]`, `[task.orchestration.profile]`, `[task.orchestration.review]` e `[task.recovery]`), `[autonomy]` e `[roles.coordinator]`. O CompozyOS continuará a reconhecer essas chaves na leitura sem reescrever os arquivos de configuração. Ele registra um aviso por processo com o nome `compozy config unset <key>` e preserva essas chaves em outras gravações de `compozy config set`. Apenas `task.orchestration.max_active_runs_per_workspace` ainda é convertido por camada como alternativa a `loops.max_active_executions_per_workspace`. Consulte o [guia de migração para a v0.8.5](/docs/migration#loop-substrate-0-8-5).
 
 As ferramentas de alteração de configurações e hooks informam o ciclo de vida real nas respostas estruturadas. O sistema salva gravações em `hooks.*` e `extensions.*` como estado desejado com `applied=false`, `lifecycle="restart-required"` e `next_action="restart-daemon"`. Os agentes só devem considerar esses valores ativos após reiniciar o daemon.
 
@@ -2416,100 +2508,3 @@ Confira o resultado com `compozy remote status --json` (`push.enabled` e `push.p
 - [Provedores](/docs/agents/providers) descreve a estrutura de `[providers.<id>.models]` e os padrões de `models.discovery`.
 - [Catálogo de modelos dos provedores](/docs/agents/model-catalog) explica a representação do catálogo, o endpoint compatível com OpenAI e `model.source` de extensões.
 - [Locais dos arquivos](/docs/configuration/file-locations) lista os caminhos exatos dos escopos global e de workspace.
-
-### Comportamento de mensagens adicionais e suporte a orientações durante o turno
-
-`session.busy_input.default_mode` usa `steer` por padrão. Escolha `queue` para adiar mensagens adicionais enquanto o agente estiver ocupado. Alterar esse padrão nas Configurações gerais afeta as próximas mensagens aceitas sem exigir reinicialização. O sistema ainda aceita o antigo padrão `interrupt` com um aviso durante a v0.4. A remoção está prevista para a v0.5.0. Interromper continua a exigir uma ação explícita em cada envio.
-
-Para provedores sem suporte nativo a orientações durante o turno, `steer_boundary_timeout` aguarda até `45s` pela conclusão de todas as ferramentas ativas antes de cancelar e reenviar o prompt. Defina `"0s"` para cancelar imediatamente. O sistema rejeita durações negativas. Sem observar eventos de ferramentas do runtime, o sistema mantém as orientações na fila até o fim do turno. Uma interrupção explícita sempre cancela de imediato. Alterações em `steer_boundary_timeout` entram em vigor após reiniciar o daemon.
-
-### Limites de mensagens de agentes e monitoramento de respostas
-
-`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
-
-`providers.<name>.steer_capability` aceita `steer_ext`, `concurrent_prompt` ou `none`. Uma extensão de orientação anunciada pelo provedor tem prioridade sobre essa opção. Nos demais casos, o daemon usa o valor configurado, depois uma entrada da tabela de provedores verificada pelo binário e, por último, `none`. O daemon não presume suporte à inserção de mensagens em provedores sem verificação. A opção entra em vigor ao iniciar o processo do provedor.
-
-```toml
-[providers.custom]
-command = "my-acp-agent"
-steer_capability = "none"
-```
-
-Consulte [Controle de sessões](/docs/sessions/control-plane) para conhecer os resultados de entrega e os limites estritos.
-
-## `[user_scope]`
-
-```toml
-[user_scope]
-work_dir = "~"
-```
-
-O escopo Usuário obtém o diretório de execução desta opção. Uma camada de perfil pessoal pode substituir o valor. Após expandir `~`, o valor deve indicar o caminho absoluto de um diretório existente. Valores inválidos impedem a resolução com `user_scope_work_dir_invalid`. A validação ocorre quando o trabalho começa. A ausência do diretório não impede a listagem de trabalhos existentes. Mudanças afetam as próximas inicializações.
-
-O diretório de execução não fornece configurações de workspace nem de perfil do workspace. A resolução do escopo Usuário dispensa o registro de um workspace. Não é possível registrar o diretório pessoal do operador ou `COMPOZY_HOME` como projeto (`workspace_home_forbidden`). Nomes de novos projetos não podem ser `user`, `global` nem começar com `@` (`workspace_name_reserved`).
-
-`@user` é a referência explícita ao escopo Usuário. A CLI encaminha o valor sem consultar um workspace. Uma rota que exige um projeto retorna `user_scope_unsupported` ou, para worktrees, `user_scope_worktree_unsupported`. Consulte o passo a passo em [Escopo Usuário](/docs/user-scope).
-
-## Verificações proativas
-
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Essas opções entram em vigor após reiniciar o daemon.
-
-A seção mudou de nome na v0.5.1. A versão seguinte à v0.5.2 rejeita o nome antigo da tabela e os respectivos caminhos de configuração na CLI e nas ferramentas nativas. Os erros indicam o substituto correspondente em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
-
-| Chave                      | Padrão      | Restrição                                      |
-| -------------------------- | ----------- | ---------------------------------------------- |
-| `rotation_threshold`       | `0.8`       | Maior que 0 e no máximo 1                      |
-| `max_active_instances`     | `10`        | Positivo                                       |
-| `unattended_turn_limit`    | `300`       | Não negativo. `0` desativa                     |
-| `approval_timeout`         | `"12h"`     | De 1 min a 72 h                                |
-| `max_proposals`            | `2`         | 1–20                                           |
-| `triage_timeout`           | `"10m"`     | Duração positiva                               |
-| `check_in_tools`           | `"enabled"` | `enabled` ou `disabled`                        |
-| `check_in_max_tool_calls`  | `25`        | De 1 a 100 tentativas por verificação          |
-| `check_in_max_write_calls` | `5`         | De 0 a 50 gravações permitidas por verificação |
-| `check_in_audit_retention` | `"720h"`    | De 24 h a 8.760 h                              |
-
-As verificações usam `[agents.heartbeat]` para `max_concurrent_triage` (padrão 2, positivo) e `max_interval` (padrão `"24h"`, mínimo `quiet_backoff_cap`). Também usam as opções de ativação, intervalo padrão, tamanho do lote e retenção de eventos de ativação. O sistema finaliza ocorrências interrompidas antes de o agendador verificar as instâncias com execução prevista. Pausar uma instância cancela a verificação em andamento. A ocorrência termina como `cancelled`, sem aumentar o contador de fadiga nem gerar relatório de falha. Um turno de trabalho já em andamento termina normalmente. Cada verificação que gera um relatório ou falha conta uma vez para `unattended_turn_limit`. Verificações sem novidades ou canceladas não contam. Reprocessar uma ocorrência concluída não aumenta a contagem nem repete os efeitos de pausa.
-
-Verificações consecutivas por temporizador sem novidades dobram o intervalo até `quiet_backoff_cap`. Verificações por temporizador com falha usam `max_interval` como limite. Um resultado comunicado restaura o intervalo definido pela configuração em vigor. Verificações explícitas atualizam as sequências sem alterar o prazo do temporizador. Repetir um resultado já registrado não aumenta o intervalo.
-
-O sistema omite propostas repetidas na mesma instância durante 24 horas, inclusive as já entregues. Ele compara as chaves dos itens ou, na ausência de chaves, o título normalizado. Se um lote misturar propostas novas e repetidas, o sistema preservará as novas. Um lote inteiramente repetido não gera outro relatório.
-
-### Provedor e modelos de triagem
-
-`agents.heartbeat.triage_provider` substitui o provedor usado nas verificações proativas ocultas e mantém o provedor da sessão principal do agente. Deixe o campo vazio (padrão) para usar o provedor do agente. Se o provedor principal não aceitar o modo de triagem somente leitura exigido, informe um provedor configurado, como `"claude"` ou `"codex"`.
-
-`[agents.heartbeat.triage_models]` seleciona um modelo por provedor para as verificações proativas ocultas. O mapa vazio padrão usa o modelo do agente. Um provedor ausente do mapa também usa esse modelo. Uma camada mais específica substitui o mapa inteiro. Uma tabela vazia remove as substituições. Nomes de provedores e IDs de modelos devem conter texto sem espaços nas extremidades.
-
-```toml
-[agents.heartbeat]
-triage_provider = "claude"
-
-[agents.heartbeat.triage_models]
-claude = "claude-haiku-5-5"
-```
-
-Se o provedor recusar o modelo ou as opções do runtime, a verificação termina como `failed`, com o motivo `triage_config_unavailable` e um detalhe que identifica o valor recusado. Esse diagnóstico de configuração não conta para `fatigue_limit` e nunca pausa o agente. Verificações por temporizador só repetem a tentativa após `max_interval`. Corrija o modelo e execute uma verificação manual ou aguarde a próxima verificação programada.
-
-### `[agents.heartbeat.sources]`
-
-Essas configurações valem para todo o daemon e exigem reinicialização. O sistema ignora camadas de workspace e de perfil e emite um aviso.
-
-```toml
-[agents.heartbeat.sources]
-scripts_enabled = true
-timeout = "30s"
-max_concurrent_polls = 4
-max_per_agent = 8
-max_items = 20
-max_output_bytes = 262144
-max_state_bytes = 16384
-failure_threshold = 3
-env_allow = []
-```
-
-`timeout` deve ficar entre 1 s e 5 min. As consultas simultâneas e as fontes por agente aceitam de 1 a 32. O limite de itens vai de 1 a 100, o de saída de 4 KiB a 4 MiB e o de estado de 1 KiB a 256 KiB. O limite de falhas vai de 1 a 20. Scripts exigem aprovação do hash pelo operador mesmo quando estão ativados. `env_allow` lista as variáveis do daemon fornecidas explicitamente aos scripts.
-
-### Limite de aceitação automática
-
-`[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
