@@ -2852,6 +2852,110 @@ func TestMCPToolListCache(t *testing.T) {
 		}
 	})
 
+	// Invariant: the listing caches retain each schema as bytes, not as a decoded tree, and the
+	// published descriptors do not change.
+	// Owner: MCP executor listing cache; canonical suite: TestMCPToolListCache.
+	t.Run("Should retain listed schemas as canonical JSON", func(t *testing.T) {
+		t.Parallel()
+		sdkServer := newFakeSDKServerWithSchemas(
+			nil,
+			json.RawMessage(`{ "type": "object", "properties": {"b": {"type": "string"}, "a": {"pattern": "<&>"}} }`),
+			json.RawMessage(`{"type":"object","description":"Echo"}`),
+			"Echo message",
+			"",
+			nil,
+		)
+		sdkServer.AddTool(
+			&mcpsdk.Tool{Name: "no_output", InputSchema: json.RawMessage(`{"type":"object"}`)},
+			func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				return &mcpsdk.CallToolResult{}, nil
+			},
+		)
+		server := newTestMCPHTTPServer(sdkServer)
+		t.Cleanup(server.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: server.URL,
+		})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture"}
+		discovery, err := executor.DiscoverTools(t.Context(), source)
+		if err != nil || len(discovery.Descriptors) != 2 {
+			t.Fatalf("discovery = %+v, err = %v", discovery, err)
+		}
+		wantInput := `{"properties":{"a":{"pattern":"\u003c\u0026\u003e"},"b":{"type":"string"}},"type":"object"}`
+		echo := slices.IndexFunc(discovery.Descriptors, func(descriptor toolspkg.MCPToolDescriptor) bool {
+			return descriptor.RawName == "echo"
+		})
+		if echo < 0 || string(discovery.Descriptors[echo].InputSchema) != wantInput {
+			t.Fatalf("published descriptors = %+v, want echo with input schema %s", discovery.Descriptors, wantInput)
+		}
+
+		executor.toolCache.mu.Lock()
+		defer executor.toolCache.mu.Unlock()
+		retained := make([]*mcpsdk.Tool, 0)
+		for _, entry := range executor.toolCache.entries {
+			retained = append(retained, entry.raw...)
+		}
+		for _, normalization := range executor.toolCache.normalizations {
+			retained = append(retained, normalization.raw...)
+		}
+		if len(executor.toolCache.entries) == 0 || len(executor.toolCache.normalizations) == 0 {
+			t.Fatalf("listing caches = %d entries, %d normalizations, want both filled",
+				len(executor.toolCache.entries), len(executor.toolCache.normalizations))
+		}
+		for _, tool := range retained {
+			if _, ok := tool.InputSchema.(json.RawMessage); !ok {
+				t.Errorf("retained %s input schema has type %T, want json.RawMessage", tool.Name, tool.InputSchema)
+			}
+			if tool.Name == "no_output" {
+				if tool.OutputSchema != nil {
+					t.Errorf("retained %s output schema = %v, want none", tool.Name, tool.OutputSchema)
+				}
+				continue
+			}
+			if _, ok := tool.OutputSchema.(json.RawMessage); !ok {
+				t.Errorf("retained %s output schema has type %T, want json.RawMessage", tool.Name, tool.OutputSchema)
+			}
+		}
+	})
+
+	// Invariant: a schema has one descriptor digest and one listing fingerprint in both forms.
+	// Owner: MCP executor listing cache; canonical suite: TestMCPToolListCache.
+	t.Run("Should keep descriptor digests when schemas become bytes", func(t *testing.T) {
+		t.Parallel()
+		server := compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: "https://example.com/mcp",
+		}
+		executor := newTestMCPExecutor(t, server)
+		resolved := &ResolvedServer{Server: server, Target: userMCPExecutorTarget(server.Name)}
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: server.Name, RawServerName: server.Name}
+		decoded := []*mcpsdk.Tool{{
+			Name:         "echo",
+			InputSchema:  map[string]any{"type": "object", "maxProperties": 1.5e3, "description": "a < b"},
+			OutputSchema: map[string]any{"type": "object"},
+		}}
+		compact, err := compactMCPTools(decoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := decoded[0].InputSchema.(map[string]any); !ok {
+			t.Fatalf("listed tool changed its input schema to %T", decoded[0].InputSchema)
+		}
+		before, err := executor.normalizeToolListing("decoded", source, resolved, protocolVersionModern, decoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		after, err := executor.normalizeToolListing("compact", source, resolved, protocolVersionModern, compact)
+		if err != nil || !reflect.DeepEqual(after, before) {
+			t.Fatalf("compact discovery = %+v, want %+v, err = %v", after, before, err)
+		}
+		executor.toolCache.mu.Lock()
+		defer executor.toolCache.mu.Unlock()
+		if executor.toolCache.normalizations["compact"].fingerprint !=
+			executor.toolCache.normalizations["decoded"].fingerprint {
+			t.Fatal("compact schemas changed the listing fingerprint")
+		}
+	})
+
 	t.Run("Should answer an HTTP cache hit without reconnecting", func(t *testing.T) {
 		t.Parallel()
 		sdkServer := newFakeSDKServer(nil)

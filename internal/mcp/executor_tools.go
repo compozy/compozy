@@ -205,7 +205,11 @@ func listMCPTools(ctx context.Context, client *mcpsdk.ClientSession) ([]*mcpsdk.
 		if result == nil {
 			return nil, 0, errors.New("mcp: tools/list returned an empty result")
 		}
-		tools = append(tools, result.Tools...)
+		compact, err := compactMCPTools(result.Tools)
+		if err != nil {
+			return nil, 0, err
+		}
+		tools = append(tools, compact...)
 		if ttl := result.GetTTLMs(); ttl > 0 && (ttlMs == 0 || ttl < ttlMs) {
 			ttlMs = ttl
 		}
@@ -220,4 +224,34 @@ func listMCPTools(ctx context.Context, client *mcpsdk.ClientSession) ([]*mcpsdk.
 		cursor = next
 	}
 	return nil, 0, errors.New("mcp: tools/list exceeded maximum page count")
+}
+
+// compactMCPTools replaces the decoded schemas of a listing with their canonical JSON.
+// The listing caches keep every tool, and a decoded schema is a tree of heap objects that
+// each garbage collection scans. The SDK session keeps the original tools for its own
+// calls, so this function changes only copies.
+func compactMCPTools(listed []*mcpsdk.Tool) ([]*mcpsdk.Tool, error) {
+	compact := make([]*mcpsdk.Tool, len(listed))
+	for i, tool := range listed {
+		if tool == nil {
+			continue
+		}
+		copied := *tool
+		if tool.InputSchema != nil {
+			schema, err := inputSchemaBytes(copied)
+			if err != nil {
+				return nil, err
+			}
+			copied.InputSchema = schema
+		}
+		if tool.OutputSchema != nil {
+			schema, err := outputSchemaBytes(copied)
+			if err != nil {
+				return nil, err
+			}
+			copied.OutputSchema = schema
+		}
+		compact[i] = &copied
+	}
+	return compact, nil
 }
