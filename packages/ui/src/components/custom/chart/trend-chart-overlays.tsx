@@ -77,7 +77,8 @@ const END_LABEL_CLASS: Record<TrendEndLabel["kind"], string> = {
   current: "truncate whitespace-nowrap text-muted-foreground",
   previous: "truncate whitespace-nowrap text-subtle",
   // The tooltip names every series but not always the limit, so a long limit gets a second line.
-  limit: "line-clamp-2 w-max wrap-anywhere text-warning",
+  // The gutter of a narrow chart is 64 px, and the name stays inside it.
+  limit: "line-clamp-2 w-max max-w-14 wrap-anywhere text-warning @[360px]/chart:max-w-[72px]",
 };
 
 /** Names in the gutter on the right of the plot, so that no name covers the newest data. */
