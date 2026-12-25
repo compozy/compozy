@@ -28,6 +28,7 @@ import {
   canRetryImport,
   folderIsBlocked,
   importSitesText,
+  loginBrowserName,
   loginImportFailureText,
 } from "../lib/browser-login-import";
 import type { BrowserLoginSite } from "../types";
@@ -59,7 +60,7 @@ export function BrowserLoginImportSites({ login }: { login: BrowserLoginImport }
           <DialogTitle>{m.browser_login_import_choose_sites({}, { locale })}</DialogTitle>
         </DialogHeader>
         <BrowserLoginSourceSelect login={login} />
-        <SitesBody key={login.source ?? ""} login={login} />
+        <SitesBody key={`${login.browser}/${login.source ?? ""}`} login={login} />
       </DialogContent>
     </Dialog>
   );
@@ -72,7 +73,9 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
     return (
       <Alert variant="warning">
         <AlertTriangle aria-hidden />
-        <AlertTitle>{loginImportFailureText(sites.error, locale)}</AlertTitle>
+        <AlertTitle>
+          {loginImportFailureText(sites.error, locale, { source: login.browser })}
+        </AlertTitle>
         {canRetryImport(sites.error) && (
           <AlertActions>
             {folderIsBlocked(sites.error) && <BrowserLoginFolderSettings />}
@@ -86,7 +89,7 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
   if (sites.items && !sites.items.length)
     return (
       <p className="text-small-body text-muted-foreground">
-        {m.browser_login_import_empty({}, { locale })}
+        {m.browser_login_import_empty({ browser: loginBrowserName(login.browser) }, { locale })}
       </p>
     );
   return <SiteChoice login={login} items={sites.items} />;
@@ -109,6 +112,7 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items?: Brows
     });
   }
   const { failure } = login;
+  const browser = loginBrowserName(login.browser);
   return (
     <>
       {items ? (
@@ -116,7 +120,7 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items?: Brows
       ) : (
         <SitePickerSkeleton />
       )}
-      <BrowserLoginImportFailureAlert failure={failure} />
+      <BrowserLoginImportFailureAlert failure={failure} browser={login.browser} />
       <BrowserLoginImportConsent cover={{ kind: "sites" }} login={login} />
       <DialogFooter>
         <Button
@@ -138,7 +142,7 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items?: Brows
             {login.phase === "starting" && <Spinner aria-hidden className="size-3.5" />}
             {selected.length > 0
               ? importSitesText(selected.length, locale)
-              : m.browser_login_import_import_from_chrome({}, { locale })}
+              : m.browser_login_import_import_from_chrome({ browser }, { locale })}
           </Button>
         )}
       </DialogFooter>
@@ -201,7 +205,7 @@ function SitePicker({
   );
 }
 
-/** The shape of a full list, because a Chrome profile has more sites than the list shows at once. */
+/** The shape of a full list, because a browser profile has more sites than the list shows at once. */
 function SitePickerSkeleton() {
   const locale = useLocale();
   return (

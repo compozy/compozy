@@ -42,16 +42,16 @@ This requires a persistent tab and a local desktop app that is connected or runs
 - Select the trash icon beside a named profile. Confirm with **Delete profile** to remove the profile and its site data.
 - In the Browser start view, select **Incognito** for a temporary tab. It does not save Journal entries.
 
-### Use your Chrome logins
+### Use the logins of Chrome or Dia
 
-On a Mac with Google Chrome, you can import your Chrome logins into **Default** and **Agents**.
-Find **Chrome logins** in **Profiles and sign-ins**.
+On a Mac with Google Chrome or Dia, you can import your logins into **Default** and **Agents**.
+Find **Browser logins** in **Profiles and sign-ins**.
 
-- Before an import, select **Import from Chrome**.
-- After an import, check the Chrome profile, the number of sites and the last sync.
+- Before an import, select **Import from Chrome** or **Import from Dia**.
+- After an import, check the source browser and profile, the number of sites and the last sync.
 - Use **Keep in sync**, **Choose sites** or **Remove imported logins** to change what CompozyOS keeps.
 
-See [Chrome logins](/docs/browser/chrome-logins) for the requirements and the limits of the protection.
+See [Browser logins](/docs/browser/chrome-logins) for the requirements and the limits of the protection.
 
 ### Authorize a site
 
@@ -138,14 +138,14 @@ Profile overrides, workspace overrides and agent writes cannot change them.
 | `max_tabs_daemon`       | `32`    | Limit all workspaces together to 1–64 tabs.                                                             |
 | `max_browser_processes` | `8`     | Allow 1–16 persistent Chromium processes.                                                               |
 | `vault_allowed_origins` | `[]`    | Optionally narrow the origins in each [Vault policy](/docs/browser/automation#login-handoff-and-vault). |
-| `cookie_import_enabled` | `true`  | Allow the operator to import and sync the logins of Chrome. `false` stops the sync.                     |
+| `cookie_import_enabled` | `true`  | Allow the operator to import and sync the logins of Chrome or Dia. `false` stops the sync.              |
 
 Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
 On streamed tabs, Chromium runs each site in its own process, so an embedded site cannot read the memory of another site.
 A page with many embedded sites uses more memory. `max_browser_processes` counts one Chromium for each browser profile.
 An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
 
-**Chrome login import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.
+**Browser login import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.
 If you turn it off, the sync stops and the import actions disappear. The imported logins stay until you remove them.
 A request to import then returns `browser_cookie_import_disabled` (HTTP 403).
 If your `config.toml` already has `cookie_import_enabled = false`, an update keeps this value.

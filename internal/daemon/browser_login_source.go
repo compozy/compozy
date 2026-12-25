@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
 	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/browser/importer/chrome"
 	"github.com/compozy/compozy/internal/config"
@@ -23,57 +24,126 @@ import (
 
 const (
 	// browserChromeFolderEnv replaces the Chrome folder of the user, so a proof never opens the real one.
-	browserChromeFolderEnv       = "COMPOZY_BROWSER_CHROME_USER_DATA_DIR"
-	browserLoginCopyFolder       = "browser-login-import"
+	browserChromeFolderEnv = "COMPOZY_BROWSER_CHROME_USER_DATA_DIR"
+	// browserDiaFolderEnv does the same for Dia.
+	browserDiaFolderEnv    = "COMPOZY_BROWSER_DIA_USER_DATA_DIR"
+	browserLoginCopyFolder = "browser-login-import"
+	// browserLoginDiaCopyFolder is inside the folder for Chrome, which a daemon from before Dia deletes at its start.
+	browserLoginDiaCopyFolder    = browserLoginCopyFolder + "/dia"
 	browserLoginFingerprintLabel = "compozy/browser/login-import/fingerprint/v1"
 )
 
-// browserLoginSource gives the logins of the installed Chrome to the import service.
+// browserLoginSource gives the logins of one installed browser to the import service.
 type browserLoginSource struct {
+	id        string
 	reader    *chrome.Reader
 	installed func() bool
-
-	mu      sync.Mutex
-	cleaned bool
+	// clean deletes the copies of an earlier process one time. A failure stops each read until it works.
+	clean func() error
 }
 
 var _ importer.Source = (*browserLoginSource)(nil)
 
-// newBrowserLoginSource deletes the private copies of a stopped daemon. It opens no file of Chrome and no key.
-// app reads the Chrome folder if macOS denies it to the daemon.
-func newBrowserLoginSource(compozyHome string, app chrome.Folder, logger *slog.Logger) importer.Source {
+// browserLoginSourceSpec says where one browser keeps its logins and where the daemon copies them.
+type browserLoginSourceSpec struct {
+	id, folderEnv, copyFolder string
+	browser                   chrome.Browser
+	app                       chrome.Folder
+}
+
+// newBrowserLoginSources deletes the private copies of a stopped daemon. It opens no file of a browser and no key.
+// app reads the folder of a browser if macOS denies it to the daemon.
+func newBrowserLoginSources(
+	compozyHome string,
+	app *desktoprelay.Hub,
+	logger *slog.Logger,
+) map[string]importer.Source {
 	userHome, err := os.UserHomeDir()
 	if err != nil {
-		logger.Warn("Cannot find the home folder of the user. The Chrome import is not available.", "error", err)
+		logger.Warn("Cannot find the home folder of the user. The login import is not available.", "error", err)
 	}
-	folder := os.Getenv(browserChromeFolderEnv)
-	installed := func() bool { return userHome != "" && chrome.Installed(userHome) }
+	chromeSpec := browserLoginSourceSpec{
+		id: importer.SourceChrome, folderEnv: browserChromeFolderEnv, copyFolder: browserLoginCopyFolder,
+		browser: chrome.GoogleChrome(),
+	}
+	diaSpec := browserLoginSourceSpec{
+		id: importer.SourceDia, folderEnv: browserDiaFolderEnv, copyFolder: browserLoginDiaCopyFolder,
+		browser: chrome.Dia(),
+	}
+	if app != nil {
+		chromeSpec.app = browserLoginAppFolder{hub: app}
+		diaSpec.app = browserLoginAppFolder{hub: app, source: desktoprelay.ChromeFilesDia}
+	}
+	// A proof that gives the folder of one browser must not open the real folder of the other one.
+	proof := os.Getenv(browserChromeFolderEnv) != "" || os.Getenv(browserDiaFolderEnv) != ""
+	// The sources share the folder, so no source can delete the copy that another one uses.
+	clean := cleanBrowserLoginCopies(filepath.Join(compozyHome, browserLoginCopyFolder))
+	if err := clean(); err != nil {
+		logger.Warn("Cannot delete the old copies of the login import. The next read tries again.", "error", err)
+	}
+	sources := make(map[string]importer.Source)
+	for _, spec := range []browserLoginSourceSpec{chromeSpec, diaSpec} {
+		if proof && os.Getenv(spec.folderEnv) == "" {
+			continue
+		}
+		sources[spec.id] = newBrowserLoginSource(&spec, compozyHome, userHome, clean)
+	}
+	return sources
+}
+
+func newBrowserLoginSource(
+	spec *browserLoginSourceSpec,
+	compozyHome, userHome string,
+	clean func() error,
+) *browserLoginSource {
+	folder, app := os.Getenv(spec.folderEnv), spec.app
+	installed := func() bool { return userHome != "" && spec.browser.Installed(userHome) }
 	if folder != "" {
 		// The app reads only the real folder.
 		app = nil
-		installed = func() bool { return browserChromeFolderExists(folder) }
+		installed = func() bool { return browserLoginFolderExists(folder) }
 	}
 	keys := config.NewVaultKeyProvider(compozyHome, os.LookupEnv)
-	source := openBrowserLoginSource(chrome.Config{
-		UserDataDir:    cmp.Or(folder, chrome.UserDataDir(userHome)),
+	return openBrowserLoginSource(spec.id, chrome.Config{
+		Browser:        spec.browser,
+		UserDataDir:    cmp.Or(folder, spec.browser.UserDataDir(userHome)),
 		App:            app,
-		PrivateDir:     filepath.Join(compozyHome, browserLoginCopyFolder),
+		PrivateDir:     filepath.Join(compozyHome, spec.copyFolder),
 		Keychain:       macsec.Default(),
 		FingerprintKey: func() ([]byte, error) { return browserLoginFingerprintKey(keys) },
-	}, installed)
-	if err := source.clean(); err != nil {
-		logger.Warn("Cannot delete the old copies of the Chrome import. The next read tries again.", "error", err)
+	}, installed, clean)
+}
+
+func openBrowserLoginSource(
+	id string,
+	reader chrome.Config,
+	installed func() bool,
+	clean func() error,
+) *browserLoginSource {
+	return &browserLoginSource{id: id, reader: chrome.New(reader), installed: installed, clean: clean}
+}
+
+// cleanBrowserLoginCopies deletes the folder one time. No source reads before that, so no copy is in use.
+func cleanBrowserLoginCopies(folder string) func() error {
+	var mu sync.Mutex
+	cleaned := false
+	return func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if cleaned {
+			return nil
+		}
+		if err := os.RemoveAll(folder); err != nil {
+			return fmt.Errorf("delete old private copies: %w", err)
+		}
+		cleaned = true
+		return nil
 	}
-	return source
 }
 
-func openBrowserLoginSource(reader chrome.Config, installed func() bool) *browserLoginSource {
-	return &browserLoginSource{reader: chrome.New(reader), installed: installed}
-}
-
-// browserChromeFolderExists answers for a given folder, which does not need the Chrome app.
-func browserChromeFolderExists(folder string) bool {
-	// #nosec G703 -- folder is the explicit Chrome folder that the operator of this daemon selected.
+// browserLoginFolderExists answers for a given folder, which does not need the application.
+func browserLoginFolderExists(folder string) bool {
+	// #nosec G703 -- folder is the explicit browser folder that the operator of this daemon selected.
 	info, err := os.Stat(folder)
 	return err == nil && info.IsDir()
 }
@@ -88,26 +158,12 @@ func browserLoginFingerprintKey(keys vault.KeyProvider) ([]byte, error) {
 	return hkdf.Key(sha256.New, master, nil, browserLoginFingerprintLabel, sha256.Size)
 }
 
-// clean deletes the copies of an earlier process one time. A failure stops each read until it works.
-func (s *browserLoginSource) clean() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.cleaned {
-		return nil
-	}
-	if err := s.reader.Clean(); err != nil {
-		return err
-	}
-	s.cleaned = true
-	return nil
-}
-
 func (s *browserLoginSource) Installed() bool { return s.installed() }
 
 func (s *browserLoginSource) Profiles(ctx context.Context) ([]importer.SourceProfile, error) {
 	found, err := s.reader.Profiles(ctx)
 	if err != nil {
-		return nil, browserLoginSourceError(err)
+		return nil, s.failure(err)
 	}
 	profiles := make([]importer.SourceProfile, len(found))
 	for i := range found {
@@ -122,7 +178,7 @@ func (s *browserLoginSource) Sites(ctx context.Context, profile string) ([]impor
 	}
 	found, err := s.reader.Sites(ctx, profile)
 	if err != nil {
-		return nil, browserLoginSourceError(err)
+		return nil, s.failure(err)
 	}
 	sites := make([]importer.Site, len(found))
 	for i := range found {
@@ -141,7 +197,7 @@ func (s *browserLoginSource) Changed(
 	}
 	state, sites, err := s.reader.Changed(ctx, profile, chrome.State(prev))
 	if err != nil {
-		return prev, nil, browserLoginSourceError(err)
+		return prev, nil, s.failure(err)
 	}
 	return importer.SourceState(state), sites, nil
 }
@@ -157,7 +213,7 @@ func (s *browserLoginSource) Cookies(
 	}
 	found, err := s.reader.Cookies(ctx, profile, sites, access == importer.KeyInteractive)
 	if err != nil {
-		return nil, browserLoginSourceError(err)
+		return nil, s.failure(err)
 	}
 	logins := make([]browser.LoginSiteCookies, len(found))
 	for i := range found {
@@ -176,9 +232,14 @@ func (s *browserLoginSource) Cookies(
 
 func (s *browserLoginSource) ProbeKey(ctx context.Context, access importer.KeyAccess) error {
 	if err := s.reader.ProbeKey(ctx, access == importer.KeyInteractive); err != nil {
-		return browserLoginSourceError(err)
+		return s.failure(err)
 	}
 	return nil
+}
+
+// failure names the browser, so the operator reads which one needs an action.
+func (s *browserLoginSource) failure(err error) error {
+	return &importer.SourceError{Source: s.id, Err: browserLoginSourceError(err)}
 }
 
 // browserLoginCookie uses the forms of the DevTools protocol, which both drivers pass on.
@@ -216,6 +277,7 @@ func browserLoginSourceError(err error) error {
 		{chrome.ErrInvalidProfile, importer.ErrSourceMissing},
 		{chrome.ErrFileAccess, importer.ErrFileAccess},
 		{chrome.ErrAppRequired, importer.ErrAppRequired},
+		{chrome.ErrAppOutdated, importer.ErrAppOutdated},
 		{chrome.ErrFormatUnknown, importer.ErrFormatUnknown},
 		{chrome.ErrEmpty, importer.ErrSourceEmpty},
 		{chrome.ErrUnsupported, importer.ErrSourceUnsupported},

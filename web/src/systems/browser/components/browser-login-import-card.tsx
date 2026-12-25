@@ -14,7 +14,7 @@ export interface BrowserLoginImportCardProps {
   onSettings: () => void;
 }
 
-/** Offers the Chrome logins one time, on the start view, and shows the result of that import. */
+/** Offers the browser logins one time, on the start view, and shows the result of that import. */
 export function BrowserLoginImportCard({ login, onSettings }: BrowserLoginImportCardProps) {
   const locale = useLocale();
   const titleId = useId();
@@ -33,7 +33,7 @@ export function BrowserLoginImportCard({ login, onSettings }: BrowserLoginImport
       ) : (
         <>
           <BrowserLoginImportOffer login={login} />
-          <BrowserLoginImportFailureAlert failure={login.changeFailure} />
+          <BrowserLoginImportFailureAlert failure={login.changeFailure} browser={login.browser} />
           <BrowserLoginImportActions login={login}>
             {canRetryImport(login.failure) && (
               <Button

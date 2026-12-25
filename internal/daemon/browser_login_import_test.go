@@ -315,7 +315,9 @@ func (h *loginImportHome) start(t *testing.T) {
 	h.runtime = &browserRuntime{Manager: manager, db: h.pool, cancel: cancel, stopped: make(chan struct{})}
 	close(h.runtime.stopped)
 	state.browser = h.runtime
-	state.startBrowserLogins(ctx, h.runtime, parts, h.source, h.journal)
+	state.startBrowserLogins(
+		ctx, h.runtime, parts, map[string]importer.Source{importer.SourceChrome: h.source}, h.journal,
+	)
 }
 
 func (h *loginImportHome) stop(t *testing.T) {

@@ -5,11 +5,12 @@ import type { BrowserLoginImportStatus, BrowserLoginSite, BrowserLoginSource } f
 const noop = () => undefined;
 const settled = () => Promise.resolve();
 
-/** A Mac with Chrome, before the first import. */
+/** A Mac with only Chrome, before the first import. */
 export function loginStatusFixture(
   overrides: Partial<BrowserLoginImportStatus> = {}
 ): BrowserLoginImportStatus {
   return {
+    sources: [{ id: "chrome", needs_macos_prompt: overrides.needs_macos_prompt ?? true }],
     supported: true,
     enabled: true,
     state: "none",
@@ -37,6 +38,12 @@ export function importedLoginStatusFixture(
     ...overrides,
   });
 }
+
+/** A Mac with Chrome and Dia. macOS already gave access to the key of Dia. */
+export const LOGIN_BROWSERS: NonNullable<BrowserLoginImportStatus["sources"]> = [
+  { id: "chrome", needs_macos_prompt: true },
+  { id: "dia", needs_macos_prompt: false },
+];
 
 export const LOGIN_SOURCES: BrowserLoginSource[] = [
   { id: "Default", name: "Northstar", last_used: true },
@@ -77,6 +84,9 @@ export function loginImportFixture(
     target: null,
     keepInSync: true,
     setKeepInSync: noop,
+    browser: "chrome",
+    browsers: undefined,
+    chooseBrowser: noop,
     sources: undefined,
     source: "Default",
     chooseSource: noop,
@@ -122,9 +132,20 @@ function failed(code: string): Partial<BrowserLoginImport> {
 const running = { active: true, busy: true, target: { kind: "all" } } as const;
 const done = { active: true, phase: "done", imported: true, notice: false } as const;
 
+const BROWSER_IDS = LOGIN_BROWSERS.map(({ id }) => id);
+
 /** The states of the card on the start view. */
 export const LOGIN_CARD_STATES = {
   offer: {},
+  "source-browser": { browsers: BROWSER_IDS, browser: "dia" },
+  "source-browser-profile": {
+    active: true,
+    phase: "source",
+    browsers: BROWSER_IDS,
+    browser: "dia",
+    sources: LOGIN_SOURCES,
+    target: { kind: "all" },
+  },
   "chrome-profile": {
     active: true,
     phase: "source",
@@ -140,6 +161,7 @@ export const LOGIN_CARD_STATES = {
   },
   denied: failed("browser_import_keychain_denied"),
   "file-access": { ...failed("browser_import_file_access"), notice: false },
+  "file-access-dia": { ...failed("browser_import_file_access"), notice: false, browser: "dia" },
   "format-unknown": { ...failed("browser_import_format_unknown"), notice: false },
   empty: { ...failed("browser_import_empty"), notice: false },
 } satisfies Record<string, Partial<BrowserLoginImport>>;
@@ -150,6 +172,14 @@ const choosing = { active: true } as const;
 export const LOGIN_SITES_STATES = {
   loading: { ...choosing, sites: sitesFixture({ open: true }) },
   list: { ...choosing, sites: sitesFixture({ open: true, items: NAMED_SITES }) },
+  "source-browser": {
+    ...choosing,
+    browsers: BROWSER_IDS,
+    browser: "dia",
+    sources: LOGIN_SOURCES,
+    notice: false,
+    sites: sitesFixture({ open: true, items: NAMED_SITES }),
+  },
   "many-sites": {
     ...choosing,
     sites: sitesFixture({ open: true, items: loginSitesFixture(5_000) }),

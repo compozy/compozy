@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/browser"
+	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/spf13/cobra"
 )
 
@@ -30,14 +31,14 @@ const (
 	browserLoginsOff      = "off"
 	browserAgentsProfile  = "compozy_agents"
 	outstandingFlagName   = "outstanding"
-	browserLoginsMissing  = "import your Chrome logins in the Browser app first"
+	browserLoginsMissing  = "import your browser logins in the Browser app first"
 )
 
 func newBrowserLoginsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "logins",
-		Short: "Manage the logins imported from Chrome",
-		Long:  "Manage the logins imported from Chrome.\nStart the import in the Browser app.",
+		Short: "Manage the logins imported from Chrome or Dia",
+		Long:  "Manage the logins imported from Chrome or Dia.\nStart the import in the Browser app.",
 	}
 	cmd.AddCommand(
 		newBrowserLoginsStatusCommand(deps),
@@ -74,7 +75,7 @@ func newBrowserLoginsStatusCommand(deps commandDeps) *cobra.Command {
 func newBrowserLoginsSyncCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:       "sync <on|off>",
-		Short:     "Turn the sync with Chrome on or off",
+		Short:     "Turn the sync with the source browser on or off",
 		Args:      exactOneNonBlankArg(),
 		ValidArgs: []string{browserLoginsOn, browserLoginsOff},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -148,7 +149,7 @@ func confirmBrowserLoginsRemoval(cmd *cobra.Command, client browserTransport, ou
 	return &cliContextError{render: func(format OutputFormat) string {
 		return fmt.Sprintf(
 			format.label(
-				"This removes the logins of %s from CompozyOS. Chrome does not change. Add --yes to continue.",
+				"This removes the logins of %s from CompozyOS. The source browser does not change. Add --yes to continue.",
 			),
 			format.browserLoginSites(sites),
 		)
@@ -194,7 +195,7 @@ func browserLoginsRemovalSummary(
 	var lines []string
 	if !outstanding || removal.RemovedSites > 0 {
 		lines = append(lines, fmt.Sprintf(
-			humanLabel("Removed the logins of %s from CompozyOS. Chrome did not change."),
+			humanLabel("Removed the logins of %s from CompozyOS. The source browser did not change."),
 			OutputHuman.browserLoginSites(removal.RemovedSites),
 		))
 	}
@@ -261,7 +262,7 @@ func browserLoginsCells(deps commandDeps, status contract.BrowserLoginImportStat
 		last = fmt.Sprintf(humanLabel("%s ago"), formatAge(deps.now, *status.LastSyncedAt))
 	}
 	return []string{
-		"Chrome / " + sanitizeCompletionField(status.SourceProfile.Name),
+		importer.SourceName(status.Source) + " / " + sanitizeCompletionField(status.SourceProfile.Name),
 		OutputHuman.count(status.SiteCount),
 		OutputHuman.count(status.KeptCount),
 		OutputHuman.domainLabel("browser_logins.", sync),

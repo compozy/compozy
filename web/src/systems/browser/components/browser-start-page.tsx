@@ -67,7 +67,7 @@ export interface StartProps {
   onReload: () => void;
   onChoose?: () => void;
   profileAction?: React.ReactNode;
-  /** The offer to import the Chrome logins, or the result of that import. */
+  /** The offer to import the browser logins, or the result of that import. */
   loginImport?: React.ReactNode;
 }
 export function BrowserStartPage(props: StartProps) {

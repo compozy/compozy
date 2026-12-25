@@ -10,6 +10,7 @@ import {
 } from "@/storybook/route-story-meta";
 import {
   importedLoginStatusFixture,
+  LOGIN_BROWSERS,
   loginStatusFixture,
 } from "@/systems/browser/mocks/browser-login-import";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks";
@@ -98,6 +99,10 @@ export const LoginsImported: Story = {
 };
 
 export const LoginsActive: Story = { parameters: settings(importedLoginStatusFixture()) };
+
+export const LoginsActiveDia: Story = {
+  parameters: settings(importedLoginStatusFixture({ source: "dia", sources: LOGIN_BROWSERS })),
+};
 
 /** The macOS notice stays before **Allow sync**. */
 export const LoginsPausedKeyAccess: Story = paused("key_access", true);

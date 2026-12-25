@@ -189,6 +189,12 @@ func testBrowserLoginRefusals(t *testing.T) {
 		{http.MethodPost, loginsPath + "/import", ""},
 		{http.MethodPatch, loginsPath, `{"keep_in_sync":"yes"}`},
 		{http.MethodGet, loginsPath + "/sites", ""},
+		{http.MethodGet, loginsPath + "/sites?source=other&source_profile=" + loginSourceProfile, ""},
+		{http.MethodPost, loginsPath + "/source-profiles?source=other", ""},
+		{
+			http.MethodPost, loginsPath + "/import",
+			`{"source":"other","source_profile":"Default","prompt_announced":true}`,
+		},
 		// The daemon must not guess here, because the other removal ends the import.
 		{http.MethodDelete, loginsPath + "?outstanding=maybe", ""},
 		{http.MethodDelete, loginsPath + "?outstanding=", ""},
@@ -203,6 +209,10 @@ func testBrowserLoginRefusals(t *testing.T) {
 			t, "the app window", request, browser.ErrorCodeLoginImportPromptRequired,
 		)
 	}
+	absent := loginRequest{http.MethodPost, loginsPath + "/source-profiles?source=" + importer.SourceDia, ""}
+	h.both(t, h.window, absent).requireRefusal(
+		t, "the app window", absent, browser.ErrorCodeUnsupportedPlatform,
+	)
 	h.row = browserdata.LoginImport{State: browserdata.LoginImportNone}
 	for _, request := range []loginRequest{allow, stop, remove} {
 		h.both(t, h.window, request).requireRefusal(t, "the app window", request, browser.ErrorCodeLoginImportMissing)
@@ -314,8 +324,8 @@ func newLoginHost(t *testing.T) *loginHost {
 	t.Cleanup(func() { browserCheck(t, db.Close(context.WithoutCancel(t.Context()))) })
 	computer := &loginComputer{BrowserLogins: &globaldb.BrowserLogins{DB: db.DB(), ReadDB: db.ReadDB()}}
 	service := importer.New(t.Context(), importer.Config{
-		Source: computer, Records: computer, Destinations: computer, SignIns: computer,
-		RecordKey: computer, Gate: computer, KeyAnswer: computer,
+		Sources: map[string]importer.Source{importer.SourceChrome: computer}, Records: computer, Destinations: computer,
+		SignIns: computer, RecordKey: computer, Gate: computer, KeyAnswer: computer,
 		Enabled: func() bool { return computer.refuses(browser.ErrorCodeCookieImportDisabled) == "" },
 		Report:  func(context.Context, importer.Event) {},
 		Logger:  slog.New(slog.DiscardHandler),
@@ -625,6 +635,6 @@ func (c *loginComputer) Check(context.Context) browser.ErrorCode {
 
 func (*loginComputer) ProtectionMissing() bool { return false }
 
-func (*loginComputer) KeyGranted(context.Context) (bool, error) { return false, nil }
+func (*loginComputer) KeyGranted(context.Context, string) (bool, error) { return false, nil }
 
-func (*loginComputer) SetKeyGranted(context.Context, bool) error { return nil }
+func (*loginComputer) SetKeyGranted(context.Context, string, bool) error { return nil }

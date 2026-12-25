@@ -60,7 +60,9 @@ type LoginImportStatus struct {
 }
 
 type LoginImportDetails struct {
-	Source        string                        `json:"source"`
+	Source string `json:"source"`
+	// Sources lists the installed browsers that can be the source of an import.
+	Sources       []LoginImportSource           `json:"sources"`
 	SourceProfile *LoginImportSourceProfile     `json:"source_profile,omitempty"`
 	KeepInSync    bool                          `json:"keep_in_sync"`
 	SiteCount     int                           `json:"site_count"`
@@ -82,6 +84,11 @@ type LoginImportDetails struct {
 	FailedDestinations []LoginImportDestination `json:"failed_destinations"`
 	// OperationID is present in the answer to a request that started an import.
 	OperationID string `json:"operation_id,omitempty"`
+}
+
+type LoginImportSource struct {
+	ID               string `json:"id"`
+	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
 }
 
 type LoginImportSourceProfile struct {
@@ -117,6 +124,8 @@ type LoginImportSites struct {
 // LoginImportRequest starts an import. Nil sites means every site of the source profile. An empty list is invalid,
 // so omitzero keeps it on the wire.
 type LoginImportRequest struct {
+	// Source is the browser. An empty value means Chrome.
+	Source        string   `json:"source,omitempty"`
 	SourceProfile string   `json:"source_profile"`
 	Sites         []string `json:"sites,omitzero"`
 	// KeepInSync is null to keep the current choice.
@@ -146,9 +155,11 @@ type LoginImportOperation struct {
 
 // LoginImportUpdate changes only the fields that are present.
 type LoginImportUpdate struct {
-	KeepInSync      *bool `json:"keep_in_sync,omitempty"`
-	OfferDismissed  *bool `json:"offer_dismissed,omitempty"`
-	PromptAnnounced bool  `json:"prompt_announced,omitempty"`
+	// Source is the browser that the macOS notice named. If the import now has another one, no prompt opens.
+	Source          string `json:"source,omitempty"`
+	KeepInSync      *bool  `json:"keep_in_sync,omitempty"`
+	OfferDismissed  *bool  `json:"offer_dismissed,omitempty"`
+	PromptAnnounced bool   `json:"prompt_announced,omitempty"`
 }
 
 type LoginImportRemoval struct {

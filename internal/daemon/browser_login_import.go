@@ -40,7 +40,7 @@ func (s *bootState) startBrowserLogins(
 	ctx context.Context,
 	b *browserRuntime,
 	parts *browserLogins,
-	source importer.Source,
+	sources map[string]importer.Source,
 	journal *browserJournal,
 ) {
 	if parts == nil {
@@ -50,7 +50,7 @@ func (s *bootState) startBrowserLogins(
 		outbox: sessionOperatorNoticeOutboxDependency(s.registry), journal: journal, logger: s.logger, now: time.Now,
 	}
 	b.logins = importer.New(ctx, importer.Config{
-		Source:       source,
+		Sources:      sources,
 		Records:      parts.store,
 		Destinations: b.Manager,
 		SignIns:      b.Manager,
@@ -92,16 +92,16 @@ func (b *browserRuntime) loginImportSummary(
 	return b.logins.Summary(ctx, a.ProfileID)
 }
 
-// browserLoginKeyAnswer keeps the answer of macOS for the home, because the Chrome key belongs to the macOS user.
+// browserLoginKeyAnswer keeps the answer of macOS for the home, because the key of a browser belongs to the macOS user.
 type browserLoginKeyAnswer struct{ metadata browserLoginMetadata }
 
-func (k browserLoginKeyAnswer) KeyGranted(ctx context.Context) (bool, error) {
-	granted, _, err := readBrowserLoginFact(ctx, k.metadata, metadataBrowserLoginChromeKey)
+func (k browserLoginKeyAnswer) KeyGranted(ctx context.Context, source string) (bool, error) {
+	granted, _, err := readBrowserLoginFact(ctx, k.metadata, browserLoginKeyFact(source))
 	return granted, err
 }
 
-func (k browserLoginKeyAnswer) SetKeyGranted(ctx context.Context, granted bool) error {
-	return writeBrowserLoginFact(ctx, k.metadata, metadataBrowserLoginChromeKey, granted)
+func (k browserLoginKeyAnswer) SetKeyGranted(ctx context.Context, source string, granted bool) error {
+	return writeBrowserLoginFact(ctx, k.metadata, browserLoginKeyFact(source), granted)
 }
 
 // browserLoginReports makes each import visible, also one that a program started as the operator (ADR-005).
@@ -136,7 +136,7 @@ func (r browserLoginReports) record(ctx context.Context, event importer.Event, k
 		Kind: browser.ActorHuman, ID: event.CallerID, ProfileID: event.ProfileID,
 		WorkspaceID: workspaceaccess.UserSelector,
 	}, tab, nil, browser.JournalEntry{
-		Kind: kind, TabTitle: "Chrome logins", CreatedAt: r.now().UTC(),
+		Kind: kind, TabTitle: "Browser logins", CreatedAt: r.now().UTC(),
 	})
 }
 
@@ -149,9 +149,9 @@ func (r browserLoginReports) notify(ctx context.Context, event importer.Event) e
 	if err != nil {
 		return err
 	}
-	action, title := browserLoginImported, "Chrome logins imported"
+	action, title := browserLoginImported, "Browser logins imported"
 	if event.Kind == importer.EventSourceChanged {
-		action, title = browserLoginSourceChanged, "Logins imported from a different Chrome profile"
+		action, title = browserLoginSourceChanged, "Logins imported from a different source"
 	}
 	return r.outbox.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
 		Kind: "browser_login_import", Action: action, Resource: browserLoginResource,

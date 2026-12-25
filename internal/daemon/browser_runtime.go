@@ -80,7 +80,7 @@ func (s *bootState) configureRuntime(cfg *browser.ServiceConfig) *browserLogins 
 	logins := newBrowserLogins(ctx, db, system, &desktop.hub,
 		func() string { return s.browserConfig().ExecutablePath }, s.logger)
 	desktop.appConnected = logins.gate.AppConnected
-	logins.folder = browserLoginAppFolder{hub: &desktop.hub}
+	logins.app = &desktop.hub
 	r.Logins = logins.config()
 	profiles := browser.ProfileManager{Purges: purges}
 	if err := profiles.RecoverPurges(ctx, purges.workspaceExists); err != nil {

@@ -22044,6 +22044,9 @@
             "nullable": true,
             "type": "array"
           },
+          "source": {
+            "type": "string"
+          },
           "source_profile": {
             "type": "string"
           }
@@ -22102,6 +22105,21 @@
         },
         "required": [
           "sites"
+        ],
+        "type": "object"
+      },
+      "LoginImportSource": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "needs_macos_prompt": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "needs_macos_prompt"
         ],
         "type": "object"
       },
@@ -22194,6 +22212,12 @@
               }
             ]
           },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/LoginImportSource"
+            },
+            "type": "array"
+          },
           "state": {
             "enum": [
               "none",
@@ -22263,6 +22287,9 @@
           },
           "prompt_announced": {
             "type": "boolean"
+          },
+          "source": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -81741,7 +81768,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Remove the imported logins from CompozyOS. Chrome does not change.",
+        "summary": "Remove the imported logins from CompozyOS. The source browser does not change.",
         "tags": [
           "workspaces"
         ],
@@ -82137,7 +82164,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "Import logins from Chrome. Only an app window can start it.",
+        "summary": "Import logins from Chrome or Dia. Only an app window can start it.",
         "tags": [
           "workspaces"
         ],
@@ -82288,7 +82315,15 @@
         "operationId": "browserLoginImportSites",
         "parameters": [
           {
-            "description": "Chrome profile identifier",
+            "description": "Source browser: chrome or dia. The default is chrome.",
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Source profile identifier",
             "in": "query",
             "name": "source_profile",
             "required": true,
@@ -82407,7 +82442,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "List the sites with logins in a Chrome profile",
+        "summary": "List the sites with logins in a Chrome or Dia profile",
         "tags": [
           "workspaces"
         ],
@@ -82422,6 +82457,14 @@
       "post": {
         "operationId": "browserLoginImportSourceProfiles",
         "parameters": [
+          {
+            "description": "Source browser: chrome or dia. The default is chrome.",
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "description": "Act as this profile by name",
             "in": "query",
@@ -82533,7 +82576,7 @@
             "description": "Browser operation failed"
           }
         },
-        "summary": "List the Chrome profiles of this Mac",
+        "summary": "List the Chrome or Dia profiles of this Mac",
         "tags": [
           "workspaces"
         ],

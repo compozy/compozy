@@ -11,19 +11,26 @@ import (
 	"github.com/compozy/compozy/internal/browser/importer/chrome"
 )
 
-// browserLoginAppFolder reads the Chrome folder through the desktop app. macOS can allow the folder to the app
+// browserLoginAppFolder reads the folder of a browser through the desktop app. macOS can allow the folder to the app
 // alone, so the daemon and the agents that it starts do not need Full Disk Access.
-type browserLoginAppFolder struct{ hub *desktoprelay.Hub }
+type browserLoginAppFolder struct {
+	hub *desktoprelay.Hub
+	// source is empty for Chrome, because an app from before the second source knows no other request.
+	source string
+}
 
 var _ chrome.Folder = browserLoginAppFolder{}
 
 func (f browserLoginAppFolder) read(ctx context.Context, operation, profile string) (*desktoprelay.ChromeFiles, error) {
-	answer, err := f.hub.ChromeFiles(ctx, operation, profile)
+	answer, err := f.hub.ChromeFiles(ctx, f.source, operation, profile)
+	if errors.Is(err, desktoprelay.ErrChromeFilesOutdated) {
+		return nil, fmt.Errorf("%w: %w", chrome.ErrAppOutdated, err)
+	}
 	if errors.Is(err, desktoprelay.ErrChromeFilesUnavailable) {
 		return nil, fmt.Errorf("%w: %w", chrome.ErrAppRequired, err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read the Chrome folder in the desktop app: %w", err)
+		return nil, fmt.Errorf("read the browser folder in the desktop app: %w", err)
 	}
 	switch answer.Failure {
 	case "":
@@ -39,7 +46,7 @@ func (f browserLoginAppFolder) read(ctx context.Context, operation, profile stri
 	case desktoprelay.ChromeFilesChanged:
 		err = chrome.ErrStoreChanged
 	default:
-		return nil, errors.New("the desktop app cannot read the Chrome folder")
+		return nil, errors.New("the desktop app cannot read the browser folder")
 	}
 	return nil, fmt.Errorf("%w: the desktop app reported it", err)
 }
@@ -72,7 +79,7 @@ func (f browserLoginAppFolder) CopyStore(ctx context.Context, profile, dir strin
 			continue
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			return "", fmt.Errorf("write a private copy of the Chrome store: %w", err)
+			return "", fmt.Errorf("write a private copy of the cookie store: %w", err)
 		}
 	}
 	return answer.Version, nil

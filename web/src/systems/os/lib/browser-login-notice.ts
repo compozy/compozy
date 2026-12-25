@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
 
-/** The daemon names this resource in each notice of a Chrome login import. */
+/** The daemon names this resource in each notice of a browser login import. */
 export const BROWSER_LOGINS_RESOURCE = "browser_logins";
 
 /** The text of that notice. Without it, the bell shows the text of the daemon. */

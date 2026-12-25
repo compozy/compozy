@@ -29,8 +29,12 @@ const (
 // BrowserLoginService owns the permission table, so both transports give the same refusal.
 type BrowserLoginService interface {
 	Status(context.Context, importer.Caller) (importer.LoginImportStatus, error)
-	SourceProfiles(context.Context, importer.Caller) (importer.LoginImportProfiles, error)
-	Sites(ctx context.Context, caller importer.Caller, sourceProfile string) (importer.LoginImportSites, error)
+	SourceProfiles(ctx context.Context, caller importer.Caller, source string) (importer.LoginImportProfiles, error)
+	Sites(
+		ctx context.Context,
+		caller importer.Caller,
+		source, sourceProfile string,
+	) (importer.LoginImportSites, error)
 	Import(context.Context, importer.Caller, importer.LoginImportRequest) (importer.LoginImportStatus, error)
 	Operation(ctx context.Context, caller importer.Caller, operationID string) (importer.LoginImportOperation, error)
 	Update(context.Context, importer.Caller, importer.LoginImportUpdate) (importer.LoginImportStatus, error)
@@ -107,14 +111,16 @@ func (h *BaseHandlers) BrowserLoginStatus() gin.HandlerFunc {
 
 func (h *BaseHandlers) BrowserLoginSourceProfiles() gin.HandlerFunc {
 	return h.browserLogins(func(c *gin.Context, caller importer.Caller) (int, any, error) {
-		profiles, err := h.BrowserLogins.SourceProfiles(c.Request.Context(), caller)
+		profiles, err := h.BrowserLogins.SourceProfiles(c.Request.Context(), caller, c.Query("source"))
 		return http.StatusOK, profiles, err
 	})
 }
 
 func (h *BaseHandlers) BrowserLoginSites() gin.HandlerFunc {
 	return h.browserLogins(func(c *gin.Context, caller importer.Caller) (int, any, error) {
-		sites, err := h.BrowserLogins.Sites(c.Request.Context(), caller, c.Query("source_profile"))
+		sites, err := h.BrowserLogins.Sites(
+			c.Request.Context(), caller, c.Query("source"), c.Query("source_profile"),
+		)
 		return http.StatusOK, sites, err
 	})
 }

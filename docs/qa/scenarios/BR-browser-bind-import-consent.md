@@ -31,14 +31,14 @@ Delete steps 1 to 6 when v0.10.0 removes the retired commands and routes.
 6. Repeat step 3 as an agent. Expect `browser_operator_only`.
 7. Upgrade a home that has an explicit `cookie_import_enabled = false`. Verify that the value stays `false`.
    Repeat without the key. Verify that the import is on.
-8. Open Settings > Browser. Verify that **Chrome logins** replaces the import wizard.
+8. Open Settings > Browser. Verify that **Browser logins** replaces the import wizard.
 9. Select All Projects. Open Settings > Browser and inspect engine, profiles and Vault policies.
 10. Simulate a policy response failure. Confirm the panel stops and waits for Retry.
 
 ## Profile and All Projects coverage
 
 - Select All profiles. Verify the active CompozyOS profile appears without a workspace selector.
-- Change CompozyOS profiles. Verify that **Chrome logins** shows the import of the active profile only.
+- Change CompozyOS profiles. Verify that **Browser logins** shows the import of the active profile only.
 
 ## Previous evidence
 

@@ -31,16 +31,33 @@ func newBrowserLoginSourceForTest(
 	backend.AddForeign(chrometest.Item, []byte(chrometest.Phrase))
 	backend.SetAnswer(func(macsec.Item) macsectest.Answer { return answer })
 	folder := chrometest.New(t)
-	return openBrowserLoginSource(chrome.Config{
+	return openBrowserLoginSource(importer.SourceChrome, chrome.Config{
+		Browser:        chrome.GoogleChrome(),
 		UserDataDir:    string(folder),
 		PrivateDir:     filepath.Join(t.TempDir(), "private"),
 		Keychain:       macsec.New(backend),
 		FingerprintKey: func() ([]byte, error) { return bytes.Repeat([]byte{7}, 32), nil },
-	}, func() bool { return true }), folder, backend
+	}, func() bool { return true }, func() error { return nil }), folder, backend
 }
 
 func TestBrowserLoginSourceCookies(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should read nothing until the copies of an earlier process are gone", func(t *testing.T) {
+		t.Parallel()
+		source, folder, _ := newBrowserLoginSourceForTest(t, macsectest.Allow)
+		folder.WriteCookies(t, "Default", chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		blocked := errors.New("the folder is in use")
+		cleanup := blocked
+		source.clean = func() error { return cleanup }
+		if sites, err := source.Sites(t.Context(), "Default"); !errors.Is(err, blocked) || sites != nil {
+			t.Fatalf("Sites() = %v, %v, want %v", sites, err, blocked)
+		}
+		cleanup = nil
+		if sites, err := source.Sites(t.Context(), "Default"); err != nil || len(sites) != 1 {
+			t.Fatalf("Sites() after the cleanup = %v, %v, want one site", sites, err)
+		}
+	})
 
 	t.Run("Should give both drivers the expiry and the partition of each login", func(t *testing.T) {
 		t.Parallel()
@@ -255,6 +272,16 @@ func TestBrowserLoginAppFolder(t *testing.T) {
 		})
 	}
 
+	t.Run("Should ask for an update of an app that knows only Chrome", func(t *testing.T) {
+		t.Parallel()
+		folder := folderWith(t, &desktoprelay.ChromeFiles{})
+		folder.source = desktoprelay.ChromeFilesDia
+		_, _, err := folder.LocalState(t.Context())
+		if !errors.Is(browserLoginSourceError(err), importer.ErrAppOutdated) {
+			t.Errorf("LocalState() error = %v, want %v", err, importer.ErrAppOutdated)
+		}
+	})
+
 	t.Run("Should ask for the app if none is connected", func(t *testing.T) {
 		t.Parallel()
 		_, _, err := browserLoginAppFolder{hub: &desktoprelay.Hub{}}.LocalState(t.Context())
@@ -279,7 +306,7 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 
 		prints := make([][]byte, len(homes))
 		for i, home := range homes {
-			source := newBrowserLoginSource(home, nil, slog.New(slog.DiscardHandler))
+			source := newBrowserLoginSources(home, nil, slog.New(slog.DiscardHandler))[importer.SourceChrome]
 			if _, err := os.Stat(stale); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("the old copy still exists after the start: %v", err)
 			}
@@ -294,11 +321,26 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 		}
 	})
 
+	t.Run("Should open no real folder if a proof gives the folder of one browser", func(t *testing.T) {
+		t.Setenv("COMPOZY_VAULT_KEY", "")
+		for given, id := range map[string]string{
+			browserChromeFolderEnv: importer.SourceChrome, browserDiaFolderEnv: importer.SourceDia,
+		} {
+			t.Setenv(browserChromeFolderEnv, "")
+			t.Setenv(browserDiaFolderEnv, "")
+			t.Setenv(given, t.TempDir())
+			sources := newBrowserLoginSources(t.TempDir(), nil, slog.New(slog.DiscardHandler))
+			if len(sources) != 1 || sources[id] == nil || !sources[id].Installed() {
+				t.Errorf("sources with %s = %v, want only %s", given, sources, id)
+			}
+		}
+	})
+
 	t.Run("Should need only the given folder, not the Chrome app", func(t *testing.T) {
 		folder := filepath.Join(t.TempDir(), "chrome")
 		t.Setenv(browserChromeFolderEnv, folder)
 		t.Setenv("COMPOZY_VAULT_KEY", "")
-		source := newBrowserLoginSource(t.TempDir(), nil, slog.New(slog.DiscardHandler))
+		source := newBrowserLoginSources(t.TempDir(), nil, slog.New(slog.DiscardHandler))[importer.SourceChrome]
 		if source.Installed() {
 			t.Error("Installed() = true for a folder that does not exist")
 		}

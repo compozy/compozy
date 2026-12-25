@@ -12,6 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   importedLoginStatusFixture,
+  LOGIN_BROWSERS,
   LOGIN_SOURCES,
   loginSitesFixture,
   loginStatusFixture,
@@ -493,7 +494,7 @@ describe("Browser start controller", () => {
   });
 });
 
-describe("Chrome login import", () => {
+describe("Browser login import", () => {
   const notice = /^macOS will ask once for access to Chrome/;
   const promptRequired = new BrowserApiError(
     "The prompt was not announced",
@@ -537,6 +538,7 @@ describe("Chrome login import", () => {
       expect(within(region).queryByRole("button")).toBeNull();
       expect(run.mock.calls.map(([, body]) => body)).toEqual([
         {
+          source: "chrome",
           source_profile: "Default",
           sites: null,
           keep_in_sync: true,
@@ -582,6 +584,42 @@ describe("Chrome login import", () => {
     expect(run.mock.calls[0]?.[1]).toMatchObject({ source_profile: "Profile 1", sites: null });
   });
 
+  it("imports from the browser that the operator selects, with only its own macOS notice", async () => {
+    const { run, user } = offer({ sources: LOGIN_BROWSERS }, 2);
+    const region = await card();
+    expect(within(region).getByText(notice)).toBeVisible();
+    await user.click(within(region).getByRole("combobox", { name: "Source browser" }));
+    await user.click(await screen.findByRole("option", { name: "Dia" }));
+    expect(region).toHaveTextContent("Copy your Dia logins to CompozyOS.");
+    expect(within(region).queryByText(/^macOS will ask once/)).toBeNull();
+    expect(browserLoginsApi.sources).not.toHaveBeenCalled();
+    await user.click(within(region).getByRole("button", { name: "Import from Dia" }));
+    expect(await within(region).findByRole("combobox", { name: "Dia profile" })).toBeVisible();
+    expect(vi.mocked(browserLoginsApi.sources).mock.calls.map(([, id]) => id)).toEqual(["dia"]);
+    await user.click(within(region).getByRole("button", { name: "Import from Dia" }));
+    await waitFor(() => expect(run).toHaveBeenCalledOnce());
+    expect(run.mock.calls[0]?.[1]).toMatchObject({
+      source: "dia",
+      source_profile: "Default",
+      prompt_announced: false,
+    });
+  });
+
+  it("reads the sites of a different browser at once in the dialog", async () => {
+    const { user } = offer({ sources: LOGIN_BROWSERS });
+    await user.click(within(await card()).getByRole("button", { name: "Choose sites" }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose sites" });
+    await within(dialog).findByRole("button", { name: "Import 5,000 sites" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Source browser" }));
+    await user.click(await screen.findByRole("option", { name: "Dia" }));
+    await waitFor(() =>
+      expect(vi.mocked(browserLoginsApi.sites).mock.calls.map(([, source]) => source)).toEqual([
+        { browser: "chrome", profile: "Default" },
+        { browser: "dia", profile: "Default" },
+      ])
+    );
+  });
+
   it("finds one site in 5,000 and imports only a selection that is not empty", async () => {
     layOutLists(32);
     const { run, user } = offer();
@@ -601,6 +639,7 @@ describe("Chrome login import", () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(run.mock.calls.map(([, body]) => body)).toEqual([
       {
+        source: "chrome",
         source_profile: "Default",
         sites: ["site-4999.example"],
         keep_in_sync: true,

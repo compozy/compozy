@@ -398,6 +398,7 @@ type LoginImportRemoval struct {
 
 // LoginImportRequest is a daemon API value.
 type LoginImportRequest struct {
+	Source          string                  `json:"source,omitempty"`
 	SourceProfile   string                  `json:"source_profile"`
 	Sites           []string                `json:"sites,omitzero"`
 	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
@@ -422,6 +423,12 @@ type LoginImportSite struct {
 // LoginImportSites is a daemon API value.
 type LoginImportSites struct {
 	Sites []LoginImportSite `json:"sites"`
+}
+
+// LoginImportSource is a daemon API value.
+type LoginImportSource struct {
+	ID               string `json:"id"`
+	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
 }
 
 // LoginImportSourceProfile is a daemon API value.

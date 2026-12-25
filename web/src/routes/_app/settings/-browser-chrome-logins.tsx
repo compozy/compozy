@@ -29,6 +29,8 @@ import {
   BrowserLoginMacosNotice,
   browserProfileName,
   canRetryImport,
+  currentLoginBrowser,
+  loginBrowserName,
   loginImportFailureText,
   useBrowserLoginImport,
   type BrowserLoginDestination,
@@ -42,7 +44,7 @@ import type { BrowserScope } from "./-browser-settings-api";
 
 const REFRESH_MS = 30_000;
 
-/** The import of the Chrome logins: the first import, or the state and the controls of the current one. */
+/** The import of the browser logins: the first import, or the state and the controls of the current one. */
 export function BrowserChromeLogins({ scope }: { scope: BrowserScope }) {
   const locale = useLocale();
   const login = useBrowserLoginImport(scope, { interval: REFRESH_MS });
@@ -109,7 +111,10 @@ function importFacts(status: BrowserLoginImportStatus, now: number, locale: Loca
   const count = { count: new Intl.NumberFormat(locale).format(sites) };
   const one = new Intl.PluralRules(locale).select(sites) === "one";
   return [
-    m.web_routes_chrome_logins_source({ name: status.source_profile?.name ?? "" }, { locale }),
+    m.web_routes_chrome_logins_source(
+      { browser: loginBrowserName(status.source), name: status.source_profile?.name ?? "" },
+      { locale }
+    ),
     one
       ? m.web_routes_chrome_logins_count_site(count, { locale })
       : m.web_routes_chrome_logins_count_sites(count, { locale }),
@@ -163,7 +168,7 @@ function CurrentLogins({
       />
       <div className="flex flex-col gap-2.5 px-4 pb-3 empty:hidden">
         {login.busy ? (
-          <BrowserLoginImportProgress phase={login.phase} />
+          <BrowserLoginImportProgress phase={login.phase} browser={login.browser} />
         ) : (
           <SyncState login={login} status={status} blocked={blocked} />
         )}
@@ -192,8 +197,15 @@ function SyncState({
     return <p className="text-form-label text-muted-foreground">{blocked}</p>;
   return (
     <>
-      {!login.sites.open && <BrowserLoginImportFailureAlert failure={login.failure} />}
-      {!asksForAccess && <BrowserLoginImportFailureAlert failure={login.changeFailure} />}
+      {!login.sites.open && (
+        <BrowserLoginImportFailureAlert failure={login.failure} browser={login.browser} />
+      )}
+      {!asksForAccess && (
+        <BrowserLoginImportFailureAlert
+          failure={login.changeFailure}
+          browser={currentLoginBrowser(status)}
+        />
+      )}
       {(asksForAccess || status.state === "paused") && (
         <>
           <Alert variant="warning">
@@ -224,6 +236,8 @@ function SyncState({
 }
 
 function pausedText(status: BrowserLoginImportStatus, blocked: string | undefined, locale: Locale) {
+  const { source } = status;
+  const browser = loginBrowserName(source);
   switch (status.paused_reason) {
     case "key_locked":
       return m.web_routes_chrome_logins_paused_key_locked({}, { locale });
@@ -233,15 +247,23 @@ function pausedText(status: BrowserLoginImportStatus, blocked: string | undefine
       return blocked ?? m.web_routes_chrome_logins_paused_protection_missing({}, { locale });
     case "source_missing":
       return m.web_routes_chrome_logins_paused_source_missing(
-        { name: status.source_profile?.name ?? "" },
+        { browser, name: status.source_profile?.name ?? "" },
         { locale }
       );
     case "format_unknown":
-      return loginImportFailureText({ code: "browser_import_format_unknown", message: "" }, locale);
+      return loginImportFailureText(
+        { code: "browser_import_format_unknown", message: "" },
+        locale,
+        {
+          source,
+        }
+      );
     case "file_access":
-      return loginImportFailureText({ code: "browser_import_file_access", message: "" }, locale);
+      return loginImportFailureText({ code: "browser_import_file_access", message: "" }, locale, {
+        source,
+      });
     default:
-      return m.web_routes_chrome_logins_paused_key_access({}, { locale });
+      return m.web_routes_chrome_logins_paused_key_access({ browser }, { locale });
   }
 }
 
@@ -265,7 +287,7 @@ function PausedAction({
   if (asksForAccess)
     return (
       <>
-        <BrowserLoginMacosNotice />
+        <BrowserLoginMacosNotice browser={currentLoginBrowser(status)} />
         <div className="flex justify-end">
           <Button size="sm" disabled={disabled} onClick={login.allowSync}>
             {m.web_routes_chrome_logins_allow_sync({}, { locale })}
@@ -285,7 +307,10 @@ function PausedAction({
           disabled={disabled}
           onClick={() => (all ? void login.begin({ kind: "all" }) : login.sites.show())}
         >
-          {actions.browser_login_import_import_from_chrome({}, { locale })}
+          {actions.browser_login_import_import_from_chrome(
+            { browser: loginBrowserName(login.browser) },
+            { locale }
+          )}
         </Button>
       </div>
     </>
@@ -304,7 +329,10 @@ function RemoveLogins({ login, disabled }: { login: BrowserLoginImport; disabled
       <ConfirmDialog
         open={open}
         title={m.web_routes_chrome_logins_remove_question({}, { locale })}
-        description={m.web_routes_chrome_logins_remove_consequence({}, { locale })}
+        description={m.web_routes_chrome_logins_remove_consequence(
+          { browser: loginBrowserName(login.status?.source) },
+          { locale }
+        )}
         tone="destructive"
         confirmIcon={Trash2}
         confirmLabel={m.web_routes_chrome_logins_remove({}, { locale })}
@@ -371,7 +399,7 @@ function DestinationNotes({
           )}
         </p>
       )}
-      <OpenRemoval removal={login.removal} />
+      <OpenRemoval removal={login.removal} browser={login.browser} />
     </div>
   );
 }
@@ -380,7 +408,13 @@ function DestinationNotes({
  * Each open removal has its name here and offers a retry, also after a restart. A refusal changes only
  * the text, and the answer of a retry has its own place.
  */
-function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
+function OpenRemoval({
+  removal,
+  browser,
+}: {
+  removal: BrowserLoginImport["removal"];
+  browser: string;
+}) {
   const locale = useLocale();
   const { failed, open, retry } = removal;
   if (!open.length && !failed.length) return null;
@@ -429,7 +463,7 @@ function OpenRemoval({ removal }: { removal: BrowserLoginImport["removal"] }) {
           <AlertActions>{tryAgain}</AlertActions>
         </Alert>
       ) : retry.failure ? (
-        <BrowserLoginImportFailureAlert failure={retry.failure} />
+        <BrowserLoginImportFailureAlert failure={retry.failure} browser={browser} />
       ) : (
         unreached && <p className="text-form-label text-muted-foreground">{unreached}</p>
       )}

@@ -678,9 +678,10 @@ The operator can also answer with a **Login import** for the site of the request
 
 ### Login import
 
-A copy of the operator's Chrome logins in the browser profiles **Default** and **Agents** of one CompozyOS profile.
-A login is one site (registrable domain) with its cookies. The copy goes from Chrome to CompozyOS only.
-**Keep in sync** copies later changes from Chrome. It never removes a login.
+A copy of the operator's Chrome or Dia logins in the browser profiles **Default** and **Agents** of one CompozyOS profile.
+A login is one site (registrable domain) with its cookies. The copy goes from the source browser to CompozyOS only.
+**Keep in sync** copies later changes from the source browser.
+The interface says "Browser logins" for the group and names the source browser, "Chrome" or "Dia", in each action. It never removes a login.
 Say that a login is "imported". Do not say "signed in", because a site can refuse a copied login.
 Say "login import", not "cookie import". The config key `browser.cookie_import_enabled` keeps its name.
 

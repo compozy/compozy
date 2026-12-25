@@ -693,30 +693,34 @@ func TestRelay(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			h := &Hub{}
-			_, err := h.ChromeFiles(t.Context(), ChromeFilesProfiles, "")
-			if !errors.Is(err, ErrChromeFilesUnavailable) {
+			_, err := h.ChromeFiles(t.Context(), "", ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesUnavailable) || errors.Is(err, ErrChromeFilesOutdated) {
 				t.Fatalf("error without an app = %v", err)
 			}
 			r, s := connect(t, h)
-			_, err = h.ChromeFiles(t.Context(), ChromeFilesProfiles, "")
-			if !errors.Is(err, ErrChromeFilesUnavailable) {
+			_, err = h.ChromeFiles(t.Context(), "", ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesOutdated) {
 				t.Fatalf("error with an old app = %v", err)
 			}
 			r.callbacks.Capabilities = []string{CapabilityChromeFiles}
+			_, err = h.ChromeFiles(t.Context(), ChromeFilesDia, ChromeFilesProfiles, "")
+			if !errors.Is(err, ErrChromeFilesOutdated) {
+				t.Fatalf("error of Dia with an app that knows only Chrome = %v", err)
+			}
 			type result struct {
 				files *ChromeFiles
 				err   error
 			}
 			results := make(chan result, 1)
-			ask := func() Envelope {
+			ask := func(source string) Envelope {
 				go func() {
-					files, err := h.ChromeFiles(t.Context(), ChromeFilesCopy, "Default")
+					files, err := h.ChromeFiles(t.Context(), source, ChromeFilesCopy, "Default")
 					results <- result{files, err}
 				}()
 				return <-s.frames
 			}
-			first := ask()
-			if first.Type != ChromeFilesRequest || first.ChromeFiles == nil ||
+			first := ask("")
+			if first.Type != ChromeFilesRequest || first.ChromeFiles == nil || first.ChromeFiles.Source != "" ||
 				first.ChromeFiles.Operation != ChromeFilesCopy || first.ChromeFiles.Profile != "Default" {
 				t.Fatalf("request = %+v", first)
 			}
@@ -730,14 +734,17 @@ func TestRelay(t *testing.T) {
 				t.Fatalf("answer = %+v, want %+v", got.files, answer.ChromeFiles)
 			}
 
-			late := ask()
+			late := ask("")
 			if got = <-results; !errors.Is(got.err, context.DeadlineExceeded) {
 				t.Fatalf("error of a silent app = %v", got.err)
 			}
 			answer.RequestID = late.RequestID
 			must(t, send(t, r, &answer))
 
-			ask()
+			r.callbacks.Capabilities = []string{CapabilityDiaFiles}
+			if dia := ask(ChromeFilesDia); dia.ChromeFiles.Source != ChromeFilesDia {
+				t.Fatalf("request for Dia = %+v", dia.ChromeFiles)
+			}
 			must(t, r.Close())
 			if got = <-results; !errors.Is(got.err, ErrChromeFilesUnavailable) {
 				t.Fatalf("error of a lost app = %v", got.err)

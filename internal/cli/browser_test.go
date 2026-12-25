@@ -457,7 +457,7 @@ func TestBrowserLogins(t *testing.T) {
 		details = `"source":"chrome","source_profile":{"id":"Default","name":"Person 1"},"kept_count":3,` +
 			`"last_synced_at":"2026-04-03T11:59:48Z",`
 		active  = `{` + base + details + `"state":"active","keep_in_sync":true,"site_count":142,"paused_reason":""}`
-		missing = `{"code":"browser_login_import_missing","message":"Import your Chrome logins in the Browser app first."}`
+		missing = `{"code":"browser_login_import_missing","message":"Import your browser logins in the Browser app first."}`
 		names   = `{"profiles":[{"id":"default","name":"Default"},{"id":"compozy_agents","name":"Agents"}]}`
 	)
 	type answer struct {
@@ -478,6 +478,15 @@ func TestBrowserLogins(t *testing.T) {
 			answers: map[string]answer{"GET": {http.StatusOK, active}},
 			stdout: "STATE   SOURCE             SITES  KEPT  SYNC  LAST SYNC\n" +
 				"active  Chrome / Person 1  142    3     on    12s ago\n",
+		},
+		{
+			name: "Should name Dia as the source",
+			args: "status",
+			answers: map[string]answer{
+				"GET": {http.StatusOK, strings.Replace(active, `"source":"chrome"`, `"source":"dia"`, 1)},
+			},
+			stdout: "STATE   SOURCE          SITES  KEPT  SYNC  LAST SYNC\n" +
+				"active  Dia / Person 1  142    3     on    12s ago\n",
 		},
 		{
 			name: "Should print the reason of a paused import",
@@ -504,14 +513,14 @@ func TestBrowserLogins(t *testing.T) {
 			args:    "sync on",
 			answers: map[string]answer{`PATCH {"keep_in_sync":true}`: {http.StatusConflict, missing}},
 			exit:    1,
-			stderr:  "error: import your Chrome logins in the Browser app first (browser_login_import_missing)\n",
+			stderr:  "error: import your browser logins in the Browser app first (browser_login_import_missing)\n",
 		},
 		{
 			name:    "Should keep the code of a refusal in the JSON error",
 			args:    "sync on -o json",
 			answers: map[string]answer{`PATCH {"keep_in_sync":true}`: {http.StatusConflict, missing}},
 			exit:    1,
-			stderr: `{"error":"import your Chrome logins in the Browser app first (browser_login_import_missing)",` +
+			stderr: `{"error":"import your browser logins in the Browser app first (browser_login_import_missing)",` +
 				`"code":"browser_login_import_missing"}` + "\n",
 		},
 		{
@@ -533,7 +542,7 @@ func TestBrowserLogins(t *testing.T) {
 			args:    "remove",
 			answers: map[string]answer{"GET": {http.StatusOK, active}},
 			exit:    1,
-			stderr: "error: This removes the logins of 142 sites from CompozyOS. Chrome does not change. " +
+			stderr: "error: This removes the logins of 142 sites from CompozyOS. The source browser does not change. " +
 				"Add --yes to continue.\n",
 		},
 		{
@@ -544,7 +553,7 @@ func TestBrowserLogins(t *testing.T) {
 				"DELETE": {http.StatusOK, `{"removed_sites":142,"waiting_destinations":[` +
 					`{"browser_profile":"compozy_agents","runtime":"headless"}],"failed_destinations":[]}`},
 			},
-			stdout: "Removed the logins of 142 sites from CompozyOS. Chrome did not change.\n" +
+			stdout: "Removed the logins of 142 sites from CompozyOS. The source browser did not change.\n" +
 				"Agents (headless) finishes before its next page.\n",
 		},
 		{
@@ -556,7 +565,7 @@ func TestBrowserLogins(t *testing.T) {
 					`{"browser_profile":"default","runtime":"desktop"}]}`},
 			},
 			exit: 1,
-			stdout: "Removed the logins of 1 site from CompozyOS. Chrome did not change.\n" +
+			stdout: "Removed the logins of 1 site from CompozyOS. The source browser did not change.\n" +
 				"Default (desktop) failed. It tries again before its next page.\n",
 			stderr: "error: The daemon could not remove the logins from each destination.\n",
 		},

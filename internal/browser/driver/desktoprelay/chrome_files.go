@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"time"
 )
 
 const (
 	CapabilityChromeFiles = "chrome_files"
-	ChromeFilesRequest    = "chrome_files_req"
-	ChromeFilesResponse   = "chrome_files_res"
+	// CapabilityDiaFiles says that the app knows the source of a request. An older app would answer a request for
+	// Dia with the files of Chrome.
+	CapabilityDiaFiles  = "dia_files"
+	ChromeFilesRequest  = "chrome_files_req"
+	ChromeFilesResponse = "chrome_files_res"
 
 	chromeFilesTimeout = 20 * time.Second
 )
@@ -31,13 +35,20 @@ const (
 	ChromeFilesChanged = "changed"
 )
 
-// ErrChromeFilesUnavailable means that no connected desktop app can read the Chrome folder.
-var ErrChromeFilesUnavailable = errors.New("no connected desktop app can read the Chrome folder")
+// ChromeFilesDia is the source of a request for Dia. A request without a source means Chrome.
+const ChromeFilesDia = "dia"
 
-// ChromeFiles is a request to read the Chrome folder of the user, or its answer. A request has only the operation
-// and the profile. It never has a path, because the app reads only the standard folder. The cookies in the files
-// stay encrypted.
+// ErrChromeFilesUnavailable means that no connected desktop app can read the folder of the browser.
+var ErrChromeFilesUnavailable = errors.New("no connected desktop app can read the browser folder")
+
+// ErrChromeFilesOutdated means that a desktop app is connected, but its version cannot read this folder.
+var ErrChromeFilesOutdated = fmt.Errorf("%w: the app needs an update", ErrChromeFilesUnavailable)
+
+// ChromeFiles is a request to read the folder of Chrome or Dia, or its answer. A request has only the source, the
+// operation and the profile. It never has a path, because the app reads only the standard folders. The cookies in
+// the files stay encrypted.
 type ChromeFiles struct {
+	Source    string            `json:"source,omitempty"`
 	Operation string            `json:"operation,omitempty"`
 	Profile   string            `json:"profile,omitempty"`
 	Failure   string            `json:"failure,omitempty"`
@@ -47,20 +58,28 @@ type ChromeFiles struct {
 }
 
 // ChromeFiles sends the request to one connected desktop app and waits for its answer.
-func (h *Hub) ChromeFiles(ctx context.Context, operation, profile string) (*ChromeFiles, error) {
+func (h *Hub) ChromeFiles(ctx context.Context, source, operation, profile string) (*ChromeFiles, error) {
+	capability := CapabilityChromeFiles
+	if source == ChromeFilesDia {
+		capability = CapabilityDiaFiles
+	}
 	h.mu.Lock()
 	var relay *Relay
 	for _, r := range h.profiles {
-		if r.supports(CapabilityChromeFiles) {
+		if r.supports(capability) {
 			relay = r
 			break
 		}
 	}
+	connected := len(h.profiles) > 0
 	h.mu.Unlock()
 	if relay == nil {
+		if connected {
+			return nil, ErrChromeFilesOutdated
+		}
 		return nil, ErrChromeFilesUnavailable
 	}
-	return relay.chromeFiles(ctx, &ChromeFiles{Operation: operation, Profile: profile})
+	return relay.chromeFiles(ctx, &ChromeFiles{Source: source, Operation: operation, Profile: profile})
 }
 
 func (r *Relay) chromeFiles(ctx context.Context, request *ChromeFiles) (*ChromeFiles, error) {

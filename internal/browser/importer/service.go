@@ -58,8 +58,8 @@ type Gate interface {
 
 // KeyAnswer stores the last known answer of macOS to a silent read of the source key.
 type KeyAnswer interface {
-	KeyGranted(ctx context.Context) (bool, error)
-	SetKeyGranted(ctx context.Context, granted bool) error
+	KeyGranted(ctx context.Context, source string) (bool, error)
+	SetKeyGranted(ctx context.Context, source string, granted bool) error
 }
 
 // EventKind is a change that the operator must be able to see later.
@@ -82,7 +82,8 @@ type Event struct {
 
 // Config connects the service. All fields are required.
 type Config struct {
-	Source       Source
+	// Sources has one reader for each ID of SourceIDs.
+	Sources      map[string]Source
 	Records      Records
 	Destinations Destinations
 	SignIns      SignIns
@@ -187,7 +188,11 @@ func (s *Service) status(ctx context.Context, profileID string) (LoginImportStat
 	if err != nil {
 		return LoginImportStatus{}, err
 	}
-	granted, err := s.KeyAnswer.KeyGranted(ctx)
+	sources, err := s.sources(ctx)
+	if err != nil {
+		return LoginImportStatus{}, err
+	}
+	granted, err := s.KeyAnswer.KeyGranted(ctx, s.currentSource(row))
 	if err != nil {
 		return LoginImportStatus{}, err
 	}
@@ -198,6 +203,7 @@ func (s *Service) status(ctx context.Context, profileID string) (LoginImportStat
 	state, reason := s.state(row)
 	unsupported, enabled := s.unsupported(ctx), s.Enabled()
 	details := &LoginImportDetails{
+		Sources:              sources,
 		KeepInSync:           row.KeepInSync,
 		PausedReason:         reason,
 		Offer:                unsupported == "" && enabled && row.OfferDismissedAt == 0,
@@ -209,7 +215,7 @@ func (s *Service) status(ctx context.Context, profileID string) (LoginImportStat
 	}
 	if row.State != browserdata.LoginImportNone {
 		details.Source = row.Source
-		details.SourceProfile = &LoginImportSourceProfile{ID: row.SourceProfile, Name: row.SourceProfileName}
+		details.SourceProfile = &LoginImportSourceProfile{ID: storedProfile(row), Name: row.SourceProfileName}
 		details.AllSites = &row.AllSites
 		details.SiteCount, details.KeptCount = int(counts.Sites), int(row.KeptCount)
 		if last := s.lastSynced(row); last > 0 {
@@ -245,16 +251,62 @@ func (s *Service) state(row browserdata.LoginImport) (State, browserdata.LoginPa
 }
 
 func (s *Service) unsupported(ctx context.Context) browser.ErrorCode {
-	if !s.Source.Installed() {
+	if !slices.ContainsFunc(SourceIDs(), s.installed) {
 		return browser.ErrorCodeUnsupportedPlatform
 	}
 	return s.Gate.Check(ctx)
 }
 
-// available stops each action that reads the source.
-func (s *Service) available(ctx context.Context) error {
+func (s *Service) installed(id string) bool {
+	source := s.Sources[id]
+	return source != nil && source.Installed()
+}
+
+// currentSource is the source of the import, or the first installed one.
+func (s *Service) currentSource(row browserdata.LoginImport) string {
+	if row.State != browserdata.LoginImportNone && row.Source != "" {
+		return row.Source
+	}
+	if i := slices.IndexFunc(SourceIDs(), s.installed); i >= 0 {
+		return SourceIDs()[i]
+	}
+	return SourceChrome
+}
+
+// sources lists the installed browsers with the answer of macOS for the key of each one.
+func (s *Service) sources(ctx context.Context) ([]LoginImportSource, error) {
+	out := []LoginImportSource{}
+	for _, id := range SourceIDs() {
+		if !s.installed(id) {
+			continue
+		}
+		granted, err := s.KeyAnswer.KeyGranted(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, LoginImportSource{ID: id, NeedsMacOSPrompt: !granted})
+	}
+	return out, nil
+}
+
+// requestedSource keeps the meaning of a request from before the second source.
+func requestedSource(id string) (string, error) {
+	if id == "" {
+		return SourceChrome, nil
+	}
+	if !slices.Contains(SourceIDs(), id) {
+		return "", failure(browser.ErrorCodeInvalidRequest, "Select Chrome or Dia.")
+	}
+	return id, nil
+}
+
+// available stops each action that reads this source.
+func (s *Service) available(ctx context.Context, source string) error {
 	if !s.Enabled() {
 		return errDisabled()
+	}
+	if !s.installed(source) {
+		return sourceFailure(ErrSourceUnsupported)
 	}
 	switch code := s.unsupported(ctx); code {
 	case "":
@@ -269,18 +321,25 @@ func (s *Service) available(ctx context.Context) error {
 }
 
 func errDisabled() error {
-	return failure(browser.ErrorCodeCookieImportDisabled, "The import of Chrome logins is off. Turn it on in Settings.")
+	return failure(
+		browser.ErrorCodeCookieImportDisabled,
+		"The import of browser logins is off. Turn it on in Settings.",
+	)
 }
 
-// SourceProfiles lists the Chrome profiles. It needs no key.
-func (s *Service) SourceProfiles(ctx context.Context, caller Caller) (LoginImportProfiles, error) {
+// SourceProfiles lists the profiles of a browser. It needs no key.
+func (s *Service) SourceProfiles(ctx context.Context, caller Caller, source string) (LoginImportProfiles, error) {
 	if err := caller.authorize(readDetails); err != nil {
 		return LoginImportProfiles{}, err
 	}
-	if err := s.available(ctx); err != nil {
+	source, err := requestedSource(source)
+	if err != nil {
 		return LoginImportProfiles{}, err
 	}
-	profiles, err := s.Source.Profiles(ctx)
+	if err := s.available(ctx, source); err != nil {
+		return LoginImportProfiles{}, err
+	}
+	profiles, err := s.Sources[source].Profiles(ctx)
 	if err != nil {
 		return LoginImportProfiles{}, sourceFailure(err)
 	}
@@ -291,22 +350,26 @@ func (s *Service) SourceProfiles(ctx context.Context, caller Caller) (LoginImpor
 	return out, nil
 }
 
-// Sites lists the sites of a Chrome profile with the last choice of the operator. It needs no key.
-func (s *Service) Sites(ctx context.Context, caller Caller, sourceProfile string) (LoginImportSites, error) {
+// Sites lists the sites of a source profile with the last choice of the operator. It needs no key.
+func (s *Service) Sites(ctx context.Context, caller Caller, source, sourceProfile string) (LoginImportSites, error) {
 	if err := caller.authorize(readDetails); err != nil {
 		return LoginImportSites{}, err
 	}
 	if strings.TrimSpace(sourceProfile) == "" {
-		return LoginImportSites{}, failure(browser.ErrorCodeInvalidRequest, "Select a Chrome profile.")
+		return LoginImportSites{}, failure(browser.ErrorCodeInvalidRequest, "Select a browser profile.")
 	}
-	if err := s.available(ctx); err != nil {
+	source, err := requestedSource(source)
+	if err != nil {
+		return LoginImportSites{}, err
+	}
+	if err := s.available(ctx, source); err != nil {
 		return LoginImportSites{}, err
 	}
 	row, err := s.Records.LoginImport(ctx, caller.ProfileID)
 	if err != nil {
 		return LoginImportSites{}, err
 	}
-	sites, err := s.Source.Sites(ctx, sourceProfile)
+	sites, err := s.Sources[source].Sites(ctx, sourceProfile)
 	if err != nil {
 		return LoginImportSites{}, sourceFailure(err)
 	}
@@ -330,7 +393,8 @@ func (s *Service) RetiredImport(_ context.Context, caller Caller) error {
 	}
 	return failure(
 		browser.ErrorCodeImportUnavailable,
-		"This cookie import is retired. Import Chrome logins in the Browser app, or use POST /api/browser/logins/import.",
+		"This cookie import is retired. "+
+			"Import browser logins in the Browser app, or use POST /api/browser/logins/import.",
 	)
 }
 

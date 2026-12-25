@@ -40,6 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	backend.SetAnswer(func(macsec.Item) macsectest.Answer { return macsectest.AlwaysAllow })
 	folder := chrometest.New(t)
 	reader := New(Config{
+		Browser:        GoogleChrome(),
 		UserDataDir:    string(folder),
 		PrivateDir:     filepath.Join(t.TempDir(), "private"),
 		Keychain:       macsec.New(backend),
@@ -157,6 +158,21 @@ func TestReaderCookies(t *testing.T) {
 		}
 		if reads := f.keychain.Reads(); reads != 0 {
 			t.Errorf("key reads = %d, want 0", reads)
+		}
+	})
+
+	t.Run("Should open the store of Dia only with the key of Dia", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		f.keychainItem = Dia().item
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); !errors.Is(err, ErrFormatUnknown) || got != nil {
+			t.Fatalf("Cookies() without the key of Dia = %d sites, %v, want %v", len(got), err, ErrFormatUnknown)
+		}
+		f.keychain.AddForeign(macsec.Item{Service: "Dia Safe Storage", Account: "Dia"}, []byte(chrometest.Phrase))
+		f.keychain.Remove(chrometest.Item)
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); err != nil || len(got) != 1 {
+			t.Fatalf("Cookies() = %d sites, %v, want 1", len(got), err)
 		}
 	})
 
@@ -323,18 +339,6 @@ func TestReaderCopy(t *testing.T) {
 		if len(got) != 2 || got[0].Cookies[0].Value != "new" {
 			t.Fatalf("Cookies() returned %d sites, want the two new ones", len(got))
 		}
-	})
-
-	t.Run("Should delete the copy of a stopped process", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		if err := os.MkdirAll(filepath.Join(f.privateDir, "read-old"), 0o700); err != nil {
-			t.Fatalf("create the old copy: %v", err)
-		}
-		if err := f.Clean(); err != nil {
-			t.Fatalf("Clean() error = %v", err)
-		}
-		f.requireNoCopies(t)
 	})
 }
 

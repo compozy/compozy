@@ -15,19 +15,21 @@ import (
 var errSyncEnded = errors.New("the browser login import changed during the check")
 
 // probe makes one silent key read and stores the answer.
-func (s *Service) probe(ctx context.Context) error {
-	err := s.Source.ProbeKey(ctx, KeySilent)
-	s.learn(ctx, err)
+func (s *Service) probe(ctx context.Context, source string) error {
+	err := s.Sources[source].ProbeKey(ctx, KeySilent)
+	s.learn(ctx, source, err)
 	return err
 }
 
 // learn keeps the answer of macOS to a silent read. A locked keychain is no answer.
-func (s *Service) learn(ctx context.Context, silent error) {
+func (s *Service) learn(ctx context.Context, source string, silent error) {
 	if silent != nil && !errors.Is(silent, ErrPromptRequired) {
 		return
 	}
-	if err := s.KeyAnswer.SetKeyGranted(ctx, silent == nil); err != nil {
-		s.Logger.WarnContext(ctx, "Cannot store the answer of macOS for the Chrome key.", "error", err)
+	if err := s.KeyAnswer.SetKeyGranted(ctx, source, silent == nil); err != nil {
+		s.Logger.WarnContext(
+			ctx, "Cannot store the answer of macOS for the browser key.", "source", source, "error", err,
+		)
 	}
 }
 
@@ -35,19 +37,19 @@ func (s *Service) learn(ctx context.Context, silent error) {
 // An empty list of sites reads only the key. granted says if the next silent read works.
 func (s *Service) readLogins(
 	ctx context.Context,
-	profile string,
+	source, profile string,
 	sites []string,
 	announced bool,
 ) (logins []browser.LoginSiteCookies, granted bool, err error) {
 	read := func(access KeyAccess) (err error) {
 		if sites != nil && len(sites) == 0 {
-			return s.Source.ProbeKey(ctx, access)
+			return s.Sources[source].ProbeKey(ctx, access)
 		}
-		logins, err = s.Source.Cookies(ctx, profile, sites, access)
+		logins, err = s.Sources[source].Cookies(ctx, profile, sites, access)
 		return err
 	}
 	err = read(KeySilent)
-	s.learn(ctx, err)
+	s.learn(ctx, source, err)
 	if err == nil {
 		return logins, true, nil
 	}
@@ -58,7 +60,7 @@ func (s *Service) readLogins(
 		return nil, false, err
 	}
 	// This silent read learns if the operator selected Always Allow.
-	return logins, !errors.Is(s.probe(ctx), ErrPromptRequired), nil
+	return logins, !errors.Is(s.probe(ctx, source), ErrPromptRequired), nil
 }
 
 // storedState has the fingerprint of each site that the sync copied before, so a restart finds a missed change.
@@ -97,7 +99,7 @@ func (s *Service) storedState(ctx context.Context, row browserdata.LoginImport) 
 	return SourceState{Sites: prints}, nil
 }
 
-// syncTargets adds each named browser profile that has one of the logins from the same Chrome profile. The browser
+// syncTargets adds each named browser profile that has one of the logins from the same source profile. The browser
 // decides again for each site.
 func (s *Service) syncTargets(
 	ctx context.Context, row browserdata.LoginImport, logins []browser.LoginSiteCookies,
@@ -128,7 +130,13 @@ func (s *Service) changedSites(
 	row browserdata.LoginImport,
 	prev SourceState,
 ) (SourceState, []string, error) {
-	state, sites, err := s.Source.Changed(ctx, row.SourceProfile, prev)
+	id := s.currentSource(row)
+	source := s.Sources[id]
+	if source == nil {
+		// A newer version of CompozyOS can store a source that this version does not have.
+		return prev, nil, &SourceError{Source: id, Err: ErrSourceUnsupported}
+	}
+	state, sites, err := source.Changed(ctx, storedProfile(row), prev)
 	if err != nil {
 		return prev, nil, err
 	}
@@ -153,7 +161,7 @@ func (s *Service) checkSync(ctx context.Context, row browserdata.LoginImport, pr
 	}
 	var logins []browser.LoginSiteCookies
 	if len(sites) > 0 {
-		if logins, _, err = s.readLogins(ctx, row.SourceProfile, sites, false); err != nil {
+		if logins, _, err = s.readLogins(ctx, s.currentSource(row), storedProfile(row), sites, false); err != nil {
 			return prev, s.pause(ctx, row, err)
 		}
 	}
@@ -251,7 +259,7 @@ func (s *Service) checkNow(ctx context.Context, row browserdata.LoginImport) {
 	defer cancel()
 	check := func() error {
 		// Without this read, a source with no change would hide a missing access.
-		if err := s.probe(ctx); errors.Is(err, ErrPromptRequired) {
+		if err := s.probe(ctx, s.currentSource(row)); errors.Is(err, ErrPromptRequired) {
 			return s.pause(ctx, row, err)
 		}
 		prev, err := s.storedState(ctx, row)
@@ -279,10 +287,13 @@ func (s *Service) warn(ctx context.Context, message string, err error) {
 
 // runAllowSync asks macOS one time for the access, copies the changed sites with it, and starts the sync again
 // if the operator selected Always Allow.
-func (s *Service) runAllowSync(ctx context.Context, profileID string, announced bool) error {
+func (s *Service) runAllowSync(ctx context.Context, profileID, source string, announced bool) error {
 	row, err := s.Records.LoginImport(ctx, profileID)
 	if err != nil || row.PausedReason != browserdata.LoginPausedKeyAccess {
 		return err
+	}
+	if s.currentSource(row) != source {
+		return errOtherSource()
 	}
 	if err := s.RecordKey.Prepare(ctx); err != nil {
 		return err
@@ -298,11 +309,11 @@ func (s *Service) runAllowSync(ctx context.Context, profileID string, announced 
 	if sites == nil {
 		sites = []string{}
 	}
-	logins, granted, err := s.readLogins(ctx, row.SourceProfile, sites, announced)
+	logins, granted, err := s.readLogins(ctx, s.currentSource(row), storedProfile(row), sites, announced)
 	if err != nil {
 		return err
 	}
-	if err := s.available(ctx); err != nil {
+	if err := s.available(ctx, s.currentSource(row)); err != nil {
 		return err
 	}
 	return s.applyChanges(ctx, row, logins, granted)

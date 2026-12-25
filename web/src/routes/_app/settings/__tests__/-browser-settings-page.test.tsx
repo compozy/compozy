@@ -16,6 +16,7 @@ import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
 import {
   importedLoginStatusFixture,
+  LOGIN_BROWSERS,
   LOGIN_SOURCES,
   loginSitesFixture,
   loginStatusFixture,
@@ -471,15 +472,15 @@ describe("BrowserSettingsPage", () => {
     renderPage({ viewer: true });
     await screen.findByText("Only operators can change browser settings.");
     expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
-    expect(screen.queryByText("Chrome logins")).toBeNull();
+    expect(screen.queryByText("Browser logins")).toBeNull();
     expect(screen.queryByRole("link", { name: "New browser secret" })).toBeNull();
   });
 
-  it("Should offer the import of the Chrome logins after the operator turns it on", async () => {
+  it("Should offer the import of the browser logins after the operator turns it on", async () => {
     const { user } = renderPage({ disabled: true });
     expect(await screen.findByText("The import is off on this computer.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import from Chrome" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Chrome login import" }));
+    await user.click(screen.getByRole("switch", { name: "Browser login import" }));
     await user.click(screen.getByTestId("settings-page-browser-save"));
     expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
   });
@@ -499,6 +500,23 @@ describe("BrowserSettingsPage", () => {
       ])
     );
     expect(writes[0]?.params.get("profile")).toBe("work");
+  });
+
+  it("Should name Dia in each text of an import from Dia", async () => {
+    const { user } = renderPage({
+      logins: importedLoginStatusFixture({
+        source: "dia",
+        sources: LOGIN_BROWSERS,
+        state: "paused",
+        paused_reason: "file_access",
+      }),
+    });
+    expect(await screen.findByText(/^Dia \/ Northstar · 42 sites/)).toBeInTheDocument();
+    expect(screen.getByText(/Turn on Dia for CompozyOS/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove imported logins" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove imported logins?" });
+    expect(dialog).toHaveTextContent("Dia does not change.");
+    expect(screen.queryByText(/Google Chrome/)).toBeNull();
   });
 
   it.each([
@@ -538,13 +556,18 @@ describe("BrowserSettingsPage", () => {
         "Allow sync": {
           method: "PATCH",
           path: loginsPath,
-          body: { keep_in_sync: true, prompt_announced: true },
+          body: { keep_in_sync: true, prompt_announced: true, source: "chrome" },
         },
         "Try again": { method: "PATCH", path: loginsPath, body: { keep_in_sync: true } },
         "Import from Chrome": {
           method: "POST",
           path: loginsPath + "/import",
-          body: { source_profile: "Default", sites: null, prompt_announced: true },
+          body: {
+            source: "chrome",
+            source_profile: "Default",
+            sites: null,
+            prompt_announced: true,
+          },
         },
       }[action];
       await waitFor(() => expect(writes).toMatchObject([expected]));
@@ -608,6 +631,90 @@ describe("BrowserSettingsPage", () => {
     expect(within(second).getByRole("button", { name: /^Import/ })).toBeDisabled();
     answer();
     expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
+  });
+
+  it("Should ask for the access to Dia for an import from Dia, also if only Chrome is installed", async () => {
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture({
+        source: "dia",
+        sources: LOGIN_BROWSERS.filter(({ id }) => id === "chrome"),
+        state: "paused",
+        paused_reason: "key_access",
+        needs_macos_prompt: true,
+      }),
+    });
+    expect(await screen.findByText(/^macOS will ask once for access to Dia/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Allow sync" }));
+    await waitFor(() => expect(writes[0]?.body).toMatchObject({ source: "dia" }));
+  });
+
+  it("Should ask for the access to the current import after an import from a different browser failed", async () => {
+    // The answer keeps the import from Chrome, the same as after a failure.
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture({
+        sources: LOGIN_BROWSERS,
+        state: "paused",
+        paused_reason: "key_access",
+        needs_macos_prompt: true,
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose sites" });
+    await within(dialog).findByRole("button", { name: "Import 3 sites" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Source browser" }));
+    await user.click(await screen.findByRole("option", { name: "Dia" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Import 3 sites" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(writes.at(-1)).toMatchObject({ path: loginsPath + "/import", body: { source: "dia" } });
+
+    expect(screen.getByText(/^macOS will ask once for access to Chrome/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Allow sync" }));
+    await waitFor(() =>
+      expect(writes.at(-1)).toMatchObject({ method: "PATCH", body: { source: "chrome" } })
+    );
+  });
+
+  it.each([
+    ["key_access", "Allow sync"],
+    ["key_lost", "Import from Chrome"],
+  ] as const)(
+    "Should name no browser to a daemon that lists none when the sync is paused for %s",
+    async (paused_reason, action) => {
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          sources: undefined,
+          state: "paused",
+          paused_reason,
+          needs_macos_prompt: true,
+        }),
+      });
+      await user.click(await screen.findByRole("button", { name: action }));
+      await waitFor(() =>
+        expect(writes.at(-1)).toMatchObject({ body: { prompt_announced: true } })
+      );
+      expect(writes.at(-1)?.body).not.toHaveProperty("source");
+    }
+  );
+
+  it("Should open with the current import again after a different browser was not imported", async () => {
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture({ sources: LOGIN_BROWSERS }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const first = await screen.findByRole("dialog", { name: "Choose sites" });
+    await within(first).findByRole("button", { name: "Import 3 sites" });
+    await user.click(within(first).getByRole("combobox", { name: "Source browser" }));
+    await user.click(await screen.findByRole("option", { name: "Dia" }));
+    await waitFor(() => expect(writes.at(-1)?.params.get("source")).toBe("dia"));
+    await user.click(within(first).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Choose sites" }));
+    const second = await screen.findByRole("dialog", { name: "Choose sites" });
+    expect(await within(second).findByRole("button", { name: "Import 3 sites" })).toBeEnabled();
+    expect(within(second).getByRole("combobox", { name: "Source browser" })).toHaveTextContent(
+      "Chrome"
+    );
   });
 
   it.each([

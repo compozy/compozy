@@ -158,6 +158,24 @@ describe.skipIf(process.platform === "win32")("Chrome files", () => {
     expect(await ask(fixture(["chrome_files"]), request)).toEqual({ failure });
   });
 
+  it("reads the folder of Dia only for a request that names it", async () => {
+    const chrome = await chromeHome();
+    await writeFile(join(chrome, "Default", "Cookies"), "chrome");
+    const dia = join(dirname(dirname(chrome)), "Dia", "User Data", "Default");
+    await mkdir(dia, { recursive: true });
+    await writeFile(join(dia, "Cookies"), "dia");
+    const f = fixture(["chrome_files", "dia_files"]);
+    const copy = { operation: "copy", profile: "Default" };
+    for (const [request, stored] of [
+      [{ ...copy, source: "dia" }, "dia"],
+      [copy, "chrome"],
+    ] as const)
+      expect(await ask(f, request)).toMatchObject({
+        files: { Cookies: Buffer.from(stored).toString("base64") },
+      });
+    expect(await ask(f, { ...copy, source: "../Dia" })).toEqual({ failure: "failed" });
+  });
+
   it("follows no link out of the Chrome folder", async () => {
     const root = await chromeHome();
     const outside = join(dirname(root), "Outside");

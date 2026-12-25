@@ -5,6 +5,8 @@ import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import { OsShellContext } from "@/systems/os/contexts/os-shell-context";
 import { browserLoginsApi, type BrowserWindowProof } from "../adapters/browser-logins-api";
 import {
+  currentLoginBrowser,
+  defaultLoginBrowser,
   defaultLoginSource,
   emptyLoginSource,
   hasLoginImport,
@@ -28,9 +30,17 @@ import type {
   BrowserProfileScope,
 } from "../types";
 
+/** One profile of one installed browser. */
+interface LoginOrigin {
+  browser: string;
+  profile: string;
+}
+
 interface StartInput {
   target: BrowserLoginImportTarget;
-  source: string;
+  /** The daemon rejects this field if its status has no list of browsers. It then imports from Chrome. */
+  source?: string;
+  profile: string;
   keepInSync: boolean | null;
   announced: boolean;
 }
@@ -53,11 +63,13 @@ function useWindowProof() {
 function startBody({
   target,
   source,
+  profile,
   keepInSync,
   announced,
 }: StartInput): BrowserLoginImportRequest {
   return {
-    source_profile: source,
+    source,
+    source_profile: profile,
     sites: target.kind === "sites" ? target.sites : null,
     keep_in_sync: keepInSync,
     prompt_announced: announced,
@@ -82,6 +94,8 @@ interface PhaseInput {
   asksForSource: boolean;
   /** The surface shows one sign-in request, and only its own import. */
   forRequest: boolean;
+  /** The macOS prompt can open for the browser of this action. */
+  needsPrompt: boolean;
   status?: BrowserLoginImportStatus;
 }
 
@@ -89,7 +103,7 @@ function importPhase(input: PhaseInput): BrowserLoginImportPhase {
   const { status, failure, result } = input;
   if (input.allowing) return "prompt";
   if (input.starting) return "starting";
-  if (input.running) return status?.needs_macos_prompt ? "prompt" : "importing";
+  if (input.running) return input.needsPrompt ? "prompt" : "importing";
   if (failure && !needsPromptNotice(failure)) return "failed";
   // The counts of the result arrive with the next status. A request shows no counts, and the status
   // can be older than its result or belong to the import of another surface.
@@ -127,32 +141,43 @@ function useLoginStatus(scope: BrowserProfileScope, options: LoginImportOptions)
 }
 
 /**
- * The Chrome profiles of this Mac. Nothing reads them before a click of the operator on this surface.
- * The result of a read that failed ends with the action that `asked` for it.
+ * The profiles of one browser of this Mac. Nothing reads them before a click of the operator on this
+ * surface. The result of a read that failed ends with the action that `asked` for it.
  */
 function useLoginSource(
   scope: BrowserProfileScope,
   status: BrowserLoginImportStatus | undefined,
+  browser: string,
   proof: ReadProof,
   asked: boolean
 ) {
+  const client = useQueryClient();
   const surface = useId();
-  const [chosen, setChosen] = useState<string>();
-  const query = useQuery(browserLoginQueries.sources(scope, surface, proof));
+  // Two browsers can both have a profile with the same ID.
+  const [chosen, setChosen] = useState<LoginOrigin>();
+  const query = useQuery(browserLoginQueries.sources(scope, surface, browser, proof));
   const found: readonly BrowserLoginSource[] = query.data ?? [];
   const settled = asked && !query.isFetching;
   return {
     found,
     /** The operator chooses only if there is more than one. */
     choice: found.length > 1 ? found : undefined,
-    id: found.some(item => item.id === chosen) ? chosen : defaultLoginSource(found, status),
-    choose: setChosen,
+    id:
+      chosen?.browser === browser && found.some(item => item.id === chosen.profile)
+        ? chosen.profile
+        : defaultLoginSource(found, status, browser),
+    choose: (profile: string) => setChosen({ browser, profile }),
     empty: settled && query.data?.length === 0,
     failure: settled ? loginImportFailure(query.error) : undefined,
     loading: query.isFetching,
-    async read(): Promise<readonly BrowserLoginSource[]> {
-      const { data, isSuccess } = await query.refetch({ cancelRefetch: false });
-      return isSuccess ? data : [];
+    /** The operator can select a different browser with the click that reads it. */
+    async read(from = browser): Promise<readonly BrowserLoginSource[]> {
+      try {
+        return await client.fetchQuery(browserLoginQueries.sources(scope, surface, from, proof));
+      } catch {
+        // The query of this surface keeps the error and shows it.
+        return [];
+      }
     },
   };
 }
@@ -160,6 +185,7 @@ function useLoginSource(
 /** The dialog that limits an import. The names of the sites stay unknown until it opens. */
 function useLoginSites(
   scope: BrowserProfileScope,
+  browser: string,
   source: ReturnType<typeof useLoginSource>,
   proof: ReadProof,
   dialog: { open: boolean; opening: number }
@@ -169,7 +195,7 @@ function useLoginSites(
     ...browserLoginQueries.sites(
       scope,
       { surface, opening: dialog.opening },
-      source.id ?? "",
+      { browser, profile: source.id ?? "" },
       proof
     ),
     enabled: dialog.open && source.id !== undefined,
@@ -279,12 +305,12 @@ function useLoginRemoval(
 
 /** The operator reads the notice before each click that can open the macOS prompt. */
 function needsNotice(
-  status: BrowserLoginImportStatus | undefined,
+  needsPrompt: boolean,
   failure: BrowserLoginImportFailure | undefined,
   changeFailure: BrowserLoginImportFailure | undefined
 ) {
   return (
-    status?.needs_macos_prompt === true ||
+    needsPrompt ||
     needsPromptNotice(failure) ||
     needsPromptNotice(changeFailure) ||
     promptWasDenied(failure)
@@ -292,7 +318,26 @@ function needsNotice(
 }
 
 /**
- * The import of the Chrome logins of one CompozyOS profile: its status, and the one action that this
+ * The browser that the next import on this surface reads. After an import, only the dialog can select a
+ * different one, because every other action continues the current import.
+ */
+function useLoginBrowser(status: BrowserLoginImportStatus | undefined, fixed: boolean) {
+  const [chosen, setChosen] = useState<string>();
+  const installed = status?.sources ?? [];
+  const selected = installed.find(item => item.id === chosen)?.id;
+  const id = fixed ? currentLoginBrowser(status) : (selected ?? defaultLoginBrowser(status));
+  return {
+    id,
+    choice: !fixed && installed.length > 1 ? installed.map(item => item.id) : undefined,
+    choose: setChosen,
+    needsPrompt:
+      (installed.find(item => item.id === id)?.needs_macos_prompt ?? status?.needs_macos_prompt) ===
+      true,
+  };
+}
+
+/**
+ * The import of the browser logins of one CompozyOS profile: its status, and the one action that this
  * surface started. Each surface has its own action, so a surface never shows the result of another.
  */
 export function useBrowserLoginImport(
@@ -317,8 +362,12 @@ export function useBrowserLoginImport(
     enabled: enabled || active,
   });
   const imported = hasLoginImport(status);
-  const source = useLoginSource(scope, status, proof, asked);
-  const sites = useLoginSites(scope, source, proof, { open: sitesOpen, opening: sitesOpening });
+  const browser = useLoginBrowser(status, imported && !sitesOpen && target?.kind !== "sites");
+  const source = useLoginSource(scope, status, browser.id, proof, asked);
+  const sites = useLoginSites(scope, browser.id, source, proof, {
+    open: sitesOpen,
+    opening: sitesOpening,
+  });
   const removal = useLoginRemoval(scope, status, proof);
 
   const starting = run.starting || source.loading;
@@ -332,9 +381,12 @@ export function useBrowserLoginImport(
     failure,
     asksForSource: target !== null && source.choice !== undefined && !run.known,
     forRequest: target?.kind === "request",
+    needsPrompt: browser.needsPrompt,
     status,
   });
-  const notice = needsNotice(status, failure, run.changeFailure);
+  const notice = needsNotice(browser.needsPrompt, failure, run.changeFailure);
+
+  const named = (id: string) => (status?.sources ? id : undefined);
 
   function reset() {
     run.clear();
@@ -342,9 +394,10 @@ export function useBrowserLoginImport(
     setSitesOpen(false);
   }
 
-  /** Nothing if Chrome has no profile, or if the operator must choose between several first. */
-  async function sourceOf(next: BrowserLoginImportTarget) {
-    const current = imported && next.kind !== "sites" ? status?.source_profile?.id : undefined;
+  /** Nothing if the browser has no profile, or if the operator must choose between several first. */
+  async function profileOf(next: BrowserLoginImportTarget) {
+    const continues = imported && next.kind !== "sites" && status?.source === browser.id;
+    const current = continues ? status?.source_profile?.id : undefined;
     if (current || source.id) return current ?? source.id;
     const found = await source.read();
     return found.length === 1 ? found[0]?.id : undefined;
@@ -354,12 +407,13 @@ export function useBrowserLoginImport(
     if (starting || run.running || run.changing) return;
     run.clear();
     setTarget(next);
-    const from = await sourceOf(next);
-    if (!from) return;
+    const profile = await profileOf(next);
+    if (!profile) return;
     run.start(
       {
         target: next,
-        source: from,
+        source: named(browser.id),
+        profile,
         keepInSync: imported ? null : keepInSync,
         announced: notice,
       },
@@ -381,7 +435,17 @@ export function useBrowserLoginImport(
     target,
     keepInSync,
     setKeepInSync,
-    /** The choice of the Chrome profile. It appears only after a click, and only if there is one. */
+    /** The browser that the next import reads. */
+    browser: browser.id,
+    /** The choice of the browser. It appears only if there is one. */
+    browsers: browser.choice,
+    chooseBrowser(id: string) {
+      run.clear();
+      browser.choose(id);
+      // The dialog shows the sites at once. The card waits for the next click.
+      if (sitesOpen) void source.read(id);
+    },
+    /** The choice of the profile in that browser. It appears only after a click, and only if there is one. */
     sources: source.choice,
     source: source.id,
     chooseSource(id: string) {
@@ -397,10 +461,13 @@ export function useBrowserLoginImport(
       items: sites.items,
       error: sites.error,
       show() {
+        // Each opening starts with the current import. A choice from a dialog that was cancelled ends.
+        const origin = imported ? defaultLoginBrowser(status) : browser.id;
         reset();
+        browser.choose(origin);
         setSitesOpening(count => count + 1);
         setSitesOpen(true);
-        if (!source.found.length) void source.read();
+        if (origin !== browser.id || !source.found.length) void source.read(origin);
       },
       close: reset,
       retry: sites.read,
@@ -408,10 +475,15 @@ export function useBrowserLoginImport(
     changing: run.changing,
     changeFailure: run.changeFailure,
     dismiss: () => run.change({ offer_dismissed: true }, { onSuccess: reset }),
-    /** It opens no prompt. Without access to the Chrome key the sync pauses with `key_access`. */
+    /** It opens no prompt. Without access to the key of the browser the sync pauses with `key_access`. */
     setSync: (keep_in_sync: boolean) => run.change({ keep_in_sync }),
-    /** Call it only from a control beside the macOS notice. */
-    allowSync: () => run.change({ keep_in_sync: true, prompt_announced: true }),
+    /** Call it only from a control beside the macOS notice for the browser of the current import. */
+    allowSync: () =>
+      run.change({
+        keep_in_sync: true,
+        prompt_announced: true,
+        source: named(currentLoginBrowser(status)),
+      }),
     removal: {
       ...removal,
       run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>
