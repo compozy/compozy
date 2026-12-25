@@ -97,6 +97,8 @@ To inspect Loop executions on the target computer, query `GET /c/{computer_id}/a
 
 The tunnel returns `404 route_not_remote` for account, computer registry, agent-kernel, and computer link and unlink routes. A second `/c/{computer_id}` prefix returns `403 remote_bridge_not_transitive`.
 
+A response from another computer cannot act as a page of the controller. The bridge removes cookie, redirect and cross-origin headers, and a browser opens a returned document without scripts. A redirect from the computer returns `computer_request_failed`. An upload can continue for as long as data arrives at least every 30 seconds.
+
 For operator tool calls, inspect `descriptor.remote_scope` in the tool catalog. Invoke a tool with that scope using `POST /c/{computer_id}/api/tools/{id}/invoke`. Use `workspace_id` to select a target workspace. A remote invocation that supplies `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `400 remote_caller_override_forbidden`.
 
 ### Placement endpoints

@@ -80,6 +80,8 @@ Para consultar as execuções de Loops no destino, use `GET /c/{computer_id}/api
 
 O túnel retorna `404 route_not_remote` para rotas de conta, registro de computadores, núcleo dos agentes e vinculação ou desvinculação de computadores. Um segundo prefixo `/c/{computer_id}` retorna `403 remote_bridge_not_transitive`.
 
+A resposta de outro computador não pode agir como uma página do controlador. A ponte remove cabeçalhos de cookies, redirecionamentos e acesso entre origens, e o navegador abre um documento recebido sem executar scripts. Um redirecionamento feito pelo computador retorna `computer_request_failed`. Um upload pode continuar enquanto chegarem dados pelo menos a cada 30 segundos.
+
 Para chamadas de ferramentas do operador, consulte `descriptor.remote_scope` no catálogo. Invoque uma ferramenta com essa permissão por `POST /c/{computer_id}/api/tools/{id}/invoke`. Use `workspace_id` para selecionar o workspace de destino. Uma chamada remota com `session_id`, `agent_name`, `turn_id` ou `approval_token` retorna `400 remote_caller_override_forbidden`.
 
 ### Endpoints de seleção de computador

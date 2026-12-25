@@ -72,6 +72,8 @@ Then repeat the add command to resume setup.
 
 Use `compozy__computer_setup_cancel` with `setup_id` on the controller where setup started. The CLI `compozy computer setup cancel <setup_id>` and the local DELETE route also release the slot. The tool requires approval in `approve-edits` and `auto` because cancellation ends the setup permanently. `computer_setup_linked` means the host already has a link. Manage it through the computer registry. Repeat the add command to resume an interrupted setup. Use `compozy computer update <name|id>` for a managed SSH upgrade.
 
+The code `ssh_auth_failed` on an offline computer means that SSH refused the sign-in without a prompt. Ask the operator to load an SSH key in the agent and run `compozy computer enable <name|id>`. As an alternative, ask the operator to run `compozy computer update <name|id>` from a TTY and enter the password again. When the computer already runs the release, the update only connects again and the sessions there continue.
+
 ## Local account
 
 Use `compozy account login` to sign in through the browser. Show the activation URL and code to the operator and let them approve the grant. Use `compozy account status --json` or `compozy__account_status` to read the account, plan usage, and current device. Use `compozy account logout` to end the session on this computer. `compozy account upgrade --annual` opens annual checkout when billing is available.
@@ -184,7 +186,7 @@ Run `compozy remote push test [--device <id>] [--json]`, `POST /api/remote/push/
 | `device_not_found`   | 404    | List phones with `compozy remote devices list --json`.          |
 | `cloud_unreachable`  | 502    | Retry later. Check `push.last_error`.                           |
 
-Hooks observe `remote.push.sent` and `remote.push.failed` with `event_id`, `kind`, `session_id`, `device_count`, `state`, and an optional `reason`. Neither payload holds notification text. Notification text is encrypted on the computer for each phone; never copy it into logs or tool results.
+Hooks observe `remote.push.sent` and `remote.push.failed` with `event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state`, and an optional `reason`. Neither payload holds notification text. Notification text is encrypted on the computer for each phone; never copy it into logs or tool results.
 
 ## Hosted route and webhook ingress
 
