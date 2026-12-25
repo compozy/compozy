@@ -19,12 +19,15 @@ import (
 type Config struct {
 	PooledDSN string
 	DirectDSN string
-	Metrics   *observe.Metrics
+	// MaxConns limits the request connections of one replica. Zero keeps the limit of the pooled DSN.
+	MaxConns int32
+	Metrics  *observe.Metrics
 }
 
 type Store struct {
 	*Queries
 	pool   *pgxpool.Pool
+	probes *pgxpool.Pool
 	direct *pgx.ConnConfig
 }
 
@@ -41,21 +44,11 @@ func Open(ctx context.Context, config Config) (*Store, error) {
 	if strings.TrimSpace(config.PooledDSN) == "" {
 		return nil, errors.New("pooled Postgres DSN is required")
 	}
-	pooled, err := pgxpool.ParseConfig(config.PooledDSN)
+	pool, probes, err := openPools(ctx, config)
 	if err != nil {
-		return nil, errors.New("invalid pooled Postgres DSN")
+		return nil, err
 	}
-	// Request connections must work through PgBouncer in transaction mode.
-	pooled.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
-	pooled.ConnConfig.ConnectTimeout = 5 * time.Second
-	if config.Metrics != nil {
-		pooled.ConnConfig.Tracer = queryTiming{config.Metrics}
-	}
-	pool, err := pgxpool.NewWithConfig(ctx, pooled)
-	if err != nil {
-		return nil, connectionError("create cloud Postgres pool", err)
-	}
-	return &Store{Queries: &Queries{generated: sqlcgen.New(pool)}, pool: pool, direct: direct}, nil
+	return &Store{Queries: &Queries{generated: sqlcgen.New(pool)}, pool: pool, probes: probes, direct: direct}, nil
 }
 
 func postgresConfig(dsn string) (*pgx.ConnConfig, error) {
@@ -79,7 +72,7 @@ func connectionError(operation string, err error) error {
 }
 
 func (s *Store) Ping(ctx context.Context) error {
-	if _, err := s.generated.GetGatePolicy(ctx); err != nil {
+	if _, err := sqlcgen.New(s.probes).GetGatePolicy(ctx); err != nil {
 		return connectionError("check cloud Postgres readiness", err)
 	}
 	return nil
@@ -87,6 +80,7 @@ func (s *Store) Ping(ctx context.Context) error {
 
 func (s *Store) Close() {
 	s.pool.Close()
+	s.probes.Close()
 }
 
 func (s *Store) ConnectDirect(ctx context.Context) (*pgx.Conn, error) {
@@ -95,10 +89,4 @@ func (s *Store) ConnectDirect(ctx context.Context) (*pgx.Conn, error) {
 		return nil, connectionError("connect to direct cloud Postgres", err)
 	}
 	return conn, nil
-}
-
-func (s *Store) Transaction(ctx context.Context, run func(*Queries) error) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return run(&Queries{generated: sqlcgen.New(tx), inTx: true})
-	})
 }

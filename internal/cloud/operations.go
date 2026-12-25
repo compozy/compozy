@@ -83,14 +83,25 @@ func (a *App) publishMetrics(ctx context.Context) error {
 	if a.publisher == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	now := a.now()
-	samples, err := a.operationalSamples(ctx, now)
+	read, cancel := context.WithTimeout(ctx, 10*time.Second)
+	samples, err := a.operationalSamples(read, now)
+	cancel()
 	if err != nil {
-		return err
+		// The process samples show why the database gauges are missing.
+		samples = a.processSamples()
 	}
-	return a.publisher.Publish(ctx, now, samples)
+	send, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return errors.Join(err, a.publisher.Publish(send, now, samples))
+}
+
+// processSamples needs no database connection.
+func (a *App) processSamples() []observe.Sample {
+	samples := append(a.Metrics.Samples(), a.Store.PoolSamples()...)
+	return append(samples, observe.Sample{
+		Name: "cloud_control_links", Value: float64(a.Control.ComputersConnected()),
+	})
 }
 
 func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.Sample, error) {
@@ -98,7 +109,6 @@ func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.
 	if err != nil {
 		return nil, err
 	}
-	gauges = append(gauges, observe.Sample{Name: "cloud_control_links", Value: float64(a.Control.ComputersConnected())})
 	if a.Push != nil {
 		depth, err := a.Push.Depth(ctx)
 		if err != nil {
@@ -106,7 +116,7 @@ func (a *App) operationalSamples(ctx context.Context, now time.Time) ([]observe.
 		}
 		gauges = append(gauges, depth)
 	}
-	return append(a.Metrics.Samples(), gauges...), nil
+	return append(a.processSamples(), gauges...), nil
 }
 
 func (a *App) reportOperation(ctx context.Context, operation string, fn func(context.Context) error) {

@@ -41,6 +41,7 @@ type Router struct {
 	ready       func() bool
 	draining    func() bool
 	now         func() time.Time
+	probe       readiness
 }
 
 var _ http.Handler = (*Router)(nil)
@@ -81,26 +82,6 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.mux.ServeHTTP(w, req)
-}
-
-func (r *Router) health(w http.ResponseWriter, req *http.Request) {
-	ctx, cancel := context.WithTimeout(req.Context(), 2*time.Second)
-	defer cancel()
-	if !r.ready() || r.store.Ping(ctx) != nil {
-		writeUnavailable(w)
-		return
-	}
-	if _, err := r.signingKeys(ctx); err != nil {
-		writeUnavailable(w)
-		return
-	}
-	w.Header().Set(cacheControl, noStore)
-	if r.revision != "" {
-		w.Header().Set("X-Compozy-Cloud-Revision", r.revision)
-	}
-	WriteJSON(w, http.StatusOK, struct {
-		Status string `json:"status"`
-	}{Status: "ok"})
 }
 
 func (r *Router) UseSigningKeySource(source func(context.Context) (remoteproto.JWKS, error)) {
