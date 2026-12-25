@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -858,6 +859,65 @@ func TestExitActions(t *testing.T) {
 		if err := delivery.reconcileManagedPR(t.Context(), journal); err != nil ||
 			existing.lastStatus.Base != "release" || len(journal.Result.Steps) != 1 {
 			t.Fatalf("reconcileManagedPR() error = %v; request=%#v, want the existing PR", err, existing.lastStatus)
+		}
+	})
+
+	t.Run("Should push a delivery with the user name of an SSH address", func(t *testing.T) {
+		t.Parallel()
+		const (
+			head   = "abc123"
+			remote = "ssh://git@ssh.github.com:443/acme/repo.git"
+			ref    = "refs/heads/feature/pr"
+		)
+		pushed := ""
+		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
+			switch call.args[0] {
+			case "remote":
+				return gitResponse{stdout: []byte(remote + "\n")}
+			case "push":
+				pushed = call.args[len(call.args)-2]
+				return gitResponse{}
+			case "ls-remote":
+				if pushed != "" {
+					return gitResponse{stdout: []byte(head + "\t" + ref + "\n")}
+				}
+				return gitResponse{}
+			}
+			return gitResponse{err: fmt.Errorf("unexpected Git call: %v", call.args)}
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		recorded, err := service.readOriginRemoteURLs(t.Context(), "/repo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		journal := &managedDeliveryJournal{
+			Item: Worktree{Path: "/repo", Branch: "feature/pr"}, Head: head, RemoteURLs: recorded,
+		}
+		if _, err := service.pushManagedDelivery(t.Context(), journal); err != nil || pushed != remote {
+			t.Fatalf("pushManagedDelivery() error = %v, destination %q; want %q", err, pushed, remote)
+		}
+	})
+
+	// Invariant: only an answer from the remote or the hook ends a delivery.
+	// Owner: exit actions; the integration suite cannot produce each Git result.
+	t.Run("Should tell a declined push from a lost connection", func(t *testing.T) {
+		t.Parallel()
+		const failed = "To example.test:acme/repo.git\n!\tabc123:refs/heads/topic\t"
+		for _, tc := range []struct {
+			name, stdout string
+			err          error
+			want         bool
+		}{
+			{"a rejected branch", failed + "[rejected] (fetch first)\nDone\n", gitExitCodeError(1), true},
+			{"a branch that the server declined", failed + "[remote rejected] (denied)\nDone\n", gitExitCodeError(1), true},
+			{"a hook that stops the push", "", gitExitCodeError(1), true},
+			{"a report without an answer", failed + "[remote failure] (no status)\n", gitExitCodeError(1), false},
+			{"an unreachable remote", "", gitExitCodeError(128), false},
+			{"a time limit", "", context.DeadlineExceeded, false},
+		} {
+			if got := deliveryPushDeclined([]byte(tc.stdout), tc.err); got != tc.want {
+				t.Fatalf("%s: declined = %t, want %t", tc.name, got, tc.want)
+			}
 		}
 	})
 
