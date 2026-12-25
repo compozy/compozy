@@ -29,6 +29,7 @@ func sessionTranscriptOperations() []OperationSpec {
 				beforeSequenceQueryParam(
 					"Return entries whose stable start sequence is before this cursor",
 				),
+				toolImagesQueryParam(),
 			},
 			Responses: []ResponseSpec{
 				{Status: 200, Description: "OK", Body: contract.SessionTranscriptResponse{}},
@@ -64,6 +65,7 @@ func sessionTranscriptOperations() []OperationSpec {
 					"Expected materialized projection generation for a fenced reconnect",
 				),
 				intQueryParam("limit", "Maximum entries per transcript snapshot or change batch"),
+				toolImagesQueryParam(),
 			},
 			Responses: []ResponseSpec{
 				{
@@ -85,7 +87,47 @@ func sessionTranscriptOperations() []OperationSpec {
 		globalSessionHistoryOperation(operations[1]),
 		inheritedSessionTranscriptOperation(),
 		globalSessionHistoryOperation(inheritedSessionTranscriptOperation()),
+		sessionTranscriptImageOperation(),
+		globalSessionHistoryOperation(sessionTranscriptImageOperation()),
 	)
+}
+
+func toolImagesQueryParam() ParameterSpec {
+	param := enumQueryParam(
+		"tool_images",
+		"inline keeps the image bytes in each tool output; reference replaces them with a tool_images "+
+			"list of {mime, bytes, digest} in the output, and is not available for raw frames",
+		[]string{contract.SessionToolImagesInline, contract.SessionToolImagesReference},
+	)
+	param.Default = contract.SessionToolImagesInline
+	return param
+}
+
+func sessionTranscriptImageOperation() OperationSpec {
+	return OperationSpec{
+		Method:      httpMethodGet,
+		Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
+		AppAccess:   AppAccessAllowed,
+		OperationID: "readSessionTranscriptImage",
+		Summary:     "Read one image of a tool output that a transcript page references",
+		Tags:        []string{specSessionsKey},
+		Transports:  []Transport{TransportHTTP, TransportUDS},
+		Parameters: []ParameterSpec{
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Session id"),
+			pathParam("digest", "Digest of the image reference; hexadecimal SHA-256 of the image bytes"),
+			queryParam("tool_call_id", "toolCallId of the transcript part that holds the reference", true),
+		},
+		Responses: []ResponseSpec{
+			{Status: 200, Description: "Image bytes", Body: binaryResponse{}, ContentType: specBinaryContentType},
+			{Status: 206, Description: "Image byte range", Body: binaryResponse{}, ContentType: specBinaryContentType},
+			{Status: 400, Description: "Invalid digest or tool call id", Body: contract.ErrorPayload{}},
+			{Status: 404, Description: "Session or image not found", Body: contract.ErrorPayload{}},
+			{Status: 416, Description: specRangeUnsatisfiableText},
+			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
+			{Status: 503, Description: specTranscriptIncompatibleDescription, Body: contract.ErrorPayload{}},
+		},
+	}
 }
 
 func inheritedSessionTranscriptOperation() OperationSpec {
@@ -102,6 +144,7 @@ func inheritedSessionTranscriptOperation() OperationSpec {
 			pathParam("session_id", "Derived child session id"),
 			intQueryParam("limit", "Maximum page size; defaults to the newest 200 entries and is capped at 1000"),
 			beforeSequenceQueryParam("Return inherited entries whose stable start sequence is before this cursor"),
+			toolImagesQueryParam(),
 		},
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.SessionTranscriptResponse{}},

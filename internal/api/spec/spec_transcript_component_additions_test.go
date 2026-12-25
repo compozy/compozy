@@ -1,6 +1,11 @@
 package spec
 
-import "testing"
+import (
+	"maps"
+	"reflect"
+	"slices"
+	"testing"
+)
 
 func addSessionSentReplySchema(t *testing.T, baseline map[string]any) {
 	t.Helper()
@@ -68,5 +73,41 @@ func transcriptComponentArraySchema(listItem bool) map[string]any {
 		"items": map[string]any{
 			"type": "object", "properties": properties, "required": required,
 		},
+	}
+}
+
+// addTranscriptToolImages declares the optional tool_images parameter of the transcript reads. The
+// document comparison reads only the schema of a parameter, so the helper also pins its name, its
+// place in the request and its optional state.
+func addTranscriptToolImages(t *testing.T, baseline, current map[string]any) {
+	t.Helper()
+	want := map[string]any{
+		"name": "tool_images", "in": "query",
+		"schema": map[string]any{"type": "string", "default": "inline", "enum": []any{"inline", "reference"}},
+	}
+	for _, path := range []string{
+		"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript",
+		"/api/workspaces/{workspace_id}/sessions/{session_id}/stream",
+		"/api/sessions/{session_id}/transcript",
+		"/api/sessions/{session_id}/stream",
+	} {
+		parameters, _ := nodeAt(t, current, "paths", path, "get")["parameters"].([]any)
+		index := slices.IndexFunc(parameters, func(parameter any) bool {
+			return parameter.(map[string]any)["name"] == "tool_images"
+		})
+		if index < 0 {
+			t.Fatalf("%s: tool_images parameter is missing", path)
+		}
+		actual := maps.Clone(parameters[index].(map[string]any))
+		delete(actual, "description")
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("%s: tool_images parameter = %#v, want %#v", path, actual, want)
+		}
+		operation := nodeAt(t, baseline, "paths", path, "get")
+		historical, _ := operation["parameters"].([]any)
+		if len(historical) < index {
+			t.Fatalf("%s: historical parameters = %d, want at least %d", path, len(historical), index)
+		}
+		operation["parameters"] = slices.Insert(historical, index, any(want))
 	}
 }

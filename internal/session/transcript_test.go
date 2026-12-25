@@ -3,12 +3,14 @@ package session
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -286,6 +288,46 @@ func TestManagerTranscriptProjectionReads(t *testing.T) {
 		}
 		if rawCalls := recorder.QueryCalls(); len(rawCalls) != 0 {
 			t.Fatalf("raw event query calls = %#v, want none", rawCalls)
+		}
+	})
+
+	t.Run("Should read an image of a tool call by its digest", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		session := createSession(t, h)
+		recorder := session.recorderHandle()
+		for sequence, content := range []string{
+			`{"schema":"compozy.session.event.v1","type":"tool_call","tool_call_id":"call-1","tool_name":"Read"}`,
+			`{"schema":"compozy.session.event.v1","type":"tool_result","tool_call_id":"call-1","tool_name":"Read",` +
+				`"tool_result":{"raw_output":{"type":"image","mimeType":"image/avif","data":"c2NyZWVuc2hvdC1ieXRlcw=="}}}`,
+		} {
+			if err := recorder.Record(testutil.Context(t), store.SessionEvent{
+				Sequence: int64(sequence + 1), TurnID: "turn-1", AgentName: session.Info().AgentName,
+				Type:    []string{acp.EventTypeToolCall, acp.EventTypeToolResult}[sequence],
+				Content: content, Timestamp: time.Date(2026, 4, 3, 12, 0, sequence, 0, time.UTC),
+			}); err != nil {
+				t.Fatalf("Record(%d) error = %v", sequence, err)
+			}
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte("screenshot-bytes")))
+		for _, stopped := range []bool{false, true} {
+			if stopped {
+				if err := h.manager.Stop(testutil.Context(t), session.ID); err != nil {
+					t.Fatalf("Stop() error = %v", err)
+				}
+			}
+			image, found, err := h.manager.TranscriptToolImage(testutil.Context(t), session.ID, "call-1", digest)
+			if err != nil || !found || image.MIME != "image/avif" || string(image.Data) != "screenshot-bytes" {
+				t.Fatalf("image (stopped %t) = %+v, %t, %v", stopped, image, found, err)
+			}
+			for _, missing := range [][2]string{{"call-1", strings.Repeat("0", 64)}, {"call-2", digest}} {
+				_, found, err := h.manager.TranscriptToolImage(
+					testutil.Context(t), session.ID, missing[0], missing[1],
+				)
+				if err != nil || found {
+					t.Fatalf("image of %v = %t, %v, want no image", missing, found, err)
+				}
+			}
 		}
 	})
 

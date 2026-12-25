@@ -511,9 +511,11 @@ func assertRegisteredRouteContract(t *testing.T) {
 		"GET /api/sessions/:session_id/history",
 		"GET /api/sessions/:session_id/stream",
 		"GET /api/sessions/:session_id/transcript/search",
+		"GET /api/sessions/:session_id/transcript/images/:digest",
 		"GET /api/sessions/:session_id/transcript/outline",
 		"GET /api/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/search",
+		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/images/:digest",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/transcript/outline",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/trace",
 		"GET /api/workspaces/:workspace_id/sessions/:session_id/stream",
@@ -3798,6 +3800,102 @@ func TestSessionInheritedTranscriptHandler(t *testing.T) {
 			}
 		},
 	)
+}
+
+type toolImageManagerStub struct {
+	*stubSessionManager
+	read func(id, toolCallID, digest string) (transcript.ToolImage, bool, error)
+}
+
+func (s toolImageManagerStub) TranscriptToolImage(
+	_ context.Context, id, toolCallID, digest string,
+) (transcript.ToolImage, bool, error) {
+	return s.read(id, toolCallID, digest)
+}
+
+// Invariant: the image route has the access rules of the transcript, and a browser can keep the
+// bytes of one digest but cannot run them as a document.
+func TestSessionTranscriptImageHandler(t *testing.T) {
+	t.Parallel()
+	const digest = "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
+	const call = "?tool_call_id=toolu_1%2Fa"
+	manager := toolImageManagerStub{
+		stubSessionManager: &stubSessionManager{
+			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+				info := apitestutil.NewSessionInfo(id)
+				if id == "foreign" {
+					info.WorkspaceID = "other"
+				}
+				return info, nil
+			},
+		},
+		read: func(id, toolCallID, wanted string) (transcript.ToolImage, bool, error) {
+			if id != "sess-a" {
+				t.Errorf("image reader called for session %q", id)
+			}
+			if toolCallID != "toolu_1/a" || wanted != digest {
+				return transcript.ToolImage{}, false, nil
+			}
+			return transcript.ToolImage{
+				ToolImageRef: transcript.ToolImageRef{MIME: "image/svg+xml", Digest: digest, Bytes: 6},
+				Data:         []byte("<svg/>"),
+			}, true, nil
+		},
+	}
+	engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
+	read := func(path string, headers map[string]string) *httptest.ResponseRecorder {
+		return performRequestWithHeaders(
+			t, engine, http.MethodGet, "/api/workspaces/ws-workspace/sessions/"+path, nil, headers,
+		)
+	}
+
+	t.Run("Should serve the bytes as an inert image that a browser keeps", func(t *testing.T) {
+		t.Parallel()
+		reply := read("sess-a/transcript/images/"+digest+call, nil)
+		if reply.Code != http.StatusOK || reply.Body.String() != "<svg/>" {
+			t.Fatalf("image = HTTP %d %s", reply.Code, reply.Body)
+		}
+		for name, want := range map[string]string{
+			"Content-Type":           "image/svg+xml",
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control":          "private, max-age=31536000, immutable",
+			"ETag":                   `"` + digest + `"`,
+		} {
+			if got := reply.Header().Get(name); got != want {
+				t.Fatalf("%s = %q, want %q", name, got, want)
+			}
+		}
+		if policy := reply.Header().Get("Content-Security-Policy"); !strings.HasPrefix(policy, "sandbox;") {
+			t.Fatalf("Content-Security-Policy = %q, want a sandbox", policy)
+		}
+		known := read("sess-a/transcript/images/"+digest+call, map[string]string{"If-None-Match": `"` + digest + `"`})
+		if known.Code != http.StatusNotModified || known.Body.Len() != 0 {
+			t.Fatalf("known image = HTTP %d %s, want 304", known.Code, known.Body)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, path string
+		headers    map[string]string
+		status     int
+	}{
+		{"Should refuse a session of another workspace", "foreign/transcript/images/" + digest + call, nil, 404},
+		{"Should refuse a page of another site", "sess-a/transcript/images/" + digest + call,
+			map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+		{"Should refuse a digest that is not a SHA-256", "sess-a/transcript/images/abc" + call, nil, 400},
+		{"Should require the tool call", "sess-a/transcript/images/" + digest, nil, 400},
+		{"Should report an image that the call does not have",
+			"sess-a/transcript/images/" + digest + "?tool_call_id=other", nil, 404},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reply := read(tc.path, tc.headers)
+			if reply.Code != tc.status || reply.Header().Get("Cache-Control") != "" {
+				t.Fatalf("GET %s = HTTP %d %v %s, want %d without a cache header",
+					tc.path, reply.Code, reply.Header(), reply.Body, tc.status)
+			}
+		})
+	}
 }
 
 func TestListAgentsAndHealthHandlers(t *testing.T) {

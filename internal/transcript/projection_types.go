@@ -123,6 +123,12 @@ type RangeCounter interface {
 	TranscriptCountThrough(context.Context, int64) (int, error)
 }
 
+// ToolPartReader reads one tool call with its output and without the other parts of its turn. The
+// result is false when the transcript has no such call.
+type ToolPartReader interface {
+	TranscriptToolPart(ctx context.Context, toolCallID string) (UIMessagePart, bool, error)
+}
+
 // ProjectionState is the durable routing state for incremental projection.
 type ProjectionState struct {
 	Version        int

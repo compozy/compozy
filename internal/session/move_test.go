@@ -586,6 +586,38 @@ func TestSessionMoveConversation(t *testing.T) {
 		requireMoveOK(t, err)
 		requireMoveEqual(t, "old", page.Entries[0].Message.ID)
 	})
+
+	t.Run("Should read an image of the copied conversation", func(t *testing.T) {
+		t.Parallel()
+		h, source, _ := newMoveGateFixture(t, store.MoveRoleTarget, store.MoveActive, false)
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte("screenshot-bytes")))
+		read := func() (transcript.ToolImage, bool) {
+			t.Helper()
+			image, found, err := h.manager.TranscriptToolImage(t.Context(), source.ID, "call", digest)
+			requireMoveOK(t, err)
+			return image, found
+		}
+		if _, found := read(); found {
+			t.Fatal("found an image before the session had a copied conversation")
+		}
+		path := store.SessionMetaFile(source.SessionDir())
+		meta, err := store.ReadSessionMeta(path)
+		requireMoveOK(t, err)
+		meta.Lineage = store.NormalizeSessionLineage(meta.ID, meta.Lineage)
+		meta.Lineage.Kind = store.LineageKindMove
+		requireMoveOK(t, store.WriteSessionMeta(path, &meta))
+		entry := moveTestText("old", "assistant", "Look")
+		entry.Message.Parts = append(entry.Message.Parts, transcript.UIMessagePart{
+			Type: "tool-Read", ToolCallID: "call",
+			Output: []byte(`{"raw":{"data":"c2NyZWVuc2hvdC1ieXRlcw==","mimeType":"image/avif"}}`),
+		})
+		data, err := json.Marshal(movedTranscript{Items: []transcript.Entry{entry}, Generation: 1})
+		requireMoveOK(t, err)
+		requireMoveOK(t, os.WriteFile(filepath.Join(source.SessionDir(), movedTranscriptFile), data, 0o600))
+		if image, found := read(); !found || string(image.Data) != "screenshot-bytes" {
+			t.Fatalf("copied image = %+v, %t", image, found)
+		}
+	})
 }
 
 func newMoveTestAttachmentStore(t *testing.T) *attachments.FilesystemAttachmentStore {

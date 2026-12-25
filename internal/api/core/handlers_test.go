@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1898,6 +1899,37 @@ func TestBaseHandlersSessionReadsOmitToolImagesForPhones(t *testing.T) {
 			}
 			if after := read(desktop); after != local {
 				t.Fatalf("desktop read after the phone read = %s, want %s", after, local)
+			}
+			if !strings.HasPrefix(tc.path, "transcript") && !strings.HasPrefix(tc.path, "stream?limit") {
+				return
+			}
+			// A caller that asks for references gets one address for each image, on a phone too.
+			reference := fmt.Sprintf(`"tool_images":[{"mime":"image/png","digest":"%x","bytes":16}]`,
+				sha256.Sum256([]byte("screenshot-bytes")))
+			tc.path += "&tool_images=reference"
+			for _, ctx := range []context.Context{t.Context(), phone} {
+				body := read(ctx)
+				if strings.Contains(body, imageBytes) || !strings.Contains(body, reference) ||
+					!strings.Contains(body, "captured") {
+					t.Fatalf("referenced read = %s, want %s and no image bytes", body, reference)
+				}
+			}
+		})
+	}
+
+	for _, path := range []string{
+		"transcript?tool_images=other",
+		"stream?tool_images=other",
+		"stream?frames=raw&limit=20&tool_images=reference",
+	} {
+		t.Run("Should refuse "+path, func(t *testing.T) {
+			t.Parallel()
+			reply := httptest.NewRecorder()
+			fixture.Engine.ServeHTTP(reply, httptest.NewRequestWithContext(
+				t.Context(), http.MethodGet, "/workspaces/ws-workspace/sessions/sess-a/"+path, http.NoBody,
+			))
+			if reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), "tool_images") {
+				t.Fatalf("GET %s = %d %s, want 400 for tool_images", path, reply.Code, reply.Body)
 			}
 		})
 	}

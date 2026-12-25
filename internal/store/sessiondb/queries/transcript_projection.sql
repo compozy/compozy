@@ -17,6 +17,12 @@ FROM transcript_tool_routes AS r
 JOIN transcript_entries AS e ON e.entry_key = r.entry_key
 WHERE r.tool_key = sqlc.arg(tool_key);
 
+-- name: GetTranscriptToolEntry :one
+SELECT e.entry_key, e.message_json, e.part_count
+FROM transcript_tool_routes AS r
+JOIN transcript_entries AS e ON e.entry_key = r.entry_key
+WHERE r.tool_key = sqlc.arg(tool_key) AND e.message_json IS NOT NULL;
+
 -- name: GetLatestAssistantTranscriptIdentity :one
 SELECT entry_key, kind, logical_id, turn_id, base_message_id,
        COALESCE(message_id, '') AS message_id,
@@ -96,6 +102,13 @@ ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET
 SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key)
 ORDER BY part_index, field, sequence;
+
+-- name: ListTranscriptEntryPartResult :many
+-- The other parts of a long turn stay unread.
+SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
+WHERE entry_key = sqlc.arg(entry_key) AND part_index = sqlc.arg(part_index)
+  AND field IN (sqlc.arg(output_field), sqlc.arg(error_field))
+ORDER BY field;
 
 -- name: DeleteTranscriptEntryParts :exec
 DELETE FROM transcript_entry_parts WHERE entry_key = sqlc.arg(entry_key);
