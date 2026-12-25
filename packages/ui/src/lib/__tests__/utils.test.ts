@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fontSizeClasses, radiusScale, sizingScale } from "../font-size-classes.generated";
+import { foldSearchText } from "../search-text";
 import { cn } from "../utils";
 
 describe("cn", () => {
@@ -54,5 +55,18 @@ describe("cn", () => {
 
   it("Should keep a font-family utility beside a font-weight utility", () => {
     expect(cn("font-sans font-semibold").split(" ")).toEqual(["font-sans", "font-semibold"]);
+  });
+});
+
+describe("foldSearchText", () => {
+  it("Should compare text without case, accents or the form of a final sigma", () => {
+    expect(foldSearchText("Gestão de ORÇAMENTO")).toBe("gestao de orcamento");
+    expect(foldSearchText("Gesta\u0303o")).toBe("gestao");
+    expect(foldSearchText("İSTANBUL")).toBe("istanbul");
+    expect(foldSearchText("ΟΔΟΣ")).toBe(foldSearchText("οδοσ"));
+  });
+
+  it("Should keep a mark that spells a different letter", () => {
+    expect(foldSearchText("ガ")).not.toBe(foldSearchText("カ"));
   });
 });

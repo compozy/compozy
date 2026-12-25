@@ -82,6 +82,25 @@ describe("Time", () => {
     expect(node?.getAttribute("title")).toBe("just now");
   });
 
+  it("Should move the date on hover to a new time zone in an open window", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const { container } = render(<Time iso="2026-05-11T11:55:00Z" />);
+      const node = container.querySelector<HTMLTimeElement>('[data-slot="time"]');
+      expect(node?.title).toContain("07:55");
+
+      process.env.TZ = "Asia/Tokyo";
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(node?.title).toContain("20:55");
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it("Should measure an iso that arrives between ticks against the current clock", () => {
     const past = new Date(FIXED_NOW - 5 * 60_000).toISOString();
     const { container, rerender } = render(

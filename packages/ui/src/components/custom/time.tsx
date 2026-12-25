@@ -4,12 +4,9 @@ import { useLocale } from "@compozy/i18n/react";
 
 import * as React from "react";
 
-import {
-  formatAbsoluteTime,
-  formatCompactRelativeTime,
-  formatRelativeTime,
-} from "../../lib/format-time";
+import { formatCompactRelativeTime, formatRelativeTime } from "../../lib/format-time";
 import { cn } from "../../lib/utils";
+import { useAbsoluteTime } from "./hooks/use-absolute-time";
 import { useRelativeTick } from "./hooks/use-relative-tick";
 
 export type TimeMode = "relative" | "compact" | "absolute";
@@ -35,7 +32,7 @@ function Time({ iso, mode = "relative", refreshMs, className, ...props }: TimePr
   const now = useRelativeTick(iso, refreshMs);
 
   const relative = formatRelativeTime(iso, now, locale);
-  const absolute = formatAbsoluteTime(iso, locale);
+  const absolute = useAbsoluteTime(iso, locale);
   const primary =
     mode === "absolute"
       ? absolute
