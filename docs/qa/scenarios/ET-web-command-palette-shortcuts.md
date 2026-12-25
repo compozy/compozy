@@ -112,8 +112,9 @@ QA impact 2026-12-24: this section is new and is not walked.
 1. Compare the rows of the root: commands, sessions, tabs, projects, groups and Ask agent. Each icon is in
    the same column and each name starts at the same distance from the left. Repeat at 390px and with long
    Portuguese names.
-2. Read an unavailable command. The row does not fade: only its icon is fainter. Its reason is below the
+2. Read an unavailable command. The row does not fade: its name and icon are quieter. Its reason is below the
    name, in the column of the names.
-3. Type a text without a result. The footer has no move, no open and no actions.
+3. Type a text without a result. The footer has no actions. It has move and open only while a last row, such
+   as **Search all projects** or Ask agent, shows.
 
 QA impact 2026-12-25: this section is new and is not walked.

@@ -10,7 +10,8 @@ export interface OsPaletteRowMarkProps {
 
 /**
  * The mark column of a palette row: a 20 px box with a centered glyph. Each row type uses it with
- * the gap of the row classes, so all labels of a list start on one edge.
+ * the gap of the row classes, so all labels of a list start on one edge. The box sets the ink of the
+ * glyph, brighter on the current row: a `KindIcon` takes it with `text-current`.
  */
 export function OsPaletteRowMark({ children, className }: OsPaletteRowMarkProps) {
   return (

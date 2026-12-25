@@ -65,7 +65,7 @@ export function OsPaletteCommandRow({ command, pending, onSelect }: OsPaletteCom
           </span>
         ) : (
           <KindIcon
-            className="size-3.5"
+            className="size-3.5 text-current"
             fallback={CMD_PALETTE_ICON_FALLBACK}
             kind={command.icon}
             registry={cmdPaletteIconRegistry}

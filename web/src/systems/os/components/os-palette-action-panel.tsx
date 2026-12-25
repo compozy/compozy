@@ -68,7 +68,7 @@ function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) 
           </span>
         ) : (
           <KindIcon
-            className={cn("size-3.5", action.destructive && "text-destructive")}
+            className={cn("size-3.5", action.destructive ? "text-destructive" : "text-current")}
             fallback={CMD_PALETTE_ICON_FALLBACK}
             kind={action.icon}
             registry={cmdPaletteIconRegistry}
