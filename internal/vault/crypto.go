@@ -219,8 +219,9 @@ func randomKeyTempSuffix() (string, error) {
 }
 
 func writeOpenKeyFile(file *os.File, path string, encoded string) error {
-	var err error
-	if err = file.Chmod(keyFileMode); err == nil {
+	// On Windows a new file has the access of the home, which can include other users.
+	err := fileutil.SetPrivatePermissions(path, keyFileMode)
+	if err == nil {
 		_, err = file.WriteString(encoded + "\n")
 	}
 	if err == nil {

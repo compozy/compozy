@@ -55,7 +55,7 @@ export function resolveDesktopPaths(
       : null,
     logs,
     operation: join(home, "update-operation.json"),
-    runtime: join(home, "bin", runtimeExecutableName()),
+    runtime: join(home, "bin", runtimeExecutableName(platform)),
     startupMarker: join(home, "desktop-startup.json"),
     windowState: join(home, "desktop-window.json"),
   };
