@@ -399,8 +399,8 @@ func (l *parallelGateLab) Start(
 	fence execution.Fence,
 	_ actorpkg.Context,
 ) (*execution.TerminalState, error) {
-	l.started <- fence.Key.ExecutionID
-	if fence.Key.ExecutionID == "slow" {
+	l.started <- fence.ExecutionID
+	if fence.ExecutionID == "slow" {
 		select {
 		case <-l.release:
 		case <-ctx.Done():

@@ -82,25 +82,16 @@ function releasePoint(event: MouseEvent | TouchEvent): { x: number; y: number } 
   return { x: event.clientX, y: event.clientY };
 }
 
-export function LoopEditorCanvas({
+function useCanvasNodes({
   nodes,
-  edges,
   selectedNodeId,
-  revealSeq,
-  onNodesChange,
-  onEdgesChange,
-  onConnect,
-  onSelectNode,
-  onNodesDelete,
-  onConnectDropped,
-  onQuickAdd,
   readOnly,
   loopDefaultEnvironment,
-}: LoopEditorCanvasProps) {
-  const locale = useLocale();
-
-  const { centeredPosition } = useLoopEditorViewport(nodes, selectedNodeId, revealSeq);
-  const { resolvedTheme } = useThemePreference();
+  onNodesChange,
+}: Pick<
+  LoopEditorCanvasProps,
+  "nodes" | "selectedNodeId" | "readOnly" | "loopDefaultEnvironment" | "onNodesChange"
+>) {
   // Pointer frames belong to the canvas. Only the final positions change the editable draft.
   const [drag, setDrag] = useState<NodeChange<EditorNode>[]>([]);
   const decorated = useMemo(
@@ -128,6 +119,35 @@ export function LoopEditorCanvas({
     if (committed.length > 0) onNodesChange(committed);
   };
 
+  return { displayNodes, changeNodes };
+}
+
+export function LoopEditorCanvas({
+  nodes,
+  edges,
+  selectedNodeId,
+  revealSeq,
+  onNodesChange,
+  onEdgesChange,
+  onConnect,
+  onSelectNode,
+  onNodesDelete,
+  onConnectDropped,
+  onQuickAdd,
+  readOnly,
+  loopDefaultEnvironment,
+}: LoopEditorCanvasProps) {
+  const locale = useLocale();
+
+  const { centeredPosition } = useLoopEditorViewport(nodes, selectedNodeId, revealSeq);
+  const { resolvedTheme } = useThemePreference();
+  const { displayNodes, changeNodes } = useCanvasNodes({
+    nodes,
+    selectedNodeId,
+    readOnly,
+    loopDefaultEnvironment,
+    onNodesChange,
+  });
   const displayEdges = useMemo(
     () =>
       buildDisplayEdges(

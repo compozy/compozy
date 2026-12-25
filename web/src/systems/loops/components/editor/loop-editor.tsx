@@ -48,6 +48,13 @@ function LoopEditorGuard(options: UseUnsavedGuardOptions) {
   return useUnsavedGuard(options).confirmDialog;
 }
 
+function useLoopEditorEnvironment(workspaceId: string, name: string, liveDataEnabled: boolean) {
+  const enabled = Boolean(workspaceId) && liveDataEnabled;
+  const config = useLoopConfig(workspaceId, name, enabled);
+  const worktrees = useWorktrees(workspaceId, { enabled });
+  return { config, worktrees };
+}
+
 export function LoopEditor({
   workspaceId,
   name,
@@ -59,11 +66,8 @@ export function LoopEditor({
 
   const router = useRouter({ warn: false });
   const editor = useLoopEditor(workspaceId, name, onPublished, liveDataEnabled);
-  const config = useLoopConfig(workspaceId, name, Boolean(workspaceId) && liveDataEnabled);
+  const { config, worktrees } = useLoopEditorEnvironment(workspaceId, name, liveDataEnabled);
   const forkState = useLoopFork(workspaceId, name);
-  const worktrees = useWorktrees(workspaceId, {
-    enabled: Boolean(workspaceId) && liveDataEnabled,
-  });
   const readyEditor: ReadyEditor | null =
     editor.status === "ready" && editor.loop && editor.definition
       ? { ...editor, loop: editor.loop, definition: editor.definition }

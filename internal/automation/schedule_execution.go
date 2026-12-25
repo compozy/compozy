@@ -194,9 +194,7 @@ func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, at
 		CatchUp:       claimed.claim.CatchUp,
 		CatchUpPolicy: claimed.state.CatchUpPolicy,
 	})
-	// A refused retry can return the previous failed attempt. Its fire already ran.
-	if (run == nil || run.Status == RunScheduled || (run.Status == RunRunning && run.SessionID == "")) &&
-		(errors.Is(err, ErrConcurrencyLimitReached) || errors.Is(err, errScheduledAdmissionDeferred)) {
+	if shouldDeferScheduleAdmission(run, err) {
 		s.setCapacityWaiting(job.ID, claimed.state.ScheduleHash, errors.Is(err, ErrConcurrencyLimitReached))
 		return s.setScheduledDeferral(ctx, claimed, new(s.now().Add(time.Second)))
 	}
@@ -218,6 +216,12 @@ func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, at
 		return s.recordDispatchFailure(ctx, claimed.claim.RunID, run, err)
 	}
 	return err
+}
+
+// A refused retry can return the previous failed attempt. Its fire already ran.
+func shouldDeferScheduleAdmission(run *Run, err error) bool {
+	return (run == nil || run.Status == RunScheduled || (run.Status == RunRunning && run.SessionID == "")) &&
+		(errors.Is(err, ErrConcurrencyLimitReached) || errors.Is(err, errScheduledAdmissionDeferred))
 }
 
 func (s *Scheduler) recordDispatchFailure(ctx context.Context, claimedRunID string, run *Run, err error) error {
