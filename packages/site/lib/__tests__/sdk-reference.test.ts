@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { render, screen } from "@testing-library/react";
+import { LocaleProvider } from "@compozy/i18n/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -131,6 +132,17 @@ describe("SDK reference generator", () => {
     expect(label("streamSession")).toBe("sse");
     expect(label("sendSessionPrompt")).toBe("prompt");
     expect(label("listSessions")).toBeUndefined();
+  });
+
+  it("says if app tokens can call a method in the language of the page", () => {
+    const { resource, method } = find(reference, "listSessions");
+    const body = (app: boolean) =>
+      createElement(SdkResourceBody, { resource: { ...resource, ops: [{ ...method, app }] } });
+    render(body(true));
+    expect(screen.getByText("App tokens allowed")).toBeDefined();
+    cleanup();
+    render(LocaleProvider({ locale: "pt-BR", children: body(false) }));
+    expect(screen.getByText("Tokens de aplicativo negados")).toBeDefined();
   });
 });
 
