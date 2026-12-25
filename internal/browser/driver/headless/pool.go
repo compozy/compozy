@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -279,7 +280,7 @@ func (p *Pool) start(
 ) (*process, error) {
 	dir := p.ProfileDir(key)
 	if key.Ephemeral {
-		temp, err := os.MkdirTemp("", "compozy-chromium-")
+		temp, err := os.MkdirTemp("", privateDirPrefix+strconv.Itoa(os.Getpid())+"-")
 		if err != nil {
 			return nil, err
 		}

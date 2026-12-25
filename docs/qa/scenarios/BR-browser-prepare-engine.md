@@ -30,5 +30,10 @@ Integrated Browser · S1 · US-003 · IT-003 · UT-048
 10. Open a headless tab in each of two browser profiles. Close the tab of the first profile.
     Suspend its Chromium with `kill -STOP` before the idle timeout. At the timeout, open another tab in the second profile.
     Verify that this tab opens at once. Open a tab in the first profile. Verify that it opens after the old process ends.
+11. End the daemon with `kill -9` during an engine download. Start it again within one hour.
+    Verify that the `.install-*` folder of the engine cache is still there.
+    Set its modification time to three hours ago and restart the daemon. Verify that the folder is gone.
+12. Open an Incognito tab in headless mode. End the daemon and its Chromium with `kill -9`. Start the daemon again.
+    Verify that the temporary folder has no `compozy-chromium-<process ID>-*` folder of the earlier daemon.
 
 2026-12-19 · Local scope. Two concurrent tabs used Chromium on macOS. The runtime suite checked limits. No missing-library Linux host or sandbox override walk.
