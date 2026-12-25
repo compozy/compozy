@@ -17,7 +17,6 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	automationmodel "github.com/compozy/compozy/internal/automation/model"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
 	diagnosticcontract "github.com/compozy/compozy/internal/diagnosticcontract"
@@ -802,8 +801,8 @@ cost_reasoning_per_million = 30
 		}
 		pendingRestartConfig := strings.Replace(
 			baseSettingsConfig(),
-			`provider = "codex"`,
-			`provider = "claude"`,
+			"port = 9001",
+			"port = 9002",
 			1,
 		)
 		writeFile(t, homePaths.ConfigFile, pendingRestartConfig)
@@ -844,8 +843,8 @@ cost_reasoning_per_million = 30
 		if got := applier.snapshots[0].WindowManager; !reflect.DeepEqual(got, desired) {
 			t.Fatalf("runtime WindowManager = %#v, want %#v", got, desired)
 		}
-		if got, want := applier.snapshots[0].Defaults.Provider, initialActive.Defaults.Provider; got != want {
-			t.Fatalf("runtime defaults.provider = %q, want pending restart value %q excluded", got, want)
+		if got, want := applier.snapshots[0].HTTP.Port, initialActive.HTTP.Port; got != want {
+			t.Fatalf("runtime http.port = %d, want %d without the pending restart value", got, want)
 		}
 
 		desired.Gaps.Inner = 9
@@ -869,15 +868,15 @@ cost_reasoning_per_million = 30
 		) {
 			t.Fatalf("active desktop.switch.next shortcut = %q, want %q", got, want)
 		}
-		if got, want := second.Defaults.Provider, initialActive.Defaults.Provider; got != want {
-			t.Fatalf("active defaults.provider = %q, want pending restart value %q excluded", got, want)
+		if got, want := second.HTTP.Port, initialActive.HTTP.Port; got != want {
+			t.Fatalf("active http.port = %d, want %d without the pending restart value", got, want)
 		}
 		pendingRestart, err := service.HasPendingConfigRestart(ctx)
 		if err != nil {
 			t.Fatalf("HasPendingConfigRestart() error = %v", err)
 		}
 		if !pendingRestart {
-			t.Fatal("HasPendingConfigRestart() = false, want pending provider drift")
+			t.Fatal("HasPendingConfigRestart() = false, want the pending port change")
 		}
 	})
 
@@ -908,8 +907,8 @@ cost_reasoning_per_million = 30
 		}
 		pendingRestartConfig := strings.Replace(
 			baseSettingsConfig(),
-			`provider = "codex"`,
-			`provider = "claude"`,
+			"port = 9001",
+			"port = 9002",
 			1,
 		)
 		writeFile(t, homePaths.ConfigFile, pendingRestartConfig)
@@ -938,8 +937,8 @@ cost_reasoning_per_million = 30
 		if got := applier.snapshots[0].Attention; !reflect.DeepEqual(got, wantRuntime) {
 			t.Fatalf("runtime Attention = %#v, want %#v", got, wantRuntime)
 		}
-		if got, want := applier.snapshots[0].Defaults.Provider, initialActive.Defaults.Provider; got != want {
-			t.Fatalf("runtime defaults.provider = %q, want pending restart value %q excluded", got, want)
+		if got, want := applier.snapshots[0].HTTP.Port, initialActive.HTTP.Port; got != want {
+			t.Fatalf("runtime http.port = %d, want %d without the pending restart value", got, want)
 		}
 
 		desired.MutedWorkspaces[0] = "ws_abcdef0123456789"
@@ -979,8 +978,8 @@ cost_reasoning_per_million = 30
 		}
 		pendingRestartConfig := strings.Replace(
 			baseSettingsConfig(),
-			`provider = "codex"`,
-			`provider = "claude"`,
+			"port = 9001",
+			"port = 9002",
 			1,
 		)
 		writeFile(t, homePaths.ConfigFile, pendingRestartConfig)
@@ -1009,8 +1008,8 @@ cost_reasoning_per_million = 30
 		if got := applier.snapshots[0].Shell; !reflect.DeepEqual(got, desired) {
 			t.Fatalf("runtime Shell = %#v, want %#v", got, desired)
 		}
-		if got, want := applier.snapshots[0].Defaults.Provider, initialActive.Defaults.Provider; got != want {
-			t.Fatalf("runtime defaults.provider = %q, want pending restart value %q excluded", got, want)
+		if got, want := applier.snapshots[0].HTTP.Port, initialActive.HTTP.Port; got != want {
+			t.Fatalf("runtime http.port = %d, want %d without the pending restart value", got, want)
 		}
 	})
 
@@ -1476,6 +1475,10 @@ default_reasoning_effort = "high"
 		if !result.Applied || result.RestartRequired || result.Skipped {
 			t.Fatalf("apply result = %#v, want applied live change", result)
 		}
+		// The save writes the complete entry, and it repeats the built-in launch values.
+		if pending, err := service.HasPendingConfigRestart(ctx); err != nil || pending {
+			t.Fatalf("HasPendingConfigRestart() = %v, %v, want no restart for a model change", pending, err)
+		}
 
 		cfg, err := compozyconfig.LoadForHome(homePaths)
 		if err != nil {
@@ -1738,312 +1741,238 @@ func TestConfigApplyServiceAppliesExtensionSideLoadPolicyLive(t *testing.T) {
 func TestReloadChangedPaths(t *testing.T) {
 	t.Parallel()
 
-	baseProvider := compozyconfig.ProviderConfig{
-		Command: "codex",
-		Models:  compozyconfig.ProviderModelsConfig{Default: "gpt-5.6-sol"},
+	codex := func(command, model string) map[string]compozyconfig.ProviderConfig {
+		return map[string]compozyconfig.ProviderConfig{"codex": {
+			Command: command,
+			Models:  compozyconfig.ProviderModelsConfig{Default: model},
+		}}
+	}
+	cursorWithoutDiscovery := func() map[string]compozyconfig.ProviderConfig {
+		return map[string]compozyconfig.ProviderConfig{"cursor": {
+			Models: compozyconfig.ProviderModelsConfig{
+				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Enabled: new(false)},
+			},
+		}}
 	}
 	tests := []struct {
-		name            string
-		desiredProvider compozyconfig.ProviderConfig
-		want            []string
+		name        string
+		change      func(current, desired *compozyconfig.Config)
+		wantApplied []string
+		wantPending []string
 	}{
 		{
 			name: "Should emit only the live model path for model-only changes",
-			desiredProvider: compozyconfig.ProviderConfig{
-				Command: "codex",
-				Models:  compozyconfig.ProviderModelsConfig{Default: "gpt-5.6-terra"},
+			change: func(current, desired *compozyconfig.Config) {
+				current.Providers = codex("codex", "gpt-5.6-sol")
+				desired.Providers = codex("codex", "gpt-5.6-terra")
 			},
-			want: []string{"providers.codex.models"},
+			wantApplied: []string{"providers.codex.models.default"},
 		},
 		{
 			name: "Should emit restart and live paths for mixed provider changes",
-			desiredProvider: compozyconfig.ProviderConfig{
-				Command: "codex-browser",
-				Models:  compozyconfig.ProviderModelsConfig{Default: "gpt-5.6-terra"},
+			change: func(current, desired *compozyconfig.Config) {
+				current.Providers = codex("codex", "gpt-5.6-sol")
+				desired.Providers = codex("codex-browser", "gpt-5.6-terra")
 			},
-			want: []string{"providers.codex", "providers.codex.models"},
+			wantApplied: []string{"providers.codex.models.default"},
+			wantPending: []string{"providers.codex.command"},
+		},
+		{
+			name: "Should keep a log change restart required beside a client budget change",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Client.RequestTimeout += time.Minute
+				desired.Log.Level = "debug"
+			},
+			wantApplied: []string{"client.request_timeout"},
+			wantPending: []string{"log.level"},
+		},
+		{
+			// #2126: reload compares the stored automation.timezone, not the effective zone Settings reports.
+			name: "Should keep a stored automation zone with whitespace unchanged beside a live change",
+			change: func(current, desired *compozyconfig.Config) {
+				current.Automation.Timezone = " Europe/Paris "
+				desired.Automation.Timezone = " Europe/Paris "
+				desired.Client.RequestTimeout += time.Minute
+			},
+			wantApplied: []string{"client.request_timeout"},
+		},
+		{
+			name: "Should report an explicit automation zone equal to the inherited one",
+			change: func(current, desired *compozyconfig.Config) {
+				current.Automation.Timezone = ""
+				desired.Automation.Timezone = "UTC"
+				desired.Client.RequestTimeout += time.Minute
+			},
+			wantApplied: []string{"client.request_timeout"},
+			wantPending: []string{"automation.timezone"},
+		},
+		{
+			name: "Should classify phone notification and remote access changes as live",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Remote.Push.Preview = compozyconfig.PushPreviewNone
+				desired.Remote.RequireDeviceApproval = !desired.Remote.RequireDeviceApproval
+			},
+			wantApplied: []string{"remote.push.preview", "remote.require_device_approval"},
+		},
+		{
+			name: "Should classify a new built-in model override as live",
+			change: func(current, desired *compozyconfig.Config) {
+				current.Providers = nil
+				desired.Providers = cursorWithoutDiscovery()
+			},
+			wantApplied: []string{"providers.cursor.models.discovery.enabled"},
+		},
+		{
+			name: "Should classify removal of a model-only override as live",
+			change: func(current, desired *compozyconfig.Config) {
+				current.Providers = cursorWithoutDiscovery()
+				desired.Providers = nil
+			},
+			wantApplied: []string{"providers.cursor.models.discovery.enabled"},
+		},
+		{
+			name: "Should keep a new provider runtime override restart required",
+			change: func(current, desired *compozyconfig.Config) {
+				current.Providers = nil
+				desired.Providers = map[string]compozyconfig.ProviderConfig{"custom": {
+					Command: "custom-acp",
+					Models:  compozyconfig.ProviderModelsConfig{Default: "custom-model"},
+				}}
+			},
+			wantPending: []string{"providers.custom"},
+		},
+		{
+			name: "Should emit every live Marketplace path",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Marketplace.Catalog.BaseURL = "https://catalog.example.test"
+				desired.Marketplace.Catalog.TTL = "30m"
+				desired.Marketplace.Catalog.Timeout = "5s"
+				desired.Marketplace.PluginSources = append(
+					slices.Clone(desired.Marketplace.PluginSources),
+					compozyconfig.MarketplacePluginSourceConfig{},
+				)
+			},
+			wantApplied: []string{
+				"marketplace.catalog.base_url",
+				"marketplace.catalog.timeout",
+				"marketplace.catalog.ttl",
+				"marketplace.plugin_sources",
+			},
+		},
+		{
+			name: "Should list every changed OTel export key as restart required [UT-009]",
+			change: func(_, desired *compozyconfig.Config) {
+				otel := &desired.Observability.OTel
+				otel.Enabled = true
+				otel.Protocol = "grpc"
+				otel.Endpoint = "http://collector.local:4317"
+				otel.Headers = map[string]string{"api-key": "vault:observability/nr"}
+				otel.Traces = false
+				otel.Metrics = false
+				otel.SampleRatio = 0.25
+				otel.MetricInterval = 30 * time.Second
+				otel.ServiceName = "compozy-dev"
+				otel.SlowDBWriteMS = 0
+				otel.ForwardToProviders = true
+			},
+			wantPending: []string{
+				"observability.otel.enabled",
+				"observability.otel.endpoint",
+				"observability.otel.forward_to_providers",
+				"observability.otel.headers.api-key",
+				"observability.otel.metric_interval",
+				"observability.otel.metrics",
+				"observability.otel.protocol",
+				"observability.otel.sample_ratio",
+				"observability.otel.service_name",
+				"observability.otel.slow_db_write_ms",
+				"observability.otel.traces",
+			},
+		},
+		{
+			name: "Should classify role mutations as live",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Roles.AutoTitle.Enabled = !desired.Roles.AutoTitle.Enabled
+			},
+			wantApplied: []string{"roles.auto_title.enabled"},
+		},
+		{
+			name: "Should emit the restart-required automation suggestion cap path",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Automation.Suggestions.PendingCap++
+			},
+			wantPending: []string{"automation.suggestions.pending_cap"},
+		},
+		{
+			name: "Should emit a live window manager path",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.WindowManager.HistoryLimit++
+				desired.WindowManager.NavStackLimit++
+				desired.WindowManager.ClosedEntryLimit++
+			},
+			wantApplied: []string{
+				"window_manager.closed_entry_limit",
+				"window_manager.history_limit",
+				"window_manager.nav_stack_limit",
+			},
+		},
+		{
+			name: "Should split live and restart-required sections in one reload",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Browser.StreamMaxFPS++
+				desired.Computers.LoadBalancing = !desired.Computers.LoadBalancing
+				desired.Loops.Breaker.Threshold++
+				desired.Shell.Sessions.Sort = "attention"
+				desired.Worktrees.SetupTimeout++
+				desired.Daemon.ShutdownGrace++
+				desired.Goals.MaxTurns++
+				desired.Loops.ReconcileInterval = "7m"
+				desired.Session.Restart.MaxAttempts++
+			},
+			wantApplied: []string{
+				"browser.stream_max_fps",
+				"computers.load_balancing",
+				"loops.breaker.threshold",
+				"shell.sessions.sort",
+				"worktrees.setup_timeout",
+			},
+			wantPending: []string{
+				"daemon.shutdown_grace",
+				"goals.max_turns",
+				"loops.reconcile_interval",
+				"session.restart.max_attempts",
+			},
+		},
+		{
+			name: "Should offer the session defaults to new sessions",
+			change: func(_, desired *compozyconfig.Config) {
+				desired.Defaults.Agent = "reviewer"
+				desired.Defaults.Provider = "gemini"
+				desired.Defaults.Timezone = "Europe/Paris"
+				desired.Permissions.Mode = compozyconfig.PermissionModeApproveReads
+			},
+			wantApplied: []string{"defaults.agent", "defaults.provider", "permissions.mode"},
+			wantPending: []string{"defaults.timezone"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			current := &compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{"codex": baseProvider}}
-			desired := &compozyconfig.Config{
-				Providers: map[string]compozyconfig.ProviderConfig{"codex": tt.desiredProvider},
+			homePaths := testHomePaths(t)
+			current := compozyconfig.DefaultWithHome(homePaths)
+			desired := compozyconfig.DefaultWithHome(homePaths)
+			tt.change(&current, &desired)
+			projection, err := projectActiveConfig(&activeSnapshot{config: current}, "sha256:desired", &desired)
+			if err != nil {
+				t.Fatalf("projectActiveConfig() error = %v", err)
 			}
-			if got := reloadChangedPaths(current, desired); !slices.Equal(got, tt.want) {
-				t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, tt.want)
+			if !slices.Equal(projection.applied, tt.wantApplied) || !slices.Equal(projection.pending, tt.wantPending) {
+				t.Fatalf("reload applies %v and keeps %v pending, want %v and %v",
+					projection.applied, projection.pending, tt.wantApplied, tt.wantPending)
 			}
 		})
 	}
-
-	t.Run("Should keep a log change restart required beside a client budget change", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{
-			Client: compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
-			Log:    compozyconfig.LogConfig{Level: "info"},
-		}
-		desired := &compozyconfig.Config{
-			Client: compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
-			Log:    compozyconfig.LogConfig{Level: "debug"},
-		}
-		got := reloadChangedPaths(current, desired)
-		if !slices.Contains(got, "client.request_timeout") || !slices.Contains(got, "log.*") {
-			t.Fatalf("reloadChangedPaths() = %#v, want both the client and log changes", got)
-		}
-		if lifecycleGot := classifyReloadLifecycle(current, desired); lifecycleGot != lifecycle.RestartRequired {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", lifecycleGot, lifecycle.RestartRequired)
-		}
-	})
-
-	// #2126: reload compares the stored automation.timezone, not the effective zone Settings reports.
-	t.Run("Should keep a stored automation zone with whitespace unchanged beside a live change", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{
-			Client:     compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
-			Automation: compozyconfig.AutomationConfig{Timezone: " Europe/Paris "},
-		}
-		desired := &compozyconfig.Config{
-			Client:     compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
-			Automation: compozyconfig.AutomationConfig{Timezone: " Europe/Paris "},
-		}
-		want := []string{"client.request_timeout"}
-		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
-
-	t.Run("Should report an explicit automation zone equal to the inherited one", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{
-			Client: compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
-		}
-		desired := &compozyconfig.Config{
-			Client:     compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
-			Automation: compozyconfig.AutomationConfig{Timezone: "UTC"},
-		}
-		got := reloadChangedPaths(current, desired)
-		if !slices.Contains(got, "automation.timezone") || !slices.Contains(got, "client.request_timeout") {
-			t.Fatalf("reloadChangedPaths() = %#v, want the automation.timezone and client changes", got)
-		}
-		if lifecycleGot := classifyReloadLifecycle(current, desired); lifecycleGot != lifecycle.RestartRequired {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", lifecycleGot, lifecycle.RestartRequired)
-		}
-	})
-
-	t.Run("Should classify a phone notification change as live", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{Remote: compozyconfig.DefaultRemoteConfig()}
-		desired := &compozyconfig.Config{Remote: compozyconfig.DefaultRemoteConfig()}
-		desired.Remote.Push.Preview = compozyconfig.PushPreviewNone
-		want := []string{"remote.push.*"}
-		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
-
-	t.Run("Should classify a client request budget change as live", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{
-			Client: compozyconfig.ClientConfig{RequestTimeout: 30 * time.Second},
-		}
-		desired := &compozyconfig.Config{
-			Client: compozyconfig.ClientConfig{RequestTimeout: 2 * time.Minute},
-		}
-		want := []string{"client.request_timeout"}
-		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
-
-	t.Run("Should classify a new built-in model override as live", func(t *testing.T) {
-		t.Parallel()
-
-		disabled := false
-		current := &compozyconfig.Config{}
-		desired := &compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
-			"cursor": {
-				Models: compozyconfig.ProviderModelsConfig{
-					Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Enabled: &disabled},
-				},
-			},
-		}}
-		want := []string{"providers.cursor.models"}
-		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
-
-	t.Run("Should classify removal of a model-only override as live", func(t *testing.T) {
-		t.Parallel()
-
-		disabled := false
-		current := &compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
-			"cursor": {
-				Models: compozyconfig.ProviderModelsConfig{
-					Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Enabled: &disabled},
-				},
-			},
-		}}
-		desired := &compozyconfig.Config{}
-		want := []string{"providers.cursor.models"}
-		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
-
-	t.Run("Should keep a new provider runtime override restart required", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{}
-		desired := &compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{
-			"custom": {
-				Command: "custom-acp",
-				Models:  compozyconfig.ProviderModelsConfig{Default: "custom-model"},
-			},
-		}}
-		want := []string{"providers.custom", "providers.custom.models"}
-		if got := reloadChangedPaths(current, desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, desired); got != lifecycle.RestartRequired {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.RestartRequired)
-		}
-	})
-
-	t.Run("Should emit every live Marketplace catalog path", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{Marketplace: compozyconfig.DefaultMarketplaceRuntimeConfig()}
-		desired := *current
-		desired.Marketplace.Catalog.BaseURL = "https://catalog.example.test"
-		desired.Marketplace.Catalog.TTL = "30m"
-		desired.Marketplace.Catalog.Timeout = "5s"
-
-		want := []string{
-			"marketplace.catalog.base_url",
-			"marketplace.catalog.ttl",
-			"marketplace.catalog.timeout",
-		}
-		if got := reloadChangedPaths(current, &desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-	})
-
-	t.Run("Should list every changed OTel export key as restart required [UT-009]", func(t *testing.T) {
-		t.Parallel()
-
-		current := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
-		desired := current
-		otel := &desired.Observability.OTel
-		otel.Enabled = true
-		otel.Protocol = "grpc"
-		otel.Endpoint = "http://collector.local:4317"
-		otel.Headers = map[string]string{"api-key": "vault:observability/nr"}
-		otel.Traces = false
-		otel.Metrics = false
-		otel.SampleRatio = 0.25
-		otel.MetricInterval = 30 * time.Second
-		otel.ServiceName = "compozy-dev"
-		otel.SlowDBWriteMS = 0
-		otel.ForwardToProviders = true
-
-		want := []string{
-			"observability.otel.enabled",
-			"observability.otel.protocol",
-			"observability.otel.endpoint",
-			"observability.otel.headers",
-			"observability.otel.traces",
-			"observability.otel.metrics",
-			"observability.otel.sample_ratio",
-			"observability.otel.metric_interval",
-			"observability.otel.service_name",
-			"observability.otel.slow_db_write_ms",
-			"observability.otel.forward_to_providers",
-		}
-		if got := reloadChangedPaths(&current, &desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(&current, &desired); got != lifecycle.RestartRequired {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.RestartRequired)
-		}
-	})
-
-	t.Run("Should classify role mutations as live", func(t *testing.T) {
-		t.Parallel()
-
-		current := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
-		desired := current
-		desired.Roles.AutoTitle.Enabled = false
-
-		want := []string{"roles.auto_title.enabled"}
-		if got := reloadChangedPaths(&current, &desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(&current, &desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
-
-	t.Run("Should emit the restart-required automation suggestion cap path", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{}
-		current.Automation.Suggestions.PendingCap = automationmodel.DefaultSuggestionPendingCap
-		desired := *current
-		desired.Automation.Suggestions.PendingCap = automationmodel.DefaultSuggestionPendingCap + 1
-
-		want := []string{"automation.suggestions.pending_cap"}
-		if got := reloadChangedPaths(current, &desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, &desired); got != lifecycle.RestartRequired {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.RestartRequired)
-		}
-	})
-
-	t.Run("Should emit a live window manager path", func(t *testing.T) {
-		t.Parallel()
-
-		current := &compozyconfig.Config{WindowManager: compozyconfig.DefaultWindowManagerConfig()}
-		desired := *current
-		desired.WindowManager.HistoryLimit++
-		desired.WindowManager.NavStackLimit++
-		desired.WindowManager.ClosedEntryLimit++
-
-		want := []string{
-			"window_manager.history_limit",
-			"window_manager.nav_stack_limit",
-			"window_manager.closed_entry_limit",
-		}
-		if got := reloadChangedPaths(current, &desired); !slices.Equal(got, want) {
-			t.Fatalf("reloadChangedPaths() = %#v, want %#v", got, want)
-		}
-		if got := classifyReloadLifecycle(current, &desired); got != lifecycle.Live {
-			t.Fatalf("classifyReloadLifecycle() = %q, want %q", got, lifecycle.Live)
-		}
-	})
 }
 
 func TestConfigApplyServiceCuratesProviderModelsLive(t *testing.T) {
@@ -2385,6 +2314,144 @@ func tomlTableForTest(t *testing.T, document string, header string) string {
 		table = table[:len(header)+next]
 	}
 	return table
+}
+
+// Invariant: a live save activates only its live keys, so an earlier restart-required edit stays visible.
+// Owner: Settings config-apply coordinator; canonical suite: this real-repository lifecycle suite.
+func TestConfigApplyServiceKeepsRestartPendingAfterLiveSave(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		save func(ctx context.Context, service Service, cfg *compozyconfig.Config) (ApplyResult, error)
+	}{
+		{
+			name: "Should keep the pending port after a skills save",
+			save: func(ctx context.Context, service Service, cfg *compozyconfig.Config) (ApplyResult, error) {
+				skills := cfg.Skills
+				skills.DisabledSkills = []string{"alpha"}
+				return service.ApplySection(ctx, SectionUpdateRequest{Section: SectionSkills, Skills: &skills})
+			},
+		},
+		{
+			name: "Should keep the pending port after a live general save",
+			save: func(ctx context.Context, service Service, cfg *compozyconfig.Config) (ApplyResult, error) {
+				general := generalSettingsFromConfig(cfg)
+				general.Desktop = &compozyconfig.DesktopConfig{EditorCommand: "zed {path}"}
+				return service.ApplySection(ctx, SectionUpdateRequest{Section: SectionGeneral, General: &general})
+			},
+		},
+		{
+			name: "Should keep the pending port after an MCP server save",
+			save: func(ctx context.Context, service Service, _ *compozyconfig.Config) (ApplyResult, error) {
+				return service.ApplyCollectionItem(ctx, CollectionItemPutRequest{
+					Collection: CollectionMCPServers, Name: "docs",
+					MCPServer: &compozyconfig.MCPServer{Name: "docs", Command: "docs-mcp"},
+				})
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			homePaths := testHomePaths(t)
+			writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+			db, err := openSettingsTestGlobalDB(ctx, t, homePaths.DatabaseFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			applier := &fakeConfigRuntimeApplier{}
+			service := testService(t, homePaths, Dependencies{
+				RuntimeApplier: applier,
+				ApplyRecords:   NewConfigApplyRecordRepository(db.DB(), nil),
+				SkillsRuntime:  newFakeSkillsRuntime(testSkill("alpha", false), testSkill("beta", false)),
+			})
+			if _, err := service.ActiveConfig(ctx); err != nil {
+				t.Fatalf("ActiveConfig() error = %v", err)
+			}
+			writeFile(t, homePaths.ConfigFile, strings.Replace(baseSettingsConfig(), "port = 9001", "port = 9002", 1))
+			cfg, err := compozyconfig.LoadForHome(homePaths)
+			if err != nil {
+				t.Fatalf("LoadForHome() error = %v", err)
+			}
+
+			result, err := tt.save(ctx, service, &cfg)
+			if err != nil {
+				t.Fatalf("save error = %v", err)
+			}
+			if !result.Applied || result.RestartRequired || len(applier.snapshots) != 1 {
+				t.Fatalf("save = %#v with %d runtime snapshots, want one live apply", result, len(applier.snapshots))
+			}
+			if got := applier.snapshots[0].HTTP.Port; got != 9001 {
+				t.Fatalf("runtime http.port = %d, want 9001 until the restart", got)
+			}
+			if pending, err := service.HasPendingConfigRestart(ctx); err != nil || !pending {
+				t.Fatalf("HasPendingConfigRestart() = %v, %v, want the port change still pending", pending, err)
+			}
+			reloaded, err := service.Reload(ctx)
+			if err != nil || reloaded.Applied || !reloaded.RestartRequired {
+				t.Fatalf("Reload() = %#v, %v, want only the pending restart", reloaded, err)
+			}
+		})
+	}
+}
+
+func TestConfigApplyServiceReloadAppliesOnlyLiveKeys(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should apply live keys and report the restart that the other keys need", func(t *testing.T) {
+		t.Parallel()
+		service, homePaths := newProviderEnabledTestService(t, enabledBaseConfig())
+		edited := strings.Replace(enabledBaseConfig(), "port = 9001", "port = 9002", 1)
+		writeFile(
+			t,
+			homePaths.ConfigFile,
+			edited+"\n[loops.breaker]\nthreshold = 9\n\n[worktrees]\nsetup_timeout = \"9m\"\n",
+		)
+
+		result, err := service.Reload(t.Context())
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if !result.Applied || result.Record.Lifecycle != lifecycle.Live || !result.RestartRequired ||
+			result.NextAction != lifecycle.NextActionRestartDaemon {
+			t.Fatalf("Reload() = %#v, want a live apply that still reports the restart", result)
+		}
+		active, err := service.ActiveConfig(t.Context())
+		if err != nil {
+			t.Fatalf("ActiveConfig() error = %v", err)
+		}
+		if active.Loops.Breaker.Threshold != 9 || active.Worktrees.SetupTimeout != 9*time.Minute ||
+			active.HTTP.Port != 9001 {
+			t.Fatalf("active config = breaker %d, setup timeout %s, port %d, want 9, 9m and 9001",
+				active.Loops.Breaker.Threshold, active.Worktrees.SetupTimeout, active.HTTP.Port)
+		}
+	})
+
+	t.Run("Should offer a new default provider to new sessions without a restart", func(t *testing.T) {
+		t.Parallel()
+		service, homePaths := newProviderEnabledTestService(t, enabledBaseConfig())
+		writeFile(t, homePaths.ConfigFile, strings.Replace(
+			enabledBaseConfig(), `provider = "codex"`, `provider = "claude"`, 1,
+		))
+
+		result, err := service.Reload(t.Context())
+		if err != nil {
+			t.Fatalf("Reload() error = %v", err)
+		}
+		if !result.Applied || result.RestartRequired || result.Record.Lifecycle != lifecycle.SessionRebind ||
+			result.NextAction != lifecycle.NextActionNewSession {
+			t.Fatalf("Reload() = %#v, want an apply for new sessions", result)
+		}
+		if pending, err := service.HasPendingConfigRestart(t.Context()); err != nil || pending {
+			t.Fatalf("HasPendingConfigRestart() = %v, %v, want no pending restart", pending, err)
+		}
+	})
 }
 
 func TestConfigApplyServiceReloadClassifiesUnknownPathsConservatively(t *testing.T) {
@@ -3065,7 +3132,7 @@ func TestProviderUsageSettingsApply(t *testing.T) {
 			writeFile(
 				t,
 				home.ConfigFile,
-				strings.Replace(baseSettingsConfig(), `provider = "codex"`, `provider = "claude"`, 1),
+				strings.Replace(baseSettingsConfig(), "port = 9001", "port = 9002", 1),
 			)
 			desired := compozyconfig.DefaultProviderUsageConfig()
 			desired.Enabled = false
@@ -3085,7 +3152,7 @@ func TestProviderUsageSettingsApply(t *testing.T) {
 				t.Fatalf("apply = %#v, calls %d", result, applier.calls)
 			}
 			if !reflect.DeepEqual(applier.snapshots[0].ProviderUsage, desired) ||
-				applier.snapshots[0].Defaults.Provider != initial.Defaults.Provider {
+				applier.snapshots[0].HTTP.Port != initial.HTTP.Port {
 				t.Fatalf("runtime snapshot = %#v", applier.snapshots[0].ProviderUsage)
 			}
 			envelope, err := svc.GetSection(ctx, SectionRequest{Section: SectionProviderUsage})
@@ -3116,8 +3183,10 @@ func TestProviderUsageSettingsApply(t *testing.T) {
 			if err != nil || len(persisted.ProviderUsage.Providers) != 0 {
 				t.Fatalf("removed overrides = %#v, %v", persisted.ProviderUsage, err)
 			}
-			if got := classifyReloadLifecycle(&initial, &persisted); got != lifecycle.Live {
-				t.Fatalf("reload lifecycle = %s", got)
+			reload := compozyconfig.ProjectConfig(&initial, &persisted, isLiveConfigPath)
+			wantLive := []string{"provider_usage.enabled", "provider_usage.refresh_interval"}
+			if !slices.Equal(reload.Applied, wantLive) || !slices.Equal(reload.Pending, []string{"http.port"}) {
+				t.Fatalf("reload applies %v and keeps %v pending", reload.Applied, reload.Pending)
 			}
 		},
 	)

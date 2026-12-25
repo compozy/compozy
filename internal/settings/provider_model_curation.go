@@ -56,7 +56,8 @@ func (s *service) ApplyProviderModelCuration(
 	if err := s.requireProviderModelCatalog(); err != nil {
 		return ProviderModelCurationResult{}, err
 	}
-	if _, err := s.ensureActiveConfigState(ctx); err != nil {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
 		return ProviderModelCurationResult{}, err
 	}
 	currentConfig, _, err := s.loadConfig(ctx, ScopeUser, "", "")
@@ -109,7 +110,9 @@ func (s *service) ApplyProviderModelCuration(
 	if err := s.emitSettingsChanged(ctx, mutation, "replace"); err != nil {
 		return ProviderModelCurationResult{}, err
 	}
-	apply, err := s.recordProviderModelsMutationApply(ctx, mutation, providerID)
+	apply, err := s.recordMutationApply(
+		ctx, mutation, collectionLiveRoots(&state.config, CollectionProviders, mutation.Lifecycle, providerID)...,
+	)
 	if err != nil {
 		return ProviderModelCurationResult{}, err
 	}

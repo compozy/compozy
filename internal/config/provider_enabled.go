@@ -39,14 +39,14 @@ func (e *ProviderDisabledError) DiagnosticCode() string {
 type ProviderDefaultDisableError struct {
 	Provider string
 	// PendingDefault marks the projected-config case: the active default still names Provider
-	// while a defaults.provider change waits for a daemon restart.
+	// while the daemon has not applied a defaults.provider change.
 	PendingDefault bool
 }
 
 func (e *ProviderDefaultDisableError) Error() string {
 	if e.PendingDefault {
 		return fmt.Sprintf(
-			"cannot disable the active default provider %q yet; the defaults.provider change is pending a daemon restart",
+			"cannot disable the active default provider %q yet; run compozy config reload to apply the defaults.provider change",
 			e.Provider,
 		)
 	}

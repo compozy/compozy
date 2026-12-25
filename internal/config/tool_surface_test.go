@@ -2,10 +2,13 @@ package config
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/config/lifecycle"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 )
 
@@ -709,6 +712,8 @@ func TestRedactedConfigMapEntriesAndDiff(t *testing.T) {
 	}
 	cfg.Loops.Inputs = LoopInputDefaults{
 		"release": {
+			"api_token": "first-level-secret",
+			"targets":   []any{map[string]any{"name": "eu", "password": "listed-secret"}},
 			"settings": map[string]any{
 				"mode": "safe", "password": "loop-secret", "nested": map[string]any{"api_token": "nested-secret"},
 			},
@@ -760,10 +765,17 @@ func TestRedactedConfigMapEntriesAndDiff(t *testing.T) {
 	if !ok || login.Value != RedactedValue() || !login.Redacted {
 		t.Fatalf("EntryByPath(auth_login_command) = %#v/%v, want redacted login command", login, ok)
 	}
-	if configText := fmt.Sprint(configMap); strings.Contains(configText, "raw-login-secret") {
-		t.Fatalf("RedactedConfigMap leaked login command: %s", configText)
+	configText := fmt.Sprint(configMap)
+	for _, secret := range []string{
+		"raw-login-secret", "first-level-secret", "listed-secret", "loop-secret", "nested-secret",
+	} {
+		if strings.Contains(configText, secret) {
+			t.Fatalf("RedactedConfigMap leaked %q: %s", secret, configText)
+		}
 	}
 	for _, path := range []string{
+		"loops.inputs.release.api_token",
+		"loops.inputs.release.targets[0].password",
 		"loops.inputs.release.settings.password",
 		"loops.inputs.release.settings.nested.api_token",
 	} {
@@ -792,6 +804,73 @@ func TestRedactedConfigMapEntriesAndDiff(t *testing.T) {
 	if !found {
 		t.Fatalf("DiffConfigEntries() = %#v, want defaults.agent change", diff)
 	}
+}
+
+// Invariant: each config key has a lifecycle rule. Without a rule, an agent cannot set the key and a
+// reload keeps its change pending.
+func TestConfigKeysHaveLifecycleRules(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should classify each key that an agent can set", func(t *testing.T) {
+		t.Parallel()
+		for path := range agentMutableConfigKinds {
+			if _, err := lifecycle.ClassifyPath(path); err != nil {
+				t.Errorf("agent key has no lifecycle rule: %v", err)
+			}
+		}
+	})
+
+	t.Run("Should classify each key of the config file", func(t *testing.T) {
+		t.Parallel()
+		for _, path := range configKeyPathsForTest(reflect.TypeFor[Config](), nil) {
+			if _, err := lifecycle.ClassifyPath(path); err != nil {
+				t.Errorf("config key has no lifecycle rule: %v", err)
+			}
+		}
+	})
+}
+
+func configKeyPathsForTest(valueType reflect.Type, path []string) []string {
+	if fields := configTOMLFields(valueType); len(fields) > 0 {
+		var paths []string
+		for _, field := range fields {
+			fieldPath := path
+			if field.name != "" {
+				fieldPath = childConfigPath(path, field.name)
+			}
+			paths = append(paths, configKeyPathsForTest(valueType.Field(field.index).Type, fieldPath)...)
+		}
+		return paths
+	}
+	if valueType.Kind() == reflect.Map && valueType.Key().Kind() == reflect.String {
+		entry := childConfigPath(path, "entry")
+		return append([]string{strings.Join(entry, ".")}, configKeyPathsForTest(valueType.Elem(), entry)...)
+	}
+	return []string{strings.Join(path, ".")}
+}
+
+func TestProjectConfig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should take the marks without a key together with the value that they describe", func(t *testing.T) {
+		t.Parallel()
+		active := DefaultWithHome(HomePaths{})
+		desired := DefaultWithHome(HomePaths{})
+		desired.Shell.Sessions.GroupBy = ShellSessionGroupByNone
+		desired.Shell.Sessions.GroupByExplicit = true
+		desired.HTTP.Port++
+
+		projected := ProjectConfig(&active, &desired, func(path []string) bool { return path[0] == "shell" })
+		if !slices.Equal(projected.Applied, []string{"shell.sessions.group_by"}) ||
+			!slices.Equal(projected.Pending, []string{"http.port"}) {
+			t.Fatalf("applied %v and pending %v, want the group applied and the port pending",
+				projected.Applied, projected.Pending)
+		}
+		if !reflect.DeepEqual(projected.Config.Shell, desired.Shell) || projected.Config.HTTP != active.HTTP {
+			t.Fatalf("projected shell %#v and http %#v, want the desired shell and the active http",
+				projected.Config.Shell, projected.Config.HTTP)
+		}
+	})
 }
 
 func TestConfigOverlayHookDeclarationsAndValues(t *testing.T) {

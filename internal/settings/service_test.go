@@ -2308,9 +2308,17 @@ func TestClassifyMutationReturnsMatrixBehavior(t *testing.T) {
 			name: "restart required",
 			descriptor: MutationDescriptor{
 				Section:       SectionGeneral,
-				ChangedFields: []string{"defaults.agent"},
+				ChangedFields: []string{"http.port"},
 			},
 			want: MutationBehaviorRestartRequired,
+		},
+		{
+			name: "applied to new sessions",
+			descriptor: MutationDescriptor{
+				Section:       SectionPersona,
+				ChangedFields: []string{"defaults.agent"},
+			},
+			want: MutationBehaviorAppliedNow,
 		},
 		{
 			name: "action trigger",
