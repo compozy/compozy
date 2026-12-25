@@ -1,6 +1,7 @@
 import type { InvalidateOptions, Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { queryKeyComputerId, type ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 
 import { isSessionUnavailable } from "../adapters/session-api-errors";
@@ -188,12 +189,10 @@ export function invalidateSessionUsageQueries(
   computerId?: ComputerId
 ): Promise<void> {
   const keys = sessionKeys.forComputer(computerId);
-  return invalidateSessionReads(
-    queryClient,
-    [],
-    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)],
-    { cancelRefetch: true }
-  );
+  const reads = [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)];
+  return rereadWithoutAbort(queryClient, {
+    predicate: query => reads.some(key => sameSessionReadKey(query.queryKey, key)),
+  });
 }
 
 export function invalidateSessionMonitorsQueries(
@@ -202,12 +201,10 @@ export function invalidateSessionMonitorsQueries(
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
-  return invalidateSessionReads(
-    queryClient,
-    [],
-    [sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId)],
-    { cancelRefetch: true }
-  );
+  const monitors = sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId);
+  return rereadWithoutAbort(queryClient, {
+    predicate: query => sameSessionReadKey(query.queryKey, monitors),
+  });
 }
 
 /** The session's process list and the operator's left-running aggregate it feeds. */

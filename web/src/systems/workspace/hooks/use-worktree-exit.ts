@@ -1,8 +1,15 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 
 import {
   cancelWorktreeExitAction,
@@ -96,32 +103,47 @@ export function usePrepareWorktreeExitPlan(
   });
 }
 
-/**
- * Every worktree-qualified read the exit surface owns. Used after an action
- * settles and by the per-worktree stream — both must reread the same set.
- */
+/** Every worktree-qualified read the exit surface owns. Actions and the stream reread the same set. */
+function worktreeExitScope(
+  workspaceID: string,
+  worktreeID: string,
+  computerId?: ComputerId
+): QueryKey[] {
+  const keys = workspaceKeys.forComputer(computerId);
+  return [
+    keys.worktrees(workspaceID),
+    keys.worktreeDetail(workspaceID, worktreeID),
+    keys.worktreeStatus(workspaceID, worktreeID),
+    keys.worktreeExit(workspaceID, worktreeID),
+  ];
+}
+
+/** Rereads the exit surface after an action settles. */
 export function invalidateWorktreeExitScope(
   queryClient: QueryClient,
   workspaceID: string,
   worktreeID: string,
   computerId?: ComputerId
 ): Promise<unknown> {
-  const keys = workspaceKeys.forComputer(computerId);
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceID), exact: true }),
-    queryClient.invalidateQueries({
-      queryKey: keys.worktreeDetail(workspaceID, worktreeID),
-      exact: true,
-    }),
-    queryClient.invalidateQueries({
-      queryKey: keys.worktreeStatus(workspaceID, worktreeID),
-      exact: true,
-    }),
-    queryClient.invalidateQueries({
-      queryKey: keys.worktreeExit(workspaceID, worktreeID),
-      exact: true,
-    }),
-  ]);
+  return Promise.all(
+    worktreeExitScope(workspaceID, worktreeID, computerId).map(queryKey =>
+      queryClient.invalidateQueries({ queryKey, exact: true })
+    )
+  );
+}
+
+/** Rereads the exit surface for the per-worktree stream, whose frames can arrive during a read. */
+export function rereadWorktreeExitScope(
+  queryClient: QueryClient,
+  workspaceID: string,
+  worktreeID: string,
+  computerId?: ComputerId
+): Promise<unknown> {
+  return Promise.all(
+    worktreeExitScope(workspaceID, worktreeID, computerId).map(queryKey =>
+      rereadWithoutAbort(queryClient, { queryKey, exact: true })
+    )
+  );
 }
 
 /**

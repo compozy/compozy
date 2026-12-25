@@ -1,9 +1,10 @@
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { hashKey, type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 
 import type { SessionTranscriptSearchMatch, SessionTranscriptSearchMode } from "../types";
 import {
@@ -36,6 +37,28 @@ interface SessionNavigationScope {
 }
 
 /**
+ * Rereads a navigation answer when the durable history changed. The read that starts with the
+ * reader already has the first history. A later change never aborts a read in progress, because a
+ * long history can need more time than the pause between two changes.
+ */
+function useHistoryReread(queryKey: QueryKey, refreshKey: string | undefined, canRead: boolean) {
+  const queryClient = useQueryClient();
+  const opened = useRef<string>(undefined);
+  const reader = hashKey(queryKey);
+  const reread = useEffectEvent((opening: boolean) => {
+    if (opening && queryClient.isFetching({ queryKey }) > 0) return;
+    void rereadWithoutAbort(queryClient, { queryKey });
+  });
+  useEffect(() => {
+    if (!canRead) opened.current = undefined;
+    if (!canRead || refreshKey === undefined) return;
+    const opening = opened.current !== reader;
+    opened.current = reader;
+    reread(opening);
+  }, [canRead, reader, refreshKey]);
+}
+
+/**
  * The sent-message outline over full retained history (S9). Refetches on
  * the host's refresh key; keeps the previous rows on screen while it does.
  */
@@ -49,17 +72,14 @@ export function useSessionTranscriptOutline({
   const deletionPending = useSessionDeletionPending(sessionId, computerId);
   const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = enabled && !deletionPending && !deleted;
-  const queryClient = useQueryClient();
   const query = useQuery(
     sessionTranscriptOutlineOptions(workspaceId, sessionId, canRead, computerId)
   );
-  useEffect(() => {
-    if (refreshKey === undefined || !canRead) return;
-    void queryClient.invalidateQueries({
-      queryKey: sessionKeys.forComputer(computerId).transcriptOutline(workspaceId, sessionId),
-      exact: true,
-    });
-  }, [canRead, computerId, queryClient, refreshKey, sessionId, workspaceId]);
+  useHistoryReread(
+    sessionKeys.forComputer(computerId).transcriptOutline(workspaceId, sessionId),
+    refreshKey,
+    canRead
+  );
   return query;
 }
 
@@ -80,7 +100,6 @@ export function useSessionTranscriptSearch({
   const deletionPending = useSessionDeletionPending(sessionId, computerId);
   const deleted = useSessionDeletedByOperator(sessionId, computerId);
   const canRead = !deletionPending && !deleted;
-  const queryClient = useQueryClient();
   const options = sessionTranscriptSearchOptions(
     workspaceId,
     sessionId,
@@ -90,12 +109,11 @@ export function useSessionTranscriptSearch({
     mode
   );
   const search = useQuery({ ...options, enabled: options.enabled && canRead });
-  useEffect(() => {
-    if (refreshKey === undefined || !canRead) return;
-    void queryClient.invalidateQueries({
-      queryKey: sessionKeys.forComputer(computerId).transcriptSearchRoot(workspaceId, sessionId),
-    });
-  }, [canRead, computerId, queryClient, refreshKey, sessionId, workspaceId]);
+  useHistoryReread(
+    sessionKeys.forComputer(computerId).transcriptSearchRoot(workspaceId, sessionId),
+    refreshKey,
+    canRead
+  );
   return search;
 }
 
