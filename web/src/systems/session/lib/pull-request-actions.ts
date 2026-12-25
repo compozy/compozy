@@ -106,19 +106,30 @@ export function pullRequestMenuModel(
 const MAX_FAILED_NAMES = 5;
 
 /** One normal user prompt asking this session's agent to fix the failing checks. */
-export function buildFixChecksPrompt(pr: SessionPullRequest): string {
+export function buildFixChecksPrompt(pr: SessionPullRequest, locale: Locale = getLocale()): string {
   const names = pr.checks.failed_names.slice(0, MAX_FAILED_NAMES);
-  const failing = names.length > 0 ? ` Failing checks: ${names.join(", ")}.` : "";
-  return [
-    `The checks on pull request #${pr.number} (${pr.url}) are failing at head ${pr.head_sha}.${failing}`,
-    "Investigate each failure, fix the cause, and push the fix to this branch.",
-  ].join("\n\n");
+  const summary = [
+    m.session_status_checks_failing_prompt(
+      { number: pr.number, url: pr.url, head: pr.head_sha },
+      { locale }
+    ),
+    ...(names.length > 0
+      ? [m.session_status_failing_checks_prompt({ names: names.join(", ") }, { locale })]
+      : []),
+  ].join(" ");
+  return [summary, m.session_status_fix_each_failure_prompt({}, { locale })].join("\n\n");
 }
 
 /** One normal user prompt asking this session's agent to address the requested changes. */
-export function buildAddressReviewPrompt(pr: SessionPullRequest): string {
+export function buildAddressReviewPrompt(
+  pr: SessionPullRequest,
+  locale: Locale = getLocale()
+): string {
   return [
-    `Pull request #${pr.number} (${pr.url}) has a review requesting changes at head ${pr.head_sha}.`,
-    "Read the review comments, address each one, and push the changes to this branch.",
+    m.session_status_changes_requested_prompt(
+      { number: pr.number, url: pr.url, head: pr.head_sha },
+      { locale }
+    ),
+    m.session_status_address_each_comment_prompt({}, { locale }),
   ].join("\n\n");
 }

@@ -138,11 +138,11 @@ export function pullRequestMenuTree(
         return input.onRefresh;
       case "fix":
         return pr && input.onPrompt
-          ? () => input.onPrompt?.("fix", buildFixChecksPrompt(pr))
+          ? () => input.onPrompt?.("fix", buildFixChecksPrompt(pr, locale))
           : undefined;
       case "address":
         return pr && input.onPrompt
-          ? () => input.onPrompt?.("address", buildAddressReviewPrompt(pr))
+          ? () => input.onPrompt?.("address", buildAddressReviewPrompt(pr, locale))
           : undefined;
     }
   };

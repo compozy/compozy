@@ -35,6 +35,11 @@ overlaps: ET-web-theme-toggle-persists; ET-web-session-composer-text-entry; ET-s
     - A session with subagents that wait: `1 precisa de você` and `2 precisam de você`.
 14. Open Marketplace → Installed in Português (Brasil). The state label (`Ativada` or `Desativada`) does not touch the
     switch or the actions of its row, in both themes.
+15. Keep Português (Brasil). Let the interface write for you: a starter of an empty always-on chat, `Pedir outra
+    tentativa` on an expired approval, and `Corrigir verificações com falha` on a pull request. Each message is in
+    Portuguese in the composer or in the transcript. In New agent, select a starter, change to English and select
+    another. The new starter replaces the first one. On the Instructions page of an agent with the saved limit
+    `Delete files`, the chip `Excluir arquivos` does not appear, and the saved limit does not change.
 
 The Playwright suite in `web/e2e/__tests__/language.spec.ts` captures the menu and Appearance in both languages, themes, and widths.
 It also captures an active draft and a pending approval. Inspect the CI images before recording a verdict.

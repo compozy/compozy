@@ -157,7 +157,7 @@ export function WakeLostReport({
   return (
     <Notice
       actions={
-        <AskAction prompt="Check whether what you were waiting for happened, and tell me what you find.">
+        <AskAction prompt={m.session_background_check_it_now_prompt({}, { locale })}>
           {m.session_background_check_it_now({}, { locale })}
         </AskAction>
       }
