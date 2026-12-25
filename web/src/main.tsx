@@ -87,7 +87,7 @@ if (rootElement && !rootElement.innerHTML) {
           <ThemeToaster
             position="top-right"
             visibleToasts={3}
-            offset={{ top: "3rem", right: "0.75rem" }}
+            offset={{ top: "calc(var(--height-menubar) + 0.5rem)", right: "0.75rem" }}
           />
         </TooltipProvider>
       </UIProvider>
