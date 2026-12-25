@@ -985,16 +985,14 @@ describe("useMarketplaceActionController", () => {
         })
       )
       .mockResolvedValueOnce(undefined);
-    setup([], installed(verified));
+    setup([], installed({ ...verified, version: "1.2.3" }));
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: `Update ${verified.name}` }));
     expect(await screen.findByRole("heading", { name: `Update ${verified.name}` })).toBeVisible();
     await user.type(screen.getByLabelText("Region"), "eu");
     await user.click(screen.getByRole("button", { name: "Update" }));
     await waitFor(() =>
-      expect(io.success).toHaveBeenCalledWith(
-        `${verified.name} updated to v${verified.version.replace(/^[vV]+/, "")}`
-      )
+      expect(io.success).toHaveBeenCalledWith(`${verified.name} updated to v1.2.3`)
     );
     expect(io.update).toHaveBeenLastCalledWith(
       "local-kit",
