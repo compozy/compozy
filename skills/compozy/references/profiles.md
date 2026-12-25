@@ -24,8 +24,8 @@ Resolution order is root `--profile`, `COMPOZY_PROFILE`, the remembered choice (
 by every workspace), then `default`. An archived remembered choice falls back to `default` with the
 `archived_remembered_fallback` note.
 
-Per-workspace choices remembered before this change are a deprecated shim removed in v0.5.0. Upgrading
-seeds an empty Global slot from the most recently remembered workspace choice. Until v0.5.0 the CLI
+Per-workspace choices remembered before this change are a deprecated shim that a later release removes. Upgrading
+seeds an empty Global slot from the most recently remembered workspace choice. The CLI
 still resolves a workspace's legacy slot inside that workspace and prints a deprecation warning, and a
 `PUT /api/profiles/selection` with `scope: "workspace"` returns a `Warning` header. Writing the Global
 choice (`compozy profile use`, `profile create`, or the Web switcher) clears every legacy slot. `daemon`, `doctor`, and `update` ignore profile selection.
@@ -112,7 +112,7 @@ profile owns no work, and structured or non-interactive use requires `--yes`. Jo
 count as owned work even while paused, including configuration and extension definitions. Remove
 them through their owning automation surface before deleting the profile.
 Unarchived agent instances also block deletion. The delete plan inventories archived agent
-instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.9.0
+instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.8.5
 Task archive rows); deletion removes those rows and files through the recoverable lifecycle
 operation, preserving every other profile's memory and archive rows. Export archived history with
 `compozy tasks-archive export --profile <name>` before deleting a profile if you want to keep it.

@@ -15,7 +15,7 @@
 
 ## Authority Model
 
-In CompozyOS v0.9.0, the user-facing Tasks, Coordinator, and Autonomy surfaces were removed and
+In CompozyOS v0.8.5, the user-facing Tasks, Coordinator, and Autonomy surfaces were removed and
 replaced by the dedicated daemon-owned Loop execution substrate (`loop_executions`). Treat
 persisted Loop runs, node cells, execution attempts, session records, and CompozyOS native tools as
 authority. Prompts, memory notes, and UI projections are evidence only.
@@ -61,7 +61,7 @@ not token totals.
 ## Quarantined Node Recovery And Bulk Operations
 
 When a Loop node exhausts attempts, hits a supervised silence or lease-recovery bound, or is parked
-during a `v0.8.x` -> `v0.9.0` upgrade (`pause_reason = upgrade_quarantine`), CompozyOS quarantines
+during a `v0.8.4` -> `v0.8.5` upgrade (`pause_reason = upgrade_quarantine`), CompozyOS quarantines
 the node cell and surfaces it in **Needs you** / `compozy loop nodes --state quarantined`.
 
 Inspect quarantined nodes before recovering:
@@ -103,7 +103,7 @@ dispatch.
 
 `compozy scheduler drain` pauses dispatch and waits for active claims to finish. Its default timeout
 is `60s`; `--timeout` accepts whole-second durations from `0s` through `9223372036s`, and `0s`
-returns immediately after pausing. `compozy scheduler backlog` was removed in v0.9.0 — use
+returns immediately after pausing. `compozy scheduler backlog` was removed in v0.8.5 — use
 `compozy loop executions --status queued` instead.
 
 Scheduler controls are daemon-wide and affect dispatch, not Loop run truth: they do not complete
@@ -249,8 +249,8 @@ attributable.
 
 ## Archived Task Export And Retired Surfaces
 
-Upgrading to CompozyOS v0.9.0 retains the 17 historical Task tables in read-only archive tables inside
-SQLite so pre-v0.9.0 history is never dropped silently. Export archived history offline with the
+Upgrading to CompozyOS v0.8.5 retains the 17 historical Task tables in read-only archive tables inside
+SQLite so pre-v0.8.5 history is never dropped silently. Export archived history offline with the
 operator CLI:
 
 ```bash
@@ -265,9 +265,9 @@ kinds (`task`, `task_dependency`, `task_run`, `task_run_review`, `task_event`, `
 `task_execution_profile`, `task_lease`, `task_artifact`, `task_notification_cursor`). Any persisted
 claim tokens are redacted before output. Pass `--force` to overwrite an existing file.
 
-Retired surfaces in v0.9.0 and their replacements:
+Retired surfaces in v0.8.5 and their replacements:
 
-| Retired surface                                                                                                                   | Behavior in v0.9.0                                       | Replacement                                                                           |
+| Retired surface                                                                                                                   | Behavior in v0.8.5                                       | Replacement                                                                           |
 | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `compozy task ...`                                                                                                                | Hidden stub; exits 1 with migration pointer              | `compozy loop executions`, `compozy sessions`, `tasks-archive`                        |
 | `compozy scheduler backlog`                                                                                                       | Removed                                                  | `compozy loop executions --status queued`                                             |

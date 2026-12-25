@@ -46,7 +46,7 @@ Also read the applicable references below before the operation. Paths are relati
 
 Command palette operations use `references/native-tools.md`. Tool/skill discovery, Marketplace, manual MCP management, MCP approvals, a session's missing MCP tools, runtime MCP inventory and Copy to CompozyOS use `references/tools-and-skills.md`. Authorized CLI fallbacks are indexed in `references/cli-fallback.md`; a denied native capability does not authorize a fallback.
 
-Read **references/tasks-and-orchestration.md in full** before coordinating Loop executions, quarantined node recovery, or worker delegation. A delegated assignment or role label alone grants no Task claim or Loop execution lease authority; daemon Tasks were removed in v0.9.0 and Loop execution leases are daemon-owned.
+Read **references/tasks-and-orchestration.md in full** before coordinating Loop executions, quarantined node recovery, or worker delegation. A delegated assignment or role label alone grants no Task claim or Loop execution lease authority; daemon Tasks were removed in v0.8.5 and Loop execution leases are daemon-owned.
 
 ## Delegation
 

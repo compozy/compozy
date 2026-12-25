@@ -209,7 +209,7 @@ compozy window close --workspace <workspace-id> --revision <revision> --id <wind
 compozy window reopen --workspace <workspace-id> --revision <revision>
 ```
 
-Saved pre-v0.9.0 window snapshots referencing the retired `tasks` or `scheduler` apps fall back to
+Saved pre-v0.8.5 window snapshots referencing the retired `tasks` or `scheduler` apps fall back to
 `session` at load without rewriting saved layouts; navigating to `/tasks` redirects to `/sessions`.
 
 - Where a new window lands follows `new_window_policy`: `tab` (default) adds a tab right after the
@@ -584,7 +584,7 @@ structured diagnostics and entity conflicts when reporting failures.
 ## Retired Surfaces
 
 Floating windows, minimize, zoom, island frames, and per-pane stacks were removed in v0.7.0. Their
-surfaces still decode through v0.7.x so older callers do not break, and are deleted in v0.8.0. Never
+surfaces still decode so older callers do not break, and a later release deletes them. Never
 emit them. When a retired command, command ID, or command field is used, the result's
 `deprecations[]` names it:
 
@@ -604,7 +604,7 @@ retired shortcut bindings are logged as deprecated, and `compozy hooks list` war
 retired events. Settings API fields and always-empty result fields carry no warning in the response;
 the OpenAPI document marks them deprecated.
 
-| Retired                                                                                                                                                                                                                  | Behavior until v0.8.0                                                                            | Use instead                                                                                                |
+| Retired                                                                                                                                                                                                                  | Behavior now                                                                                     | Use instead                                                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `compozy__window_float`, `window float`, command `window.toggle_floating`                                                                                                                                                | no-op, `applied: false`                                                                          | `window move --placement tab`                                                                              |
 | `compozy__window_zoom`, `window zoom`, `window.zoom`                                                                                                                                                                     | no-op, `applied: false`                                                                          | `window move --placement tab`                                                                              |

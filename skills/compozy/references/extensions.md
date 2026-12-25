@@ -88,7 +88,7 @@ calls such as `sessions/create` and `loops/executions/list` inherit the workspac
 explicit global scope or foreign workspace is refused. Resource calls retain their complete
 `workspace_profile` scope for resource kernel authorization. A tool approval authorizes the pending
 command without widening these scopes. Retired `tasks/*` Host API calls return `host_api_retired`
-in CompozyOS v0.9.0; manifests listing `task.read` or `task.write` load with a diagnostic warning
+in CompozyOS v0.8.5; manifests listing `task.read` or `task.write` load with a diagnostic warning
 instead of failing installation.
 
 ## Packaged Inputs And Server Auth
