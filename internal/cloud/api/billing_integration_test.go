@@ -273,6 +273,31 @@ func TestCloudSubscriptionRefresh(t *testing.T) {
 		},
 	)
 
+	t.Run("Should apply an event again when the save fails after the Stripe read", func(t *testing.T) {
+		// Safety Invariant 8. A failure between the two steps records nothing, and a replay costs no Stripe read.
+		t.Parallel()
+		f, stripe := newBillingFixture(t, nil)
+		owner := newBillingDevice(t, f, "save-failure@example.test")
+		sub := proStripeSub(f.clock.Now(), "sub_save_failure", owner.account)
+		stripe.Put(sub)
+		f.db.Exec(t, "ALTER TABLE %s.subscriptions ADD CONSTRAINT refuse_save CHECK (source <> 'stripe')")
+		status, body, err := sendStripeEvent(
+			t.Context(), f.replica, f.clock.Now(), stripeEventBody("evt_save", stripeSubCreated, sub.ID),
+		)
+		if err != nil || status < http.StatusInternalServerError || stripe.Reads(sub.ID) != 1 {
+			t.Fatalf("failed save: HTTP %d %s, %d reads: %v", status, body, stripe.Reads(sub.ID), err)
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM stripe_events", 0)
+		f.db.Exec(t, "ALTER TABLE %s.subscriptions DROP CONSTRAINT refuse_save")
+		for range 2 {
+			deliverStripeEvent(t, f, "evt_save", stripeSubCreated, sub.ID)
+		}
+		if account := billingAccount(t, f, owner); account.Plan != "pro" || stripe.Reads(sub.ID) != 2 {
+			t.Fatalf("plan after the retry = %s, %d reads", account.Plan, stripe.Reads(sub.ID))
+		}
+		assertAuthRow(t, f, "SELECT count(*) FROM stripe_events", 1)
+	})
+
 	t.Run(
 		"Should retain Pro during dunning and clear it after final cancellation (UT-061, IT-065)",
 		func(t *testing.T) {
@@ -481,92 +506,91 @@ func TestCloudBillingCheckout(t *testing.T) {
 func TestStripeReplicaOrdering(t *testing.T) {
 	t.Parallel()
 	for _, second := range []string{"webhook", "reconciliation"} {
-		t.Run("Should serialize a later "+second+" across replicas (IT-066)", func(t *testing.T) {
-			// Safety Invariant 8. Assert Postgres sees the second replica blocked on the advisory lock.
-			t.Parallel()
-			f, stripe := newBillingFixture(t, nil)
-			owner := newBillingDevice(t, f, "replica@example.test")
-			sub := proStripeSub(f.clock.Now(), "sub_ordered", owner.account)
-			stripe.Put(sub)
-			deliverStripeEvent(t, f, "evt_seed", stripeSubCreated, sub.ID)
-			secondConfig := f.cfg
-			secondConfig.Postgres = f.db.Config(t, "billing2")
-			if second == "reconciliation" {
-				// Keep the subscription overdue in the second replica's reconciliation window.
-				secondConfig.Now = func() time.Time { return f.clock.Now().Add(2 * billing.ReconcileInterval) }
-			}
-			replica := remotetest.StartLocalReplica(t, secondConfig, nil)
-			fetched, release := make(chan struct{}), make(chan struct{})
-			unblock := sync.OnceFunc(func() { close(release) })
-			defer unblock()
-			stripe.SetReadBarrier(func(r *http.Request, snapshot remotetest.StripeSubscription) {
-				if snapshot.Status == "active" {
-					close(fetched)
-					select {
-					case <-release:
-					case <-r.Context().Done():
-					}
+		t.Run("Should keep the newer state when a later "+second+" overtakes a slow Stripe read (IT-066)",
+			func(t *testing.T) {
+				// Safety Invariant 8. A slow Stripe read holds no lock, and its old answer never replaces a newer one.
+				t.Parallel()
+				f, stripe := newBillingFixture(t, nil)
+				owner := newBillingDevice(t, f, "replica@example.test")
+				sub := proStripeSub(f.clock.Now(), "sub_ordered", owner.account)
+				stripe.Put(sub)
+				deliverStripeEvent(t, f, "evt_seed", stripeSubCreated, sub.ID)
+				secondConfig := f.cfg
+				secondConfig.Postgres = f.db.Config(t, "billing2")
+				if second == "reconciliation" {
+					// Keep the subscription overdue in the second replica's reconciliation window.
+					secondConfig.Now = func() time.Time { return f.clock.Now().Add(2 * billing.ReconcileInterval) }
 				}
-			})
-			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
-			defer cancel()
-			start := func(target *remotetest.Replica, event string) <-chan error {
-				outcome := make(chan error, 1)
+				replica := remotetest.StartLocalReplica(t, secondConfig, nil)
+				fetched, release := make(chan struct{}), make(chan struct{})
+				unblock := sync.OnceFunc(func() { close(release) })
+				defer unblock()
+				stripe.SetReadBarrier(func(r *http.Request, snapshot remotetest.StripeSubscription) {
+					if snapshot.Status == "active" {
+						close(fetched)
+						select {
+						case <-release:
+						case <-r.Context().Done():
+						}
+					}
+				})
+				ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+				defer cancel()
+				first := make(chan error, 1)
 				go func() {
 					status, body, err := sendStripeEvent(
-						ctx,
-						target,
-						f.clock.Now(),
-						stripeEventBody(event, stripeSubUpdated, sub.ID),
+						ctx, f.replica, f.clock.Now(), stripeEventBody("evt_a", stripeSubUpdated, sub.ID),
 					)
 					if err == nil && status != http.StatusNoContent {
 						err = fmt.Errorf("HTTP %d %s", status, body)
 					}
-					outcome <- err
+					first <- err
 				}()
-				return outcome
-			}
-			a := start(f.replica, "evt_a")
-			select {
-			case <-fetched:
-			case <-ctx.Done():
-				t.Fatal("first Stripe fetch did not start")
-			}
-			sub.Status = "canceled"
-			stripe.Put(sub)
-			var b <-chan error
-			if second == "webhook" {
-				b = start(replica, "evt_b")
-			} else {
-				reconciled := make(chan error, 1)
-				go func() { reconciled <- replica.App.Billing.Reconcile(ctx) }()
-				b = reconciled
-			}
-			testutil.Eventually(t, "second replica waits for the subscription lock", 3*time.Second, func() bool {
-				var waiting bool
-				err := f.conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-					WHERE application_name = $1 AND wait_event = 'advisory')`,
-					f.db.ApplicationName("billing2", "pooled")).Scan(&waiting)
-				return err == nil && waiting
-			})
-			if reads := stripe.Reads(sub.ID); reads != 2 {
-				t.Fatalf("second replica fetched before the lock was released (%d reads)", reads)
-			}
-			unblock()
-			for _, jobs := range []<-chan error{a, b} {
 				select {
-				case err := <-jobs:
+				case <-fetched:
+				case <-ctx.Done():
+					t.Fatal("first Stripe fetch did not start")
+				}
+				sub.Status = "canceled"
+				stripe.Put(sub)
+				var err error
+				if second == "webhook" {
+					var status int
+					var body string
+					status, body, err = sendStripeEvent(
+						ctx, replica, f.clock.Now(), stripeEventBody("evt_b", stripeSubUpdated, sub.ID),
+					)
+					if err == nil && status != http.StatusNoContent {
+						err = fmt.Errorf("HTTP %d %s", status, body)
+					}
+				} else {
+					err = replica.App.Billing.Reconcile(ctx)
+				}
+				if err != nil {
+					t.Fatalf("second replica did not finish during the first Stripe read: %v", err)
+				}
+				if account := billingAccount(t, f, owner); account.Plan != "free" {
+					t.Fatalf("plan after the second replica = %s", account.Plan)
+				}
+				unblock()
+				select {
+				case err := <-first:
 					if err != nil {
 						t.Fatal(err)
 					}
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				}
-			}
-			if account := billingAccount(t, f, owner); account.Plan != "free" {
-				t.Fatalf("final checkout plan = %s", account.Plan)
-			}
-		})
+				if account := billingAccount(t, f, owner); account.Plan != "free" {
+					t.Fatalf("final checkout plan = %s", account.Plan)
+				}
+				// The first replica reads again, because its answer was older than the saved state.
+				if reads := stripe.Reads(sub.ID); reads != 4 {
+					t.Fatalf("Stripe reads = %d, want 4", reads)
+				}
+				assertAuthRow(t, f, "SELECT count(*) FROM stripe_events WHERE event_id = 'evt_a'", 1)
+			},
+		)
 	}
 }
 
