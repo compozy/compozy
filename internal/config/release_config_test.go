@@ -199,7 +199,27 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 			t.Fatalf("npms[0].ids = %#v, want compozy-archive", npm["ids"])
 		}
 		assertEqualString(t, "npms[0].access", stringAt(t, npm, "access"), "public")
-		assertEqualString(t, "npms[0].format", stringAt(t, npm, "format"), "tar.gz")
+		format := stringAt(t, npm, "format")
+		assertEqualString(t, "npms[0].format", format, "tar.gz")
+		archive := firstMapAt(t, cfg, "archives")
+		for _, platform := range stringsFromSlice(t, sliceAt(t, firstMapAt(t, cfg, "builds"), "goos"), "goos") {
+			formats := sliceAt(t, archive, "formats")
+			for _, value := range sliceAt(t, archive, "format_overrides") {
+				override := asMap(t, value, "archive override")
+				if stringAt(t, override, "goos") == platform {
+					formats = sliceAt(t, override, "formats")
+				}
+			}
+			if !stringSliceContains(formats, format) ||
+				(platform == "windows" && !stringSliceContains(formats, "zip")) {
+				t.Fatalf(
+					"%s archive formats %v must support npm %q and retain the Windows zip",
+					platform,
+					formats,
+					format,
+				)
+			}
+		}
 		assertEqualString(
 			t,
 			"npms[0].repository",
@@ -1054,6 +1074,8 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 			"needs: [release-plan, release, desktop-finalize, desktop-publish]",
 		)
 		assertContainsText(t, "public CLI smoke", cliSmokeJob, "smoke-public-cli-package.sh")
+		assertContainsText(t, "Windows npm smoke", cliSmokeJob, "runner: windows-latest")
+		assertContainsText(t, "release wrapper", workflow, "node \"$RUNNER_TEMP/fix-npm-cli-wrapper.mjs\"")
 		npmPublishJob := workflowJobSection(t, workflow, "npm-publish", "")
 		assertContainsText(t, "npm publisher", npmPublishJob, "name: Publish verified CLI package")
 		assertContainsText(t, "npm publisher", npmPublishJob, "needs.installer-smoke.result == 'success'")
@@ -1143,11 +1165,11 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		}
 		fixtureCLI := `#!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' "$*" >"${FAKE_COMPOZY_CALLS:?}"
+printf '%s\n' "$*" >>"${FAKE_COMPOZY_CALLS:?}"
 if [[ "$#" != "1" || "$1" != "version" ]]; then
   exit 1
 fi
-printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
+printf 'compozy %s\n' "${FAKE_COMPOZY_VERSION:?}"
 `
 		if err := os.WriteFile(filepath.Join(binDir, "compozy"), []byte(fixtureCLI), 0o755); err != nil {
 			t.Fatalf("os.WriteFile(compozy fixture) error = %v", err)
@@ -1175,8 +1197,8 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 		if err != nil {
 			t.Fatalf("os.ReadFile(calls) error = %v", err)
 		}
-		if got := strings.TrimSpace(string(calls)); got != "version" {
-			t.Fatalf("CLI invocation = %q, want %q", got, "version")
+		if got := strings.TrimSpace(string(calls)); got != "version\nversion" {
+			t.Fatalf("CLI invocations = %q, want one version call per installation mode", got)
 		}
 	})
 

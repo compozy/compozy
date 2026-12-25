@@ -89,3 +89,10 @@ installed `compozy` with its default version. Walk on macOS and Linux:
 5. On Apple silicon, use a Rosetta terminal. Confirm the plan selects the arm64 archive.
 6. Use an isolated system folder with sudo. Confirm the wizard does not create a user home.
 7. Run the installer with Homebrew cosign v3. Confirm it verifies the archive without another verifier download.
+
+## npm and archive compatibility
+
+1. On Windows x64, macOS and Linux, install the package normally and with install scripts disabled.
+2. In a clean folder, run `compozy version`. Confirm stdout contains only the release version and the folder stays empty.
+3. Extract the Windows zip and confirm it contains `compozy.exe`. Compare its hash with the program in the Windows tarball.
+4. Confirm the publication report lists both compressed and extracted sizes. Keep the old clients' limits until a migration is available.

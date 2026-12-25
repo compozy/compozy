@@ -204,7 +204,7 @@ jobs:
             release-preflight.sh
             prepare-desktop-smoke-artifact.sh
             smoke-desktop-release-artifact.sh
-            smoke-public-cli-package.sh
+            fix-npm-cli-wrapper.mjs
             validate-release-body.sh
             verify-process-start.py
           )
@@ -217,6 +217,7 @@ jobs:
             case "${workflow_tool}" in
               *.sh) bash -n "${target}" ;;
               *.py) python3 -m py_compile "${target}" ;;
+              *.mjs) node --check "${target}" ;;
               *)
                 echo "Unsupported release workflow tool: ${workflow_tool}" >&2
                 exit 1
@@ -1403,6 +1404,10 @@ jobs:
             test ! -e .release-dist/release/npm
           fi
 
+      - name: Prepare the verified npm launcher
+        if: steps.publication.outputs.cli_state == 'missing'
+        run: node "$RUNNER_TEMP/fix-npm-cli-wrapper.mjs" .release-dist/npm/@compozy/cli
+
       - name: Publish prepared tags after signing
         if: steps.publication.outputs.stage_release == 'true'
         env:
@@ -2100,14 +2105,22 @@ jobs:
             runner: macos-15
           - name: Linux x86_64
             runner: ubuntu-22.04
+          - name: Windows x64
+            runner: windows-latest
+    defaults:
+      run:
+        shell: bash
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-plan.outputs.release_ref }}
-
-      - *load-release-workflow-tools
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/setup-node
+            scripts/smoke-public-cli-package.sh
+          sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-node
         with:
@@ -2130,7 +2143,7 @@ jobs:
           if [[ "${CLI_STATE}" == "published" ]]; then
             package_spec="@compozy/cli@${RELEASE_VERSION}"
           fi
-          bash "${RUNNER_TEMP}/smoke-public-cli-package.sh" \
+          bash scripts/smoke-public-cli-package.sh \
             "${package_spec}" \
             "${RELEASE_VERSION}"
 

@@ -101,32 +101,29 @@ func extractBinaryFromTarGz(
 	return targetPath, mode, nil
 }
 
-// ValidateReleaseArchive checks one direct-update archive without applying its binary.
+// ValidateReleaseArchive returns both sizes only after it consumes the complete program.
 func ValidateReleaseArchive(
-	archivePath string,
-	binaryName string,
-	policy ArtifactPolicy,
-) error {
+	archivePath string, binaryName string, policy ArtifactPolicy,
+) (archiveBytes, binaryBytes int64, err error) {
 	resolvedPolicy, err := resolveArtifactPolicy(policy)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	info, err := os.Stat(archivePath)
 	if err != nil {
-		return fmt.Errorf("update: stat archive %q: %w", archivePath, err)
+		return 0, 0, fmt.Errorf("update: stat archive %q: %w", archivePath, err)
 	}
-	if err := validateArtifactSize(
-		ArtifactKindArchive,
-		info.Size(),
-		resolvedPolicy.MaxArchiveBytes,
-	); err != nil {
-		return err
+	if err := validateArtifactSize(ArtifactKindArchive, info.Size(), resolvedPolicy.MaxArchiveBytes); err != nil {
+		return 0, 0, err
 	}
-
 	_, err = inspectArchiveBinary(archivePath, binaryName, resolvedPolicy, func(reader io.Reader, size int64) error {
+		binaryBytes = size
 		return copyArchiveEntry(io.Discard, reader, size)
 	})
-	return err
+	if err != nil {
+		return 0, 0, err
+	}
+	return info.Size(), binaryBytes, nil
 }
 
 func inspectArchiveBinary(
