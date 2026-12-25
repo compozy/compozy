@@ -395,6 +395,118 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		})
 	})
 
+	// Invariant: a proxy that replaces a lost one gets the bind and its projection, and no proxy takes a live bind.
+	// Owner: hosted service bind lifecycle; canonical suite: TestHostedServiceBindNonceLifecycle.
+	t.Run("Should give the running build of a lost proxy to its replacement", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			executable := hostedTestExecutable(t, "compozy")
+			release := make(chan struct{})
+			registry := &hostedRegistryStub{
+				views:       []tools.ToolView{hostedToolView("compozy__hosted_echo")},
+				releaseList: release,
+			}
+			service := newHostedTestService(t, executable, registry, time.Now)
+			launch, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: "sess-replaced"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.ArmLaunch(t.Context(), "sess-replaced"); err != nil {
+				t.Fatal(err)
+			}
+			request := HostedBindRequest{SessionID: "sess-replaced", Nonce: hostedLaunchNonce(t, launch.Args)}
+			replacement := hostedTestPeer(executable)
+			replacement.PID++
+			lostCtx, stopLostProxy := context.WithCancel(t.Context())
+			defer stopLostProxy()
+			lost := make(chan error, 1)
+			go func() { _, err := service.Bind(lostCtx, request, hostedTestPeer(executable)); lost <- err }()
+			synctest.Wait()
+			if _, err := service.Bind(t.Context(), request, replacement); !errors.Is(err, ErrHostedNonceInvalid) {
+				t.Fatalf("second proxy during a live request = %v, want invalid nonce", err)
+			}
+			stopLostProxy()
+			if err := <-lost; !errors.Is(err, context.Canceled) {
+				t.Fatalf("lost bind = %v, want canceled", err)
+			}
+			var bound HostedBindResponse
+			replaced := make(chan error, 1)
+			go func() {
+				var err error
+				bound, err = service.Bind(t.Context(), request, replacement)
+				replaced <- err
+			}()
+			synctest.Wait()
+			close(release)
+			if err := <-replaced; err != nil {
+				t.Fatalf("replacement bind = %v", err)
+			}
+			if got := registry.listCallCount(); got != 1 || len(bound.Tools) != 1 {
+				t.Fatalf("replacement got %d tools after %d builds, want the first build", len(bound.Tools), got)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, replacement, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.WaitForBind(t.Context(), "sess-replaced"); err != nil {
+				t.Fatalf("replacement readiness = %v", err)
+			}
+		})
+	})
+
+	t.Run("Should replace a bind that its stopped proxy never confirmed", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		executable := hostedTestExecutable(t, "compozy")
+		registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView("compozy__hosted_echo")}}
+		service := newHostedTestService(t, executable, registry, func() time.Time { return now })
+		stopped := 0
+		service.peerAlive = func(pid int) bool { return pid != stopped }
+		launch, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: "sess-unconfirmed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.ArmLaunch(t.Context(), "sess-unconfirmed"); err != nil {
+			t.Fatal(err)
+		}
+		request := HostedBindRequest{SessionID: "sess-unconfirmed", Nonce: hostedLaunchNonce(t, launch.Args)}
+		first := hostedTestPeer(executable)
+		replacement := first
+		replacement.PID++
+		bound, err := service.Bind(t.Context(), request, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Bind(t.Context(), request, replacement); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("second proxy beside a live one = %v, want invalid nonce", err)
+		}
+		stopped = first.PID
+		if _, _, err := service.ActivationCatalog(t.Context(), "sess-unconfirmed"); !errors.Is(
+			err,
+			ErrHostedBindNotFound,
+		) {
+			t.Fatalf("catalog of a stopped proxy = %v, want no bind", err)
+		}
+		replaced, err := service.Bind(t.Context(), request, replacement)
+		if err != nil || replaced.Digest != bound.Digest {
+			t.Fatalf("replacement bind = %#v, %v, want the first projection", replaced, err)
+		}
+		if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); !errors.Is(
+			err,
+			ErrHostedPeerInvalid,
+		) {
+			t.Fatalf("stream of the stopped proxy = %v, want an invalid peer", err)
+		}
+		if _, err := service.StreamProjection(
+			t.Context(), replaced.BindID, replacement, replaced.Digest,
+		); err != nil {
+			t.Fatal(err)
+		}
+		stopped = replacement.PID
+		if _, err := service.Bind(t.Context(), request, first); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("bind after the confirmation = %v, want consumed nonce", err)
+		}
+	})
+
 	for _, late := range []bool{false, true} {
 		t.Run(
 			fmt.Sprintf("Should require projection completion before the deadline late=%t", late),
@@ -3803,6 +3915,8 @@ func newHostedTestService(
 	if err != nil {
 		t.Fatalf("NewHostedService() error = %v", err)
 	}
+	// The peers of these tests have no real process.
+	service.peerAlive = func(int) bool { return true }
 	return service
 }
 
@@ -3823,6 +3937,8 @@ func newHostedTestServiceWithProjectionGeneration(
 	if err != nil {
 		t.Fatalf("NewHostedService() error = %v", err)
 	}
+	// The peers of these tests have no real process.
+	service.peerAlive = func(int) bool { return true }
 	return service
 }
 

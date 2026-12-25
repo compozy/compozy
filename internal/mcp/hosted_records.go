@@ -15,12 +15,14 @@ import (
 	"github.com/compozy/compozy/internal/tools"
 )
 
-// bindLaunch consumes one armed bind window and gives the resulting binding its own digest memo.
+// bindLaunch consumes one armed bind window and gives the resulting binding its own digest memo. The caller
+// runs flight when the returned record holds it. Another flight belongs to the lost proxy of this launch.
 func (s *HostedService) bindLaunch(
 	sessionID string,
 	nonce string,
 	bindID string,
 	peer PeerInfo,
+	flight *hostedBindFlight,
 ) (*hostedBindRecord, error) {
 	now := s.now().UTC()
 	s.mu.Lock()
@@ -33,7 +35,7 @@ func (s *HostedService) bindLaunch(
 		return nil, ErrHostedNonceInvalid
 	}
 	if launch.established {
-		return nil, ErrHostedNonceInvalid
+		return s.takeOverBindLocked(launch, peer, flight.request, now)
 	}
 	if !launch.expiresAt.After(now) {
 		// Consume the nonce but retain the deadline until the launch owner observes it.
@@ -64,16 +66,23 @@ func (s *HostedService) bindLaunch(
 		generation:      launch.generation,
 		runTrace:        launch.runTrace,
 		runStarts:       new(changeSignal),
+		flight:          flight,
 	}
 	s.binds[bindID] = record
 	return record.clone(), nil
 }
 
-// removeBindLocked releases its background discovery interest; callers hold s.mu.
+// removeBindLocked releases its background discovery interest and ends its build; callers hold s.mu.
 func (s *HostedService) removeBindLocked(bindID string) *hostedBindRecord {
 	record := s.binds[bindID]
 	delete(s.binds, bindID)
-	if record != nil && record.releaseCatalog != nil {
+	if record == nil {
+		return nil
+	}
+	if record.flight != nil {
+		record.flight.cancel()
+	}
+	if record.releaseCatalog != nil {
 		record.releaseCatalog()
 	}
 	return record

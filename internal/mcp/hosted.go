@@ -14,6 +14,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/toolmeta"
 	"github.com/compozy/compozy/internal/tools"
 )
@@ -100,6 +101,7 @@ type HostedService struct {
 	logger               *slog.Logger
 	now                  func() time.Time
 	nonceReader          func([]byte) error
+	peerAlive            func(pid int) bool
 
 	launches           map[string]*hostedLaunchRecord
 	binds              map[string]*hostedBindRecord
@@ -225,6 +227,8 @@ type hostedBindRecord struct {
 	runTrace          hostedRunTrace
 	// runStarts wakes the projection stream of this bind; record clones share it.
 	runStarts *changeSignal
+	// flight is the first projection of this bind until its proxy confirms the bind.
+	flight *hostedBindFlight
 }
 
 // NewHostedService builds a hosted MCP lifecycle service.
@@ -269,6 +273,7 @@ func NewHostedService(cfg *HostedConfig) (*HostedService, error) {
 		logger:               cfg.Logger,
 		now:                  now,
 		nonceReader:          nonceReader,
+		peerAlive:            procutil.Alive,
 		launches:             make(map[string]*hostedLaunchRecord),
 		binds:                make(map[string]*hostedBindRecord),
 		projectionCache:      newHostedProjectionCache(),

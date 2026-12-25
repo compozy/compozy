@@ -109,6 +109,7 @@ func (s *HostedService) acknowledgeHostedBind(record *hostedBindRecord) bool {
 	first := launch.readyBindID != record.bindID
 	launch.projectionFailed = false
 	launch.readyBindID = record.bindID
+	s.binds[record.bindID].flight = nil
 	launch.readiness.notify(nil)
 	return first
 }
