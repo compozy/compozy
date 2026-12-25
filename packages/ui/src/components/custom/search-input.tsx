@@ -19,6 +19,8 @@ export interface SearchInputProps extends Omit<
   placeholder?: string;
   kbd?: React.ReactNode;
   containerClassName?: string;
+  /** Replaces the native input when a library brings its own, such as the emoji picker. */
+  control?: "input" | React.FunctionComponent<React.ComponentProps<"input">>;
 }
 
 /**
@@ -38,6 +40,7 @@ function SearchInput({
   kbd,
   className,
   containerClassName,
+  control: Control = "input",
   disabled,
   readOnly,
   defaultValue,
@@ -78,13 +81,13 @@ function SearchInput({
         aria-hidden="true"
         className="size-3 shrink-0 text-subtle group-focus-within/search:text-fg group-data-disabled/search:text-disabled"
       />
-      <input
+      <Control
         type="search"
         data-slot="search-input-control"
         placeholder={placeholder}
         ref={mergedRef}
         {...(isControlled ? { value } : { defaultValue })}
-        onChange={event => {
+        onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
           if (!isControlled) setUncontrolledFilled(event.target.value !== "");
           onChange?.(event.target.value);
         }}
