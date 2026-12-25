@@ -106,11 +106,12 @@ type parkedEventWaitScan struct {
 
 // RecoverParkedEventWaits reads the event ledger for one page of parked event waits. A wait resumes
 // also when its event came before the live index knew the wait, during a daemon start, or together
-// with a failed resume. The failure of one wait does not stop the waits after it.
+// with a failed resume. The failure of one wait does not stop the waits after it. A store without
+// event waits has nothing to recover.
 func (o *loopWatchEventsObserver) RecoverParkedEventWaits(ctx context.Context) error {
 	waits, ok := o.store.(loopWaitEventStore)
 	if !ok {
-		return errors.New("daemon: loop watch-events store must support event wait admission")
+		return nil
 	}
 	o.waitScan.mu.Lock()
 	defer o.waitScan.mu.Unlock()
