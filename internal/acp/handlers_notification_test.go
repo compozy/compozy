@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -141,5 +142,21 @@ func TestConnectionLoggerRecordsAnUnknownNotificationOnce(t *testing.T) {
 	logger.Error("failed to send request", "method", "session/prompt", "err", io.ErrClosedPipe)
 	if !strings.Contains(logs.String(), "level=ERROR") {
 		t.Fatalf("connection log = %s, want the unrelated error", logs.String())
+	}
+}
+
+// Invariant: a line that is not a message never reaches the log in full.
+func TestConnectionLoggerBoundsAnUnreadableLine(t *testing.T) {
+	t.Parallel()
+
+	var logs lockedBuffer
+	logger := newConnectionLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	line := "npm warn " + strings.Repeat("x ", 4<<10) + "end-of-line"
+	logger.Error("failed to parse incoming message", "err", "invalid character", "raw", line)
+
+	output := logs.String()
+	if strings.Contains(output, "end-of-line") || !strings.Contains(output, "npm warn") ||
+		!strings.Contains(output, "raw_bytes="+strconv.Itoa(len(line))) {
+		t.Fatalf("connection log = %s, want the size and the start of the line", output)
 	}
 }
