@@ -59,6 +59,8 @@
     "composer_close_context_sidebar": "Close context sidebar",
     "composer_open_context_sidebar": "Open context sidebar",
     "composer_preview_filename": "Preview {filename}",
+    "composer_couldnt_load_the_image": "Couldn't load the image",
+    "composer_retry_loading_filename": "Retry loading {filename}",
     "composer_attachments": "Attachments",
     "composer_of": "of",
     "composer_couldnt_restore_the_rejected_attachment": "Couldn't restore the rejected attachment.",

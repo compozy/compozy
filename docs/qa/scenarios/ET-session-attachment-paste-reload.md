@@ -32,6 +32,17 @@ Targeted verification and screenshots for this repair are recorded in
 `docs/qa/reports/2026-10-16-issue-738-image-preview.md`; the historical pass above covers
 the earlier persistence journey and does not imply a fresh daemon or Linux app run.
 
+## Images in the cache, and an image that does not load
+
+1. Open a sent image in a long session and record the network requests. Scroll until its row leaves
+   the window, then scroll back. The image shows again, and no second download of its bytes occurs.
+2. Request the bytes address with the `ETag` of the first response in `If-None-Match`. The daemon
+   answers 304 without a body.
+3. Block the bytes address in the browser and reload the session. A frame of the same size shows the
+   file name, "Couldn't load the image" and **Retry**. The conversation does not move.
+4. Remove the block and press **Retry** with the keyboard. The image loads, and the focus is on it.
+5. Repeat step 3 in Portuguese and in a 320px window. The text stays inside the frame.
+
 ## Unsent attachments across session switches — #922
 
 In session A, type text, paste two images, and attach a text file. Switch the same
