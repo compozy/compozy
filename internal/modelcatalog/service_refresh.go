@@ -105,6 +105,23 @@ func (s *CatalogService) refreshAllProviders(
 	var degradedErrs []error
 	successes := 0
 
+	// Staged replacements must be complete, including sources without a provider filter.
+	record := func(sourceID string, rows []SourceStatus, err error) error {
+		if _, staging := s.store.(*refreshPlanStore); staging && err != nil && len(rows) == 0 {
+			return fmt.Errorf("model catalog: incomplete staged replacement for %q: %w", sourceID, err)
+		}
+		statuses = append(statuses, rows...)
+		switch {
+		case err == nil:
+			successes++
+		case hasStaleFailureStatus(rows):
+			degradedErrs = append(degradedErrs, err)
+		case firstErr == nil:
+			firstErr = err
+		}
+		return nil
+	}
+
 	for _, source := range sources {
 		if err := ctx.Err(); err != nil {
 			return statuses, err
@@ -120,18 +137,8 @@ func (s *CatalogService) refreshAllProviders(
 		}
 		if len(providers) == 0 {
 			sourceStatuses, err := s.refreshSources(ctx, []Source{source}, opts, now)
-			if _, staging := s.store.(*refreshPlanStore); staging && err != nil && len(sourceStatuses) == 0 {
-				return nil, fmt.Errorf("model catalog: incomplete staged replacement for %q: %w", source.ID(), err)
-			}
-			statuses = append(statuses, sourceStatuses...)
-			if err != nil {
-				if hasStaleFailureStatus(sourceStatuses) {
-					degradedErrs = append(degradedErrs, err)
-				} else if firstErr == nil {
-					firstErr = err
-				}
-			} else {
-				successes++
+			if err := record(source.ID(), sourceStatuses, err); err != nil {
+				return nil, err
 			}
 			continue
 		}
@@ -148,19 +155,9 @@ func (s *CatalogService) refreshAllProviders(
 			sourceStatuses, err := s.withRefreshFlight(ctx, providerID, scopeKey, func() ([]SourceStatus, error) {
 				return s.refreshSources(ctx, []Source{snapshot}, providerOpts, now)
 			})
-			if _, staging := s.store.(*refreshPlanStore); staging && err != nil && len(sourceStatuses) == 0 {
-				return nil, fmt.Errorf("model catalog: incomplete staged replacement for %q: %w", source.ID(), err)
+			if err := record(source.ID(), sourceStatuses, err); err != nil {
+				return nil, err
 			}
-			statuses = append(statuses, sourceStatuses...)
-			if err != nil {
-				if hasStaleFailureStatus(sourceStatuses) {
-					degradedErrs = append(degradedErrs, err)
-				} else if firstErr == nil {
-					firstErr = err
-				}
-				continue
-			}
-			successes++
 		}
 	}
 

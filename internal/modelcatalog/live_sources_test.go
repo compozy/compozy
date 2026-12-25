@@ -752,11 +752,13 @@ func TestLiveProviderSources(t *testing.T) {
 			t.Fatalf("Authorization headers = %v, want no request for a missing profile", authorizations)
 		}
 		held := SourceStatus{LastError: RedactString(discoveryErr.Error())}
-		if !held.HeldCauseUnchanged(source.ProfileDiscoveryPreflight(testutil.Context(t), "profile-missing")) {
+		missing := CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: "profile-missing"}
+		if !held.HeldCauseUnchanged(source.ScopedDiscoveryPreflight(testutil.Context(t), missing)) {
 			t.Fatal("HeldCauseUnchanged(missing profile) = false, want the source parked")
 		}
-		if err := source.ProfileDiscoveryPreflight(testutil.Context(t), "profile-marketing"); err != nil {
-			t.Fatalf("ProfileDiscoveryPreflight(marketing) error = %v, want nil", err)
+		marketing := CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: "profile-marketing"}
+		if err := source.ScopedDiscoveryPreflight(testutil.Context(t), marketing); err != nil {
+			t.Fatalf("ScopedDiscoveryPreflight(marketing) error = %v, want nil", err)
 		}
 	})
 
@@ -3756,7 +3758,7 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := compozyconfig.BuiltinProviders()["cursor"]
 			source := newLiveSourceForTest(t, "cursor", provider, &LiveProviderSourcesConfig{BaseEnv: tc.env})
-			env, err := source.discoveryEnv(t.Context(), provider, CatalogExecutionContext{})
+			env, err := source.discoveryEnv(t.Context(), provider, "", source.workingDir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3829,11 +3831,11 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 			provider,
 			&LiveProviderSourcesConfig{BaseEnv: []string{}, WorkingDir: root},
 		)
-		env, err := source.discoveryEnv(t.Context(), provider, CatalogExecutionContext{})
+		env, err := source.discoveryEnv(t.Context(), provider, "", source.workingDir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, err := source.listACP(t.Context(), provider, env, time.Second, testTime(0))
+		rows, err := source.listACP(t.Context(), provider, source.workingDir, env, time.Second, testTime(0))
 		if err != nil {
 			t.Fatal(err)
 		}

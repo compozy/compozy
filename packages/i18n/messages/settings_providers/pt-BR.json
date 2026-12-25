@@ -321,5 +321,6 @@
     "settings_providers_vertex_ref_format": "Use env:VAR ou {reference}.",
     "settings_providers_vertex_requires_adc": "O Claude exige ADC no Google Vertex AI.",
     "settings_providers_vertex_requires_key": "Informe a referência à chave de API para usar o Express Mode.",
-    "settings_providers_vertex_choose_auth": "Escolha ADC ou uma chave de API do Express Mode."
+    "settings_providers_vertex_choose_auth": "Escolha ADC ou uma chave de API do Express Mode.",
+    "settings_providers_vertex_project_example": "meu-projeto-gcp"
 }

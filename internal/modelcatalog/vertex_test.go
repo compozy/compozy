@@ -360,7 +360,7 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 			child, err := source.discoveryEnv(
 				t.Context(),
 				provider,
-				CatalogExecutionContext{},
+				"", source.workingDir,
 				func(value string) { registered = value },
 			)
 			if err != nil || firstEnvValue(child, "GOOGLE_APPLICATION_CREDENTIALS") != path || registered != path {
@@ -457,7 +457,7 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 			},
 		})
 
-		env, err := source.discoveryEnv(testutil.Context(t), provider, CatalogExecutionContext{})
+		env, err := source.discoveryEnv(testutil.Context(t), provider, "", source.workingDir)
 		if err != nil {
 			t.Fatalf("discoveryEnv() error = %v", err)
 		}
@@ -638,6 +638,53 @@ func newModelsDevVertexTestSource(
 // Invariants: catalog credentials follow the requesting profile and diagnostics outlive redaction leases.
 func TestVertexDiscoveryCredentials(t *testing.T) {
 	t.Parallel()
+	t.Run("Should bind ADC and ACP discovery to the registered workspace and reject stale roots", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		path := filepath.Join(root, "adc.json")
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		probe := &fakeACPModelProbe{options: []acp.SessionConfigOption{{
+			ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+			Values: []acp.SessionConfigOptionValue{{Value: "gemini-2.5-pro"}},
+		}}}
+		source := newLiveSourceForTest(t, "gemini-vertex", compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini", Command: "gemini --acp",
+			Vertex: &compozyconfig.ProviderVertexConfig{Project: "example", Location: "global"},
+		}, &LiveProviderSourcesConfig{
+			BaseEnv:    []string{"GOOGLE_APPLICATION_CREDENTIALS=adc.json"},
+			WorkingDir: t.TempDir(), ACPProbe: probe,
+			WorkspaceDir: func(_ context.Context, id string) (string, error) {
+				if id != "team" {
+					return "", errors.New("unknown workspace")
+				}
+				return root, nil
+			},
+		})
+		scope := CatalogExecutionContext{Scope: ExecutionScopeWorkspace, ProfileID: "default", WorkspaceID: "team"}
+		fingerprint, err := source.ScopedCatalogExecutionFingerprint(t.Context(), scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope.CommandFingerprint = fingerprint
+		if _, err := source.ListModels(t.Context(), ListOptions{ExecutionContext: scope}); err != nil {
+			t.Fatal(err)
+		}
+		request := probe.singleRequest(t)
+		if request.Cwd != root || firstEnvValue(request.Env, "GOOGLE_APPLICATION_CREDENTIALS") != path {
+			t.Fatal("discovery did not use the workspace for both ADC and ACP")
+		}
+		root = t.TempDir()
+		if _, err := source.ListModels(t.Context(), ListOptions{ExecutionContext: scope}); err == nil {
+			t.Fatal("discovery used a stale workspace fingerprint")
+		}
+		scope.WorkspaceID = "unknown"
+		if _, err := source.ScopedDiscoveryPreflight(t.Context(), scope); err == nil {
+			t.Fatal("missing workspace fell back to the daemon directory")
+		}
+		probe.singleRequest(t)
+	})
 	for _, profile := range []string{"default", "research"} {
 		t.Run("Should use the effective Vertex credential for "+profile, func(t *testing.T) {
 			t.Parallel()
@@ -1093,7 +1140,7 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 			BaseEnv:        []string{"CLOUDSDK_CONFIG=" + t.TempDir(), "GOOGLE_APPLICATION_CREDENTIALS=operator.json"},
 			SecretResolver: mapSecretResolver{"env:TEAM_DIR": team},
 		})
-		env, err := source.discoveryEnv(t.Context(), provider, CatalogExecutionContext{})
+		env, err := source.discoveryEnv(t.Context(), provider, "", source.workingDir)
 		if err != nil || firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS") != path ||
 			firstEnvValue(env, "CLOUDSDK_CONFIG") != team {
 			t.Fatalf("team directory was not selected: %v", err)
@@ -1106,7 +1153,7 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 		if _, err := source.discoveryEnv(
 			t.Context(),
 			provider,
-			CatalogExecutionContext{},
+			"", source.workingDir,
 		); err == nil ||
 			!strings.Contains(err.Error(), "CLOUDSDK_CONFIG") {
 			t.Fatalf("missing declared directory: %v", err)
@@ -1182,11 +1229,13 @@ func TestVertexProfileCatalogIdentity(t *testing.T) {
 					},
 				},
 			}
+			root := t.TempDir()
 			source := newLiveSourceForTest(
 				t,
 				"gemini-vertex",
 				provider,
 				&LiveProviderSourcesConfig{
+					WorkspaceDir:   func(context.Context, string) (string, error) { return root, nil },
 					SecretResolver: catalogProfileSecrets{secrets},
 					ProfileNames:   catalogProfileNames{"opaque-owner": "research"},
 					ACPProbe:       probe,

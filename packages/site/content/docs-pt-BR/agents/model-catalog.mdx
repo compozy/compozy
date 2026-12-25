@@ -70,6 +70,9 @@ Esses dados complementam nomes, janelas de contexto e preços. A disponibilidade
 A descoberta abre uma sessão ACP temporária com a CLI configurada. O Claude preserva os IDs anunciados pelo adaptador, inclusive os sufixos `@YYYYMMDD` e `@default`.
 O Gemini consulta os modelos de `gemini --acp` tanto com ADC quanto no Express Mode.
 
+Ao atualizar o Vertex em um workspace, a descoberta de modelos usa a raiz registrada desse workspace para executar a CLI e localizar arquivos ADC com caminhos relativos.
+Use um caminho absoluto se precisar do mesmo arquivo em vários workspaces.
+
 Execute `compozy provider models refresh <provider>` para atualizar a lista e `compozy provider models status <provider> -o json` para consultar falhas.
 Uma falha pode manter dados anteriores da mesma rota. A troca de projeto, região ou referência de credencial invalida os resultados da rota anterior.
 

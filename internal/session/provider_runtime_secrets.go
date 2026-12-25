@@ -203,13 +203,12 @@ func (m *Manager) injectProviderSecret(
 		}
 		return nil, "", nil, resolveErr
 	}
-	return setSessionStartEnvValue(
-			env,
-			targetEnv,
-			value,
-		), targetEnv, diagnostics.RegisterDynamicSecret(
-			value,
-		), nil
+	register := diagnostics.RegisterDynamicSecret
+	if resolved.Vertex.EffectiveEnabled() && targetEnv == "GOOGLE_APPLICATION_CREDENTIALS" {
+		// Register before hooks run, even if the file name is shorter than the dynamic secret threshold.
+		register = diagnostics.RegisterRequiredSecret
+	}
+	return setSessionStartEnvValue(env, targetEnv, value), targetEnv, register(value), nil
 }
 
 func isMissingRequiredProviderSecret(slot compozyconfig.ProviderCredentialSlot, err error) bool {

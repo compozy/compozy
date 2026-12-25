@@ -82,8 +82,8 @@ func resolveSourceExecutionContexts(
 		resolved, resolveErr := resolveSourceExecutionContext(ctx, source, requested)
 		if resolveErr != nil {
 			live, ok := source.(*LiveProviderSource)
-			if isolateBindings && ok && live.PreflightUsesProfileCredentials() && ctx.Err() == nil &&
-				requested.Scope != ExecutionScopeGlobal {
+			if isolateBindings && ok && ctx.Err() == nil && requested.Scope != ExecutionScopeGlobal &&
+				(live.PreflightUsesProfileCredentials() || live.UsesWorkspaceDirectory() && requested.WorkspaceID != "") {
 				// No partition can be read safely while this profile binding is unresolved.
 				continue
 			}

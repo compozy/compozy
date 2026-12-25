@@ -118,6 +118,7 @@ var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
 
 // LiveProviderSourcesConfig configures built-in provider live discovery sources.
 type LiveProviderSourcesConfig struct {
+	WorkspaceDir   func(context.Context, string) (string, error)
 	ProfileNames   ProfileNameResolver
 	Providers      map[string]compozyconfig.ProviderConfig
 	HomePaths      compozyconfig.HomePaths
@@ -219,6 +220,7 @@ func NewLiveProviderSource(
 		workingDir = resolvedDir
 	}
 	return &LiveProviderSource{
+		workspaceDir:    cfg.WorkspaceDir,
 		profileNames:    cfg.ProfileNames,
 		providerID:      trimmedProviderID,
 		provider:        compozyconfig.CloneProviderConfig(provider),
@@ -245,6 +247,7 @@ func SourceKindProviderLiveID(providerID string) string {
 
 // LiveProviderSource performs provider model discovery for one provider.
 type LiveProviderSource struct {
+	workspaceDir    func(context.Context, string) (string, error)
 	profileNames    ProfileNameResolver
 	providerID      string
 	adapter         liveProviderAdapter
@@ -340,6 +343,7 @@ func (s *LiveProviderSource) CloneWithProvider(
 	next := compozyconfig.CloneProviderConfig(provider)
 	changed := s.discoveryConfigChanged(s.providerSnapshot(), next)
 	clone, err := NewLiveProviderSource(s.providerID, next, &LiveProviderSourcesConfig{
+		WorkspaceDir:    s.workspaceDir,
 		ProfileNames:    s.profileNames,
 		HomePaths:       s.homePaths,
 		BaseEnv:         s.baseEnv,
@@ -420,13 +424,19 @@ func (s *LiveProviderSource) discover(
 	if err != nil {
 		return nil, err
 	}
+	cwd, err := s.discoveryDirectory(ctx, provider, executionContext)
+	if err != nil {
+		return nil, err
+	}
 	if provider.VertexEnabled() && executionContext.CommandFingerprint != "" {
-		fingerprint, err := s.executionFingerprint(provider)
+		fingerprint, err := s.executionFingerprint(provider, cwd)
 		if err != nil {
 			return nil, err
 		}
 		if fingerprint != executionContext.CommandFingerprint {
-			return nil, errors.New("model catalog: profile credential binding changed during refresh; retry discovery")
+			return nil, errors.New(
+				"model catalog: profile credential binding or workspace changed during refresh; retry discovery",
+			)
 		}
 	}
 	target, err := s.discoveryTarget(provider)
@@ -436,7 +446,7 @@ func (s *LiveProviderSource) discover(
 	if provider.VertexEnabled() && target.command != "" {
 		provider.Command = target.command
 	}
-	env, err := s.discoveryEnv(ctx, provider, executionContext, secrets.register)
+	env, err := s.discoveryEnv(ctx, provider, executionContext.ProfileID, cwd, secrets.register)
 	if err != nil {
 		return nil, err
 	}
@@ -461,10 +471,10 @@ func (s *LiveProviderSource) discover(
 				now,
 			)
 		}
-		return s.listCommand(runCtx, target.command, env, timeout, now)
+		return s.listCommand(runCtx, target.command, cwd, env, timeout, now)
 	case liveDiscoveryACP:
 		provider.Command = target.command
-		return s.listACP(runCtx, provider, env, timeout, now)
+		return s.listACP(runCtx, provider, cwd, env, timeout, now)
 	default:
 		return nil, fmt.Errorf("model catalog: provider %q has no model discovery path", s.providerID)
 	}

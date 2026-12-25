@@ -131,6 +131,9 @@ model IDs advertised by the bridge, including `@YYYYMMDD` and `@default` suffixe
 the models advertised by `gemini --acp` for both ADC and Express Mode. The provider CLI owns this
 list. Whether the project can invoke a listed model depends on the account's permissions.
 
+A workspace-scoped Vertex refresh runs the discovery command in the registered workspace root.
+Relative ADC paths resolve from that directory. Use an absolute path when the same file must work across workspaces.
+
 Refresh with `compozy provider models refresh <provider>`. Check
 `compozy provider models status <provider> -o json` for failures. A failed refresh can retain stale rows from the same route.
 Switching project, region or credential reference invalidates the old route's live results.

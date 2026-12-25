@@ -102,13 +102,13 @@ func (s *LiveProviderSource) UsesProfileCredentials() bool {
 
 // DiscoveryPreflight checks the prerequisites of a discovery that does not depend on the profile.
 func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
-	return s.ProfileDiscoveryPreflight(ctx, "")
+	return s.ScopedDiscoveryPreflight(ctx, CatalogExecutionContext{})
 }
 
-// ProfileDiscoveryPreflight checks the effective discovery prerequisites of one profile without
-// starting it or writing state.
-func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, profileID string) (resultErr error) {
-	scope := CatalogExecutionContext{ProfileID: profileID}
+// ScopedDiscoveryPreflight checks prerequisites in the directory and profile of the actual discovery.
+func (s *LiveProviderSource) ScopedDiscoveryPreflight(
+	ctx context.Context, scope CatalogExecutionContext,
+) (resultErr error) {
 	secrets := &discoverySecrets{}
 	defer func() { resultErr = secrets.finish(nil, resultErr) }()
 	if s == nil {
@@ -128,7 +128,11 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 	if provider.VertexEnabled() && target.command != "" {
 		provider.Command = target.command
 	}
-	env, err := s.discoveryEnv(ctx, provider, scope, secrets.register)
+	cwd, err := s.discoveryDirectory(ctx, provider, scope)
+	if err != nil {
+		return err
+	}
+	env, err := s.discoveryEnv(ctx, provider, scope.ProfileID, cwd, secrets.register)
 	if err != nil {
 		return err
 	}
@@ -137,13 +141,13 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 		return s.requireRequestCredential(provider, env)
 	case liveDiscoveryCommand:
 		if isAutomaticOpenCodeDiscovery(s.providerID, provider) {
-			_, err := providerexec.ResolveOpenCodeCommand(provider, env, s.workingDir)
+			_, err := providerexec.ResolveOpenCodeCommand(provider, env, cwd)
 			return err
 		}
-		return s.resolveDiscoveryExecutable(target.command, env)
+		return resolveDiscoveryExecutable(target.command, env, cwd)
 	case liveDiscoveryACP:
 		provider.Command = target.command
-		env, err := nativeCLIACPEnv(provider, env, strings.TrimSpace(s.workingDir))
+		env, err := nativeCLIACPEnv(provider, env, cwd)
 		if err != nil {
 			return err
 		}
@@ -151,16 +155,16 @@ func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, prof
 		if s.usesNativeCodexDiscovery(provider) {
 			return nil
 		}
-		return s.resolveDiscoveryExecutable(target.command, env)
+		return resolveDiscoveryExecutable(target.command, env, cwd)
 	}
 	return nil
 }
 
-func (s *LiveProviderSource) resolveDiscoveryExecutable(command string, env []string) error {
+func resolveDiscoveryExecutable(command string, env []string, cwd string) error {
 	parsed, env, err := discoveryLaunchCommand(command, env)
 	if err != nil {
 		return err
 	}
-	_, err = subprocess.ResolveExecutable(parsed.Executable, env, s.workingDir)
+	_, err = subprocess.ResolveExecutable(parsed.Executable, env, cwd)
 	return err
 }

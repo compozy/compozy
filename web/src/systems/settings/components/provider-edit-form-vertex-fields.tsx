@@ -325,7 +325,7 @@ function VertexProjectLocationFields({
                 updateProviderVertexField(current, "vertex_project", event.target.value)
               )
             }
-            placeholder="my-gcp-project"
+            placeholder={m.settings_providers_vertex_project_example({}, { locale })}
             value={draft.vertex_project}
           />
         }

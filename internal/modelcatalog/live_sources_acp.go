@@ -66,6 +66,7 @@ func (SessionACPModelProbe) InspectModels(
 func (s *LiveProviderSource) listACP(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
+	cwd string,
 	env []string,
 	timeout time.Duration,
 	now time.Time,
@@ -73,7 +74,6 @@ func (s *LiveProviderSource) listACP(
 	if s.acpProbe == nil {
 		return nil, errors.New("model catalog: ACP model probe is required")
 	}
-	cwd := strings.TrimSpace(s.workingDir)
 	env, err := nativeCLIACPEnv(provider, env, cwd)
 	if err != nil {
 		return nil, err

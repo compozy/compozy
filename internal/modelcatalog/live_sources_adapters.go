@@ -290,10 +290,10 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 	if s == nil {
 		return "", fmt.Errorf("model catalog: live provider source is required")
 	}
-	return s.executionFingerprint(s.providerSnapshot())
+	return s.executionFingerprint(s.providerSnapshot(), s.workingDir)
 }
 
-func (s *LiveProviderSource) executionFingerprint(provider compozyconfig.ProviderConfig) (string, error) {
+func (s *LiveProviderSource) executionFingerprint(provider compozyconfig.ProviderConfig, cwd string) (string, error) {
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		target = s.discoveryFingerprintTarget(provider, err)
@@ -334,7 +334,7 @@ func (s *LiveProviderSource) executionFingerprint(provider compozyconfig.Provide
 	}
 	invocationIdentity := ""
 	if target.kind == liveDiscoveryCommand && isAutomaticOpenCodeDiscovery(s.providerID, provider) {
-		if resolved, err := providerexec.ResolveOpenCodeCommand(provider, s.baseEnv, s.workingDir); err == nil {
+		if resolved, err := providerexec.ResolveOpenCodeCommand(provider, s.baseEnv, cwd); err == nil {
 			invocationIdentity = providerexec.OpenCodeInvocationFingerprint(
 				resolved,
 				provider.CommandIsBuiltin,
@@ -348,7 +348,7 @@ func (s *LiveProviderSource) executionFingerprint(provider compozyconfig.Provide
 		string(target.kind),
 		strings.TrimSpace(target.endpoint),
 		command,
-		strings.TrimSpace(s.workingDir),
+		strings.TrimSpace(cwd),
 		string(provider.EffectiveHarness()),
 		string(provider.EffectiveAuthMode()),
 		string(provider.EffectiveEnvPolicy()),

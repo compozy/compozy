@@ -87,6 +87,19 @@ func (d *Daemon) modelCatalogLiveSources(
 ) ([]modelcatalog.Source, error) {
 	return modelcatalog.NewLiveProviderSources(&modelcatalog.LiveProviderSourcesConfig{
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),
+		WorkspaceDir: func(ctx context.Context, id string) (string, error) {
+			if state == nil || state.workspaceResolver == nil {
+				return "", errors.New("daemon: catalog workspace resolver is unavailable")
+			}
+			ws, err := state.workspaceResolver.ResolveRegistration(ctx, id)
+			if err != nil {
+				return "", err
+			}
+			if ws.ID != id {
+				return "", errors.New("daemon: catalog workspace identity changed")
+			}
+			return ws.RootDir, nil
+		},
 		ProfileNames:   bootProfileNameResolver{state: state},
 		SecretResolver: d.modelCatalogSecretResolver(state), DefaultTimeout: timeout,
 		CredentialSlots: newModelCatalogCredentialSlots(state),

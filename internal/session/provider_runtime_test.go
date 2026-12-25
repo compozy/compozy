@@ -684,16 +684,19 @@ func TestResolveProviderNativeCLIUsesFinalLaunchEnvironment(t *testing.T) {
 
 func TestPrepareProviderForStartInjectsSecretsAndMaterializesPiRuntime(t *testing.T) {
 	t.Parallel()
-	for _, selector := range []string{"session_env", "command", "ambient"} {
+	for _, selector := range []string{"session_env", "command", "ambient", "explicit"} {
 		t.Run("Should select and redact the Vertex ADC path from "+selector, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			path := filepath.Join(dir, "application_default_credentials.json")
-			if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			if selector == "explicit" {
+				path = "z3.json"
+			}
+			if err := os.WriteFile(filepath.Join(dir, filepath.Base(path)), []byte("{}"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			manager := &Manager{providerSecrets: fakeProviderSecretResolver{
-				values: map[string]string{"env:TEAM_GCLOUD_DIR": dir},
+				values: map[string]string{"env:TEAM_GCLOUD_DIR": dir, "env:ADC_PATH": path},
 			}}
 			resolved := compozyconfig.ResolvedAgent{
 				Provider: "gemini", Command: "gemini --acp",
@@ -709,9 +712,12 @@ func TestPrepareProviderForStartInjectsSecretsAndMaterializesPiRuntime(t *testin
 				resolved.Command = "CLOUDSDK_CONFIG='" + dir + "' gemini --acp"
 			case "ambient":
 				env = []string{"GOOGLE_APPLICATION_CREDENTIALS=" + path}
+			case "explicit":
+				resolved.Vertex.CredentialsFileRef = "env:ADC_PATH"
+				resolved.AuthMode = compozyconfig.ProviderAuthModeBoundSecret
 			}
 			opts, bindings, err := manager.prepareProviderStartPolicies(t.Context(), resolved, acp.StartOpts{
-				Command: resolved.Command, Env: env, Cwd: t.TempDir(),
+				Command: resolved.Command, Env: env, Cwd: dir,
 			})
 			if err != nil {
 				t.Fatal(err)

@@ -90,6 +90,7 @@ remaining operator checks.
 2. Try a leading `GOOGLE_APPLICATION_CREDENTIALS` assignment on the provider, agent and fallback commands with an explicit Vertex file binding. Each must fail before launch and name only the conflicting variable.
 3. Confirm that an installed Vertex provider with local ADC appears in subagent capabilities. In Automatic mode, put a provider with verified access after it. Confirm that the verified provider wins.
 4. Remove the last additional credential in the Vertex editor. Save and reopen the provider. Confirm the Vertex binding is intact and the auxiliary slot is absent.
+5. Put a disposable ADC file with a short name such as `x.json` only in the registered workspace. Bind its relative name through an environment reference. Refresh the workspace catalog and start a session. Confirm both use that workspace and mask the filename in diagnostics. Repeat in another workspace and confirm the first workspace's models and credentials are unavailable there.
 
 ## Catalog recovery
 

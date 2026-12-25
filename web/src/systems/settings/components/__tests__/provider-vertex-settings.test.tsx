@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -104,6 +105,27 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     };
     renderDialog({ mode: "edit", entry: piClaude });
     expect(screen.queryByTestId("settings-providers-editor-vertex")).not.toBeInTheDocument();
+  });
+
+  it("Should keep the pending Vertex project when the language changes", async () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      const user = userEvent.setup();
+      renderDialog({ mode: "edit", entry: claudeEntry });
+      await user.click(screen.getByRole("switch", { name: "Use Google Vertex AI" }));
+      const project = screen.getByTestId("settings-providers-editor-vertex-project-input");
+      await user.type(project, "pending-project");
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(screen.getByRole("switch", { name: "Usar o Google Vertex AI" })).toBeChecked();
+      expect(screen.getByPlaceholderText("meu-projeto-gcp")).toHaveValue("pending-project");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
   });
 
   it("Should configure Claude on Vertex AI with ADC only and block Express Mode", async () => {

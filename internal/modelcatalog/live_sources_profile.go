@@ -3,6 +3,8 @@ package modelcatalog
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/compozy/compozy/internal/vault"
@@ -59,5 +61,34 @@ func (s *LiveProviderSource) ScopedCatalogExecutionFingerprint(
 	if err != nil {
 		return "", err
 	}
-	return s.executionFingerprint(provider)
+	cwd, err := s.discoveryDirectory(ctx, provider, scope)
+	if err != nil {
+		return "", err
+	}
+	return s.executionFingerprint(provider, cwd)
+}
+
+// Workspace-local ADC and Gemini policy files must match the directory used by the discovery process.
+func (s *LiveProviderSource) discoveryDirectory(
+	ctx context.Context, provider compozyconfig.ProviderConfig, scope CatalogExecutionContext,
+) (string, error) {
+	if !provider.VertexEnabled() || scope.WorkspaceID == "" {
+		return s.workingDir, nil
+	}
+	if s.workspaceDir == nil {
+		return "", errors.New("model catalog: workspace resolver is required for Vertex discovery")
+	}
+	dir, err := s.workspaceDir(ctx, scope.WorkspaceID)
+	if err != nil {
+		return "", fmt.Errorf("model catalog: resolve Vertex workspace: %w", err)
+	}
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("model catalog: Vertex workspace root must be absolute")
+	}
+	return filepath.Clean(dir), nil
+}
+
+// UsesWorkspaceDirectory reports whether a workspace can change discovery prerequisites.
+func (s *LiveProviderSource) UsesWorkspaceDirectory() bool {
+	return s != nil && s.providerSnapshot().VertexEnabled()
 }

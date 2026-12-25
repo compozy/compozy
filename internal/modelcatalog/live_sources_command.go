@@ -60,7 +60,7 @@ func discoveryFailure(
 
 func (s *LiveProviderSource) listCommand(
 	ctx context.Context,
-	command string,
+	command, cwd string,
 	env []string,
 	timeout time.Duration,
 	now time.Time,
@@ -73,7 +73,7 @@ func (s *LiveProviderSource) listCommand(
 		ProviderID: s.providerID,
 		Command:    parsed.Executable,
 		Args:       parsed.Args,
-		Dir:        s.workingDir,
+		Dir:        cwd,
 		Env:        env,
 		Timeout:    timeout,
 	})

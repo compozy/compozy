@@ -35,7 +35,7 @@ func defaultEndpointPath(endpoint string) string {
 func (s *LiveProviderSource) discoveryEnv(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
-	scope CatalogExecutionContext,
+	profileID, cwd string,
 	register ...func(string),
 ) ([]string, error) {
 	env := slices.Clone(s.baseEnv)
@@ -63,14 +63,14 @@ func (s *LiveProviderSource) discoveryEnv(
 		}
 	}
 	if provider.VertexEnabled() {
-		env, err = s.vertexDiscoveryEnv(ctx, provider, scope, env, register...)
+		env, err = s.vertexDiscoveryEnv(ctx, provider, profileID, cwd, env, register...)
 		if err != nil {
 			return nil, err
 		}
 	} else if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret {
 		return env, nil
 	}
-	slots, err := s.profileCredentialSlots(ctx, provider, scope.ProfileID)
+	slots, err := s.profileCredentialSlots(ctx, provider, profileID)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func (s *LiveProviderSource) discoveryEnv(
 func (s *LiveProviderSource) vertexDiscoveryEnv(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
-	scope CatalogExecutionContext,
+	profileID, cwd string,
 	env []string,
 	register ...func(string),
 ) ([]string, error) {
@@ -96,10 +96,10 @@ func (s *LiveProviderSource) vertexDiscoveryEnv(
 		profile := ""
 		for _, binding := range declarations {
 			if strings.HasPrefix(vault.NormalizeRef(binding.Ref), vault.ProfileSecretRefPrefix) {
-				if s.profileNames == nil || scope.ProfileID == "" {
+				if s.profileNames == nil || profileID == "" {
 					return nil, errors.New("model catalog: profile required for Vertex credential directory")
 				}
-				profile, err = s.profileNames.ProfileName(ctx, scope.ProfileID)
+				profile, err = s.profileNames.ProfileName(ctx, profileID)
 				if err != nil {
 					return nil, fmt.Errorf("model catalog: resolve Vertex directory profile: %w", err)
 				}
@@ -117,7 +117,7 @@ func (s *LiveProviderSource) vertexDiscoveryEnv(
 		}
 		env = providerenv.ProjectVertexADCSelectors(env, declarations, values)
 	}
-	env = providerenv.ApplyVertexADCEnv(ctx, provider, env, s.baseEnv, s.workingDir)
+	env = providerenv.ApplyVertexADCEnv(ctx, provider, env, s.baseEnv, cwd)
 	if provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
 		if path := firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS"); path != "" {
 			for _, registerValue := range register {
