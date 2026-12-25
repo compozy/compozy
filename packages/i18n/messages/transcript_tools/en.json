@@ -434,5 +434,9 @@
     "transcript_tools_reopening_browser_tab_active": "Reopening browser tab",
     "transcript_tools_reopened_browser_tab_past": "Reopened browser tab",
     "transcript_tools_reopen_browser_tab_failure": "reopen browser tab",
-    "transcript_tools_reopen_browser_tab_declined": "Reopen browser tab"
+    "transcript_tools_reopen_browser_tab_declined": "Reopen browser tab",
+    "transcript_tools_images": "Images",
+    "transcript_tools_image_name": "Image {number}",
+    "transcript_tools_open_image": "Open image {number}",
+    "transcript_tools_image_unavailable": "Cannot show this image ({type}, {size})."
 }

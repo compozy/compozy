@@ -298,6 +298,33 @@ These fields are optional. CompozyOS preserves existing fields, part types, stor
 For an audit, use `GET …/stream?frames=raw&limit=200`. This stream includes metadata present at recording time.
 It adds no later tool information and still omits private recovery data from `origin`.
 
+### Images in tool output
+
+By default, a transcript entry has the base64 bytes of every image that a tool returned. Add
+`tool_images=reference` to `GET …/transcript`, `GET …/transcript/inherited` or
+`GET …/stream?frames=transcript` to get references instead. The image blocks stay in `output`
+without their bytes, and `output.tool_images` lists each different image:
+
+```json
+{
+  "tool_images": [
+    {
+      "mime": "image/png",
+      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "bytes": 48213
+    }
+  ]
+}
+```
+
+Read the bytes with `GET …/transcript/images/{digest}?tool_call_id=<toolCallId>`. This route uses the
+access rules of the transcript read. `digest` is the SHA-256 of the image bytes, so the content of one
+address never changes and the response permits a private cache for one year. The route returns `404`
+when the transcript no longer has the image, for example after a rewind.
+
+`tool_images=inline` is the default. Raw frames (`frames=raw`) keep the stored events and refuse
+`tool_images=reference`.
+
 ### Permission decisions
 
 Read `decision` for the answer and `resolved_by` for its source.
@@ -566,8 +593,11 @@ plus `limit` reads the **next** matching events in ascending sequence order, rat
 selecting the most recent events. Cursor replay drains the retained gap in bounded pages.
 
 Transcript wakes coalesce at a durable sequence watermark, with a short flush window during
-bursts. `stream.consumer_degraded` is a delivery-only SSE frame with `after_sequence`,
-`through_sequence`, and `refresh: true`; it has no `id` and cannot advance the replay cursor.
+bursts. Each `transcript_delta` carries the complete running turn, so the window grows with the size
+and the write time of the last frame: from 25 ms to 250 ms. The end of a turn, a session stop, a
+permission request, and a question do not wait for this window. `stream.consumer_degraded` is a
+delivery-only SSE frame with `after_sequence`, `through_sequence`, and `refresh: true`; it has no
+`id` and cannot advance the replay cursor.
 Catch up through that watermark before considering the view live. Goal and command side
 signals also leave the transcript cursor unchanged. A reconnect already at the current
 watermark receives an empty `transcript_delta` with `has_more: false`, confirming catch-up

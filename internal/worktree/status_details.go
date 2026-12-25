@@ -100,7 +100,7 @@ func (s *Service) hydrateDisplayPullRequests(ctx context.Context, inspections []
 				}
 				continue
 			}
-			repo, err = s.pullRequests.RepoKey(ctx, workspace.Root)
+			repo, err = s.pullRequests.DisplayRepoKey(ctx, item.WorkspaceID, workspace.Root)
 			if err != nil {
 				continue
 			}

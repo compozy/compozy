@@ -59,6 +59,26 @@ SELECT EXISTS (
 	return found, nil
 }
 
+// ActiveSessionWorktrees returns the worktrees that a live session still owns, so a list reads the
+// sessions once for all its rows.
+func (g *GlobalDB) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	if g == nil || g.Worktrees == nil {
+		return nil, fmt.Errorf("store: worktree repository is required")
+	}
+	if err := g.Worktrees.checkReady(ctx, "list active worktree sessions"); err != nil {
+		return nil, err
+	}
+	rows, err := g.Worktrees.readQueries.ListActiveSessionWorktrees(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: list active worktree sessions: %w", err)
+	}
+	active := make(map[string]bool, len(rows))
+	for _, id := range rows {
+		active[id.String] = true
+	}
+	return active, nil
+}
+
 // HasUnarchivedWorktreeSession reports whether any unarchived session, in any state,
 // still binds a workspace-scoped worktree.
 func (g *GlobalDB) HasUnarchivedWorktreeSession(

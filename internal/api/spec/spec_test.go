@@ -1092,6 +1092,21 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertParameter(t, transcriptOperation, "limit", openapi3.ParameterInQuery, false)
 				assertParameter(t, transcriptOperation, "before_sequence", openapi3.ParameterInQuery, false)
 				assertParameterAbsent(t, transcriptOperation, "after_sequence", openapi3.ParameterInQuery)
+				assertEnumValues(
+					t,
+					parameterSchema(t, transcriptOperation, "tool_images", openapi3.ParameterInQuery),
+					contract.SessionToolImagesInline,
+					contract.SessionToolImagesReference,
+				)
+				imageOperation := operationFor(
+					t,
+					doc,
+					"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
+					"GET",
+				)
+				assertParameter(t, imageOperation, "digest", openapi3.ParameterInPath, true)
+				assertParameter(t, imageOperation, "tool_call_id", openapi3.ParameterInQuery, true)
+				assertResponseStatus(t, imageOperation, 404)
 				transcriptResponse := jsonResponseSchema(t, transcriptOperation, 200)
 				assertRequired(
 					t,
@@ -2770,6 +2785,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 			t.Fatal("approved extension input state field: no historical extension input schemas found")
 		}
 		addNativeReadPagingSchemas(t, baseline)
+		addLogsPageSchemas(t, baseline)
 		addManualJobWaitParameters(t, baseline)
 		if addToolDescriptorSchemaFields(baseline) == 0 {
 			t.Fatal("approved output_views and remote_scope additions: no historical tool descriptors found")
@@ -3012,6 +3028,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionLabelFields(t, baseline, newComponents)
 		addSessionRewindFields(t, baseline)
 		addTranscriptSearchWords(t, baseline, current)
+		addTranscriptToolImages(t, baseline, current)
 		addBrowserAnnotationFields(t, baseline, newComponents)
 		addBrowserUXSchemas(t, baseline, newComponents)
 		addUnifiedToolCallFields(t, baseline, newComponents)

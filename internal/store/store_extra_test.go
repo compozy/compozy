@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -219,6 +220,139 @@ INSERT INTO items SELECT i%10 FROM fixture`); err != nil {
 		cancel()
 		if err := optimizeSQLite(canceled, maintenance); !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled optimization = %v", err)
+		}
+	})
+
+	// Invariant: a table with few rows gives the planner no row estimate, because the estimate
+	// outlives the size of the table. Owner: statistics maintenance; suite: TestStoreSQLiteHelpers.
+	t.Run("Should keep statistics of large tables only", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		path := filepath.Join(t.TempDir(), "small-tables.db")
+		db, err := OpenSQLiteDatabase(ctx, path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := db.ExecContext(ctx, `CREATE TABLE large(value INTEGER); CREATE INDEX large_value ON large(value);
+CREATE INDEX large_first ON large(value) WHERE value = 0;
+CREATE TABLE small(value INTEGER); CREATE INDEX small_value ON small(value);
+WITH RECURSIVE fixture(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM fixture WHERE i < 1999)
+INSERT INTO large SELECT i%100 FROM fixture; INSERT INTO small VALUES (1);`); err != nil {
+			t.Fatal(err)
+		}
+		// ANALYZE also writes the sample rows that the limited analysis of maintenance leaves out.
+		if _, err := db.ExecContext(ctx, "ANALYZE"); err != nil {
+			t.Fatal(err)
+		}
+		if err := dropSmallTableStatistics(ctx, db); err != nil {
+			t.Fatalf("dropSmallTableStatistics() error = %v", err)
+		}
+		for _, table := range []string{"sqlite_stat1", "sqlite_stat4"} {
+			var described string
+			if err := db.QueryRowContext(ctx, "SELECT group_concat(DISTINCT idx) FROM (SELECT idx FROM "+table+
+				" ORDER BY idx)").Scan(&described); err != nil {
+				t.Fatal(err)
+			}
+			if described != "large_first,large_value" {
+				t.Fatalf("indexes in %s = %q, want only the indexes of the large table", table, described)
+			}
+		}
+	})
+
+	// Invariant: an owner that brings its own statistics never pays for an analysis.
+	t.Run("Should leave the statistics to an owner that opts out", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		path := filepath.Join(t.TempDir(), "owned-statistics.db")
+		db, err := OpenSQLiteDatabaseWithPragmas(ctx, path, []string{"wal_autocheckpoint(0)"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		if _, err := db.ExecContext(ctx,
+			"CREATE TABLE items(value INTEGER); CREATE INDEX items_value ON items(value); INSERT INTO items VALUES (1)",
+		); err != nil {
+			t.Fatal(err)
+		}
+		worker, err := OpenPassiveCheckpointer(ctx, path, WithWALTruncation(1), WithoutStatistics())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := worker.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		waitCtx, stopWaiting := context.WithTimeout(ctx, 10*time.Second)
+		defer stopWaiting()
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		// Maintenance empties the WAL before it looks at the statistics. The second empty WAL
+		// therefore proves that one complete maintenance run is over.
+		for range 2 {
+			if _, err := db.ExecContext(ctx, "INSERT INTO items VALUES (2)"); err != nil {
+				t.Fatal(err)
+			}
+			for {
+				info, err := os.Stat(path + "-wal")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Size() == 0 {
+					break
+				}
+				select {
+				case <-waitCtx.Done():
+					t.Fatal("maintenance did not empty the WAL", waitCtx.Err())
+				case <-ticker.C:
+				}
+			}
+		}
+		var analyzed int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE name='sqlite_stat1'").
+			Scan(&analyzed); err != nil {
+			t.Fatal(err)
+		}
+		if analyzed != 0 {
+			t.Fatal("maintenance analyzed a database that owns its statistics")
+		}
+	})
+
+	// Invariant: an analysis that never fits its time limit is reported once and stops the quick retries.
+	t.Run("Should report repeated statistics timeouts once and slow down", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+		slow := fmt.Errorf("store: optimize sqlite statistics: %w", context.DeadlineExceeded)
+		var schedule statisticsSchedule
+		for index, step := range []struct {
+			err   error
+			delay time.Duration
+			warn  bool
+		}{
+			{err: slow, delay: time.Minute},
+			{err: slow, delay: time.Minute},
+			{err: slow, delay: time.Hour, warn: true},
+			{err: slow, delay: time.Hour},
+			{delay: time.Hour},
+			{err: slow, delay: time.Minute},
+			{err: errors.New("disk I/O error"), delay: time.Minute, warn: true},
+		} {
+			if warn := schedule.finish(now, step.err); warn != step.warn {
+				t.Fatalf("step %d: warning = %t, want %t", index, warn, step.warn)
+			}
+			if delay := schedule.nextAt.Sub(now); delay != step.delay {
+				t.Fatalf("step %d: next refresh in %s, want %s", index, delay, step.delay)
+			}
+			now = schedule.nextAt
 		}
 	})
 

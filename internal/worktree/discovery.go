@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/compozy/compozy/internal/diagnostics"
 )
 
 type discoveryCacheEntry struct {
@@ -80,6 +78,14 @@ func ownedCheckoutPaths(rows []Worktree) map[string]struct{} {
 // List combines registered and discovered checkouts, reconciling vanished ready
 // rows without overwriting concurrent lifecycle changes or guessing on stat errors.
 func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*Listing, error) {
+	return s.list(ctx, workspaceID, refresh, true)
+}
+
+func (s *Service) list(
+	ctx context.Context,
+	workspaceID string,
+	refresh, includeRemoved bool,
+) (*Listing, error) {
 	workspace, err := s.resolveWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -89,7 +95,11 @@ func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*
 		return nil, err
 	}
 	listing := &Listing{Repo: repo}
-	rows, err := s.store.List(ctx, workspaceID)
+	readRows := s.store.ListUnremoved
+	if includeRemoved {
+		readRows = s.store.List
+	}
+	rows, err := readRows(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("worktree: list registry rows: %w", err)
 	}
@@ -97,17 +107,9 @@ func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*
 	if !repo.GitAvailable {
 		return listing, nil
 	}
-	entries, scanDiagnostic, cached := s.cachedDiscoveryEntries(workspaceID, refresh)
-	if !cached {
-		commonDir, commonDirErr := s.commonDir(ctx, workspace.Root)
-		if commonDirErr != nil {
-			listing.Repo.Diagnostic = diagnostics.RedactAndBound(commonDirErr.Error(), 2048)
-			return listing, nil
-		}
-		settings, _ := s.worktreeSettings(workspace)
-		entries, scanDiagnostic = s.scanDiscoveryEntries(
-			ctx, workspaceID, workspace.Root, commonDir, settings.DiscoveryCacheTTL,
-		)
+	entries, scanDiagnostic, err := s.discoveryEntries(ctx, workspaceID, workspace, refresh)
+	if err != nil {
+		return nil, err
 	}
 	if scanDiagnostic != "" {
 		listing.Repo.Diagnostic = scanDiagnostic
@@ -191,46 +193,6 @@ func (s *Service) repoState(ctx context.Context, workspace Workspace) (RepoState
 	}
 	state.GitAvailable = true
 	return state, nil
-}
-
-func (s *Service) cachedDiscoveryEntries(workspaceID string, refresh bool) ([]GitWorktree, string, bool) {
-	if refresh {
-		return nil, "", false
-	}
-	now := s.now().UTC()
-	s.cacheMu.Lock()
-	cached, ok := s.discovery[workspaceID]
-	s.cacheMu.Unlock()
-	if ok && now.Before(cached.expiresAt) {
-		return append([]GitWorktree(nil), cached.entries...), cached.diagnostic, true
-	}
-	return nil, "", false
-}
-
-func (s *Service) scanDiscoveryEntries(
-	ctx context.Context,
-	workspaceID string,
-	root string,
-	commonDir string,
-	ttl time.Duration,
-) ([]GitWorktree, string) {
-	s.cacheMu.Lock()
-	epoch := s.cacheEpoch
-	s.cacheMu.Unlock()
-	entries, err := s.readWorktreeList(ctx, root, commonDir)
-	diagnostic := ""
-	if err != nil {
-		diagnostic = diagnostics.RedactAndBound(err.Error(), 2048)
-	}
-	s.cacheMu.Lock()
-	if s.cacheEpoch == epoch {
-		s.discovery[workspaceID] = discoveryCacheEntry{
-			entries: append([]GitWorktree(nil), entries...), diagnostic: diagnostic,
-			expiresAt: s.now().UTC().Add(ttl),
-		}
-	}
-	s.cacheMu.Unlock()
-	return entries, diagnostic
 }
 
 func canonicalComparablePath(value string) string {

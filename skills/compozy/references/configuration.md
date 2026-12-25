@@ -237,7 +237,7 @@ refuse agent and profile scope with `config_scope_not_allowed`; operators change
 profile lens; its workspace body is `{"override": {...}}`, where an absent field is untouched and
 `null` clears the override. Workspace-profile config remains repository-authored and read-only.
 Before acting on what a source change does to the catalog — precedence, origins, suppression,
-exposure — read the Skill sources and exposure section of `references/tools-and-skills.md`.
+exposure — read the Skill sources and exposure section of `references/tools-and-skills-skills.md`.
 
 ## Tool And Loop Action Result Bounds
 
@@ -412,7 +412,7 @@ with `auto_compact_window` in an agent definition taking precedence. Omission pr
 default; the value is forwarded on new, load and resume. This is independent of retired
 `session.compaction` keys, which remain archived on load until v0.7.0. Manual compaction is
 requested through the surfaces in
-`references/runtime-operations.md`. Changes to `session.derive.*` require a daemon restart.
+`references/runtime-operations-context-usage.md`. Changes to `session.derive.*` require a daemon restart.
 
 ## Session Spawn Budget
 
@@ -440,7 +440,7 @@ tools. After a write, read the same key with `compozy__config_get` and confirm t
 A timeout permits prompt dispatch and records `file_state: "failed"` with `capture_timeout`.
 A pruned snapshot leaves the user message available for conversation rewind. The daemon keeps
 shadow Git data under `$COMPOZY_HOME/checkpoints`. It protects pinned recovery refs from cleanup.
-See `references/runtime-operations.md` before a rewind.
+See `references/runtime-operations-rewind-fork-move.md` before a rewind.
 
 ## Session Moves
 
@@ -537,19 +537,19 @@ tools stay denied. Grant `external_default` and `trusted_sources` in user or per
 Workspace and workspace-profile layers can only restrict inherited policy: `disabled` is stricter than
 `ask`, which is stricter than `enabled`, and trusted sources are intersected with the preceding layer.
 Omit the trust list to inherit it; `[]` removes all trust. Attempted grants are ignored with one warning
-per daemon process. Project files cannot grant their own consent or read-only trust. Approval workflow: `references/tools-and-skills.md` (MCP Activation And Consent).
+per daemon process. Project files cannot grant their own consent or read-only trust. Approval workflow: `references/tools-and-skills-mcp.md` (MCP Activation And Consent).
 
 ## Provider Sign-In Recovery
 
 `session.auth_recovery` controls how long a turn waits when the provider sign-in goes missing mid-turn:
 `enabled` (default `true`), `window` (`10m`), `initial_delay` (`15s`, doubles per retry), and
 `max_delay` (`1m`). It is global-only (workspace-scope writes are rejected) and restart-required. See
-`references/runtime-operations.md` for the recovery behavior.
+`references/runtime-operations-session-lifecycle.md` for the recovery behavior.
 
 ## Idle Session Settings
 
 `session.supervision.idle_release_after` (default `30m`, `0` disables) frees the agent process of an
-idle, resumable session; the session is never ended (see `references/runtime-operations.md`). Web
+idle, resumable session; the session is never ended (see `references/runtime-operations-supervision.md`). Web
 Settings → General → "Pause idle agents after" edits it, and the general settings HTTP/UDS DTO
 carries it as `config.idle_release_after` (omit it on update to keep the current value). It is
 restart-required. `session.limits.timeout` and the DTO field `config.session_timeout` are deprecated
@@ -642,7 +642,7 @@ at most three attempts per session:
 
     compozy logs --workspace <ref> --session <session-id> --type role.auto_title.failed --last 10 -o json
 
-Other `[roles]` routing keys and the fallback-chain rules live in `references/runtime-operations.md` (Background roles).
+Other `[roles]` routing keys and the fallback-chain rules live in `references/runtime-operations-daemon.md` (Background Roles).
 
 A fallback route may name an account with `command`, using the same grammar as
 `providers.<name>.command` and `agent.command`: shell-style quoting, no shell, and leading `NAME=value`

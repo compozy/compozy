@@ -126,3 +126,12 @@ current-head CI owns the final committed runtime/Web verdict. See the
 [main-integration browser receipt](../reports/2026-11-01-performance/browser.md#main-integration-correctness-walk).
 
 qa-impact: 2026-11-13 window-tabs-split S10. Minimize and tab stacks are retired; two windows are "side by side" when they share a split in one tab. Expected and entry points rewritten. Walk: split two live sessions in one tab (Split with ▸), move focus between them and confirm both stream; use Move to new tab on one, then switch between the two tabs (only the window in the inactive tab suspends), switch desktops, and return to confirm each catches up once without a duplicate connection. The minimized-window note dated 2026-08-11 is history. Reset for the current build.
+
+QA impact 2026-12-24 (cost of a long live turn): the daemon spaces the transcript deltas of a
+running turn by the size and the write time of the last delta, from 25 ms to 250 ms. The web checks
+only the newest copy of a turn when several deltas wait. Run one turn with at least 200 tool calls in
+two visible windows. Check that the text of the answer moves without visible jumps, and that the
+last words and the finished state appear together with the end of the turn. During the same turn,
+trigger a permission request and a question, and check that each one appears without a delay. Stop
+one turn and one session while text streams, and compare the view with a cold load of the session.
+Repeat with a session of another computer and on the phone. Live walk pending.

@@ -50,11 +50,6 @@ type pullRequestFlight struct {
 	entry    PullRequestEntry
 	err      error
 }
-type repoKeyCache struct {
-	key   string
-	err   error
-	until time.Time
-}
 
 // PullRequestService is the sole writer of canonical display observations. Exact
 // delivery evidence never enters this cache.
@@ -68,11 +63,13 @@ type PullRequestService struct {
 	changed func(string)
 	mu      sync.Mutex
 	flights map[PullRequestKey]*pullRequestFlight
-	repos   map[string]repoKeyCache
 	// absent counts consecutive no-PR answers per branch, backing the window off toward an hour.
 	// It is memory only: a restart starts each branch back at the base window.
 	absent         map[PullRequestKey]int
-	defaults       map[string]repoKeyCache
+	repoFacts      map[repoLookup]repoFact
+	repoFlights    map[repoLookup]*repoFlight
+	repoSlots      chan struct{}
+	displayWait    time.Duration
 	running        int
 	explicitQueue  []PullRequestKey
 	automaticQueue []PullRequestKey
@@ -86,21 +83,27 @@ func NewPullRequestService(
 	forge ForgeProvider,
 	runner GitRunner,
 	changed func(string),
+	options ...PullRequestOption,
 ) *PullRequestService {
 	ctx, cancel := context.WithCancel(ctx)
-	return &PullRequestService{
-		store:    store,
-		forge:    forge,
-		runner:   runner,
-		ctx:      ctx,
-		cancel:   cancel,
-		now:      time.Now,
-		changed:  changed,
-		flights:  make(map[PullRequestKey]*pullRequestFlight),
-		repos:    make(map[string]repoKeyCache),
-		absent:   make(map[PullRequestKey]int),
-		defaults: make(map[string]repoKeyCache),
+	service := &PullRequestService{
+		store:       store,
+		forge:       forge,
+		runner:      runner,
+		ctx:         ctx,
+		cancel:      cancel,
+		now:         time.Now,
+		changed:     changed,
+		flights:     make(map[PullRequestKey]*pullRequestFlight),
+		absent:      make(map[PullRequestKey]int),
+		repoFacts:   make(map[repoLookup]repoFact),
+		repoFlights: make(map[repoLookup]*repoFlight),
+		repoSlots:   make(chan struct{}, repoLookupConcurrency),
 	}
+	for _, option := range options {
+		option(service)
+	}
+	return service
 }
 
 func (s *PullRequestService) Close() {

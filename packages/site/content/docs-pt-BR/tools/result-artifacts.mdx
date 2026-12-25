@@ -53,6 +53,11 @@ Resolva o ID canônico `compozy__tool_artifact_read` com a busca ou a consulta d
 - `artifact_uri` recebe a URI opaca retornada com o resultado truncado
 - `offset` indica o próximo deslocamento em bytes, a partir de `0`
 - `limit` aceita até `65536` bytes
+- `encoding` aceita `text` ou `base64`
+
+Com `encoding: "text"`, a página traz `text` no lugar de `data_base64`. O agente lê o texto diretamente, e a página fica menor que em base64. Uma página de texto termina em um caractere UTF-8 completo. Por isso, ela pode ter menos bytes que `limit`. Continue a partir de `next_offset` e junte o texto de todas as páginas antes de interpretar o JSON.
+
+Use `encoding: "base64"` para dados binários. A leitura de dados binários como texto retorna `tool_invalid_input`. Sem `encoding`, a página vem em base64. Uma versão futura pode adotar `text` como padrão. Por isso, informe `encoding` quando o cliente precisar dos bytes exatos.
 
 O leitor nativo pertence aos conjuntos de ferramentas bootstrap e tool-artifacts. Assim, o agente pode recuperar um resultado grande sem acesso ao shell. O MCP hospedado retorna o mesmo envelope de página do registro nativo.
 
@@ -75,7 +80,7 @@ Se apenas a mídia ultrapassar o limite de bytes, o campo opcional `structured` 
 Neste exemplo, `structured.truncated: false` indica que o snapshot da página está completo.
 O campo externo `truncated: true` indica que a resposta omitiu a mídia.
 
-Para ler o resultado completo, chame a ferramenta indicada em `read_tool`. Passe `artifacts[0].uri` como `artifact_uri`.
+Para ler o resultado completo, chame a ferramenta indicada em `read_tool`. Passe `artifacts[0].uri` como `artifact_uri` e informe `encoding: "text"`.
 Se o cliente limitar o tamanho da saída, solicite `limit: 32768` ou menos por página.
 O artefato contém os dados estruturados originais e a mídia.
 

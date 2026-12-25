@@ -849,6 +849,13 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 				},
 				output: execution.ResultPage{DataBase64: "YQ==", NextOffset: 1, EOF: true, TotalBytes: 1},
 			},
+			{
+				id: toolspkg.ToolIDLoopExecutionResult,
+				inputs: []string{
+					`{"run_id":"run-a","execution_id":"exec-a","encoding":"text"}`,
+				},
+				output: map[string]any{"text": "a", "offset": 0, "next_offset": 1, "eof": true, "total_bytes": 1},
+			},
 		} {
 			descriptor := descriptors[testCase.id]
 			if !descriptor.ReadOnly || descriptor.Risk != toolspkg.RiskRead {

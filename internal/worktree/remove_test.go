@@ -1802,6 +1802,10 @@ func (g fixedSessionGuard) HasActiveSession(context.Context, string, string) (bo
 	return g.active, g.err
 }
 
+func (g fixedSessionGuard) ActiveSessionWorktrees(context.Context) (map[string]bool, error) {
+	return nil, g.err
+}
+
 func (g fixedSessionGuard) HasUnarchivedSession(context.Context, string, string) (bool, error) {
 	return g.bound, g.err
 }

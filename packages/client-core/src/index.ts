@@ -37,6 +37,7 @@ export type {
   SessionReportData,
   TokenUsagePayload,
   ToolArtifactRef,
+  ToolImageRef,
   ToolMetadata,
   ToolUseResult,
 } from "./messages/event-payloads";
@@ -56,6 +57,7 @@ export {
   type ToolRowStatusInput,
 } from "./messages/message-parts";
 export { parseProviderFailure, type ProviderFailureText } from "./messages/provider-failure";
+export { isToolImagePayload } from "./messages/tool-images";
 export {
   PERMISSION_DECISIONS,
   normalizePermissionDecision,
@@ -97,6 +99,7 @@ export {
 } from "./stream/stream-cursor";
 export {
   shareTranscriptOrder,
+  withoutSupersededEntries,
   type TranscriptEntry,
   type TranscriptMessageLike,
 } from "./stream/transcript-entries";

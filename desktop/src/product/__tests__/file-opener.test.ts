@@ -498,6 +498,31 @@ describe("file opener", () => {
     }
   });
 
+  it("Should keep the last editor command of the daemon while a later read fails", async () => {
+    const options: { entries: typeof REPO; executables: string[]; settings?: SettingsReply } = {
+      entries: REPO,
+      executables: ["/usr/bin/code"],
+    };
+    const run = harness(options);
+    expect(await run.open({ path: "/repo/a.ts", line: 1 })).toEqual({ status: "opened" });
+
+    options.settings = { reject: new DOMException("timed out", "TimeoutError") };
+    expect(await run.open({ path: "/repo/a.ts", line: 2 })).toEqual({ status: "opened" });
+    expect(run.spawned.map(({ command, args }) => [command, ...args])).toEqual([
+      ["/usr/bin/code", "-g", "/repo/a.ts:1"],
+      ["/usr/bin/code", "-g", "/repo/a.ts:2"],
+    ]);
+    expect(at(await run.opener.listOpenTargets(), 0)).toMatchObject({
+      id: "configured",
+      supportsLine: true,
+    });
+
+    options.settings = { body: settingsBody("") };
+    expect((await run.opener.listOpenTargets()).map(target => target.id)).not.toContain(
+      "configured"
+    );
+  });
+
   it("Should give up on settings after the 2s timeout", async () => {
     vi.useFakeTimers();
     try {

@@ -1428,6 +1428,61 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should page an execution result as text or base64", func(t *testing.T) {
+		t.Parallel()
+
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Workspaces: nativeTestWorkspaceService(t),
+			Loops: func() core.LoopService {
+				return &nativeLoopServiceStub{
+					readLoopExecResultFn: func(
+						_ context.Context, _ execution.Key, offset int64, limit int64,
+					) (execution.ResultPage, error) {
+						return execution.PageResult([]byte("café au lait"), offset, limit)
+					},
+				}
+			},
+		}, nativeApproveAllPolicyInputs())
+		for _, testCase := range []struct {
+			name  string
+			input string
+			want  string
+		}{
+			{
+				name:  "Should end a text page before an incomplete character",
+				input: `"limit":4,"encoding":"text"`,
+				want:  `{"text":"caf","offset":0,"next_offset":3,"eof":false,"total_bytes":13}`,
+			},
+			{
+				name:  "Should continue text at the next offset",
+				input: `"offset":3,"encoding":"text"`,
+				want:  `{"text":"é au lait","offset":3,"next_offset":13,"eof":true,"total_bytes":13}`,
+			},
+			{
+				name:  "Should keep exact base64 bytes by default",
+				input: `"limit":4`,
+				want:  `{"data_base64":"Y2Fmww==","offset":0,"next_offset":4,"eof":false,"total_bytes":13}`,
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				result, err := registry.Call(t.Context(), toolspkg.Scope{
+					ProfileID: "profile-loop-owner", WorkspaceID: "ws-alpha", Operator: true,
+				}, toolspkg.CallRequest{
+					ToolID: toolspkg.ToolIDLoopExecutionResult,
+					Input:  json.RawMessage(`{"run_id":"run-a","execution_id":"exec-a",` + testCase.input + `}`),
+				})
+				if err != nil {
+					t.Fatalf("Registry.Call(loop_execution_result) error = %v", err)
+				}
+				if got := string(result.Structured); got != testCase.want {
+					t.Fatalf("structured result = %s, want %s", got, testCase.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should return the canonical paginated Goal turn contract", func(t *testing.T) {
 		t.Parallel()
 

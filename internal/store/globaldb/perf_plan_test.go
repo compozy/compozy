@@ -173,15 +173,20 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 		}
 
 		// 5. LatestEventSummaryAt: ordered index scan, no TEMP B-TREE.
-		latestPlan := explainQueryPlan(
-			t,
-			db.readDB,
-			`SELECT timestamp FROM event_summaries WHERE profile_id = ? ORDER BY timestamp DESC, seq DESC LIMIT 1`,
-			store.DefaultProfileID,
-		)
-		if !strings.Contains(latestPlan, "idx_summaries_profile_timestamp") ||
-			strings.Contains(latestPlan, "TEMP B-TREE") {
-			t.Fatalf("[%s] LatestEventSummaryAt plan degraded:\n%s", phase, latestPlan)
+		profileScope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		for _, tc := range []struct {
+			workspaceID, wantIndex string
+		}{
+			{wantIndex: "idx_summaries_profile_timestamp"},
+			{workspaceID: "ws-rel", wantIndex: "idx_summaries_workspace"},
+		} {
+			latestSQL, latestArgs := latestEventSummaryStatement(store.OverviewWorkspaceQuery{
+				ReadScope: profileScope, WorkspaceID: tc.workspaceID,
+			})
+			latestPlan := explainQueryPlan(t, db.readDB, latestSQL, latestArgs...)
+			if !strings.Contains(latestPlan, tc.wantIndex) || strings.Contains(latestPlan, "TEMP B-TREE") {
+				t.Fatalf("[%s] LatestEventSummaryAt(%q) plan degraded:\n%s", phase, tc.workspaceID, latestPlan)
+			}
 		}
 
 		// 6. Partial indexes on reply watches, subagents, loop executions, input queue, tool processes.
@@ -279,6 +284,88 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 			if tc.forbid != "" && strings.Contains(plan, tc.forbid) {
 				t.Fatalf("[%s] %s plan contains forbidden %q:\n%s", phase, tc.name, tc.forbid, plan)
 			}
+		}
+
+		// 7. Event summary pages: the index delivers the arrival order, so a page stops at its limit.
+		// Only the failures and the merged types of a component need a sort, and both stay small.
+		allProfiles := store.ReadScope{AllProfiles: true}
+		for _, tc := range []struct {
+			name  string
+			query store.EventSummaryQuery
+			want  string
+			sorts bool
+		}{
+			{name: "all profiles", query: store.EventSummaryQuery{ReadScope: allProfiles}, want: "SCAN e"},
+			{
+				name:  "one profile",
+				query: store.EventSummaryQuery{ReadScope: profileScope}, want: "idx_summaries_profile_sequence (profile_id=?)",
+			},
+			{
+				name:  "older page",
+				query: store.EventSummaryQuery{ReadScope: profileScope, BeforeSequence: 40},
+				want:  "idx_summaries_profile_sequence (profile_id=? AND seq<?)",
+			},
+			{
+				name:  "newer page",
+				query: store.EventSummaryQuery{ReadScope: profileScope, AfterSequence: 10},
+				want:  "idx_summaries_profile_sequence (profile_id=? AND seq>?)",
+			},
+			{
+				name:  "time window",
+				query: store.EventSummaryQuery{ReadScope: profileScope, Since: now},
+				want:  "idx_summaries_profile_sequence (profile_id=? AND seq>?)",
+			},
+			{
+				name:  "workspace",
+				query: store.EventSummaryQuery{ReadScope: profileScope, WorkspaceID: "ws-rel"}, want: "idx_summaries_workspace",
+			},
+			{
+				name:  "session",
+				query: store.EventSummaryQuery{ReadScope: profileScope, SessionID: "leaf-0"}, want: "idx_summaries_session",
+			},
+			{
+				name:  "worktree",
+				query: store.EventSummaryQuery{ReadScope: allProfiles, WorkspaceID: "ws-rel", WorktreeID: "wt-1"},
+				want:  "idx_summaries_worktree",
+			},
+			{name: "run", query: store.EventSummaryQuery{ReadScope: allProfiles, RunID: "run-1"}, want: "idx_summaries_run"},
+			{
+				name:  "actor",
+				query: store.EventSummaryQuery{ReadScope: allProfiles, ActorKind: "human", ActorID: "one"},
+				want:  "idx_summaries_actor (actor_kind=? AND actor_id=?)",
+			},
+			{
+				name:  "type",
+				query: store.EventSummaryQuery{ReadScope: allProfiles, Type: "agent.tool_call"}, want: "idx_summaries_type",
+			},
+			{
+				name:  "component",
+				query: store.EventSummaryQuery{ReadScope: allProfiles, Component: "hook"},
+				want:  "idx_summaries_type (type=?)", sorts: true,
+			},
+			{
+				name:  "failures",
+				query: store.EventSummaryQuery{ReadScope: profileScope, ErrorOnly: true},
+				want:  "idx_summaries_failures_timestamp", sorts: true,
+			},
+		} {
+			var floor int64
+			if !tc.query.Since.IsZero() {
+				floor = 30
+			}
+			pageSQL, pageArgs := eventSummaryPageStatement(tc.query, floor)
+			plan := explainQueryPlan(t, db.readDB, pageSQL, pageArgs...)
+			page, owners, found := strings.Cut(plan, "SCAN page")
+			if !found || !strings.Contains(page, tc.want) || (!tc.sorts && strings.Contains(page, "TEMP B-TREE")) {
+				t.Fatalf("[%s] event page of %s degraded, want %s:\n%s", phase, tc.name, tc.want, plan)
+			}
+			if !strings.Contains(owners, "SEARCH e USING INTEGER PRIMARY KEY") || strings.Contains(owners, "SCAN") {
+				t.Fatalf("[%s] event page of %s does not look its rows up by key:\n%s", phase, tc.name, plan)
+			}
+		}
+		floorPlan := explainQueryPlan(t, db.readDB, eventSummaryFloorQuery, nowStr)
+		if !strings.Contains(floorPlan, "USING COVERING INDEX idx_summaries_timestamp (timestamp>?)") {
+			t.Fatalf("[%s] event page time bound degraded:\n%s", phase, floorPlan)
 		}
 	}
 

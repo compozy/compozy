@@ -394,5 +394,5 @@ base with the worktree's recorded base ref unless `base` names another ref, and
 `root_unavailable`; it does not fall back to the project root. To review a worktree with no
 session, the Web Files app's root picker and the HTTP/UDS file routes accept the workspace form with
 `worktree_id`. The Web session Review panel's Changes tab and the PR chip's Review changes action
-read the same data. See `references/native-tools.md#session-changes` for inputs, caps, and error
+read the same data. See `references/native-tools-sessions.md#session-changes` for inputs, caps, and error
 codes.

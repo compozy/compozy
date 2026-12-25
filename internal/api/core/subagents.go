@@ -113,7 +113,7 @@ func (h *BaseHandlers) DeleteSubagent(c *gin.Context) {
 	opts := session.SubagentDeleteOptions{WithChildren: withChildren}
 	if policy == contract.SessionProcessesTerminate {
 		opts.BeforeDelete = func(ctx context.Context, info *session.Info) error {
-			if failure := h.settleProcessPolicy(ctx, info, policy); failure != nil {
+			if failure := h.settleProcessPolicy(ctx, []*session.Info{info}, policy); failure != nil {
 				return failure
 			}
 			return nil

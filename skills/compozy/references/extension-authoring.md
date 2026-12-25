@@ -3,7 +3,7 @@
 Write a CompozyOS extension. Lifecycle mechanics — generation handles, instance scoping, dev overlays,
 reload semantics, logs, install trust, publish credentials — live in
 `references/extensions.md`. Native tool IDs and risk flags live in
-`references/native-tools.md`. Read this file for what goes in the code.
+`references/native-tools-management.md`. Read this file for what goes in the code.
 
 ## Contents
 

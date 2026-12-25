@@ -8,10 +8,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -188,6 +192,7 @@ func TestOnAgentEventWritesEventSummaryToGlobalDB(t *testing.T) {
 		Timestamp: h.now.Add(time.Minute),
 		Text:      "assistant replied with the requested diff",
 	})
+	h.settleEventSummaries(t, sess.ID)
 
 	events, err := h.observer.QueryEvents(testutil.Context(t), store.EventSummaryQuery{
 		ReadScope: store.ReadScope{ProfileID: sess.ProfileID},
@@ -210,6 +215,310 @@ func TestOnAgentEventWritesEventSummaryToGlobalDB(t *testing.T) {
 		events[0].SpawnDepth != 1 {
 		t.Fatalf("events[0] lineage = %#v", events[0])
 	}
+}
+
+const streamSessionID = "sess-stream"
+
+// summaryRecorder keeps the event summaries in memory, so that a fake clock can drive the observer.
+type summaryRecorder struct {
+	Registry
+	mu   sync.Mutex
+	rows []store.EventSummary
+}
+
+func (r *summaryRecorder) WriteEventSummary(ctx context.Context, row store.EventSummary) error {
+	return r.WriteEventSummaries(ctx, []store.EventSummary{row})
+}
+
+func (r *summaryRecorder) WriteEventSummaries(ctx context.Context, rows []store.EventSummary) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rows = append(r.rows, rows...)
+	return nil
+}
+
+func (r *summaryRecorder) lines() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	lines := make([]string, 0, len(r.rows))
+	for _, row := range r.rows {
+		lines = append(lines, row.Type+": "+row.Summary)
+	}
+	return lines
+}
+
+func (r *summaryRecorder) requireLines(t *testing.T, want ...string) {
+	t.Helper()
+	if got := r.lines(); !slices.Equal(got, want) {
+		t.Fatalf("event summaries = %q, want %q", got, want)
+	}
+}
+
+func newStreamObserver() (*Observer, *summaryRecorder) {
+	recorder := &summaryRecorder{}
+	return &Observer{
+		registry:     recorder,
+		logger:       slog.New(slog.DiscardHandler),
+		now:          time.Now,
+		eventMetrics: noopEventMetrics{},
+		sessions: map[string]observedSession{streamSessionID: {
+			profileID:   store.DefaultProfileID,
+			agentName:   "coder",
+			workspaceID: observerWorkspaceID,
+		}},
+	}, recorder
+}
+
+// Invariant: the ledger gets one summary for each step of a turn, not one for each fragment of the stream, and
+// it loses no text and no order. Owner: observe suite.
+func TestEventSummaryStream(t *testing.T) {
+	t.Parallel()
+
+	textEvent := func(eventType, text string) acp.AgentEvent {
+		return acp.AgentEvent{Type: eventType, TurnID: "turn-1", Text: text}
+	}
+	toolEvent := func(eventType, title, status string) acp.AgentEvent {
+		return acp.AgentEvent{Type: eventType, TurnID: "turn-1", ToolCallID: "call-1", Title: title}.
+			WithProviderToolMetadata("", "", status)
+	}
+
+	testCases := []struct {
+		name   string
+		events []acp.AgentEvent
+		want   []string
+	}{
+		{
+			name: "Should join the fragments of one text before the event that follows them",
+			events: []acp.AgentEvent{
+				textEvent(acp.EventTypeThought, "Read "),
+				textEvent(acp.EventTypeThought, "the log."),
+				textEvent(acp.EventTypeAgentMessage, "The build"),
+				textEvent(acp.EventTypeAgentMessage, " passes."),
+				toolEvent(acp.EventTypeToolCall, "go test", "pending"),
+				textEvent(acp.EventTypeAgentMessage, "\n\n"),
+				{Type: acp.EventTypeDone, TurnID: "turn-1", StopReason: "end_turn"},
+			},
+			want: []string{
+				"thought: Read the log.",
+				"agent_message: The build passes.",
+				"tool_call: go test",
+				"done: end_turn",
+			},
+		},
+		{
+			name: "Should keep the texts of two turns apart",
+			events: []acp.AgentEvent{
+				textEvent(acp.EventTypeAgentMessage, "First."),
+				{Type: acp.EventTypeAgentMessage, TurnID: "turn-2", Text: "Second."},
+				{Type: acp.EventTypeDone, TurnID: "turn-2", StopReason: "end_turn"},
+			},
+			want: []string{"agent_message: First.", "agent_message: Second.", "done: end_turn"},
+		},
+		{
+			name: "Should store a tool call again only when its status or its title changes",
+			events: []acp.AgentEvent{
+				toolEvent(acp.EventTypeToolCall, "Terminal", "pending"),
+				toolEvent(acp.EventTypeToolCall, "Terminal", "pending"),
+				toolEvent(acp.EventTypeToolCall, "", ""),
+				toolEvent(acp.EventTypeToolCall, "go test", "pending"),
+				toolEvent(acp.EventTypeToolCall, "go test", "in_progress"),
+				toolEvent(acp.EventTypeToolCall, "go test", "in_progress"),
+				toolEvent(acp.EventTypeToolResult, "go test", "completed"),
+			},
+			want: []string{
+				"tool_call: Terminal",
+				"tool_call: go test",
+				"tool_call: go test",
+				"tool_result: go test",
+			},
+		},
+		{
+			name: "Should store only the last usage of a turn before its end",
+			events: []acp.AgentEvent{
+				textEvent(acp.EventTypeUsage, "usage 1"),
+				textEvent(acp.EventTypeUsage, "usage 2"),
+				toolEvent(acp.EventTypeToolCall, "go test", "pending"),
+				textEvent(acp.EventTypeUsage, "usage 3"),
+				{Type: acp.EventTypeDone, TurnID: "turn-1", StopReason: "end_turn"},
+			},
+			want: []string{"tool_call: go test", "usage: usage 3", "done: end_turn"},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				observer, recorder := newStreamObserver()
+				for _, event := range tc.events {
+					observer.OnAgentEvent(t.Context(), streamSessionID, event)
+				}
+				recorder.requireLines(t, tc.want...)
+			})
+		})
+	}
+
+	t.Run("Should divide a long text into complete summaries", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			var text strings.Builder
+			for index := range 40 {
+				fragment := fmt.Sprintf("<é-fragment-%03d>", index)
+				text.WriteString(fragment)
+				observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, fragment))
+			}
+			observer.OnAgentEvent(
+				t.Context(),
+				streamSessionID,
+				acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "turn-1"},
+			)
+
+			var stored strings.Builder
+			messages := 0
+			for _, row := range recorder.rows {
+				if row.Type != acp.EventTypeAgentMessage {
+					continue
+				}
+				messages++
+				stored.WriteString(row.Summary)
+				if length := utf8.RuneCountInString(row.Summary); length > maxSummaryRunes {
+					t.Fatalf("summary length = %d, want at most %d", length, maxSummaryRunes)
+				}
+			}
+			if stored.String() != text.String() || messages > 4 {
+				t.Fatalf("%d summaries hold %q, want at most 4 that hold %q", messages, stored.String(), text.String())
+			}
+		})
+	})
+
+	t.Run("Should store a quiet text after its delay", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, "Still"))
+			time.Sleep(heldTextDelay / 2)
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, " here."))
+			synctest.Wait()
+			recorder.requireLines(t)
+			time.Sleep(heldTextDelay)
+			synctest.Wait()
+			recorder.requireLines(t, "agent_message: Still here.")
+			if len(observer.eventSummaries.sessions) != 0 {
+				t.Fatalf("streams = %d, want none after the text is stored", len(observer.eventSummaries.sessions))
+			}
+		})
+	})
+
+	t.Run("Should limit the usage summaries of a long turn", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			for range 25 {
+				observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeUsage, "usage"))
+				time.Sleep(heldUsageDelay / 10)
+			}
+			synctest.Wait()
+			recorder.requireLines(t, "usage: usage", "usage: usage")
+		})
+	})
+
+	t.Run("Should store the held text when the next event ends its request", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, "Held."))
+			canceled, cancel := context.WithCancel(t.Context())
+			cancel()
+			observer.OnAgentEvent(canceled, streamSessionID, toolEvent(acp.EventTypeToolCall, "go test", "pending"))
+			recorder.requireLines(t, "agent_message: Held.", "tool_call: go test")
+		})
+	})
+
+	t.Run("Should store the held summaries when the session stops", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, "Last words."))
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeUsage, "usage"))
+			observer.OnSessionStopped(
+				t.Context(),
+				newSession(streamSessionID, session.StateStopped, t.TempDir(), time.Now()),
+			)
+			recorder.requireLines(t, "agent_message: Last words.", "usage: usage")
+		})
+	})
+
+	t.Run("Should hold nothing after the shutdown of the ledger", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, "Before."))
+			if err := observer.ShutdownEventSummaries(t.Context()); err != nil {
+				t.Fatalf("ShutdownEventSummaries() error = %v", err)
+			}
+			recorder.requireLines(t, "agent_message: Before.")
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, "After."))
+			recorder.requireLines(t, "agent_message: Before.", "agent_message: After.")
+		})
+	})
+}
+
+func TestObservabilityConfigStopsActivityRecord(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep outcomes, permissions and usage totals when the activity record is off", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		WithObservabilityConfig(compozyconfig.ObservabilityConfig{Enabled: false, RetentionDays: 7})(h.observer)
+		sess := newSession("sess-activity-off", session.StateActive, h.workspace, h.now)
+		h.observeSessionCreated(t, sess)
+
+		for _, eventType := range []string{
+			acp.EventTypeUserMessage,
+			acp.EventTypeThought,
+			acp.EventTypeAgentMessage,
+			acp.EventTypeToolCall,
+			acp.EventTypeToolResult,
+			acp.EventTypeUsage,
+		} {
+			h.recordEvent(t, sess.ID, eventType, h.now, "private "+eventType)
+		}
+		h.observer.OnAgentEvent(testutil.Context(t), sess.ID, acp.AgentEvent{
+			Type:      acp.EventTypePermission,
+			TurnID:    "turn-off",
+			Timestamp: h.now,
+			Action:    "session/request_permission",
+			Resource:  "report.md",
+			Decision:  "allow",
+		})
+		total := int64(42)
+		h.recordUsage(t, sess.ID, &acp.TokenUsage{TurnID: "turn-off", TotalTokens: &total})
+
+		events, err := h.observer.QueryEvents(testutil.Context(t), store.EventSummaryQuery{
+			ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
+			SessionID: sess.ID,
+		})
+		if err != nil {
+			t.Fatalf("QueryEvents() error = %v", err)
+		}
+		types := make([]string, 0, len(events))
+		for _, event := range events {
+			types = append(types, event.Type)
+		}
+		if want := []string{acp.EventTypePermission, acp.EventTypeDone}; !slices.Equal(types, want) {
+			t.Fatalf("event types = %q, want %q", types, want)
+		}
+		if stat := h.singleTokenStat(t, sess.ID); stat.TotalTokens == nil || *stat.TotalTokens != total {
+			t.Fatalf("token stats = %#v, want the usage of the turn", stat)
+		}
+		if h.observer.retention.Enabled {
+			t.Fatal("retention.Enabled = true, want no cleanup while the activity record is off")
+		}
+	})
 }
 
 func TestOnAgentEventRecoversSessionSnapshot(t *testing.T) {
@@ -323,6 +632,7 @@ func TestOnAgentEventRecoversSessionSnapshot(t *testing.T) {
 				Timestamp: h.now.Add(time.Minute),
 				Text:      tc.summary,
 			})
+			h.settleEventSummaries(t, sess.ID)
 
 			events, err := h.observer.QueryEvents(
 				testutil.Context(t),
@@ -1254,6 +1564,14 @@ func TestHealthReturnsCorrectActiveCounts(t *testing.T) {
 	if health.Version != "1.2.3" {
 		t.Fatalf("Health().Version = %q, want 1.2.3", health.Version)
 	}
+	summary, err := h.observer.RuntimeSummary(testutil.Context(t))
+	if err != nil {
+		t.Fatalf("RuntimeSummary() error = %v", err)
+	}
+	wantSummary := RuntimeSummary{UptimeSeconds: 3600, ActiveSessions: 2, ActiveAgents: 1, Version: "1.2.3"}
+	if summary != wantSummary {
+		t.Fatalf("RuntimeSummary() = %+v, want %+v", summary, wantSummary)
+	}
 	if health.Persistence.Status != "ok" ||
 		health.Persistence.GlobalDBSizeBytes != health.GlobalDBSizeBytes ||
 		health.Persistence.SessionDBSizeBytes != health.SessionDBSizeBytes {
@@ -1304,9 +1622,16 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 				t.Fatalf("first.SessionDBSizeBytes = %d, want 10", first.SessionDBSizeBytes)
 			}
 
-			// The next status poll, 10 seconds later, reuses the measurement of an unchanged directory.
+			// The next status poll, 10 seconds later, reuses the measurement. A session that started after it
+			// changes the directory, which does not start another walk of all session folders.
 			clock = clock.Add(11 * time.Second)
 			if err := os.WriteFile(db1Path, []byte("12345678901234567890"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(h.observer.homePaths.SessionsDir, "sess-cache-2"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(h.observer.homePaths.SessionsDir, clock, clock); err != nil {
 				t.Fatal(err)
 			}
 			cached, err := h.observer.Health(ctx)
@@ -1327,7 +1652,7 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 				t.Fatalf("refreshed.SessionDBSizeBytes = %d, want 20 after TTL", refreshed.SessionDBSizeBytes)
 			}
 
-			// Explicit invalidation (e.g. session create/stop/sweep) also forces refresh within TTL.
+			// Explicit invalidation (a retention sweep) also forces refresh within TTL.
 			if err := os.WriteFile(db1Path, []byte("1234567890123456789012345"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -1341,6 +1666,55 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should serve the last measurement while another reader measures", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		ctx := testutil.Context(t)
+		clock := h.now
+		h.observer.now = func() time.Time { return clock }
+		started, release := make(chan struct{}), make(chan struct{})
+		var measurements atomic.Int32
+		h.observer.sessionDBSize.measure = func(context.Context, string) (int64, error) {
+			switch measurements.Add(1) {
+			case 1:
+				return 10, nil
+			case 2:
+				close(started)
+				<-release
+			}
+			return 20, nil
+		}
+		if first, err := h.observer.Health(ctx); err != nil || first.SessionDBSizeBytes != 10 {
+			t.Fatalf("Health(first) = %d, %v; want 10", first.SessionDBSizeBytes, err)
+		}
+
+		clock = clock.Add(sessionDBSizeCacheTTL + time.Second)
+		type reading struct {
+			health Health
+			err    error
+		}
+		refreshed := make(chan reading, 1)
+		go func() {
+			health, err := h.observer.Health(ctx)
+			refreshed <- reading{health: health, err: err}
+		}()
+		<-started
+		during, duringErr := h.observer.Health(ctx)
+		close(release)
+		after := <-refreshed
+
+		if duringErr != nil || during.SessionDBSizeBytes != 10 {
+			t.Fatalf("Health(during) = %d, %v; want the last known 10", during.SessionDBSizeBytes, duringErr)
+		}
+		if after.err != nil || after.health.SessionDBSizeBytes != 20 {
+			t.Fatalf("Health(refreshed) = %d, %v; want 20", after.health.SessionDBSizeBytes, after.err)
+		}
+		if got := measurements.Load(); got != 2 {
+			t.Fatalf("measurements = %d, want 2", got)
+		}
+	})
 }
 
 func TestHealthIncludesLifecycleFailuresAndAgentProbes(t *testing.T) {
@@ -1717,6 +2091,15 @@ func (h *harness) recordEvent(t *testing.T, sessionID string, eventType string, 
 		Timestamp: timestamp,
 		Text:      text,
 	})
+	h.settleEventSummaries(t, sessionID)
+}
+
+// settleEventSummaries stores the text that the observer holds for more fragments, so a test can read it.
+func (h *harness) settleEventSummaries(t *testing.T, sessionID string) {
+	t.Helper()
+	if err := h.observer.settleEventSummaries(testutil.Context(t), sessionID); err != nil {
+		t.Fatalf("settleEventSummaries(%q) error = %v", sessionID, err)
+	}
 }
 
 func (h *harness) recordUsage(t *testing.T, sessionID string, usage *acp.TokenUsage) {

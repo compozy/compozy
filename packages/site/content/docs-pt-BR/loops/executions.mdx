@@ -55,7 +55,7 @@ Todas as rotas de inspeção de execuções estão disponíveis em HTTP e UDS e 
 Os agentes consultam tentativas pelo conjunto de ferramentas `compozy__loops`.
 
 - `compozy__loop_executions` — lista as tentativas filtradas por `run_id`, `node_id`, `kind`, `status`, `cursor` e `limit`
-- `compozy__loop_execution_result` — lê uma página de bytes em base64 (`run_id`, `execution_id`, `offset`, `limit`)
+- `compozy__loop_execution_result` — lê uma página de um resultado (`run_id`, `execution_id`, `offset`, `limit`, `encoding`). Com `encoding` igual a `text`, a página traz caracteres UTF-8 completos em `text`. Sem esse parâmetro, ela traz base64 em `data_base64`
 
 Extensões com `loop.read` chamam os métodos `loops/executions/list`, `loops/executions/get` e `loops/executions/result` da API do host. Cada chamada se limita ao perfil e ao workspace da instância da extensão.
 

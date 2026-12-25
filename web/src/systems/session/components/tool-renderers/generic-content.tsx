@@ -9,11 +9,11 @@ import { DetailPre } from "./detail-pre";
 /**
  * Fallback detail for uncatalogued tools: the input and the output each under
  * their own label, as bare mono inside the row's body card. Error output
- * renders as danger text.
+ * renders as danger text. Images show under the row, so they are no output here.
  */
 export function GenericContent({ message }: { message: UIMessage }) {
   const result = message.toolResult;
-  const hasResult = !toolResultIsEmpty(result);
+  const hasResult = !toolResultIsEmpty(result && { ...result, images: undefined });
   const hasInput = Boolean(message.toolInput && Object.keys(message.toolInput).length > 0);
 
   return (

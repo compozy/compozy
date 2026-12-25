@@ -126,9 +126,11 @@ export function ObservabilitySettingsPage() {
           percent={capPercent}
           tone={capPercent >= 95 ? "destructive" : capPercent >= 80 ? "warning" : "success"}
           pill={
-            capPercent >= 80
-              ? m.web_routes_filling_up({}, { locale })
-              : m.web_routes_healthy({}, { locale })
+            cap > 0 && totalStorage > cap
+              ? m.web_routes_over_the_limit({}, { locale })
+              : capPercent >= 80
+                ? m.web_routes_filling_up({}, { locale })
+                : m.web_routes_healthy({}, { locale })
           }
           legend={m.web_routes_app_data_format_bytes_sessions_format_bytes_1(
             {
@@ -151,7 +153,6 @@ export function ObservabilitySettingsPage() {
         validationErrors={validationErrors}
         setValidationError={setValidationError}
       />
-      <TranscriptsSection draft={draft} setDraft={setDraft} />
       <ObservabilityDiagnosticsSection logTail={logTail} />
       <SettingsAdvancedFold
         data-testid="settings-page-observability-advanced"
@@ -185,8 +186,13 @@ function CaptureSection({
       <SettingsFieldRow
         data-testid="settings-page-observability-enabled"
         label={m.web_routes_record_activity({}, { locale })}
-        description={m.web_routes_saves_every_session_step_for_replay({}, { locale })}
-        help={<code className="font-mono text-mono-id wrap-anywhere">observability.enabled</code>}
+        description={m.web_routes_logs_agent_messages_tool_calls_and_token_use({}, { locale })}
+        help={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {m.web_routes_conversations_are_always_saved_off_also_stops({}, { locale })}
+            <SettingsProvChip>observability.enabled</SettingsProvChip>
+          </span>
+        }
         control={
           <Switch
             data-testid="settings-page-observability-enabled-switch"
@@ -203,7 +209,7 @@ function CaptureSection({
       <SettingsFieldRow
         data-testid="settings-page-observability-retention"
         label={m.web_routes_keep_records_for({}, { locale })}
-        description={m.web_routes_older_activity_is_deleted_automatically({}, { locale })}
+        description={m.web_routes_deletes_older_activity_while_recording_is_on({}, { locale })}
         error={validationErrors.retentionDays ?? undefined}
         control={
           <NumberField
@@ -227,35 +233,6 @@ function CaptureSection({
   );
 }
 
-function TranscriptsSection({ draft, setDraft }: DraftSectionProps) {
-  const locale = useLocale();
-
-  return (
-    <SettingsGroup title={m.web_routes_transcripts({}, { locale })}>
-      <SettingsFieldRow
-        data-testid="settings-page-observability-transcripts-enabled"
-        label={m.web_routes_save_full_transcripts({}, { locale })}
-        description={m.web_routes_keep_every_prompt_and_reply_so_you_can({}, { locale })}
-        control={
-          <Switch
-            data-testid="settings-page-observability-transcripts-enabled-switch"
-            checked={draft.transcripts.enabled}
-            onCheckedChange={checked =>
-              setDraft(prev => {
-                const current = prev ?? draft;
-                return {
-                  ...current,
-                  transcripts: { ...current.transcripts, enabled: checked },
-                };
-              })
-            }
-          />
-        }
-      />
-    </SettingsGroup>
-  );
-}
-
 function StorageLimitsSection({ draft, setDraft }: DraftSectionProps) {
   const locale = useLocale();
 
@@ -264,9 +241,10 @@ function StorageLimitsSection({ draft, setDraft }: DraftSectionProps) {
       <SettingsFieldRow
         data-testid="settings-page-observability-max-global"
         label={m.web_routes_storage_limit({}, { locale })}
+        description={m.web_routes_a_warning_level_only_nothing_is_deleted({}, { locale })}
         help={
           <span className="inline-flex flex-wrap items-center gap-1.5">
-            {m.web_routes_suggested_size_limit_for_all_saved_activity({}, { locale })}
+            {m.web_routes_this_page_shows_a_warning_from_80_percent({}, { locale })}
             <SettingsProvChip>observability.max_global_bytes</SettingsProvChip>
           </span>
         }
@@ -279,61 +257,6 @@ function StorageLimitsSection({ draft, setDraft }: DraftSectionProps) {
               setDraft(prev => {
                 const current = prev ?? draft;
                 return { ...current, max_global_bytes: value };
-              })
-            }
-          />
-        }
-      />
-      <SettingsFieldRow
-        data-testid="settings-page-observability-segment"
-        label={m.web_routes_transcript_segment_size({}, { locale })}
-        help={
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            {m.web_routes_size_of_each_saved_transcript_piece({}, { locale })}
-            <SettingsProvChip>observability.transcripts.segment_bytes</SettingsProvChip>
-          </span>
-        }
-        control={
-          <SettingsByteField
-            data-testid="settings-page-observability-segment-bytes"
-            label={m.web_routes_transcript_segment_size({}, { locale })}
-            value={draft.transcripts.segment_bytes}
-            onChange={value =>
-              setDraft(prev => {
-                const current = prev ?? draft;
-                return {
-                  ...current,
-                  transcripts: { ...current.transcripts, segment_bytes: value },
-                };
-              })
-            }
-          />
-        }
-      />
-      <SettingsFieldRow
-        data-testid="settings-page-observability-max-per-session"
-        label={m.web_routes_transcript_cap_per_session({}, { locale })}
-        help={
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            {m.web_routes_largest_transcript_kept_for_one_session({}, { locale })}
-            <SettingsProvChip>observability.transcripts.max_bytes_per_session</SettingsProvChip>
-          </span>
-        }
-        control={
-          <SettingsByteField
-            data-testid="settings-page-observability-transcripts-max-bytes"
-            label={m.web_routes_transcript_cap_per_session({}, { locale })}
-            value={draft.transcripts.max_bytes_per_session}
-            onChange={value =>
-              setDraft(prev => {
-                const current = prev ?? draft;
-                return {
-                  ...current,
-                  transcripts: {
-                    ...current.transcripts,
-                    max_bytes_per_session: value,
-                  },
-                };
               })
             }
           />

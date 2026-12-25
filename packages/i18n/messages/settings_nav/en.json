@@ -36,7 +36,7 @@
     "settings_nav_attention": "Notifications",
     "settings_nav_attention_keywords": "attention toasts sound system alerts mute workspace bell",
     "settings_nav_observability": "Diagnostics",
-    "settings_nav_observability_keywords": "observability capture transcripts storage support bundle logs retention",
+    "settings_nav_observability_keywords": "observability capture activity storage support bundle logs retention",
     "settings_nav_hooks": "Hooks",
     "settings_nav_hooks_keywords": "lifecycle events",
     "settings_nav_extensions": "Extensions",

@@ -1,0 +1,145 @@
+# Runtime Operations: Restart Recovery And Supervision
+
+Read `references/runtime-operations.md` first. It has the safety rules and the list of families.
+
+## Automatic continuation after daemon restart
+
+Use `compozy daemon restart` for a restart that should preserve running work. An explicit
+`compozy daemon stop` or session stop cancels work and never automatically continues it. A crash
+or SIGKILL is recovered from the continuously persisted turn boundary, not from a shutdown-only
+snapshot. Boot reconciles interruptions, surviving processes, unknown-outcome tool calls and
+pending interactions before reopening new-work admission. Public `undrain` cannot bypass this boot
+reconciliation fence; admission opens only when the composition root publishes readiness.
+
+Eligible ordinary sessions reload their accepted native provider session with `session/load`, or
+`session/resume` when only that capability is supported; the existing bounded transcript replay
+handles unavailable native sessions. The original CompozyOS session ID and partial assistant text
+remain. One continuation identity is derived from the interrupted turn and committed through the
+durable prompt admission store. Do not resend an indeterminate dispatch: inspect current state first.
+The continuation explicitly asks the agent to verify effects before repeating actions. Tool calls
+without a saved result are recorded as aborted with unknown outcome; that does not prove their
+effects were rolled back. Queued inputs drain after the continuation.
+
+Read `session.restart_interrupted`, `session.restart_resumed`, and `session.restart_skipped` through
+the existing session events surfaces. Interrupted metadata uses `stop_reason: "shutdown"` without
+an invented `process_exit` failure. Confirmed agent failures remain failures. The Web timeline shows
+the interruption and resumption; CLI, HTTP/UDS and native reads share the same persisted state.
+
+A session that was idle when the restart began has no interrupted turn. Unless it is an instance
+main or needed for an interrupted worker, an eligible wake, or an undelivered child shutdown notice,
+boot leaves it `stopped` with `stop_reason: "shutdown"`. An eligible idle instance main reopens
+even when its last turn handled a peer reply or a subagent wake. Prompt a shutdown-stopped
+session with `compozy__session_prompt` or `compozy session prompt` to resume it in place with its
+history and parent. Use `session continue` to create a session with a different agent or runtime.
+
+Automatic continuation is skipped for explicit stops, pending approval or clarification, maintenance
+commands, completed turns, archived sessions, changed provider binding/runtime selection/permission
+policy/worktree, or a reached restart attempt limit. Pending interactions require review; boot does
+not grant permission or invent clarification answers. Subagent and Loop recovery retain their own
+transition owners and use the shared restart eligibility checks; never run a second recovery for
+their sessions.
+
+`session.restart.auto_continue` defaults to `true`; set it to `false` to opt out. The durable breaker
+defaults to `session.restart.max_attempts = 3` within `session.restart.window = "5m"` (ranges 1–10 and
+1s–1h). `daemon.shutdown_grace = "30s"` (0s–5m) allows admitted turns to finish before concurrent
+termination; a restart waits at most the smaller of that value and 5 seconds, returns as soon as no
+turn is running, and never waits on a turn blocked on an approval or a question, because interrupted
+turns are checkpointed and resumed by the next boot. From the moment shutdown begins the daemon starts
+no provider process and no automatic recovery. The total shutdown/relaunch budgets also cover
+termination and cleanup. These additive
+keys retain explicit zero/false values, do not rewrite old user config, and require a daemon restart
+through the existing settings apply lifecycle. Inspect a skipped session before issuing a fresh
+operator prompt; an automatic pause never authorizes replaying an external effect.
+
+## Provider Errors In A Turn
+
+For a recoverable provider error, inspect the event's `provider_error`: `provider_auth_required`
+means follow `next_action`: native `login` then the daemon probe, `bind_secret` to update a bound
+credential, or `inspect` to check a no-auth provider configuration. `provider_rate_limited` means retry after the
+provider recovers. An auth error event appears only after the automatic sign-in wait (`references/runtime-operations-session-lifecycle.md`) ran out or is
+disabled (`session.auth_recovery.enabled=false`). The failed turn ends but the session remains usable;
+do not stop or recreate it solely for these codes. A turn failure never runs the agent `fallback_chain` and never carries
+`use_fallback`, which appears only on refusals before ACP acceptance. `occurrence_count` and first/last-seen timestamps are scoped to that provider
+process, and old events can omit this additive object. No retry-after seconds are implied.
+
+## Silence supervision and scheduling pressure
+
+Read `supervision.work_signals`, `supervision.sources`, and `supervision.quiet_warning` on the
+session resource/status or `compozy__session_describe` with `result_view: "full"`. Provider updates
+restart the quiet window. Verified tools,
+children starting, stopping, running a turn or waiting on current work, unfinished subagent
+delegations, reconciled Loop runs, active Loop execution leases, future scheduled waits, active/delivering
+monitors until their deadline, and awaited
+replies (`awaiting_reply`: an armed `notify_on_complete` watch whose target is live, or a fired
+watch not yet delivered) prevent inactivity termination; an armed watch stops counting once it expires
+(`session.messaging.reply_watch_ttl`, default `24h`). A reply wake arrives when the consuming turn
+settles. A target that still expects a daemon wake sends an interim reply, and its outstanding watch
+continues to count as `awaiting_reply` until the follow-up is delivered or the watch expires. Pair
+with `compozy__monitor_create kind="session"` for an independent lifecycle or timeout wake.
+Delivery binds an idle sender's released runtime if needed. It resumes a sender CompozyOS stopped
+for inactivity of a hung turn, timeout, shutdown, or crash. An operator-stopped sender waits for resume. Reads, subscriptions, provider waiting and runtime progress projections
+do not renew evidence. Source errors report unknown + attention and suspend automatic silence stops.
+
+`quiet_after`/`stop_grace` are a hung-turn watchdog: silence accrues only while a turn is in flight
+and waiting on the agent. It is measured from the last provider update or the first observation
+of the quiet episode, whichever comes later. A failed tool update counts as provider activity.
+A session with no turn in flight (agent finished, waiting for the operator)
+never gets a quiet warning and is never stopped for inactivity; a turn blocked on a pending
+permission or clarify request does not accrue silence either. Do not stop, recreate, or "keep alive"
+an idle session to avoid an inactivity stop. With no work in a turn in flight,
+`session.supervision.quiet_after` defaults to 30m and emits one warning; `stop_grace` defaults to
+10m and then uses the standard stop ladder with inactivity cause. Fresh work or the end of the turn
+clears the warning. Zero quiet disables the watchdog; zero grace keeps warning only. A warning's
+`stop_at: null` means no automatic stop. To end a hung turn early, cancel the prompt or use the usual
+authorized stop surface. Canonical events are `session.supervision_warning`,
+`session.supervision_stopped`, and `session.supervision_source_error`. Persisted inactivity stop
+metadata remains timeout/inactivity.
+
+Idle runtime release: after `session.supervision.idle_release_after` (default 30m, `0` disables) a
+session with no turn in flight, no work signal other than daemon-owned monitors, terminals that CompozyOS runs for the session (from `compozy__terminal_*`, not those that the agent opens through ACP), or held input, no unknown source, no pending permission/clarify,
+and an agent that advertised ACP `session/load` has its agent process stopped silently. The session
+is not stopped: it stays `state: "active"` with `runtime.status: "unbound"`, keeps its transcript and
+ACP session id, retains its idle or monitor-waiting badge, records no supervision warning/stop event, and dispatches no
+`session.post_stop` hook (the process-level `agent.stopped` hook still fires). Agents without
+`session/load` keep their runtime. Treat `runtime.status: "unbound"` on an active session as
+released, not broken: just prompt it. The next prompt from any surface (composer, CLI, HTTP/UDS,
+`compozy__session_prompt`, reply delivery, wake) rebinds transparently with `session/load` using a
+90-second default control budget. If the load fails it starts a fresh ACP session and replays the bounded transcript
+(`session.derive.max_replay_bytes`); a prompt selecting another provider/model binds that route and
+carries the transcript like a live runtime switch. If the daemon exits uncleanly while a runtime is
+released, boot recovery ends the session `stopped` with `stop_reason: "shutdown"` and detail
+"daemon exited while the idle session runtime was released" (not a failure); a later prompt resumes
+it with `session/load`.
+
+If the load times out and replay fails, the prompt returns `session_rebind_timeout` with
+`retryable: true` (HTTP/UDS `504`). The message was never sent. Retry the prompt, or use Continue or
+Fork to carry the conversation to a fresh provider session. The optional `provider_error` contains
+redacted diagnostics.
+
+The deprecated `session.limits.timeout` key is not enforced and ends no session; see
+`references/configuration.md`.
+
+After verified process-tree exit, the durable stop receipt settles owned Loop execution work before
+session reuse. Each owned execution settles independently, so replay can finish remaining candidates
+without duplicating successors already committed. A remaining attempt queues one linked execution
+attempt, preserving profile, workspace, worktree, and node metadata. Existing lease recovery counts
+remain charged. `max_attempts = 1` disables retry; exhaustion quarantines the node with
+`supervised_silence_exhausted`. Explicit cancellation and sessions without owned execution state
+never create retry work. Committed files remain in place. A replacement worker must reconcile
+partial external effects and use operation-specific idempotency; recovery does not guarantee
+exactly-once side effects.
+
+Expiryless event waits use the pinned admission horizon (default 168h), including upgrade from
+their original creation time. Live's aggregate wall budget defaults to zero; per-wake, count,
+token and depth limits remain independent. Old inactivity config keys remain deprecated through
+v0.4; new timing keys select the current zero semantics.
+
+`compozy scheduler status -o json` includes cumulative `counters` since daemon boot for Loop
+execution dispatch, capacity waiting, and attention. A skipped/coalesced/rate-limited heartbeat
+never counts as sent or arms cooldown. Recover quarantined Loop nodes through
+`compozy loop node requeue` (or bulk `--reason`) after resolving capacity or underlying failures.
+
+A scheduled automation fire blocked by the shared concurrency gate retains its original fire/run
+identity with `durable.deferred_until`. Gate release wakes the existing schedule loop. Restart
+retries that fire before applying catch-up policy to later missed times. Replacing or removing the
+schedule cancels the superseded reservation.

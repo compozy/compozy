@@ -121,7 +121,9 @@ no Open in control, and modifier clicks there open the viewer. The bridge method
 has no open-file API, CLI verb, or native tool.
 
 Configured editor runs `desktop.editor_command`, read from the daemon's
-`GET /api/settings/general` on every open, as an argument vector, never through a shell. Built-in
+`GET /api/settings/general` on every open, as an argument vector, never through a shell. When a read
+fails or takes more than two seconds, the shell uses the last command that it read from that daemon.
+Without one, it reports that it cannot read the editor command. Built-in
 targets use fixed argument vectors, also without a shell. When the command is unset, the shell uses
 the system text editor without line support: `open -t` on macOS, `notepad.exe` on Windows, and the
 `xdg-mime` `text/plain` handler through `gtk-launch` on Linux. On macOS and Linux, a bare

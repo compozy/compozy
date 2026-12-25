@@ -199,7 +199,8 @@ describe("useSessionWindowController", () => {
     mocks.worktreeBinding.bound = false;
   });
 
-  it("Should admit context reads while live or open and never read vault", () => {
+  // The aggregate feeds the composer meter of a live session. The per-turn rows feed the sidebar only.
+  it("Should admit context reads while live or open, turn reads while open, and never read vault", () => {
     const input = {
       windowId: "window:sess-1",
       sessionId: "sess-1",
@@ -212,7 +213,7 @@ describe("useSessionWindowController", () => {
       enabled: true,
     });
     expect(mocks.usageTurns).toHaveBeenLastCalledWith("sess-1", "ws-1", "stopped", {
-      enabled: true,
+      enabled: false,
     });
     input.liveDataEnabled = false;
     rerender();

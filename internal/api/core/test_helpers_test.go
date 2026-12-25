@@ -187,6 +187,7 @@ func newHandlerFixtureWithRuntime(
 	engine.GET("/sessions/:session_id/transcript", handlers.SessionTranscript)
 	engine.GET("/sessions/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	engine.GET("/sessions/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
+	engine.GET("/sessions/:session_id/transcript/images/:digest", handlers.SessionTranscriptImage)
 	engine.POST("/sessions", handlers.CreateSession)
 	engine.GET("/workspaces/:workspace_id/sessions/:session_id", handlers.GetSession)
 	engine.PATCH("/workspaces/:workspace_id/sessions/:session_id", handlers.RenameSession)

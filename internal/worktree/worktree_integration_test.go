@@ -3774,6 +3774,12 @@ func (c *integrationDeliveryCaller) HasActiveSession(context.Context, string, st
 	return c.active, nil
 }
 
+func (c *integrationDeliveryCaller) ActiveSessionWorktrees(context.Context) (map[string]bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return map[string]bool{c.worktreeID: c.active}, nil
+}
+
 func (c *integrationDeliveryCaller) AcquireDeliveryFence(
 	_ context.Context,
 	workspace, worktree, caller string,

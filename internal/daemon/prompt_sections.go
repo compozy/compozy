@@ -171,7 +171,8 @@ func defaultBundledStartupPromptSectionDescriptors() []PromptSectionDescriptor {
 			StartupPredicate: startupHasNativeTools,
 			Position:         PromptSectionPositionAppend,
 			Order:            startupToolsSectionOrder,
-			// Skills-disabled sessions cannot fetch omitted guidance.
+			// Skills-disabled sessions cannot fetch omitted guidance, so the two short indexes render in
+			// full. The size budgets in skills/bundled_test.go keep them small.
 			Budget:   0,
 			Provider: promptSectionProviderFunc(bundledToolReferencesPromptSection),
 			Predicate: func(policy ResolvedHarnessPolicy) bool {

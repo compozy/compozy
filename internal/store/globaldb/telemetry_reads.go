@@ -23,9 +23,7 @@ func openGlobalReadPool(ctx context.Context, path string) (*sql.DB, error) {
 		// is interrupted or an already accepted observation finishes afterwards.
 		_, err := exec.ExecContext(ctx, `CREATE TEMP VIEW event_summaries AS
 			SELECT e.*, e.seq AS rowid FROM telemetry.event_summaries AS e
-			WHERE NOT EXISTS (SELECT 1 FROM main.telemetry_deleted_scopes AS d
-			  WHERE (d.kind = 'profile' AND d.scope_id = e.profile_id)
-			     OR (d.kind = 'workspace' AND d.scope_id = e.workspace_id))`, nil)
+			WHERE `+visibleEventSummaryPredicate, nil)
 		return err
 	})
 }

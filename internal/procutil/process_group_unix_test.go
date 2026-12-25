@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"strconv"
 	"strings"
@@ -460,6 +461,10 @@ func testMemberNiceness(t *testing.T, pgid int, pid int) int {
 }
 
 func TestScannedProcessTermination(t *testing.T) {
+	if os.Getenv("COMPOZY_PROCSCAN_HELPER") == "signals" {
+		reportTerminationSignals()
+		return
+	}
 	if os.Getenv("COMPOZY_PROCSCAN_HELPER") == "1" {
 		timer := time.NewTimer(9999 * time.Second)
 		defer timer.Stop()
@@ -529,21 +534,26 @@ func TestScannedProcessTermination(t *testing.T) {
 		}
 		stale := target
 		stale.StartedAt = stale.StartedAt.Add(-time.Hour)
-		if result := TerminateScannedProcess(t.Context(), stale, time.Second); result.Outcome != "identity_mismatch" {
+		if result := terminateScannedProcess(t, stale, time.Second); result.Outcome != "identity_mismatch" {
 			t.Fatalf("stale identity result: %#v", result)
 		}
 		if !Alive(target.PID) {
 			t.Fatal("stale identity signaled the process")
 		}
-		if result := TerminateScannedProcess(t.Context(), target, 3*time.Second); result.Outcome != "terminated" {
+		if result := terminateScannedProcess(t, target, 3*time.Second); result.Outcome != "terminated" {
 			t.Fatalf("termination: %#v", result)
 		}
 		<-done
-		if result := TerminateScannedProcess(t.Context(), target, time.Second); result.Outcome != "already_exited" {
+		if result := terminateScannedProcess(t, target, time.Second); result.Outcome != "already_exited" {
 			t.Fatalf("repeat termination: %#v", result)
 		}
 		t.Logf("scan duration=%s total processes=%d", snapshot.Duration, len(snapshot.Processes))
 	})
+}
+
+func terminateScannedProcess(t *testing.T, target ScannedProcess, grace time.Duration) ProcessTermination {
+	t.Helper()
+	return TerminateScannedProcesses(t.Context(), []ScannedTermination{{Process: target}}, grace)[0]
 }
 
 // Invariant: joining an inspected process group never grants termination authority to the new member.
@@ -580,6 +590,134 @@ func TestScannedGroupMembershipFence(t *testing.T) {
 			t.Fatal("late group member received a signal without being selected")
 		}
 	})
+}
+
+// Invariant: one stop sends a process one SIGTERM, also when several targets reach it. A stale identity adds none.
+// Owning layer/canonical suite: procutil real-process signaling safety.
+func TestScannedTerminationBatch(t *testing.T) {
+	t.Parallel()
+	t.Run("Should signal a process once when a batch names it and its group leader", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		leader := startSignalReporter(t, home, 0)
+		member := startSignalReporter(t, home, leader.pid)
+		snapshot, err := ScanProcesses(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var targets [3]ScannedTermination
+		for _, p := range snapshot.Processes {
+			switch p.PID {
+			case leader.pid:
+				targets[0].Process = p
+			case member.pid:
+				targets[1].Process, targets[2].Process = p, p
+			}
+		}
+		targets[2].Process.StartedAt = targets[2].Process.StartedAt.Add(-time.Hour)
+		released := make(chan error, 1)
+		go func() {
+			// The processes stay alive until both have their signal, so a second one would still arrive.
+			released <- errors.Join(leader.awaitSignal(), member.awaitSignal(), leader.input.Close(), member.input.Close())
+		}()
+		results := TerminateScannedProcesses(t.Context(), targets[:], 10*time.Second)
+		for i, want := range []string{"terminated", "terminated", "identity_mismatch"} {
+			if results[i].Outcome != want || results[i].Err != nil {
+				t.Fatalf("results = %+v, want outcome %d to be %q", results, i, want)
+			}
+		}
+		if err := <-released; err != nil {
+			t.Fatal(err)
+		}
+		for name, reporter := range map[string]*signalReporter{"leader": leader, "member": member} {
+			rest, err := io.ReadAll(reporter.output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(rest), terminationSignalLine) {
+				t.Fatalf("%s received SIGTERM more than once", name)
+			}
+		}
+	})
+}
+
+const terminationSignalLine = "received SIGTERM\n"
+
+type signalReporter struct {
+	pid    int
+	input  io.Closer
+	output *bufio.Reader
+}
+
+func (r *signalReporter) awaitSignal() error {
+	line, err := r.output.ReadString('\n')
+	if err == nil && line != terminationSignalLine {
+		err = fmt.Errorf("process %d reported %q", r.pid, line)
+	}
+	return err
+}
+
+// reportTerminationSignals prints one line for each SIGTERM and exits when its input closes.
+func reportTerminationSignals() {
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, syscall.SIGTERM)
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}()
+	fmt.Print("ready\n")
+	for {
+		select {
+		case <-signals:
+			fmt.Print(terminationSignalLine)
+		case <-closed:
+			return
+		}
+	}
+}
+
+func startSignalReporter(t *testing.T, home string, pgid int) *signalReporter {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestScannedProcessTermination$")
+	command.Env = append(
+		os.Environ(),
+		"COMPOZY_PROCSCAN_HELPER=signals",
+		"COMPOZY_SESSION_ID=sess-termination-batch",
+		"COMPOZY_HOME="+home,
+	)
+	ConfigureCommandProcessGroup(command)
+	command.SysProcAttr.Pgid = pgid
+	input, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("cleanup: %v", err)
+		}
+		if err := command.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok && !errors.Is(err, context.Canceled) {
+				t.Errorf("wait: %v", err)
+			}
+		}
+	})
+	reporter := &signalReporter{pid: command.Process.Pid, input: input, output: bufio.NewReader(output)}
+	if line, err := reporter.output.ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("helper start = %q, %v", line, err)
+	}
+	return reporter
 }
 
 func startScannedGroupHelper(t testing.TB, pgid int) int {

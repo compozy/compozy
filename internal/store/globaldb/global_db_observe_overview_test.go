@@ -965,14 +965,16 @@ func TestObserveOverviewEventAndSessionAggregates(t *testing.T) {
 		seedOverviewEvent(t, globalDB, "evt-latest-2", "message", "sess-overview-latest",
 			latestWorkspaceID, "info", latest)
 
-		observed, err := globalDB.LatestEventSummaryAt(ctx, store.OverviewWorkspaceQuery{
-			ReadScope: store.ReadScope{AllProfiles: true},
-		})
-		if err != nil {
-			t.Fatalf("LatestEventSummaryAt() error = %v", err)
-		}
-		if !observed.Equal(latest) {
-			t.Fatalf("LatestEventSummaryAt() = %v, want %v", observed, latest)
+		for _, workspaceID := range []string{"", latestWorkspaceID} {
+			observed, err := globalDB.LatestEventSummaryAt(ctx, store.OverviewWorkspaceQuery{
+				ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: workspaceID,
+			})
+			if err != nil {
+				t.Fatalf("LatestEventSummaryAt(%q) error = %v", workspaceID, err)
+			}
+			if !observed.Equal(latest) {
+				t.Fatalf("LatestEventSummaryAt(%q) = %v, want %v", workspaceID, observed, latest)
+			}
 		}
 	})
 

@@ -74,6 +74,7 @@ type SessionManager = core.SessionManager
 type Observer interface {
 	core.Observer
 	session.Notifier
+	RuntimeSummary(ctx context.Context) (observe.RuntimeSummary, error)
 	Reconcile(ctx context.Context) (store.ReconcileResult, error)
 }
 
@@ -135,6 +136,12 @@ type observerRetentionStarter interface {
 type observerRetentionStopper interface {
 	ShutdownRetention(context.Context) error
 }
+
+type observerEventSummaryStopper interface {
+	ShutdownEventSummaries(context.Context) error
+}
+
+var _ observerEventSummaryStopper = (*observe.Observer)(nil)
 
 type resourceReconcileDriverDeps struct {
 	Config              compozyconfig.Config

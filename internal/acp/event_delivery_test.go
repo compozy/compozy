@@ -290,6 +290,31 @@ func TestLiveBroadcast(t *testing.T) {
 		}
 	})
 
+	// Invariant: a later event moves the watermark of an unread wake, but it does not hide that
+	// a person waits for the unread event.
+	t.Run("Should keep the type of an unread urgent event at the latest sequence", func(t *testing.T) {
+		t.Parallel()
+		for _, eventType := range []string{
+			EventTypeDone, EventTypeError, EventTypePermission, EventTypeClarify, events.SessionStopped,
+		} {
+			broadcast := NewLiveBroadcast(2)
+			wakes, cancel := broadcast.Subscribe(0, true)
+			for seq, published := range []string{
+				EventTypeAgentMessage, eventType, EventTypeUsage, EventTypeAgentMessage,
+			} {
+				broadcast.Publish(uint64(seq+1), store.SessionEvent{Sequence: int64(seq + 1), Type: published})
+			}
+			if wake := <-wakes; wake.Sequence != 4 || wake.Type != eventType {
+				t.Fatalf("wake after unread %s = %d %s, want 4 %s", eventType, wake.Sequence, wake.Type, eventType)
+			}
+			broadcast.Publish(5, store.SessionEvent{Sequence: 5, Type: EventTypeAgentMessage})
+			if wake := <-wakes; wake.Sequence != 5 || wake.Type != EventTypeAgentMessage {
+				t.Fatalf("wake after a read %s = %d %s", eventType, wake.Sequence, wake.Type)
+			}
+			cancel()
+		}
+	})
+
 	t.Run("Should shed only the slow watcher and expose a durable replay cursor", func(t *testing.T) {
 		t.Parallel()
 		broadcast := NewLiveBroadcast(2)

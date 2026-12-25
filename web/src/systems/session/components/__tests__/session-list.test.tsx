@@ -592,7 +592,7 @@ describe("SessionList entry preloading", () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(readPaths).toEqual([
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
-      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript`,
+      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript?tool_images=reference`,
     ]);
     expect(onSelect).not.toHaveBeenCalled();
 
@@ -649,7 +649,7 @@ describe("SessionList entry preloading", () => {
     expect(readPaths).toEqual([
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
-      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript`,
+      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript?tool_images=reference`,
     ]);
     queryClient.clear();
   });

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -3691,6 +3692,33 @@ func TestManagerStatusDoesNotRepairPendingStartMetadata(t *testing.T) {
 	}
 }
 
+// contextReadRecorder keeps the event sequences that each context read of a live session loads.
+type contextReadRecorder struct {
+	*sessiondb.SessionDB
+	mu    sync.Mutex
+	reads [][]int64
+}
+
+func (r *contextReadRecorder) Query(ctx context.Context, query store.EventQuery) ([]store.SessionEvent, error) {
+	rows, err := r.SessionDB.Query(ctx, query)
+	if slices.Contains(query.Types, events.SessionTurnQuiesced) {
+		sequences := make([]int64, 0, len(rows))
+		for _, row := range rows {
+			sequences = append(sequences, row.Sequence)
+		}
+		r.mu.Lock()
+		r.reads = append(r.reads, sequences)
+		r.mu.Unlock()
+	}
+	return rows, err
+}
+
+func (r *contextReadRecorder) contextReads() [][]int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.reads)
+}
+
 func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 	t.Parallel()
 	t.Run("Should sum settled own-turn work across idle gaps and recorder reopen", func(t *testing.T) {
@@ -3874,6 +3902,88 @@ func TestManagerEventsAndHistoryUseStoredEvents(t *testing.T) {
 		if err != nil || opens != 1 || len(snapshot.Usage) != 1 || snapshot.Settled.TurnID != "settled" ||
 			snapshot.Settled.Sequence <= snapshot.Usage[0].Sequence {
 			t.Fatalf("ContextEvents()=%#v, opens=%d, error=%v", snapshot, opens, err)
+		}
+	})
+
+	t.Run("Should read each context event of a live session once and match the stored history", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		database, ok := sess.recorderHandle().(*sessiondb.SessionDB)
+		if !ok {
+			t.Fatal("expected a real session DB")
+		}
+		recorder := &contextReadRecorder{SessionDB: database}
+		sess.setRecorder(recorder)
+		record := func(turnID string, turnEvents ...acp.AgentEvent) {
+			t.Helper()
+			for _, event := range turnEvents {
+				event.TurnID = turnID
+				if err := h.manager.recordEvent(t.Context(), sess, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		read := func() ContextEvents {
+			t.Helper()
+			snapshot, err := h.manager.ContextEvents(t.Context(), sess.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return snapshot
+		}
+
+		record(
+			"A",
+			acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(90))}},
+			acp.AgentEvent{
+				Type: events.SessionCompactionFired,
+				Raw:  []byte(`{"compaction_id":"c1","trigger":"agent"}`),
+			},
+			acp.AgentEvent{Type: acp.EventTypeCompaction, Compaction: &acp.CompactionObservation{
+				CompactionID: "c1", Status: "completed", Terminal: true,
+			}},
+			acp.AgentEvent{Type: acp.EventTypeDone},
+		)
+		first := read()
+		if len(first.Usage) != 1 || first.Settled.TurnID != "A" || len(first.Compactions) != 1 ||
+			first.Compactions[0].ContextAfter != nil {
+			t.Fatalf("first context = %+v, want turn A before an occupancy after the compaction", first)
+		}
+		record("B",
+			acp.AgentEvent{Type: acp.EventTypeUsage, Usage: &acp.TokenUsage{ContextUsed: new(int64(42))}},
+			acp.AgentEvent{Type: acp.EventTypeDone},
+		)
+		second := read()
+		if len(second.Usage) != 2 || second.Settled.TurnID != "B" || len(second.Compactions) != 1 ||
+			second.Compactions[0].ContextAfter == nil || second.Compactions[0].ContextAfter.Used != 42 {
+			t.Fatalf("second context = %+v, want turn B and the occupancy after the compaction", second)
+		}
+		if len(first.Usage) != 1 {
+			t.Fatalf("first context changed after a later read: %+v", first)
+		}
+		if unchanged := read(); !reflect.DeepEqual(unchanged, second) {
+			t.Fatalf("context without a new event = %+v, want %+v", unchanged, second)
+		}
+
+		seen := make(map[int64]bool)
+		for _, sequences := range recorder.contextReads() {
+			for _, sequence := range sequences {
+				if seen[sequence] {
+					t.Fatalf("context reads = %v, want each event once", recorder.contextReads())
+				}
+				seen[sequence] = true
+			}
+		}
+		if len(seen) == 0 {
+			t.Fatal("the live recorder served no context read")
+		}
+		if err := h.manager.Stop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		if stored := read(); !reflect.DeepEqual(stored, second) {
+			t.Fatalf("stored context = %+v, want the live context %+v", stored, second)
 		}
 	})
 
@@ -4331,7 +4441,7 @@ func TestCompactionMarkersAcrossConcurrentAppends(t *testing.T) {
 		if after := markers[index].ContextAfter; after != nil {
 			t.Fatalf("compaction a ContextAfter = %#v, want none: usage at 5 follows compaction b", after)
 		}
-		snapshot, err := contextEventsFromRows(history)
+		snapshot, err := newContextHistory().extend(history)
 		if err != nil || len(snapshot.Compactions) != 2 || snapshot.Compactions[0].ContextAfter != nil ||
 			snapshot.Compactions[1].ContextAfter == nil || snapshot.Compactions[1].ContextAfter.Sequence != 5 {
 			t.Fatalf("union snapshot borrowed compaction observations: %#v, %v", snapshot.Compactions, err)

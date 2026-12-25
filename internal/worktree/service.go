@@ -28,6 +28,8 @@ type WorkspaceResolver interface {
 
 type SessionGuard interface {
 	HasActiveSession(context.Context, string, string) (bool, error)
+	// ActiveSessionWorktrees returns the IDs of all worktrees that a live session owns.
+	ActiveSessionWorktrees(context.Context) (map[string]bool, error)
 }
 
 // BoundSessionGuard reports whether any unarchived session, live or stopped, still
@@ -69,6 +71,7 @@ type Service struct {
 	cacheMu             sync.Mutex
 	discovery           map[string]discoveryCacheEntry
 	cacheEpoch          uint64
+	scans               *discoveryScans
 	catalogMu           sync.Mutex
 	catalog             *catalogBroadcaster
 	createMu            sync.Mutex
@@ -91,6 +94,7 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 		locks: NewRepositoryLocks(8), now: time.Now, newID: generateID, getenv: os.Getenv, environ: os.Environ,
 		usage:  newWorktreeUsageLocks(),
 		logger: slog.Default(), discovery: make(map[string]discoveryCacheEntry),
+		scans:   newDiscoveryScans(),
 		catalog: newCatalogBroadcaster(), creates: make(map[string]*createOperation),
 		exits: make(map[string]*exitOperationControl),
 		trash: newTrashCollector(), renameCheckout: os.Rename,
@@ -231,6 +235,7 @@ func WithPullRequests(service *PullRequestService) Option {
 
 func (s *Service) Close() {
 	s.stopTrashCollector()
+	s.closeDiscoveryScans()
 	if s.pullRequests != nil {
 		s.pullRequests.Close()
 	}

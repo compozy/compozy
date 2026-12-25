@@ -60,7 +60,7 @@ func (n *daemonNativeTools) worktreeList(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	listing, err := n.deps.Worktrees.ListDetails(ctx, workspaceID, input.Refresh)
+	listing, err := n.deps.Worktrees.ListDetails(ctx, workspaceID, input.Refresh, input.IncludeRemoved)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeWorktreeToolError(req.ToolID, err)
 	}

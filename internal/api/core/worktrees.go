@@ -26,7 +26,7 @@ func (h *BaseHandlers) ListWorktrees(c *gin.Context) {
 		return
 	}
 
-	listing, err := h.Worktrees.ListDetails(c.Request.Context(), scope.RegistryID, refresh)
+	listing, err := h.Worktrees.ListDetails(c.Request.Context(), scope.RegistryID, refresh, includeRemoved)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
 		return

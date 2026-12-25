@@ -28,6 +28,7 @@ import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import type { UIMessage } from "@/systems/session/types";
 
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
+import { browserPageImage } from "../../mocks/session-browser-fixtures";
 import { SubagentCard } from "../subagents/subagent-card";
 import { cardStates } from "../subagents/stories/subagent-story-fixtures";
 import { SessionToolCallRow } from "../tool-call-card";
@@ -207,6 +208,32 @@ const truncatedToolMessageFixture: UIMessage = {
   timestamp: Date.parse("2026-07-19T04:32:00Z"),
 };
 
+const readableImageDigest = "a".repeat(64);
+
+/** One image that a browser can decode, and one file that it cannot. */
+const toolImageHandler = compozyApiMock.get(
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}",
+  ({ params }) =>
+    params.digest === readableImageDigest
+      ? new Response(browserPageImage())
+      : new Response("no image data", { headers: { "Content-Type": "image/heic" } })
+);
+
+const toolImagesFixture: UIMessage = {
+  id: "tool_canvas_render",
+  role: "tool_result",
+  content: "",
+  toolName: "mcp__canvas__render",
+  toolInput: { frame: "checkout" },
+  toolResult: {
+    images: [
+      { mime: "image/svg+xml", bytes: browserPageImage().size, digest: readableImageDigest },
+      { mime: "image/heic", bytes: 2_411_724, digest: "b".repeat(64) },
+    ],
+  },
+  timestamp: Date.parse("2026-12-24T16:07:00Z"),
+};
+
 function SessionToolCallRowFrame({ children }: { children: React.ReactNode }) {
   return (
     <CenteredSurface className="w-[calc(100vw-2rem)] max-w-3xl px-0">
@@ -333,6 +360,26 @@ export const MixedToolBatch: Story = {
       </div>
     </SessionToolCallRowFrame>
   ),
+};
+
+/** The images of an output show under the closed row. A file that cannot be decoded says so. */
+export const OutputImages: Story = {
+  args: {},
+  parameters: storybookMswParameters({ session: [toolImageHandler] }),
+  render: () => (
+    <SessionRuntimeRenderProvider sessionId="session-release" workspaceId="ws-release">
+      <SessionToolCallRowFrame>
+        <SessionToolCallRow message={toolImagesFixture} />
+      </SessionToolCallRowFrame>
+    </SessionRuntimeRenderProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText("Cannot show this image (image/heic, 2.3 MB).")
+    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Open image 1" })).toBeVisible();
+  },
 };
 
 /** A bounded preview keeps the operator oriented before any retained bytes are requested. */

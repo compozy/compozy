@@ -100,7 +100,8 @@ export async function getHomeActivity(
 
 /**
  * The stream carries the same read scope as the activity list it feeds, so the
- * two can never disagree about which owners are in view. The returned string is
+ * two can never disagree about which owners are in view. `replay=false` leaves
+ * the history to that list, which has it already. The returned string is
  * also the stream's identity: a lens change produces a different URL, which is
  * what closes the previous source instead of leaving it feeding the new lens.
  */
@@ -112,5 +113,6 @@ export function buildHomeLogsStreamUrl(workspaceId: string, scope: ProfileScopeP
   }
   if ("all_profiles" in scope) params.set("all_profiles", "true");
   else params.set("profile", scope.profile);
+  params.set("replay", "false");
   return `/api/logs/stream?${params.toString()}`;
 }

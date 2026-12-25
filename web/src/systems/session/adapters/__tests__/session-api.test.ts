@@ -76,6 +76,7 @@ import {
   fetchSessionEvents,
   fetchSessionInputs,
   fetchSessionRecap,
+  fetchSessionInheritedTranscript,
   fetchSessionTranscript,
   mutateSessionGoal,
   fetchSessions,
@@ -919,6 +920,7 @@ describe("buildSessionStreamUrl", () => {
     );
 
     expect(url.searchParams.get("frames")).toBe("transcript");
+    expect(url.searchParams.get("tool_images")).toBe("reference");
     expect(url.searchParams.get("after_sequence")).toBe("18");
     expect(url.searchParams.get("epoch")).toBe("3");
     expect(url.searchParams.get("generation")).toBe("7");
@@ -2490,6 +2492,21 @@ describe("fetchSessionTranscript", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({
       before_sequence: "20",
       limit: "2",
+      tool_images: "reference",
+    });
+  });
+
+  it("asks for image references in the inherited transcript of a Global session", async () => {
+    mockJsonResponse(mockTranscript);
+
+    await fetchSessionInheritedTranscript("", "sess-001", { limit: 2 });
+
+    const url = new URL(fetchRequest().url);
+    expect(url.pathname).toBe("/api/sessions/sess-001/transcript/inherited");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      all_profiles: "true",
+      limit: "2",
+      tool_images: "reference",
     });
   });
 
@@ -2508,7 +2525,7 @@ describe("fetchSessionTranscript", () => {
 
     expect(result).toEqual(empty);
     await expectFetchRequest({
-      path: "/api/workspaces/ws_alpha/sessions/sess-001/transcript",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/transcript?tool_images=reference",
     });
   });
 

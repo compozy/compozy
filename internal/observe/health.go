@@ -2,10 +2,7 @@ package observe
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,17 +24,14 @@ const (
 	maxFailureHealthBytes              = 2048
 	observeHealthStatusOK              = "ok"
 	observeHealthStatusDegraded        = "degraded"
-	// The measurement stats every session database on disk. Clients poll status each 10 seconds, so a shorter
-	// lifetime measures again on every poll. A session start, a stop, and a retention sweep still invalidate it.
-	sessionDBSizeCacheTTL = time.Minute
 )
 
-type sessionDBSizeCacheEntry struct {
-	valid     bool
-	dir       string
-	dirMod    time.Time
-	cachedAt  time.Time
-	sizeBytes int64
+// RuntimeSummary is the part of the health snapshot that the daemon reads from its live state.
+type RuntimeSummary struct {
+	UptimeSeconds  int64
+	ActiveSessions int
+	ActiveAgents   int
+	Version        string
 }
 
 // Health is the daemon-local observability health snapshot.
@@ -109,6 +103,24 @@ type SessionActivityHealth struct {
 	StallReason        string     `json:"stall_reason,omitempty"`
 }
 
+// RuntimeSummary returns the counts, uptime and version for readers that do not show the health report.
+func (o *Observer) RuntimeSummary(ctx context.Context) (RuntimeSummary, error) {
+	activeSessions, activeAgents, _, _, err := o.activeSnapshot(ctx)
+	if err != nil {
+		return RuntimeSummary{}, err
+	}
+	return RuntimeSummary{
+		UptimeSeconds:  o.uptimeSeconds(),
+		ActiveSessions: activeSessions,
+		ActiveAgents:   activeAgents,
+		Version:        o.versionSource().Version,
+	}, nil
+}
+
+func (o *Observer) uptimeSeconds() int64 {
+	return max(int64(o.now().Sub(o.startedAt).Seconds()), 0)
+}
+
 // Health returns the current daemon-local observability health snapshot.
 func (o *Observer) Health(ctx context.Context) (Health, error) {
 	activeSessions, activeAgents, activities, liveIDs, err := o.activeSnapshot(ctx)
@@ -116,12 +128,12 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		return Health{}, err
 	}
 
-	globalDBSize, err := databaseSize(o.registry.Path())
+	globalDBSize, err := globalDatabaseSize(o.registry.Path())
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: measure global database size: %w", err)
 	}
 
-	sessionDBSize, err := o.cachedSessionDBSize(o.homePaths.SessionsDir)
+	sessionDBSize, err := o.sessionDBSize.read(ctx, o.homePaths.SessionsDir, o.now())
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: measure session database size: %w", err)
 	}
@@ -143,7 +155,6 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		return Health{}, err
 	}
 
-	uptimeSeconds := max(int64(o.now().Sub(o.startedAt).Seconds()), 0)
 	retentionHealth := o.retentionHealthSnapshot()
 	persistenceHealth := PersistenceHealth{
 		Status:             persistenceStatus(retentionHealth),
@@ -157,7 +168,7 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 			failureHealth.Status,
 			agentProbeStatus(agentProbes),
 		),
-		UptimeSeconds:      uptimeSeconds,
+		UptimeSeconds:      o.uptimeSeconds(),
 		ActiveSessions:     activeSessions,
 		ActiveAgents:       activeAgents,
 		GlobalDBSizeBytes:  globalDBSize,
@@ -365,117 +376,4 @@ func cloneHealthTime(value *time.Time) *time.Time {
 	}
 	cloned := value.UTC()
 	return &cloned
-}
-
-func (o *Observer) invalidateSessionDBSizeCache() {
-	if o == nil {
-		return
-	}
-	o.sessionDBSizeMu.Lock()
-	o.sessionDBSizeCache.valid = false
-	o.sessionDBSizeMu.Unlock()
-}
-
-func (o *Observer) cachedSessionDBSize(sessionsDir string) (int64, error) {
-	cleanDir := strings.TrimSpace(sessionsDir)
-	if cleanDir == "" {
-		return 0, nil
-	}
-	dirInfo, err := os.Stat(cleanDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	dirMod := dirInfo.ModTime()
-	now := o.now()
-
-	o.sessionDBSizeMu.Lock()
-	entry := o.sessionDBSizeCache
-	o.sessionDBSizeMu.Unlock()
-	if entry.valid && entry.dir == cleanDir && entry.dirMod.Equal(dirMod) {
-		age := now.Sub(entry.cachedAt)
-		if age >= 0 && age < sessionDBSizeCacheTTL {
-			return entry.sizeBytes, nil
-		}
-	}
-
-	total, err := totalSessionDBSize(cleanDir)
-	if err != nil {
-		return 0, err
-	}
-	o.sessionDBSizeMu.Lock()
-	o.sessionDBSizeCache = sessionDBSizeCacheEntry{
-		valid:     true,
-		dir:       cleanDir,
-		dirMod:    dirMod,
-		cachedAt:  now,
-		sizeBytes: total,
-	}
-	o.sessionDBSizeMu.Unlock()
-	return total, nil
-}
-
-func totalSessionDBSize(sessionsDir string) (int64, error) {
-	cleanDir := strings.TrimSpace(sessionsDir)
-	if cleanDir == "" {
-		return 0, nil
-	}
-
-	dir, err := os.Open(cleanDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, err
-	}
-	// Unsorted ReadDir avoids O(N log N) sorting and reuses d_type from getdirentries.
-	entries, readErr := dir.ReadDir(-1)
-	closeErr := dir.Close()
-	if readErr != nil {
-		return 0, readErr
-	}
-	if closeErr != nil {
-		return 0, closeErr
-	}
-
-	var total int64
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		size, err := databaseSize(store.SessionDBFile(filepath.Join(cleanDir, entry.Name())))
-		if err != nil {
-			return 0, err
-		}
-		total += size
-	}
-
-	return total, nil
-}
-
-func databaseSize(path string) (int64, error) {
-	cleanPath := strings.TrimSpace(path)
-	if cleanPath == "" {
-		return 0, nil
-	}
-
-	var total int64
-	candidates := [3]string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"}
-	for _, candidate := range candidates {
-		info, err := os.Stat(candidate)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return 0, err
-		}
-		if !info.IsDir() {
-			total += info.Size()
-		}
-	}
-
-	return total, nil
 }

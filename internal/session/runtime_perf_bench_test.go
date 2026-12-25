@@ -215,7 +215,7 @@ func BenchmarkRuntimeCompactedContextRows(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		result, err := contextEventsFromRows(rows)
+		result, err := newContextHistory().extend(rows)
 		if err != nil || len(result.Usage) != total-2 || len(result.Compactions) != 1 {
 			b.Fatalf("context = %d usage events, %d compactions, %v", len(result.Usage), len(result.Compactions), err)
 		}

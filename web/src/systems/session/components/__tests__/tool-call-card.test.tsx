@@ -257,7 +257,8 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     function renderStep(
       toolName: string,
       rawOutput: Record<string, unknown> = { structuredContent: page },
-      toolInput: Record<string, unknown> = {}
+      toolInput: Record<string, unknown> = {},
+      images?: NonNullable<UIMessage["toolResult"]>["images"]
     ) {
       const userOpen = vi.fn().mockResolvedValue("browser-window");
       const shell = {
@@ -268,7 +269,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
         role: "tool_result",
         toolName,
         toolInput,
-        toolResult: { rawOutput },
+        toolResult: { rawOutput, images },
       });
       render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
       return { userOpen };
@@ -479,6 +480,74 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       renderStep("compozy__browser_save_screenshot", screenshot);
       fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
       await waitFor(() => expect(thumbnail).toHaveBeenCalledTimes(3));
+    });
+
+    it("shows the image of the output only when the step has no stored page image", async () => {
+      mockLists([openTab]);
+      vi.spyOn(browserApi, "thumbnail").mockReturnValue(new Promise(() => undefined));
+      const images = [{ mime: "image/png", bytes: 2048, digest: "c".repeat(64) }];
+      const stored = { ...page, artifact_id: "bart_ABC234" };
+      renderStep("compozy__browser_save_screenshot", stored, {}, images);
+      expect(await screen.findByRole("status", { name: "Loading image" })).toBeVisible();
+      expect(screen.queryByRole("list", { name: "Images" })).toBeNull();
+
+      cleanup();
+      renderStep("compozy__browser_save_screenshot", page, {}, images);
+      expect(screen.getByRole("list", { name: "Images" })).toBeVisible();
+    });
+  });
+
+  describe("images of the output", () => {
+    const png = { mime: "image/png", bytes: 2048, digest: "a".repeat(64) };
+    const heic = { mime: "image/heic", bytes: 512, digest: "b".repeat(64) };
+    const imageMessage = makeToolMessage({
+      role: "tool_result",
+      toolName: "mcp__canvas__render",
+      toolInput: { frame: "hero" },
+      toolResult: {
+        images: [png, heic],
+        rawOutput: {
+          content: [
+            { type: "image", mimeType: png.mime },
+            { type: "image", mimeType: heic.mime },
+          ],
+        },
+      },
+    });
+
+    it("opens a lazy thumbnail of a fixed size in the image viewer", async () => {
+      const user = userEvent.setup();
+      const source = `/api/workspaces/ws-atlas/sessions/session-artifact-test/transcript/images/${png.digest}?tool_call_id=tc-1`;
+      render(artifactRow("ws-atlas", imageMessage));
+      expect(screen.getByRole("list", { name: "Images" }).children).toHaveLength(2);
+      const trigger = screen.getByRole("button", { name: "Open image 1" });
+      const thumbnail = trigger.querySelector("img");
+      expect(thumbnail).toHaveAttribute("src", source);
+      expect(thumbnail).toHaveAttribute("loading", "lazy");
+      expect(thumbnail).toHaveAttribute("width", "176");
+      expect(thumbnail).toHaveAttribute("height", "112");
+
+      await user.click(trigger);
+      expect(await screen.findByRole("img", { name: "Image 1" })).toHaveAttribute("src", source);
+    });
+
+    it("does not print the emptied image blocks as the result", () => {
+      render(artifactRow("ws-atlas", imageMessage));
+      expect(queryBody()).toHaveTextContent("hero");
+      expect(queryBody()).not.toHaveTextContent("mimeType");
+    });
+
+    it("names the file that cannot show and reads it again on request", () => {
+      render(artifactRow("ws-atlas", imageMessage));
+      const broken = screen.getByRole("button", { name: "Open image 2" }).querySelector("img");
+      if (!broken) throw new Error("the second thumbnail has no image");
+      fireEvent.error(broken);
+      expect(screen.getByText("Cannot show this image (image/heic, 512 B).")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Open image 2" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Open image 1" })).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(screen.getByRole("button", { name: "Open image 2" })).toBeVisible();
     });
   });
 

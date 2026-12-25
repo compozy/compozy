@@ -47,14 +47,16 @@ Host API:
 Execution attempts carry either an inline `result` (up to 16 KiB) or an external `result_ref` plus
 exact `result_bytes`. Read either form through `compozy__loop_execution_result`, CLI
 `compozy loop execution result`, HTTP/UDS `.../result`, or Host API `loops/executions/result`. Page
-by byte offset from `next_offset` until `eof`; the default and maximum page is 64 KiB. Structured
-pages carry base64. Join decoded bytes before decoding UTF-8 text because a multi-byte character may
-cross a page boundary. CLI `--output <path>` streams all pages directly to disk without base64
+by byte offset from `next_offset` until `eof`; the default and maximum page is 64 KiB. In
+`compozy__loop_execution_result`, set `encoding: "text"` to get each page in `text`. Such a page ends at
+a complete character. Without `encoding`, and on the other surfaces, structured pages carry base64.
+Join decoded bytes before decoding UTF-8 text because a multi-byte character may cross a page
+boundary. CLI `--output <path>` streams all pages directly to disk without base64
 round-tripping. Missing, no-result, and foreign-workspace reads share not-found behavior. Never pass
 a `result_ref` to `compozy__tool_artifact_read`.
 
 Execution detail includes the operational token/cost summary. Apply the status semantics in
-`references/runtime-operations.md`'s Usage cost truth section: estimates remain projections,
+`references/runtime-operations-context-usage.md`'s Usage cost truth section: estimates remain projections,
 `included`/`unknown` carry no amount, and incompatible aggregate provenance suppresses only money,
 not token totals.
 
@@ -192,7 +194,7 @@ again or stop it; its next prompt clears the mark. Subagents report through
 their source no delivery and are never marked. Swarm members and helpers report through the Swarm
 feed and are never marked; read `ext__swarm__status` for a member that ended its turn without
 `ext__swarm__done`.
-Read `references/native-tools.md` for reply outcomes and truncation. A reply is communication and
+Read `references/native-tools-messaging.md` for reply outcomes and truncation. A reply is communication and
 does not confer a Loop execution lease, permission, or approval.
 
 ## Subagents Versus Spawned Workers
@@ -201,7 +203,7 @@ Use `compozy__subagent_delegate` when your current turn needs one self-contained
 from another agent, provider, or model: a second opinion, parallel research, a review round, or a
 bounded implementation slice. The subagent inherits your permission budget unless you narrow it, has
 no TTL, appears as a live card in your transcript, and wakes you with a pointer when it settles.
-Follow the protocol in `references/native-tools.md`: capabilities → delegate async → end turn →
+Follow the protocol in `references/native-tools-subagents.md`: capabilities → delegate async → end turn →
 woken → `compozy__subagent_status` → answer.
 
 Use `compozy__session_spawn` for a long-lived governed worker that outlives your turn, needs an

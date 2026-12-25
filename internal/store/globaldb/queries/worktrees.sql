@@ -42,6 +42,7 @@ WHERE path = sqlc.arg(path)
 SELECT * FROM worktrees
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND state <> 'dismissed'
+  AND (CAST(sqlc.arg(include_removed) AS BOOLEAN) OR state <> 'removed')
 ORDER BY created_at, id;
 
 -- name: ListRecoverableWorktrees :many
@@ -184,6 +185,19 @@ SELECT ws.* FROM worktree_status ws
 JOIN worktrees w ON w.id = ws.worktree_id
 WHERE w.workspace_id = sqlc.arg(workspace_id) AND w.id = sqlc.arg(worktree_id);
 
+-- name: ListWorktreeStatuses :many
+SELECT ws.* FROM worktree_status ws
+JOIN worktrees w ON w.id = ws.worktree_id
+WHERE w.workspace_id = sqlc.arg(workspace_id)
+  AND w.state <> 'dismissed'
+  AND (CAST(sqlc.arg(include_removed) AS BOOLEAN) OR w.state <> 'removed');
+
+-- name: ListWorktreeStatusesAggregate :many
+SELECT ws.* FROM worktree_status ws
+JOIN worktrees w ON w.id = ws.worktree_id
+WHERE w.state <> 'dismissed'
+  AND (CAST(sqlc.arg(include_removed) AS BOOLEAN) OR w.state <> 'removed');
+
 -- name: InsertWorktreeExitOperation :exec
 INSERT INTO worktree_exit_ops (
   op_id, workspace_id, worktree_id, action, state, started_at, finished_at
@@ -209,7 +223,10 @@ UPDATE worktree_exit_ops SET state = 'failed', finished_at = sqlc.arg(finished_a
 WHERE state = 'running';
 
 -- name: ListWorktreesAggregate :many
-SELECT * FROM worktrees WHERE state <> 'dismissed' ORDER BY created_at, id;
+SELECT * FROM worktrees
+WHERE state <> 'dismissed'
+  AND (CAST(sqlc.arg(include_removed) AS BOOLEAN) OR state <> 'removed')
+ORDER BY created_at, id;
 
 -- name: RemoveMissingWorktree :execrows
 UPDATE worktrees SET state = 'dismissed', updated_at = sqlc.arg(updated_at)
@@ -225,6 +242,11 @@ WHERE worktrees.workspace_id = sqlc.arg(workspace_id) AND worktrees.id = sqlc.ar
       AND worktree_exit_ops.worktree_id = worktrees.id
       AND worktree_exit_ops.state = 'running'
   );
+
+-- name: ListActiveSessionWorktrees :many
+SELECT s.worktree_id FROM sessions s
+JOIN worktrees w ON w.id = s.worktree_id AND w.workspace_id = s.workspace_id
+WHERE s.state IN ('starting', 'active', 'stopping');
 
 -- name: HasUnarchivedWorktreeSession :one
 SELECT CAST(EXISTS (

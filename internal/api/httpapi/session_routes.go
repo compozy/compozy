@@ -124,6 +124,7 @@ func registerSessionReadRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/transcript/inherited", handlers.SessionInheritedTranscript)
 	sessions.GET("/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	sessions.GET("/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
+	sessions.GET("/:session_id/transcript/images/:digest", sameOriginFetchGuard, handlers.SessionTranscriptImage)
 	sessions.GET("/:session_id/trace", handlers.SessionTrace)
 }
 
