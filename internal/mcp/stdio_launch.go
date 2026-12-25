@@ -197,6 +197,7 @@ func mcpServerEnv(env map[string]string) []string {
 // mcpServerEnvWith builds the child environment from lookup, so tests need no process environment.
 func mcpServerEnvWith(env map[string]string, lookup func(string) (string, bool)) []string {
 	merged := mcpStdioBaseEnv(lookup)
+	maps.Copy(merged, procutil.ChildNetworkEnv(lookup, env))
 	for key, value := range env {
 		trimmedKey := strings.TrimSpace(key)
 		if trimmedKey == "" {
@@ -215,13 +216,13 @@ func mcpServerEnvWith(env map[string]string, lookup func(string) (string, bool))
 }
 
 func mcpStdioBaseEnv(lookup func(string) (string, bool)) map[string]string {
-	keys := append([]string{
+	keys := []string{
 		"PATH",
 		"SystemRoot",
 		"WINDIR",
 		"COMSPEC",
 		"PATHEXT",
-	}, procutil.CATrustEnvKeys()...)
+	}
 	base := make(map[string]string, len(keys))
 	for _, key := range keys {
 		if value, ok := lookup(key); ok {

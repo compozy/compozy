@@ -73,14 +73,13 @@ func (m *Manager) resolveInstanceEnvMap(
 		valuesMap[key] = m.getenv(key)
 		order = append(order, key)
 	}
-	// CA trust paths pass only when set: an empty SSL_CERT_FILE would make OpenSSL clients trust nothing.
-	for _, key := range procutil.CATrustEnvKeys() {
-		if value := m.getenv(key); value != "" {
-			if _, exists := valuesMap[key]; !exists {
-				order = append(order, key)
-			}
-			valuesMap[key] = value
-		}
+	networkEnv := procutil.ChildNetworkEnv(func(key string) (string, bool) {
+		value := m.getenv(key)
+		return value, value != ""
+	}, resolvedMap, secretMap, bindingMap)
+	for _, key := range slices.Sorted(maps.Keys(networkEnv)) {
+		valuesMap[key] = networkEnv[key]
+		order = append(order, key)
 	}
 
 	keys := slices.Sorted(maps.Keys(resolvedMap))

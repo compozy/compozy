@@ -139,7 +139,7 @@ func IsolatedDaemonEnv(base []string) []string {
 		}
 		filtered = append(filtered, entry)
 	}
-	return filtered
+	return append(filtered, childNetworkEntries(env)...)
 }
 
 // SensitiveEnvName reports whether an environment variable name commonly carries credentials.
@@ -198,7 +198,6 @@ func safeDaemonEnvName(name string) bool {
 		return true
 	default:
 		return strings.HasPrefix(name, "LC_") ||
-			strings.HasPrefix(name, "XDG_") ||
-			slices.Contains(caTrustEnvKeys, name)
+			strings.HasPrefix(name, "XDG_")
 	}
 }
