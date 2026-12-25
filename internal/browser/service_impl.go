@@ -122,6 +122,7 @@ type liveTab struct {
 	requests                map[string]pendingRequest
 	networkAt               time.Time
 	blocked                 uint64
+	refused                 uint64 // Counts each denied request, also a resource of a loaded page.
 	status                  int
 	opening, closing        bool
 	slotDeferred            bool        // Manager.mu protects admission to the awake tab limit.

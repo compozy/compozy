@@ -103,6 +103,7 @@ func (t *liveTab) answerRequest(
 	denied := false
 	if err := t.decideNavigation(ctx, cfg, req); err != nil {
 		t.mu.Lock()
+		t.refused++
 		denied = t.mainDocumentLocked(sid, p.ResourceType, p.FrameID)
 		main := denied && p.FrameID != ""
 		if denied {

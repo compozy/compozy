@@ -29,20 +29,24 @@ func (m *Manager) Evaluate(ctx context.Context, a Actor, id string, r EvaluateRe
 		if err := t.waitDisplayReplay(ctx); err != nil {
 			return err
 		}
-		before := t.blockedCount()
+		before, refused := t.blockedCount(), t.refusedCount()
 		var err error
 		out.Value, err = Evaluate(ctx, t.driver, epoch, r, t.snapshot().VaultTainted, t.values)
+		if err != nil && (before != t.blockedCount() || refused != t.refusedCount()) {
+			// The page reports a denied request only as a network failure.
+			return navigationBlocked()
+		}
 		if before != t.blockedCount() {
 			// The script ran. Its value must not hide the navigation that it started.
-			if err != nil {
-				return navigationBlocked()
-			}
 			out.LoadError = t.blockedDocument()
 		}
 		return err
 	})
 	return out, err
 }
+
+// refusedCount also counts the denied resources of a loaded page. A script can fail because of one.
+func (t *liveTab) refusedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); return t.refused }
 
 func (t *liveTab) idle() bool {
 	t.mu.Lock()

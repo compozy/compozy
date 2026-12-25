@@ -22,6 +22,7 @@ func (t *liveTab) mainDocumentLocked(sid, resourceType, frame string) bool {
 // denyResponse stops the page after a request reached an address that the guard denies.
 func (t *liveTab) denyResponse(ctx context.Context, e CDPEvent, p pageEvent) error {
 	t.mu.Lock()
+	t.refused++
 	if t.mainDocumentLocked(e.SessionID, p.Type, p.FrameID) {
 		t.blocked++
 	}
