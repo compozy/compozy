@@ -122,7 +122,7 @@ var (
 	ErrClaimTokenNotRemote = &Failure{
 		http.StatusBadRequest,
 		"claim_token_not_remote",
-		"Task leases stay on the computer that owns them.",
+		"Loop execution leases stay on the computer that owns them.",
 		nil,
 	}
 	ErrRemoteCallerOverride = &Failure{

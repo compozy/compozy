@@ -1035,7 +1035,7 @@ func TestDaemonNativeLoopTools(t *testing.T) {
 		}
 		if toolErr.Code != toolspkg.ErrorCodeInvalidInput ||
 			!strings.Contains(toolErr.Error(), "definition.contract.model_defaults") ||
-			!strings.Contains(toolErr.Error(), "MIGRATION_GUIDE.md#per-task-runtime-selection") {
+			!strings.Contains(toolErr.Error(), "https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance") {
 			t.Fatalf("tool error = %#v, want retired-key migration guidance", toolErr)
 		}
 		if validateCalled {

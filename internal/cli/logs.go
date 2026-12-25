@@ -105,7 +105,7 @@ func registerLogsFlags(cmd *cobra.Command, opts *logsCommandOptions) {
 	cmd.Flags().StringVar(&opts.since, "since", "", "Show logs since an RFC3339 timestamp or relative duration")
 	cmd.Flags().IntVar(&opts.last, "last", 0, "Show only the most recent N logs")
 	cmd.Flags().BoolVar(&opts.follow, "follow", false, "Stream new logs over SSE")
-	cmd.Flags().StringVar(&opts.runID, "run", "", "Filter by task run id")
+	cmd.Flags().StringVar(&opts.runID, "run", "", "Filter by Loop execution ID")
 	cmd.Flags().StringVar(&opts.actor, "actor", "", "Filter by actor as kind:id")
 	cmd.Flags().StringVar(&opts.provider, cliProviderKey, "", "Filter by provider id")
 	cmd.Flags().StringVar(&opts.outcome, cliOutcomeKey, "", "Filter by registry outcome")

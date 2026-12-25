@@ -261,9 +261,7 @@ profiles from `config.toml` and removes their local credential directory. Add ea
   promotion code for 3 months of Compozy Pro free. Enter the code at Pro checkout by January 27,
   2027 on your first purchase.
   The removed verbs and flag exit 2 with a migration pointer in 0.8.0. The pointers expire in 0.9.0.
-- Replace `/api/gateway/ingress-bindings` with `/api/ingress/bindings`. Other Gateway API routes
-  and the `compozy__gateway` tool are retired. Use a hosted route or configure
-  `remote.ingress.public_url` before confirming a new webhook address.
+- Replace `/api/gateway/ingress-bindings` with `/api/ingress/bindings`. Other Gateway API routes, the `compozy__gateway` tool, and the `compozy__gateway` toolset are retired. Use a hosted route or configure `remote.ingress.public_url` before confirming a new webhook address. CompozyOS ignores the toolset in an agent definition with one warning. Remove it from `toolsets`. The same rule applies to `compozy__coordination`. Review the permissions before you replace it with `compozy__sessions`.
 - Official install methods no longer include `go install`. Use the desktop app, verified installer,
   Homebrew, npm, or Linux release packages from
   [Download](https://compozy.com/download). [Build from source](https://compozy.com/docs/getting-started/installation#build-from-source)

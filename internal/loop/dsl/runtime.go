@@ -8,6 +8,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// RuntimeSelectionDocsURL explains runtime validation and the source of each field.
+const RuntimeSelectionDocsURL = "https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance"
+
 // RuntimeSpec selects one provider runtime without owning provider policy.
 type RuntimeSpec struct {
 	Provider   string               `json:"provider,omitempty"    yaml:"provider,omitempty"    toml:"provider"`
@@ -63,7 +66,7 @@ func (r *RuntimeSpec) UnmarshalYAML(value *yaml.Node) error {
 			r.Speed = parsed
 		default:
 			return fmt.Errorf(
-				"runtime.%s is unknown; see MIGRATION_GUIDE.md#per-task-runtime-selection",
+				"runtime.%s is unknown; see "+RuntimeSelectionDocsURL,
 				key,
 			)
 		}

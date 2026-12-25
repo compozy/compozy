@@ -1292,7 +1292,7 @@
     "loops_the_lane_stops_being_scheduled_the_rest_of": "A linha deixa de receber agendamentos. O restante da execução continua. Escolha o que acontece com a tentativa em andamento.",
     "loops_the_left_run_is_still_running_results_may": "A execução à esquerda continua em andamento. Os resultados podem mudar.",
     "loops_the_linter_rejects_a_higher_value_on_publish": "— o linter rejeita valores maiores na publicação.",
-    "loops_the_literal_toolid_this_action_calls_e_g": "ToolID literal da ação, como compozy__task_list. Nomes reservados: run-agent, run-loop e transform.",
+    "loops_the_literal_toolid_this_action_calls_e_g": "ToolID literal da ação, como compozy__loop_executions. Nomes reservados: run-agent, run-loop e transform.",
     "loops_the_model_refused": "o modelo recusou",
     "loops_the_nodes_work_order_a_template_over_the": "Instruções do nó em um template do namespace do Loop. Digite {opening} para completar referências.",
     "loops_the_output_did_not_match_its_schema": "a saída não corresponde ao schema",

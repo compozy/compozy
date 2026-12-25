@@ -124,7 +124,7 @@
     "session_status_agent_progress": "progresso do agente",
     "session_status_running_tool": "ferramenta em execução",
     "session_status_loop_run": "execução de Loop",
-    "session_status_task_lease": "concessão da tarefa",
+    "session_status_task_lease": "concessão da execução do Loop",
     "session_status_scheduled_wait": "espera agendada",
     "session_status_awaited_reply": "resposta aguardada",
     "session_status_pending_permission": "permissão pendente",

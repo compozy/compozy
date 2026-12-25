@@ -36,8 +36,10 @@ var catalog = map[Surface]map[string]string{
 		"compozy__task_worktree_policy_set":      "",
 	},
 	Toolset: {
-		"compozy__tasks":    "compozy__loops",
-		"compozy__autonomy": "compozy__loops",
+		"compozy__tasks":        "compozy__loops",
+		"compozy__autonomy":     "compozy__loops",
+		"compozy__gateway":      "",
+		"compozy__coordination": "compozy__sessions",
 	},
 	HookEvent: {
 		"coordinator.decision":     "",

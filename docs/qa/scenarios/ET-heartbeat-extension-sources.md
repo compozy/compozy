@@ -110,3 +110,5 @@ hook, configuration, isolation or official skill contract changed in this repair
 2026-12-23 impact flag: reset to untested. Poll the kind from the SDK with `case_key` and `status` only when
 `request.features` lists them. Confirm that an invalid `case_key` or `status` shows a warning in the instance source
 status while the heartbeat still succeeds.
+
+Inspect the wake prompt. It names the session context and the Loop execution tool. It assigns no work or execution credentials.

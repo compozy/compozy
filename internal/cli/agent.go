@@ -160,6 +160,11 @@ func newAgentInfoCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			diagnostics, err := agentToolsetDiagnostics(agent.Name, agent.Toolsets, func(text string) string { return commandLabel(cmd, text) })
+			if err != nil {
+				return err
+			}
+			agent.Diagnostics = append(agent.Diagnostics, diagnostics...)
 			return writeCommandOutput(cmd, agentBundle(&agent))
 		},
 	}
@@ -330,7 +335,7 @@ func agentBundle(record *AgentRecord) outputBundle {
 			}
 			return renderHumanBlocks(header, renderToonArray(
 				"fallback_chain", chainFields, agentFallbackChainToonRows(item.FallbackChain),
-			), overrideChain, renderAgentEnvironment(item, OutputToon)), nil
+			), overrideChain, renderAgentEnvironment(item, OutputToon), renderAgentDiagnostics(item.Diagnostics, OutputToon)), nil
 		},
 	}
 }
@@ -391,7 +396,7 @@ func renderAgentHuman(item *AgentRecord) string {
 		"Prompt",
 		[]keyValue{{Label: agentBodyValue, Value: stringOrDash(item.Prompt)}},
 	)
-	return renderHumanBlocks(base, mcp, fallbackChain, renderAgentEnvironment(item, OutputHuman), prompt)
+	return renderHumanBlocks(base, mcp, fallbackChain, renderAgentEnvironment(item, OutputHuman), renderAgentDiagnostics(item.Diagnostics, OutputHuman), prompt)
 }
 
 func renderAgentEnvironment(item *AgentRecord, format OutputFormat) string {

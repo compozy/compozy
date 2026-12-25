@@ -30,6 +30,24 @@ import (
 func TestAgentListAndInfoCommands(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should diagnose unknown native toolsets without rejecting a retired reference", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{getAgentFn: func(context.Context, string, AgentQuery) (AgentRecord, error) {
+			return AgentRecord{Name: "reviewer", Toolsets: []string{"compozy__missing", "compozy__gateway", "compozy__sessions"}}, nil
+		}})
+		stdout, _, err := executeRootCommand(t, deps, "agent", "info", "reviewer", "-o", "json")
+		if err != nil {
+			t.Fatalf("agent info: %v", err)
+		}
+		var agent AgentRecord
+		if err := json.Unmarshal([]byte(stdout), &agent); err != nil {
+			t.Fatalf("read agent: %v", err)
+		}
+		if len(agent.Diagnostics) != 1 || !strings.Contains(agent.Diagnostics[0].Message, "compozy__missing") {
+			t.Fatalf("agent diagnostics = %#v, want only the unknown toolset", agent.Diagnostics)
+		}
+	})
+
 	t.Run("Should list and inspect agents from the inferred workspace", func(t *testing.T) {
 		t.Parallel()
 

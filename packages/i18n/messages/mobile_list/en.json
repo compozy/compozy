@@ -165,7 +165,7 @@
     "mobile_list_source_tool_running": "running tool",
     "mobile_list_source_active_child": "subagent",
     "mobile_list_source_loop_run": "loop run",
-    "mobile_list_source_task_lease": "task lease",
+    "mobile_list_source_task_lease": "Loop execution lease",
     "mobile_list_source_scheduled_wait": "scheduled wait",
     "mobile_list_source_active_monitor": "monitor",
     "mobile_list_source_awaiting_reply": "awaited reply",

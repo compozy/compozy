@@ -347,7 +347,7 @@ model = "opus"
 
 		_, err = LoadForHome(homePaths)
 		if err == nil || !strings.Contains(err.Error(), "model_defaults") ||
-			!strings.Contains(err.Error(), "MIGRATION_GUIDE.md#per-task-runtime-selection") {
+			!strings.Contains(err.Error(), "https://compozy.com/docs/loops/dsl-reference#runtime-validation-and-provenance") {
 			t.Fatalf("LoadForHome() error = %v, want retired-key migration guidance", err)
 		}
 	})

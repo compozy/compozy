@@ -116,7 +116,7 @@ func (e *RuntimeValidationError) Error() string {
 		item.Reason,
 	)
 	if item.Reason == "retired_key" || item.Reason == "unknown_field" {
-		message += "; see MIGRATION_GUIDE.md#per-task-runtime-selection"
+		message += "; see " + dsl.RuntimeSelectionDocsURL
 	}
 	if e.Cause != nil {
 		message += ": " + e.Cause.Error()

@@ -210,7 +210,7 @@ Ele também exclui o diretório local de credenciais desses perfis. Adicione cad
 - Quem usava o Gateway recebe um aviso único em **Configurações → Computadores**. O aviso contém o anúncio e um código promocional para três meses grátis do Compozy Pro.
   Insira o código na primeira compra do Pro até 27 de janeiro de 2027.
   Na v0.8.0, os comandos e a opção removidos encerram com código 2 e indicam como migrar. Essas orientações expiram na v0.9.0.
-- Substitua `/api/gateway/ingress-bindings` por `/api/ingress/bindings`. As demais rotas da API do Gateway e a ferramenta `compozy__gateway` saíram de uso.
+- Substitua `/api/gateway/ingress-bindings` por `/api/ingress/bindings`. As demais rotas da API do Gateway, a ferramenta `compozy__gateway` e o toolset `compozy__gateway` saíram de uso. O CompozyOS ignora o toolset em uma definição de agente e emite um aviso. Remova-o de `toolsets`. A mesma regra vale para `compozy__coordination`. Verifique as permissões antes de usar `compozy__sessions` no lugar dele.
   Use uma rota hospedada ou configure `remote.ingress.public_url` antes de confirmar um novo endereço de webhook.
 - Os métodos de instalação oficiais não incluem mais `go install`. Use o app para desktop, o instalador verificado, o Homebrew, o npm ou os pacotes para Linux disponíveis em [Download](https://compozy.com/download).
   Para tornar o login opcional, [compile a partir do código-fonte](https://compozy.com/docs/getting-started/installation#build-from-source).

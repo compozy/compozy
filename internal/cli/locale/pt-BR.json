@@ -1122,7 +1122,7 @@
     "Show only the most recent N logs": "Mostrar somente os N logs mais recentes",
     "Filter by registry outcome": "Filtrar por resultado do registro",
     "Filter by provider id": "Filtrar por ID do provider",
-    "Filter by task run id": "Filtrar por ID da execução da tarefa",
+    "Filter by Loop execution ID": "Filtrar por ID da execução do Loop",
     "Filter by session id": "Filtrar por ID da sessão",
     "Show logs since an RFC3339 timestamp or relative duration": "Mostrar logs desde um horário RFC3339 ou uma duração relativa",
     "Filter by event type": "Filtrar por tipo de evento",

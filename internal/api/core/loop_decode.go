@@ -6,6 +6,7 @@ import (
 	"io"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/gin-gonic/gin"
 )
 
@@ -19,7 +20,7 @@ func decodeStrictLoopJSONBody(c *gin.Context, target any) error {
 	}
 	if path, found := looppkg.RetiredRuntimeKeyPath(body); found {
 		return fmt.Errorf(
-			"retired runtime key %s; see MIGRATION_GUIDE.md#per-task-runtime-selection",
+			"retired runtime key %s; see "+dsl.RuntimeSelectionDocsURL,
 			path,
 		)
 	}

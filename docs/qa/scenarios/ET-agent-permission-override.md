@@ -36,3 +36,6 @@ QA impact 2026-12-24: set and unset of `agents.overrides.<agent>.permissions` re
 `lifecycle: "session-rebind"`, `applied: true` and `next_action: "new-session"`. Verify the new level in the
 next session with the same daemon PID. Verify that an open session keeps its level. Repeat with
 `permissions.mode`.
+
+Load a user agent with only the retired Gateway and Coordination toolsets. Start a session and check that neither grants a tool.
+Replace them with a misspelled native toolset. Check the warning in `compozy doctor` and `compozy agent info`.

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	burnttoml "github.com/BurntSushi/toml"
+	"github.com/compozy/compozy/internal/loop/dsl"
 )
 
 const configBaseURLKey = "base_url"
@@ -247,7 +248,7 @@ func rejectRemovedLoopRuntimeKeys(source string, keys []burnttoml.Key) error {
 				continue
 			}
 			return fmt.Errorf(
-				"removed config key %q in %q: use runtime_defaults; see MIGRATION_GUIDE.md#per-task-runtime-selection",
+				"removed config key %q in %q: use runtime_defaults; see "+dsl.RuntimeSelectionDocsURL,
 				key.String(),
 				source,
 			)

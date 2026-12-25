@@ -124,7 +124,7 @@
     "session_status_agent_progress": "agent progress",
     "session_status_running_tool": "running tool",
     "session_status_loop_run": "Loop run",
-    "session_status_task_lease": "task lease",
+    "session_status_task_lease": "Loop execution lease",
     "session_status_scheduled_wait": "scheduled wait",
     "session_status_awaited_reply": "awaited reply",
     "session_status_pending_permission": "pending permission",

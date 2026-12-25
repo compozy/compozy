@@ -201,6 +201,20 @@ func joinToolIDs(ids []ToolID) string {
 
 func TestRetiredToolPolicy(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve a restrictive agent policy when all its former toolsets are gone", func(t *testing.T) {
+		t.Parallel()
+		for _, id := range []ToolsetID{"compozy__gateway", "compozy__coordination"} {
+			evaluator, err := NewEffectivePolicyEvaluator(PolicyInputs{
+				Agent: AgentToolPolicy{Toolsets: []ToolsetID{id}},
+			}, ToolsetCatalog{}, []ToolID{"compozy__session_list"})
+			if err != nil {
+				t.Fatalf("load policy for %s: %v", id, err)
+			}
+			if !evaluator.agentPolicyRestricts() || len(evaluator.agentAllowed) != 0 {
+				t.Fatalf("retired toolset %q granted tools", id)
+			}
+		}
+	})
 	t.Run("Should reject retired toolsets rather than erase policy atoms", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range RetiredMemoryToolsetIDs {

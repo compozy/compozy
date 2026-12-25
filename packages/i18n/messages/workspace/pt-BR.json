@@ -165,7 +165,7 @@
     "workspace_kept_if_it_is_the_main_checkouts_branch": "A branch será mantida se pertencer ao checkout principal, for a padrão ou tiver commits não integrados.",
     "workspace_its_back": "Está de volta",
     "workspace_re_checks_the_expected_path_and_restores_the": "Verifica o caminho esperado e restaura a entrada somente se encontrar o mesmo repositório.",
-    "workspace_sessions_and_task_runs_bound_to": "As sessões e execuções de tarefas vinculadas a ",
+    "workspace_sessions_and_task_runs_bound_to": "As sessões e execuções de Loop vinculadas a ",
     "workspace_stay_readable_either_way": " continuam disponíveis nos dois casos.",
     "workspace_setting_up": "Preparando",
     "workspace_discovered": "Detectada",

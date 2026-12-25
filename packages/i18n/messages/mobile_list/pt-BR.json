@@ -165,7 +165,7 @@
     "mobile_list_source_tool_running": "ferramenta em execução",
     "mobile_list_source_active_child": "subagente",
     "mobile_list_source_loop_run": "execução de Loop",
-    "mobile_list_source_task_lease": "concessão da tarefa",
+    "mobile_list_source_task_lease": "concessão da execução do Loop",
     "mobile_list_source_scheduled_wait": "espera agendada",
     "mobile_list_source_active_monitor": "monitor",
     "mobile_list_source_awaiting_reply": "resposta aguardada",

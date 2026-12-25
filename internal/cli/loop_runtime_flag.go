@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	looppkg "github.com/compozy/compozy/internal/loop"
+	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/modelcatalog"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
@@ -171,7 +172,7 @@ func mergeLoopRuntimeFlags(target *looppkg.LoopConfig, flags looppkg.LoopConfig)
 func runtimeFlagError(reason string, value string) error {
 	return &cliContextError{render: func(format OutputFormat) string {
 		return fmt.Sprintf(
-			format.label("cli: invalid --runtime %q: %s; see MIGRATION_GUIDE.md#per-task-runtime-selection"),
+			format.label("cli: invalid --runtime %q: %s; see "+dsl.RuntimeSelectionDocsURL),
 			value,
 			format.domainLabel("loop_runtime.", reason),
 		)

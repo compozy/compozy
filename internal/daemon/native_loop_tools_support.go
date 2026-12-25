@@ -24,7 +24,7 @@ const nativeLoopApprovalHashLen = len("sha256:") + 64
 func decodeNativeLoopInput(req toolspkg.CallRequest, dst any) error {
 	if path, found := retiredNativeLoopRuntimePath(req.Input); found {
 		message := fmt.Sprintf(
-			"retired runtime key %s; see MIGRATION_GUIDE.md#per-task-runtime-selection",
+			"retired runtime key %s; see "+dsl.RuntimeSelectionDocsURL,
 			path,
 		)
 		return toolspkg.NewToolError(

@@ -985,10 +985,13 @@ func eligibleWakeHealth(sessionID string, workspaceID string, agentName string, 
 func assertWakePromptHasNoOwnershipCredentials(t *testing.T, prompt string) {
 	t.Helper()
 
-	for _, forbidden := range []string{"claim_token", "claim token", "lease token", "task lease", "queue"} {
+	for _, forbidden := range []string{"claim_token", "claim token", "lease token", "task lease", "queue", "task apis"} {
 		if strings.Contains(strings.ToLower(prompt), forbidden) {
 			t.Fatalf("wake prompt %q contains forbidden ownership term %q", prompt, forbidden)
 		}
+	}
+	if !strings.Contains(prompt, "compozy__loop_executions") {
+		t.Fatalf("wake prompt %q does not name the Loop execution tool", prompt)
 	}
 	if !strings.Contains(prompt, "/agent/context") {
 		t.Fatalf("wake prompt %q does not reference /agent/context", prompt)

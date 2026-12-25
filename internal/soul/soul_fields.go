@@ -31,7 +31,7 @@ func forbiddenOwner(key string) string {
 	case soulCapabilitiesKey, "capability":
 		return soulCapabilitiesKey
 	case "tasks", "task", soulTaskRunsKey, "run", "ownership", "claim_token", "claim_token_hash":
-		return "task runtime"
+		return "Loop execution service"
 	case "scheduler", "heartbeat", "lease", "session", "session_liveness", "activity", "wake":
 		return "runtime state"
 	case "network", "channels", "peers", "presence":

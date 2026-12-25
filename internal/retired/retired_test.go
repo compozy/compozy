@@ -25,6 +25,8 @@ func TestLookup(t *testing.T) {
 			{Tool, "compozy__task_typo", false, ""},
 			{Toolset, "compozy__tasks", true, "compozy__loops"},
 			{Toolset, "compozy__autonomy", true, "compozy__loops"},
+			{Toolset, "compozy__gateway", true, ""},
+			{Toolset, "compozy__coordination", true, "compozy__sessions"},
 			{Toolset, "compozy__loops", false, ""},
 		}
 		for _, tc := range cases {

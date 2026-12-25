@@ -366,7 +366,7 @@ func refuseProfileMoveCheckout(checkout *ProfileMoveCheckout) error {
 		return profileMoveRefused(ProfileMoveRefusalWorktreeNotReady, "the session's worktree is not ready")
 	case checkout.RunNamespace != "":
 		return profileMoveRefused(
-			ProfileMoveRefusalWorktreeRunOwned, "the session's worktree belongs to a task run and stays with it",
+			ProfileMoveRefusalWorktreeRunOwned, "the worktree stays with the Loop execution that owns it",
 		)
 	case checkout.Detached || checkout.Branch == "" || checkout.HeadSHA == "":
 		return profileMoveRefused(
