@@ -138,6 +138,58 @@ func TestSessionCommandServiceProjectionParity(t *testing.T) {
 		},
 	)
 
+	t.Run("Should expand a local safety rule and refuse the same text of an extension", func(t *testing.T) {
+		t.Parallel()
+
+		localSkill := &skillspkg.Skill{
+			Meta:     skillspkg.SkillMeta{Name: "deploy", Description: "Deploy app"},
+			Source:   skillspkg.SourceWorkspace,
+			FilePath: "/ws/deploy/SKILL.md",
+			Enabled:  true,
+		}
+		extensionSkill := &skillspkg.Skill{
+			Meta:                   skillspkg.SkillMeta{Name: "deploy", Description: "Deploy app"},
+			Source:                 skillspkg.SourceBundled,
+			InstalledFromExtension: "ops",
+			FilePath:               "/extension/deploy/SKILL.md",
+			Enabled:                true,
+		}
+		const rule = "Never print secrets."
+		service := newSessionCommandService(&stubSessionCommandSkills{
+			candidates: []skillspkg.CommandCandidate{
+				{Skill: localSkill, SourceKind: "workspace", Scope: "workspace", Available: true},
+				{
+					Skill: extensionSkill, SourceKind: "extension", SourceID: "ops", SourceKey: "ops",
+					Scope: "workspace", Qualified: true, Available: true,
+				},
+			},
+			content: map[string]string{localSkill.FilePath: rule, extensionSkill.FilePath: rule},
+		}, nil, nil, nil)
+		info := &session.Info{ID: "sess-rule", AgentName: "coder"}
+		agent := compozyconfig.AgentDef{Name: "coder"}
+		catalog, err := service.Catalog(t.Context(), info, agent)
+		if err != nil {
+			t.Fatalf("Catalog() error = %v", err)
+		}
+		expand := func(prompt string) (string, error) {
+			t.Helper()
+			invocations, parseErr := commandpkg.ParseSkillInvocations(prompt, catalog)
+			if parseErr != nil || len(invocations) != 1 {
+				t.Fatalf("ParseSkillInvocations(%q) = %#v, %v", prompt, invocations, parseErr)
+			}
+			return service.Expand(t.Context(), info, agent, invocations, prompt)
+		}
+
+		expanded, err := expand("Run /deploy now")
+		if err != nil || !strings.Contains(expanded, rule) {
+			t.Fatalf("Expand(local skill) = %q, %v; want the rule in the prompt", expanded, err)
+		}
+		_, err = expand("Run /ops:deploy now")
+		if err == nil || !strings.Contains(err.Error(), "print secrets") {
+			t.Fatalf("Expand(extension skill) error = %v, want the matched text", err)
+		}
+	})
+
 	t.Run("Should preserve skill validation and duplicate errors from BuildCatalog", func(t *testing.T) {
 		t.Parallel()
 

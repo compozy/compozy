@@ -522,7 +522,14 @@ holds an active grant from the same extension. Each child grant is revoked indep
 The watcher checks skill and agent metadata on `skills.poll_interval` (default `3s`) and reuses
 unchanged directory discovery. Workspace/profile roots are derived from configuration without
 resolving every skill. Daemon workspace snapshots have a one-second maximum discovery age;
-successful watcher refreshes invalidate them immediately. Content reads still run `VerifyContent`.
+successful watcher refreshes invalidate them immediately.
+
+A load and a slash invocation scan the skill body, and a critical finding blocks the skill. The
+finding shows the matched text, and a load finding also shows its line in `SKILL.md`. In a local
+skill, a rule that forbids an action before it names it ("Never print secrets", "Do not run
+`rm -rf`") is not a finding. A list of actions below a heading such as "Never:" is still a finding,
+so put the prohibition in each item. Marketplace skills, extension skills and skill proposals get no
+exception: describe the forbidden action in other words.
 
 Scan roots beyond CompozyOS's own come from `skills.sources` (folder conventions) and
 `skills.custom_sources` (exact directories), resolved live through four config overlays.

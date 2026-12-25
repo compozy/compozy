@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -358,8 +359,10 @@ func (r *Registry) processSkillStrict(
 	r.applyDisabled(skill, disabledSkills)
 
 	verifyErr := r.verifyMarketplaceSkill(skill)
-	warnings := VerifyContent(content)
-	r.logVerificationWarnings(skill, warnings)
+	warnings := VerifySkillContent(skill, content)
+	if r.agentLocalContentChanged(skill.FilePath, content) {
+		r.logVerificationWarnings(skill, warnings)
+	}
 	if verifyErr != nil {
 		return fmt.Errorf("%w: %w", errAgentLocalVerification, verifyErr)
 	}
@@ -374,6 +377,14 @@ func (r *Registry) processSkillStrict(
 	skill.Diagnostics.Warnings = cloneWarnings(warnings)
 	r.overlaySkill(dst, skill)
 	return nil
+}
+
+// agentLocalContentChanged reports whether the last scan of this file had other content. Agent-local
+// skills have no parse cache, so each projection scans them again and would log the same finding.
+func (r *Registry) agentLocalContentChanged(path string, content string) bool {
+	digest := sha256.Sum256([]byte(content))
+	previous, scanned := r.agentLocalDigests.Swap(path, digest)
+	return !scanned || previous != digest
 }
 
 func applyForcedDisabledSkills(skillsByName map[string]*Skill, disabledSkills []string) {

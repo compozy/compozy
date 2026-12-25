@@ -41,6 +41,9 @@ type Skill struct {
 	RootDir                string
 	ResourceScope          resources.ResourceScope
 	Diagnostics            SkillDiagnostics
+
+	// bodyLine is the line of SKILL.md where the body starts, or zero when no file was parsed.
+	bodyLine int
 }
 
 // CommandCandidate is one exact skill definition projected for slash discovery.

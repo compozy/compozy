@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -144,6 +145,7 @@ func parseSkillDocument(filePath string, dir string, content []byte, source Skil
 		FilePath:   filePath,
 		Enabled:    true,
 		Activation: SkillActivation{Active: true},
+		bodyLine:   1 + bytes.Count(content, []byte("\n")) - strings.Count(body, "\n"),
 	}
 	if err := parseCompozyMetadata(skill); err != nil {
 		return nil, "", fmt.Errorf("skills: parse %q metadata.compozy: %w", filePath, err)

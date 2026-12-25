@@ -253,7 +253,7 @@ func (r *Registry) processSkillWithDiagnostics(
 	verifyErr := r.verifyMarketplaceSkill(skill)
 	var warnings []Warning
 	if skill.Source != SourceBundled {
-		warnings = VerifyContent(content)
+		warnings = VerifySkillContent(skill, content)
 	}
 	r.logVerificationWarnings(skill, warnings)
 	if verifyErr != nil {

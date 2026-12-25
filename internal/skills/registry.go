@@ -69,6 +69,9 @@ type Registry struct {
 	globalVersion    atomic.Int64
 	configGeneration atomic.Int64
 
+	// agentLocalDigests holds the digest of the last scanned body for each agent-local SKILL.md path.
+	agentLocalDigests sync.Map
+
 	cfg                         RegistryConfig
 	pendingConfig               *RegistryConfig
 	pendingGeneration           int64
