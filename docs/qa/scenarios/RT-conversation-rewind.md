@@ -55,6 +55,14 @@ Expect `rewind_fence_conflict` and verify the newer turn continues.
 7. Open an overlapping session. Check that preview names only visible conflicts and disables file restore. Confirm **Conversation only**.
 8. Repeat in User scope, outside Git and with snapshots disabled or pruned. Verify the conversation remains rewindable.
 
+### Check concurrent writers
+
+1. Keep a writable turn open. Send a prompt from another session in the same checkout.
+2. Expect `shared_workspace` and no file snapshot for the second prompt. Confirm that conversation rewind remains available.
+3. Stop and archive the first session. Keep an unrelated terminal open in the parent directory.
+4. Send another prompt and preview its checkpoint. Expect file restore to be available.
+5. Start a process in a checkout subdirectory. Verify that preview refuses restore and hides external process details.
+
 ### Capture files in difficult repositories
 
 Use a disposable clone for each case. Read `file_state` and `unavailable_reason` with `compozy session checkpoints <session-id> -o json`.

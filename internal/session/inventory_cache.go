@@ -86,7 +86,8 @@ func compactInventoryMetadata(meta *store.SessionMeta) store.SessionMeta {
 	out.WorktreeTransition = nil
 	out.CompletedProfileMove = nil
 	out.SetPendingResumeReplay("")
-	out.SetCWD("")
+	// File restore needs the original binding even when only the creation profile has a CWD.
+	out.SetCWD(deriveSourceCWD(meta))
 	out.SetEffectiveProviderAuthMode("")
 	if out.State == string(StateStopped) {
 		out.SessionAdvertisedCommandState = nil

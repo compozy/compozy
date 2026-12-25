@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -28,7 +27,7 @@ func (m *Manager) checkCheckoutIsolation(
 	if err != nil {
 		return nil, false, ErrRewindCheckoutUnavailable
 	}
-	owners, hidden, err := m.checkoutOwners(ctx)
+	owners, hidden, err := m.checkoutOwners(ctx, nil)
 	if err != nil {
 		return nil, false, err
 	}
@@ -158,6 +157,11 @@ func (o checkoutOwner) conflictsWith(
 	if !overlap {
 		return false
 	}
+	// An archived owner is inert only after its runtime and writers have stopped.
+	// Retained writes at or after the baseline still block above.
+	if !live && o.info.ArchivedAt != nil && o.info.State == StateStopped && o.idle() {
+		return false
+	}
 	return !o.childOf(target) || live || !o.tracked(history) || !o.idle()
 }
 
@@ -176,11 +180,30 @@ func (m *Manager) checkoutProcesses(
 	if m.checkpoints.liveProcesses == nil {
 		return nil, true
 	}
-	snapshot, err := m.checkpoints.liveProcesses(ctx)
+	snapshot, err := m.scanCheckoutProcesses(ctx)
 	if err != nil || !snapshot.Supported || snapshot.Incomplete {
 		return nil, true
 	}
 	return checkoutProcessOwners(scope, target, snapshot.Processes)
+}
+
+func (m *Manager) scanCheckoutProcesses(ctx context.Context) (sessionprocess.Snapshot, error) {
+	snapshot, err := m.checkpoints.liveProcesses(ctx)
+	if err != nil || !snapshot.Supported || snapshot.Incomplete {
+		m.logger.WarnContext(ctx, "session.checkpoint.process_scan_failed",
+			"supported", snapshot.Supported, "incomplete", snapshot.Incomplete, "error", err)
+	}
+	return snapshot, err
+}
+
+// A process in an ancestor directory has no checkout binding from its CWD alone.
+func processInsideCheckout(scope, cwd string) bool {
+	resolved, err := checkoutPath(cwd)
+	if err != nil {
+		return true
+	}
+	inside, err := fileutil.PathWithinRoot(scope, resolved)
+	return err != nil || inside
 }
 
 // Stop must remove the target's ACP leader and its attached tools before the final scan.
@@ -201,8 +224,7 @@ func checkoutProcessOwners(
 		if process.Zombie || target.ownsRuntimeProcess(process) {
 			continue
 		}
-		cwd, err := checkoutPath(process.CWD)
-		overlap := err != nil || CheckoutPathsOverlap(scope, cwd)
+		overlap := processInsideCheckout(scope, process.CWD)
 		sid := process.Owner.SessionID
 		if sid == "" {
 			hidden = hidden || overlap
@@ -213,13 +235,18 @@ func checkoutProcessOwners(
 	return owners, hidden
 }
 
-func (m *Manager) checkoutOwners(ctx context.Context) (map[string]checkoutOwner, bool, error) {
+func (m *Manager) checkoutOwners(
+	ctx context.Context, only map[string]bool,
+) (map[string]checkoutOwner, bool, error) {
 	rows, err := m.checkoutInventory(ctx)
 	if err != nil {
 		return nil, false, err
 	}
 	owners := make(map[string]checkoutOwner, len(rows))
 	for _, live := range m.activeSessions() {
+		if only != nil && !only[live.ID] {
+			continue
+		}
 		live.mu.RLock()
 		owner := checkoutOwner{info: live.infoLocked(), cwd: live.CWD}
 		if live.process != nil {
@@ -234,7 +261,7 @@ func (m *Manager) checkoutOwners(ctx context.Context) (map[string]checkoutOwner,
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		if _, ok := owners[id]; ok {
+		if _, ok := owners[id]; ok || (only != nil && !only[id]) {
 			continue
 		}
 		owner, err := m.storedCheckoutOwner(ctx, id, row)
@@ -259,14 +286,8 @@ func (m *Manager) checkoutOwners(ctx context.Context) (map[string]checkoutOwner,
 }
 
 func (m *Manager) storedCheckoutOwner(ctx context.Context, id string, row *store.SessionInfo) (checkoutOwner, error) {
-	if _, err := normalizeStoredSessionID(id); err != nil {
-		return checkoutOwner{}, err
-	}
-	reader := m.readSessionMeta
-	if reader == nil {
-		reader = store.ReadSessionMeta
-	}
-	meta, err := reader(store.SessionMetaFile(filepath.Join(m.homePaths.SessionsDir, id)))
+	// Reuse the inventory's file-identity cache. Always prove ownership with the current catalog row.
+	meta, err := m.readInventoryMetadata(id)
 	if err != nil {
 		return checkoutOwner{}, err
 	}
@@ -278,7 +299,11 @@ func (m *Manager) storedCheckoutOwner(ctx context.Context, id string, row *store
 			return checkoutOwner{}, err
 		}
 	}
-	return checkoutOwner{info: sessionInfoFromMeta(&meta), cwd: deriveSourceCWD(&meta)}, nil
+	info := sessionInfoFromMeta(&meta)
+	if row != nil {
+		info.ArchivedAt = cloneTimePointer(row.ArchivedAt)
+	}
+	return checkoutOwner{info: info, cwd: deriveSourceCWD(&meta)}, nil
 }
 
 func (m *Manager) checkoutInventory(ctx context.Context) (sessionInventory, error) {

@@ -155,20 +155,21 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 			"baseline",
 			"reason",
 			"projection_unavailable",
+			"error", err,
 		)
 		return
 	}
 	if row.BaselineTreeOID != "" || row.FileState == "pruned" {
 		return
 	}
-	m.captureBaseline(capture, c, &row)
+	cause := m.captureBaseline(capture, c, &row)
 	err = capture.Err()
 	if err == nil {
 		err = repo.SaveCheckpoint(capture, row)
 	}
 	if err != nil {
 		if capture.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
-			m.logCapture(ctx, s.ID, row, "baseline", start, "capture_timeout")
+			m.logCapture(ctx, s.ID, row, "baseline", start, "capture_timeout", errors.Join(err, cause))
 			m.queueCheckpointTimeout(ctx, repo, row)
 			return
 		}
@@ -183,11 +184,12 @@ func (m *Manager) captureTurnCheckpoint(ctx context.Context, turn *promptTurnDis
 			"baseline",
 			"reason",
 			"storage_failed",
+			"error", err,
 		)
 		return
 	}
 	c.row = row
-	m.logCapture(ctx, s.ID, row, "baseline", start, row.UnavailableReason)
+	m.logCapture(ctx, s.ID, row, "baseline", start, row.UnavailableReason, cause)
 	s.mu.Lock()
 	s.currentCheckpoint = c
 	s.mu.Unlock()
@@ -216,12 +218,14 @@ func (m *Manager) queueCheckpointTimeout(
 				failed.MessageID,
 				"reason",
 				"storage_failed",
+				"error", err,
 			)
 		}
 	})
 }
 
-func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, row *store.SessionCheckpoint) {
+func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, row *store.SessionCheckpoint) error {
+	var cause error
 	s := c.session
 	meta := s.Meta()
 	row.FileState, row.UnavailableReason = statusUnavailable, ""
@@ -236,10 +240,19 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		row.UnavailableReason = "managed_session"
 	default:
 		if err := m.awaitCheckoutRecords(capture, c.root); err != nil {
+			cause = err
 			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
 			break
 		}
 		row.CreatedAt = m.now().UTC()
+		if blocked, err := m.baselineWriterConflict(capture, c, row.CreatedAt); err != nil {
+			cause = err
+			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
+			break
+		} else if blocked {
+			row.CheckoutRoot, row.UnavailableReason = c.root, "shared_workspace"
+			break
+		}
 		identity := captureCheckoutIdentity(capture, meta.CWDValue())
 		result, captureErr := m.checkpoints.shadow.CaptureBaseline(
 			capture,
@@ -249,12 +262,19 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		)
 		switch {
 		case captureErr != nil:
+			cause = captureErr
 			row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, captureErr)
 		case result.UnavailableReason != "":
 			row.UnavailableReason = result.UnavailableReason
 		default:
 			if _, err := verifiedCheckpointIdentity(capture, result.CheckoutRoot, identity); err != nil {
+				cause = err
 				row.UnavailableReason = "checkout_unavailable"
+			} else if blocked, err := m.baselineWriterConflict(capture, c, row.CreatedAt); err != nil {
+				cause = err
+				row.FileState, row.UnavailableReason = checkpointFilesFailed, checkpointFailure(capture, err)
+			} else if blocked {
+				row.UnavailableReason = "shared_workspace"
 			} else {
 				row.FileState = checkpointFileReady
 				row.CheckoutIdentityJSON = identity
@@ -266,6 +286,26 @@ func (m *Manager) captureBaseline(capture context.Context, c *turnCheckpoint, ro
 		}
 	}
 	row.UpdatedAt = m.now().UTC()
+	return cause
+}
+
+// Check before Git starts and again after it finishes. The interval includes writers that
+// entered and left during capture. Restore also checks for changes after this fence.
+func (m *Manager) baselineWriterConflict(ctx context.Context, c *turnCheckpoint, since time.Time) (bool, error) {
+	if m.checkpoints.history == nil {
+		return false, nil
+	}
+	rows, err := m.checkpoints.history.ListCheckoutActivity(ctx, since)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.SessionID != c.session.ID && (row.WriterOpen || !row.ReadOnlyProven) &&
+			CheckoutPathsOverlap(c.root, row.CheckoutRoot) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func checkpointFailure(ctx context.Context, err error) string {
@@ -293,6 +333,7 @@ func (m *Manager) logCapture(
 	phase string,
 	start time.Time,
 	reason string,
+	cause error,
 ) {
 	if reason != "" {
 		m.logger.InfoContext(
@@ -306,6 +347,7 @@ func (m *Manager) logCapture(
 			phase,
 			"reason",
 			reason,
+			"error", cause,
 			"duration_ms",
 			time.Since(start).Milliseconds(),
 		)
@@ -343,7 +385,7 @@ func (m *Manager) recordTurnFiles(c *turnCheckpoint) {
 	if err != nil {
 		reason = checkpointFailure(ctx, err)
 	}
-	m.logCapture(ctx, c.session.ID, c.row, "after", start, reason)
+	m.logCapture(ctx, c.session.ID, c.row, "after", start, reason, err)
 }
 
 func (m *Manager) captureAfter(ctx context.Context, c *turnCheckpoint) error {

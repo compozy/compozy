@@ -107,7 +107,10 @@ background, and your prompts do not wait for it. Until it ends, new checkpoints 
   If the daemon cannot restore safely, choose **Conversation only**.
 - The current directory must match the original checkout. Another session can block restoration
   in the same directory, a parent or a subdirectory. This includes earlier writers and processes
-  that still run after a session was archived. An isolated worktree prevents most conflicts.
+  that still run after a session was archived. An idle archived session alone does not block restore.
+  An unrelated process in a parent directory does not block restore.
+- If another session can write to the same checkout during capture, CompozyOS skips the file snapshot.
+  The checkpoint reports `shared_workspace`. You can still rewind the conversation. Use a separate worktree for concurrent edits.
 - User scope (`@user`), non-Git directories and missing Git support allow conversation rewind only.
   Messages from before capture was enabled, failed captures and pruned snapshots also remain valid
   conversation targets. A later message in a batch or a mid-turn steer has no separate baseline

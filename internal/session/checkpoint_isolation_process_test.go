@@ -3,17 +3,52 @@ package session
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
 func TestCheckoutProcessIsolation(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should ignore an unrelated process in the parent directory only", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writer := store.CheckoutWriter{SessionID: "source", CheckoutRoot: root}
+		processes := []sessionprocess.Process{{CWD: filepath.Dir(root)}}
+		if _, hidden := checkoutProcessOwners(root, checkoutOwner{}, processes); hidden || writerHasProcess(writer, processes) {
+			t.Fatal("a parent directory process blocked this checkout")
+		}
+		processes[0].Owner.SessionID = writer.SessionID
+		if !writerHasProcess(writer, processes) {
+			t.Fatal("a known writer escaped recovery after it changed directory")
+		}
+		for _, cwd := range []string{"", root, filepath.Join(root, "child")} {
+			processes[0] = sessionprocess.Process{CWD: cwd}
+			if _, hidden := checkoutProcessOwners(root, checkoutOwner{}, processes); !hidden || !writerHasProcess(writer, processes) {
+				t.Fatalf("unresolved or overlapping process in %q did not block recovery", cwd)
+			}
+		}
+	})
+	t.Run("Should retain the process scan failure in the daemon log only", func(t *testing.T) {
+		t.Parallel()
+		var log strings.Builder
+		m := &Manager{logger: slog.New(slog.NewTextHandler(&log, nil)), checkpoints: &checkpointServices{
+			liveProcesses: func(context.Context) (sessionprocess.Snapshot, error) {
+				return sessionprocess.Snapshot{}, context.DeadlineExceeded
+			},
+		}}
+		owners, hidden := m.checkoutProcesses(t.Context(), t.TempDir(), checkoutOwner{})
+		if len(owners) != 0 || !hidden || !strings.Contains(log.String(), context.DeadlineExceeded.Error()) {
+			t.Fatalf("owners = %v, hidden = %t, log = %q", owners, hidden, log.String())
+		}
+	})
 
 	t.Run("Should hide triage owners before and after stop even with read access", func(t *testing.T) {
 		t.Parallel()

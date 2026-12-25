@@ -276,7 +276,7 @@ func TestCheckpointIsolationReservationRace(t *testing.T) {
 
 func TestCheckpointSpanningWriter(t *testing.T) {
 	t.Parallel()
-	t.Run("Should remember a child write across a parent baseline, stop and restart", func(t *testing.T) {
+	t.Run("Should skip a parent snapshot during a child write and retain the conflict across restart", func(t *testing.T) {
 		t.Parallel()
 		h := newIsolationHarness(t)
 		initIsolationCheckout(t, h.workspace)
@@ -306,8 +306,9 @@ func TestCheckpointSpanningWriter(t *testing.T) {
 		checkpointPrompts(t, h.harness, parent.ID, "parent")
 		point := checkpointPage(t, h.manager, parent.ID, 1).Checkpoints[0]
 		cp, err := h.manager.checkpoint(t.Context(), parent.ID, point.MessageID)
-		if err != nil || cp.BaselineTreeOID == "" {
-			t.Fatalf("parent baseline = %+v, %v", cp, err)
+		if err != nil || cp.FileState != statusUnavailable || cp.UnavailableReason != "shared_workspace" ||
+			cp.BaselineTreeOID != "" || cp.CheckoutRoot != parent.CWD {
+			t.Fatalf("parent baseline during a child write = %+v, %v", cp, err)
 		}
 		history, err := h.db.ListCheckoutActivity(t.Context(), cp.CreatedAt)
 		if err != nil || !slices.ContainsFunc(history, func(a store.CheckoutActivity) bool {

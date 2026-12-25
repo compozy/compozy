@@ -50,6 +50,8 @@ func (s *checkpointSweep) tolerates(id string, err error) bool {
 	if s == nil {
 		return false
 	}
+	// Even a failed guard can leave this session's pins beyond the reach of the callback.
+	s.owners.KeepSession(id)
 	if errors.Is(err, ErrSessionNotFound) {
 		return true
 	}
@@ -57,6 +59,5 @@ func (s *checkpointSweep) tolerates(id string, err error) bool {
 	if !moved && !errors.Is(err, ErrSessionMoveInProgress) && !errors.Is(err, ErrPromptInProgress) {
 		return false
 	}
-	s.owners.KeepSession(id)
 	return true
 }
