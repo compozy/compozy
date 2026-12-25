@@ -48,6 +48,14 @@ func nativeHTTPStatusToolError(id toolspkg.ToolID, err error, status int) error 
 		result.ProviderError = diagnostics.RedactAndBound(refusal.Cause.Error(), 2048)
 		return result
 	}
+	if refusal, ok := errors.AsType[*session.ProviderStartError](err); ok {
+		result := toolspkg.NewToolError(toolspkg.ErrorCode(session.ProviderStartFailedCode), id, refusal.Error(), err)
+		result.HTTPStatus = http.StatusConflict
+		result.PublicMessage = refusal.Error()
+		result.Retryable = true
+		result.ProviderError = refusal.ProviderError()
+		return result
+	}
 	if errors.Is(err, workspace.ErrWorkspaceRootMissing) {
 		return toolspkg.NewToolError(
 			toolspkg.ErrorCodeWorkspaceRootMissing,

@@ -3304,10 +3304,11 @@ func TestPromptSessionHandlerPreservesRuntimeFailureDiagnostics(t *testing.T) {
 func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name       string
-		failure    error
-		wantStatus int
-		wantCode   string
+		name          string
+		failure       error
+		wantStatus    int
+		wantCode      string
+		wantMessageID string
 	}{
 		{
 			name:       "Should replace the generic prompt error with restart guidance",
@@ -3320,8 +3321,17 @@ func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 				Provider: "claude", ClientMessageID: "msg-restart",
 				Cause: &session.HostedMCPReadinessError{Cause: errors.New("hosted MCP bind unavailable")},
 			},
+			wantStatus:    http.StatusConflict,
+			wantCode:      session.MCPReloadFailedCode,
+			wantMessageID: "msg-restart",
+		},
+		{
+			name: "Should give restart guidance when the provider cannot start",
+			failure: &session.ProviderStartError{
+				Provider: "claude", Cause: errors.New("adapter executable is missing"),
+			},
 			wantStatus: http.StatusConflict,
-			wantCode:   session.MCPReloadFailedCode,
+			wantCode:   session.ProviderStartFailedCode,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3355,7 +3365,7 @@ func TestPromptSessionHandlerReportsPendingRuntimeRestart(t *testing.T) {
 					tc.wantStatus,
 				)
 			}
-			if tc.wantCode != "" && (!refusal.Retryable || refusal.ClientMessageID != "msg-restart") {
+			if tc.wantCode != "" && (!refusal.Retryable || refusal.ClientMessageID != tc.wantMessageID) {
 				t.Fatalf("retryable refusal = %#v, want original prompt identity", refusal)
 			}
 		})

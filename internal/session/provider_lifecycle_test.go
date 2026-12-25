@@ -533,7 +533,9 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		if previousProcess == nil {
 			t.Fatal("initial runtime process = nil")
 		}
-		startFailure := errors.New("replacement provider failed to start")
+		startFailure := acp.WrapFailure(
+			store.FailureHandshake, "ACP initialize failed", errors.New("replacement provider failed to start"),
+		)
 		h.driver.mu.Lock()
 		h.driver.startHook = func(_ acp.StartOpts, sequence int) (*fakeProcess, error) {
 			if sequence != 2 {
@@ -549,6 +551,10 @@ func TestPromptRuntimeReplacementLifecycle(t *testing.T) {
 		})
 		if !errors.Is(err, startFailure) {
 			t.Fatalf("SendPrompt(replacement failure) error = %v, want %v", err, startFailure)
+		}
+		refusal, refused := errors.AsType[*ProviderStartError](err)
+		if !refused || refusal.Provider != "codex" {
+			t.Fatalf("SendPrompt(replacement failure) error = %v, want a refusal that names the provider", err)
 		}
 		if got := session.Info(); got.State != StateActive || got.Provider != previous.Provider ||
 			got.RuntimeStatus != previous.RuntimeStatus || got.ACPSessionID != previous.ACPSessionID {

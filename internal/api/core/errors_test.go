@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
@@ -639,6 +640,45 @@ func TestMCPReloadAdmissionErrorContract(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should name the provider and the next action when the provider does not start", func(t *testing.T) {
+		t.Parallel()
+		const secret = "sk-live-0123456789abcdefghijklmnopqrstuv"
+		// A missing executable carries os.ErrNotExist, which must not read as a missing session.
+		cause := fmt.Errorf("start adapter: %w: Authorization: Bearer %s", os.ErrNotExist, secret)
+		err := fmt.Errorf("prepare prompt runtime: %w", &session.ProviderStartError{Provider: "codex", Cause: cause})
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		RespondError(ctx, StatusForSessionError(err), err, true)
+		var payload contract.ErrorPayload
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusConflict || payload.Code != session.ProviderStartFailedCode ||
+			!payload.Retryable || payload.Details["provider"] != "codex" || payload.Details["provider_name"] == "" ||
+			!strings.Contains(payload.Error, "Retry, or select another provider.") ||
+			!strings.Contains(payload.Error, "Your message wasn't sent.") {
+			t.Fatalf("provider start refusal = %d %+v", recorder.Code, payload)
+		}
+		if !strings.Contains(payload.ProviderError, os.ErrNotExist.Error()) ||
+			strings.Contains(recorder.Body.String(), secret) {
+			t.Fatalf("provider_error = %q, want the redacted cause", payload.ProviderError)
+		}
+	})
+	t.Run("Should refuse a message whose skill left the session", func(t *testing.T) {
+		t.Parallel()
+		err := fmt.Errorf("session: expand invoked skills: %w: %s", commandpkg.ErrUnavailable, "/review")
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		RespondError(ctx, StatusForSessionError(err), err, true)
+		var payload contract.ErrorPayload
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusConflict || payload.Code != "command_unavailable" ||
+			!strings.Contains(payload.Error, "/review") {
+			t.Fatalf("unavailable skill refusal = %d %+v", recorder.Code, payload)
+		}
+	})
 	t.Run("Should preserve the derive admission code during boot", func(t *testing.T) {
 		t.Parallel()
 		failure := deriveFailure(admission.ErrStarting, "")

@@ -11,6 +11,7 @@ import (
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	automationpkg "github.com/compozy/compozy/internal/automation"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/heartbeat"
@@ -72,17 +73,7 @@ func errorPayloadForMessage(message string, err error) contract.ErrorPayload {
 	if refusal := workAdmissionErrorPayload(err); refusal != nil {
 		return *refusal
 	}
-	if refusal, ok := errors.AsType[*session.RebindTimeoutError](err); ok && refusal != nil {
-		payload.Error = diagnosticspkg.RedactAndBound(refusal.Error(), 2048)
-		payload.Code, payload.Retryable = session.SessionRebindTimeoutCode, true
-		payload.ProviderError = refusal.ProviderError()
-		return payload
-	}
-	if refusal, ok := errors.AsType[*session.MCPReloadError](err); ok {
-		payload.Error = diagnosticspkg.Redact(actorpkg.RedactClaimTokens(refusal.Error()))
-		payload.Code, payload.Retryable = session.MCPReloadFailedCode, true
-		payload.ClientMessageID = refusal.ClientMessageID
-		payload.ProviderError = diagnosticspkg.RedactAndBound(refusal.Cause.Error(), 2048)
+	if enrichPromptStartRefusal(&payload, err) {
 		return payload
 	}
 	enrichDefinitionError(&payload, err)
@@ -248,7 +239,7 @@ func enrichAgentCommandError(payload *contract.ErrorPayload, err error) bool {
 		payload.Code = "invalid_command"
 	case errors.Is(err, session.ErrCommandNotAgentScoped):
 		payload.Code = "command_not_agent_scoped"
-	case errors.Is(err, session.ErrCommandUnavailable):
+	case errors.Is(err, session.ErrCommandUnavailable), errors.Is(err, commandpkg.ErrUnavailable):
 		payload.Code = "command_unavailable"
 		if unavailable, ok := errors.AsType[*session.CommandUnavailableError](err); ok &&
 			strings.TrimSpace(unavailable.Reason) != "" {

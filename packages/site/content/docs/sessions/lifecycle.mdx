@@ -533,6 +533,8 @@ runtime again without a Resume step:
   (`session.derive.max_replay_bytes`). If the load timed out and replay also fails, HTTP and UDS
   return `504 session_rebind_timeout` with `retryable: true`. The web composer keeps your draft.
   Retry the prompt, or use Continue or Fork to carry the conversation to a fresh provider session.
+- If the provider itself does not start, HTTP and UDS return `409 provider_start_failed` with
+  `retryable: true`. The agent did not receive the message, and the web composer keeps your draft.
 - If the prompt selects a different provider or model, it binds that route and carries the
   transcript, as a live runtime switch does.
 

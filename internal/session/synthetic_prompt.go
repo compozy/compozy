@@ -66,7 +66,7 @@ func (m *Manager) PromptSynthetic(
 	}
 	interrupt := opts.InterruptIfAgentWaiting && !opts.SkipIfBusy && len(pending) == 0 &&
 		session.isCurrentPromptAgentWaiting()
-	delivery, err := m.openDurablePromptDelivery(m.fallbackLifecycleContext(), session, req.turnID)
+	delivery, err := m.openDurablePromptDelivery(ctx, m.fallbackLifecycleContext(), session, req.turnID)
 	if err != nil {
 		return nil, err
 	}

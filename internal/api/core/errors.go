@@ -150,7 +150,7 @@ func normalizeErrorStatus(status int, err error, maskInternalErrors bool) normal
 	if _, ok := errors.AsType[*session.RebindTimeoutError](err); ok {
 		return normalizedErrorStatus{status: http.StatusGatewayTimeout, err: err, maskInternalErrors: false}
 	}
-	if _, ok := errors.AsType[*session.MCPReloadError](err); ok {
+	if isPromptStartRefusal(err) {
 		return normalizedErrorStatus{status: http.StatusConflict, err: err}
 	}
 	if errors.Is(err, admission.ErrLocalExecutionDisabled) {

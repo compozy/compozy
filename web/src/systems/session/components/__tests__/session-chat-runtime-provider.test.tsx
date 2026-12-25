@@ -2683,6 +2683,62 @@ describe("SessionChatRuntimeProvider", () => {
     expect(unconfirmed).toEqual([]);
   });
 
+  // Invariant: a refusal before the dispatch commit returns the draft with the true reason and the next
+  // action, and never reads as an unconfirmed send. Owning layer: chat-runtime send recovery.
+  it.each([
+    {
+      name: "the provider that did not start",
+      body: {
+        error:
+          "Codex could not start. Retry, or select another provider. Your message wasn't sent. Cause: initialize timed out. (provider_start_failed)",
+        code: "provider_start_failed",
+        retryable: true,
+        provider_error: "initialize timed out",
+        details: { provider: "codex", provider_name: "Codex" },
+      },
+      sentence:
+        "Codex could not start. Retry, or select another provider. Reason: initialize timed out.",
+    },
+    {
+      name: "the restart that must come first",
+      body: {
+        error: "Restart the daemon before you send another message.",
+        code: "provider_start_failed",
+        retryable: true,
+        provider_error: "adapter executable is missing",
+        details: { provider: "codex", provider_name: "Codex" },
+      },
+      sentence: "Restart the daemon before you send another message.",
+    },
+    {
+      name: "the skill that left the session",
+      body: {
+        error: "session: expand invoked skills: command: unavailable: /review",
+        code: "command_unavailable",
+      },
+      sentence:
+        "The message uses a command or skill that is not available in this session. Remove it, then send again.",
+    },
+  ])("Should return the draft and name $name", async ({ body, sentence }) => {
+    promptResponsePromise = Promise.resolve(jsonResponse(body, { status: 409 }));
+    const unconfirmed: string[] = [];
+    const user = userEvent.setup();
+    renderSessionThread({
+      includeToaster: true,
+      onUnconfirmedSend: messageId => unconfirmed.push(messageId),
+    });
+
+    await screen.findByTestId("composer-input");
+    await setComposerText("Keep this message");
+    await user.click(screen.getByTestId("composer-send-button"));
+
+    expect(
+      await screen.findByText(`Message not sent: ${sentence} Your draft was kept.`)
+    ).toBeInTheDocument();
+    await waitFor(() => expect(composerText()).toBe("Keep this message"));
+    expect(unconfirmed).toEqual([]);
+  });
+
   it.each([false, true])(
     "Should restore the draft after an explicit rebind timeout (runtime closed: %s)",
     async runtimeClosed => {

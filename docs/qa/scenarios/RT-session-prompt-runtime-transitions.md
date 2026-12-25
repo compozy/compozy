@@ -76,3 +76,5 @@ automated regressions do not verify the live provider scenario. Repeat the timeo
 `compozy__session_prompt` and verify its structured error has the same code and retry guidance.
 Close the session while a prompt is awaiting its answer. If a gateway sends 504 headers and
 stalls the body, the composer should restore the draft with an unconfirmed-send notice.
+
+QA impact 2026-12-24 (prompt intake): select a provider whose command fails at its start, then send a message. HTTP and UDS must return `409 provider_start_failed` with `retryable: true`, and `compozy__session_prompt` must return the same code. The prior runtime binding and the transcript stay unchanged. Select a working provider and send the same message. It must reach the agent once. Walk pending.

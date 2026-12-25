@@ -12,6 +12,10 @@ const MAX_REFUSAL_REASON_LENGTH = 400;
  */
 export const MCP_RELOAD_FAILED_CODE = "session_mcp_reload_failed";
 export const SESSION_REBIND_TIMEOUT_CODE = "session_rebind_timeout";
+/** The coding agent did not start, so the daemon recorded nothing and sending again is safe. */
+const PROVIDER_START_FAILED_CODE = "provider_start_failed";
+/** The message names a command or a skill that this session cannot run. */
+const COMMAND_UNAVAILABLE_CODE = "command_unavailable";
 
 /** Reads the visible reason and identifies a rebind failure that preceded prompt admission. */
 export function parseSessionPromptRefusal(
@@ -37,7 +41,10 @@ export function parseSessionPromptRefusal(
     if (code === MCP_RELOAD_FAILED_CODE || code === SESSION_REBIND_TIMEOUT_CODE) {
       return { reason: codedRefusalReason(reason, code), rebindTimeout };
     }
-    return { reason: readableReason(reason, locale), rebindTimeout };
+    return {
+      reason: localizedRefusalReason(payload, reason, locale) ?? readableReason(reason, locale),
+      rebindTimeout,
+    };
   } catch {
     return { reason: readableReason(trimmed, locale), rebindTimeout: false };
   }
@@ -78,6 +85,35 @@ function codedRefusalReason(reason: string, code: string): string {
     reason
       .replace(new RegExp(`\\s*\\(${code}\\)\\.?$`), "")
       .replace(/\.?\s*Your message wasn't sent\.?$/i, "")
+  );
+}
+
+/** Localizes a refusal whose code and fields give the complete reason. */
+function localizedRefusalReason(payload: object, reason: string, locale: Locale): string | null {
+  const code = "code" in payload ? payload.code : null;
+  if (code === COMMAND_UNAVAILABLE_CODE) {
+    return m.transcript_status_message_uses_an_unavailable_command_or_skill({}, { locale });
+  }
+  // Restart guidance keeps the code but replaces the daemon's sentence, so it stays visible as it is.
+  if (code !== PROVIDER_START_FAILED_CODE || !reason.endsWith(`(${PROVIDER_START_FAILED_CODE})`)) {
+    return null;
+  }
+  const details = "details" in payload ? payload.details : null;
+  const provider =
+    typeof details === "object" &&
+    details !== null &&
+    "provider_name" in details &&
+    typeof details.provider_name === "string"
+      ? details.provider_name
+      : "";
+  const cause =
+    "provider_error" in payload && typeof payload.provider_error === "string"
+      ? payload.provider_error.trim()
+      : "";
+  if (!provider || !cause) return null;
+  return m.transcript_status_provider_could_not_start(
+    { provider, reason: bounded(cause) },
+    { locale }
   );
 }
 
