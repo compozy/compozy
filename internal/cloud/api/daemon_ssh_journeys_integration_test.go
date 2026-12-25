@@ -168,4 +168,19 @@ func testSSHUpdate(t *testing.T, assets remotetest.SSHAssets) {
 		t.Fatal("verified update did not replace the incompatible release")
 	}
 	d.uds(t, http.MethodGet, computerAPI(id), nil).expect(t, http.StatusOK, sshFixtureVersion)
+
+	// A second update finds the release in service, so it connects again and keeps the sessions of the host.
+	downloads = j.release.Downloads.Load()
+	service := sshServicePID(t, host)
+	j.cli(t, "computer", "update", "testhost")
+	waitComputerRoute(t, d, id, remoteproto.RouteSSH)
+	if j.release.Downloads.Load() != downloads || sshServicePID(t, host) != service {
+		t.Fatal("the update of a current computer installed the release or restarted its service")
+	}
+}
+
+func sshServicePID(t *testing.T, host remotetest.SSHHost) string {
+	t.Helper()
+	return host.Command(t, "runuser", "-u", sshFixtureUser, "--", "env", "XDG_RUNTIME_DIR=/run/user/1500",
+		"systemctl", "--user", "show", "compozy.service", "--property=MainPID", "--value")
 }

@@ -191,12 +191,16 @@ func (m *Manager) servesRelease(job *setupRun, t target) (bool, error) {
 		return false, err
 	}
 	var status service.Result
-	var daemon struct {
-		Version string `json:"version"`
+	var runtime struct {
+		Daemon struct {
+			Version string `json:"version"`
+		} `json:"daemon"`
 	}
+	// The first line describes the daemon. The complete status can be larger than the output that ssh.go keeps.
+	const daemonStatus = " status -o jsonl | head -n 1"
 	if !m.readHost(job, t, shellQuote(binary)+" service status --json", &status) || !status.Running ||
-		!m.readHost(job, t, shellQuote(binary)+" daemon status --json", &daemon) ||
-		strings.TrimPrefix(daemon.Version, "v") != strings.TrimPrefix(job.row.ReleaseVersion, "v") {
+		!m.readHost(job, t, shellQuote(binary)+daemonStatus, &runtime) ||
+		strings.TrimPrefix(runtime.Daemon.Version, "v") != strings.TrimPrefix(job.row.ReleaseVersion, "v") {
 		return false, nil
 	}
 	job.row.BinaryPath, job.row.ServiceWarning = binary, status.Warning

@@ -62,7 +62,7 @@ The controller needs the signed release assets for the version under test. Befor
    Check that the restart count stays constant. Check that `compozy service status --json` reports `running: false`.
 4. Quit the desktop app on the host. If its daemon still runs, run `compozy daemon stop` there.
    Repeat the SSH add command.
-5. Check that the computer connects. Compare the PID from `compozy daemon status --json` with the systemd `MainPID`.
+5. Check that the computer connects. Compare the PID from `compozy status --json` with the systemd `MainPID`.
 6. Reopen the desktop app. Check that the PID stays the same and no internal child starts.
 7. Quit the desktop app and stop the unit with `systemctl --user stop compozy.service`.
    Reopen the app. Check that systemd starts the daemon and that the app attaches to the new `MainPID`.

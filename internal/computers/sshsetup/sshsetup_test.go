@@ -749,8 +749,10 @@ func TestSSHConnectionReuse(t *testing.T) {
 						remoteproto.CurrentProtocol.Min, remoteproto.CurrentProtocol.Max)}, nil
 				case strings.Contains(command, "service status --json"):
 					return commandResult{stdout: []byte(`{"manager":"systemd --user","running":true}`)}, nil
-				case strings.Contains(command, "daemon status --json"):
-					return commandResult{stdout: fmt.Appendf(nil, `{"version":%q}`, tc.running)}, nil
+				case strings.Contains(command, " status -o jsonl"):
+					return commandResult{
+						stdout: fmt.Appendf(nil, `{"daemon":{"version":%q},"section":"daemon"}`, tc.running),
+					}, nil
 				case strings.Contains(command, "service install"):
 					installed.Store(true)
 				}
