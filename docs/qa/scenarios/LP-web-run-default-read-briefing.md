@@ -6,7 +6,7 @@ persona: Lea
 journey: J-supervise-loop-steady-state
 expected: The run page's default read is exactly four elements in order — briefing strip (served verdict tone, plain headline, detail), needs-you cards, "step N of M" progress with fan-out rollups and attempts as metadata, and the narrated durable story — plus the Usage rail (tokens · cost · budget · rounds · duration) and About. Failure and needs-you never collapse. The briefing strip carries no decision buttons: the needs-you card owns Approve/Reject as the page's only primary, and the strip's quiet "Review the request" only leads to it. No `loop.` or `looprun-` id appears anywhere in the main column; the run id renders only as the About rail's labelled Run row. A terminal run leads with its outcome and produced artifacts, a pruned artifact keeps its name with a "Content no longer stored" note, and a no-op run says plainly that it produced nothing.
 entry_points: web /loop-runs/:id; GET /loop-runs/:id/briefing; GET /loop-runs/:id/nodes; GET /loop-runs/:id/timeline
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260719-autonomous-progress-unobservable;BUG-20261005-loop-usage-counts-human-wait
 fix_status: fixed
 retest_status: pass
@@ -86,3 +86,9 @@ the existing 15-second live refresh budget, then may cancel only that still-curr
 request and read the latest revision. Initial/disabled/static reads keep their
 existing deferred behavior. The owning suite passes 39 cases; runtime/CI evidence
 remains with the enclosing audit. See `docs/qa/reports/2026-11-01-performance/loop-loops.md`.
+
+QA impact 2026-12-24: the signal colors changed. Not walked. The amber frame of the briefing strip
+shows only while the run waits for a person. A run that retries on its own keeps the calm strip and
+its headline. The segment of an active step is orange. A run that succeeds in its last permitted round
+keeps the Rounds value neutral, and an exhausted run keeps it red. A Usage row with no limit text shows
+no gap after the value.

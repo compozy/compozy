@@ -42,6 +42,13 @@ function ratioTone(ratio: number): LoopUsageTone {
   return "neutral";
 }
 
+/** The last permitted round is a normal end: a finished run warns only when the cap stopped it. */
+function roundsTone(run: LoopRunRecord): LoopUsageTone {
+  if (run.iteration_cap <= 0) return "neutral";
+  if (isTerminalLoopStatus(run.status) && run.status !== "exhausted") return "neutral";
+  return ratioTone(run.generation / run.iteration_cap);
+}
+
 export function runElapsedSeconds(
   run: Pick<
     LoopRunRecord,
@@ -185,7 +192,7 @@ export function buildRunUsage(
       label: m.loops_rounds({}, { locale }),
       value: String(run.generation),
       max: roundsCapped ? `/ ${run.iteration_cap}` : "/ ∞",
-      tone: roundsCapped ? ratioTone(run.generation / run.iteration_cap) : "neutral",
+      tone: roundsTone(run),
     },
   ];
 }

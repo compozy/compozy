@@ -42,14 +42,14 @@ export function LoopReviewProposedArgs({ proposed, edited }: LoopReviewProposedA
         <TableBody>
           {rows.map(row => (
             <TableRow className="border-line-soft hover:bg-transparent" key={row.name}>
-              <TableCell className="px-3 py-2 align-top font-mono text-mono-id whitespace-nowrap text-muted-foreground">
+              <TableCell className="h-auto px-3 py-2 align-top font-mono text-mono-id whitespace-nowrap text-muted-foreground">
                 {row.name}
               </TableCell>
-              <TableCell className="px-3 py-2 align-top font-mono text-mono-id break-all text-fg">
+              <TableCell className="h-auto px-3 py-2 align-top font-mono text-mono-id break-all text-fg">
                 {row.original ?? <ArgTag change="added" />}
               </TableCell>
               {isEditing ? (
-                <TableCell className="px-3 py-2 align-top font-mono text-mono-id break-all text-fg">
+                <TableCell className="h-auto px-3 py-2 align-top font-mono text-mono-id break-all text-fg">
                   <EditedCell row={row} />
                 </TableCell>
               ) : null}

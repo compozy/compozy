@@ -75,9 +75,9 @@ function briefingGlyph(briefing: LoopBriefing, tone: LoopBriefingTone): StateGly
 
 function briefingWeight(tone: LoopBriefingTone): LoopBriefingWeight {
   if (tone === "failed") return "destructive";
-  // Needs-you inks warning-family on the page; danger stays with failure and the
-  // attention bell. Two danger vocabularies on one surface would flatten both.
-  if (tone === "needs_you" || tone === "degraded") return "lead";
+  // Only a run that waits for a person leads. A degraded run retries or waits on its own, so it
+  // stays calm and its headline says what holds it.
+  if (tone === "needs_you") return "lead";
   return "calm";
 }
 
