@@ -79,7 +79,7 @@ func (s *sessionMonitorPullRequests) resolve(
 		return monitorpkg.PullRequestTarget{}, monitorpkg.InvalidSpec(
 			"branch is a default branch, which has no pull request to watch")
 	}
-	repo, err := s.reader.service.RepoKey(ctx, workspace.Root)
+	repo, err := s.reader.service.WorkspaceRepoKey(ctx, spec.WorkspaceID, workspace.Root)
 	if err != nil {
 		return monitorpkg.PullRequestTarget{}, monitorpkg.InvalidSpec(
 			"pull_request monitors need an origin remote the forge can read")

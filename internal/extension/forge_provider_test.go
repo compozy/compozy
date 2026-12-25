@@ -304,6 +304,9 @@ func TestManagerForgeProvider(t *testing.T) {
 	for _, cause := range []string{
 		extensioncontract.ForgeCauseRateLimited,
 		extensioncontract.ForgeCauseCredentialExpired,
+		extensioncontract.ForgeCauseAccessDenied,
+		extensioncontract.ForgeCauseSSORequired,
+		extensioncontract.ForgeCauseRepositoryNotFound,
 	} {
 		t.Run("Should preserve transient cause "+cause+" as a forge failure", func(t *testing.T) {
 			t.Parallel()

@@ -53,12 +53,19 @@ func newGitHubClient() githubClient {
 	return githubClient{
 		baseURL: githubAPIRoot,
 		client: &http.Client{
-			Timeout: githubRequestLimit,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return errors.New("github forge: redirects are disabled")
-			},
+			Timeout:       githubRequestLimit,
+			CheckRedirect: followRepositoryRedirect,
 		},
 	}
+}
+
+// Only a read may follow a repository rename. The first URL is rooted at the API origin.
+func followRepositoryRedirect(next *http.Request, via []*http.Request) error {
+	if len(via) == 0 || len(via) > 3 || via[0].Method != http.MethodGet || next.Method != http.MethodGet ||
+		next.URL.User != nil || !strings.EqualFold(next.URL.Scheme, via[0].URL.Scheme) || !strings.EqualFold(next.URL.Host, via[0].URL.Host) {
+		return errors.New("github forge: refused repository redirect")
+	}
+	return nil
 }
 
 func (c githubClient) request(
@@ -146,6 +153,12 @@ func classifyGitHubResponse(status int, header http.Header, payload []byte, now 
 		(status == http.StatusForbidden && githubRateLimitSignalled(header, payload)):
 		failure.cause = extensioncontract.ForgeCauseRateLimited
 		failure.retryAfter = githubRetryAfter(header, now)
+	case status == http.StatusForbidden && strings.TrimSpace(header.Get("X-GitHub-SSO")) != "":
+		failure.cause = extensioncontract.ForgeCauseSSORequired
+	case status == http.StatusForbidden:
+		failure.cause = extensioncontract.ForgeCauseAccessDenied
+	case status == http.StatusNotFound:
+		failure.cause = extensioncontract.ForgeCauseRepositoryNotFound
 	case status == http.StatusUnprocessableEntity:
 		failure.detail = githubValidationDetail(payload)
 	}

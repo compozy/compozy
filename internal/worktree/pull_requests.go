@@ -68,6 +68,7 @@ type PullRequestService struct {
 	// It is memory only: a restart starts each branch back at the base window.
 	absent         map[PullRequestKey]int
 	repoFacts      map[repoLookup]repoFact
+	forgeRoots     map[string]string
 	repoFlights    map[repoLookup]*repoFlight
 	repoSlots      chan struct{}
 	displayWait    time.Duration
@@ -349,7 +350,7 @@ func (s *PullRequestService) refresh(key PullRequestKey, flight *pullRequestFlig
 			ctx,
 			ForgeStatusRequest{
 				WorkspaceID: key.WorkspaceID,
-				RemoteURLs:  []string{"https://" + key.RepoKey + ".git"},
+				RemoteURLs:  s.ForgeRemotes(ctx, key.WorkspaceID, key.RepoKey),
 				Branch:      key.Branch,
 			},
 		)

@@ -170,13 +170,29 @@ export function WorktreePrDialog({
               dir="ltr"
               className="min-w-0 text-badge wrap-anywhere [&_[data-slot=mono-id]]:inline [&_[data-slot=mono-id]]:text-muted-foreground [&_[data-slot=mono-id-value]]:whitespace-normal"
             >
-              {branch ? <MonoId copy={false} preserveCase size="sm" value={branch} /> : null}
+              {branch ? (
+                <MonoId
+                  copy={false}
+                  preserveCase
+                  size="sm"
+                  value={ladder.forge?.head_owner ? `${ladder.forge.head_owner}:${branch}` : branch}
+                />
+              ) : null}
               {ladder.base ? (
                 <span data-slot="worktree-pr-base-target">
                   <span aria-hidden="true" className="text-subtle">
                     {" →\u00a0"}
                   </span>
-                  <MonoId copy={false} preserveCase size="sm" value={ladder.base} />
+                  <MonoId
+                    copy={false}
+                    preserveCase
+                    size="sm"
+                    value={
+                      ladder.forge?.base_repository
+                        ? `${ladder.forge.base_repository}:${ladder.base}`
+                        : ladder.base
+                    }
+                  />
                 </span>
               ) : null}
               {prNumber != null ? (

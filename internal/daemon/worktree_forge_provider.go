@@ -41,6 +41,7 @@ func (p daemonExtensionForgeProvider) Capabilities(
 		RequestNoun: response.RequestNoun, OpenActionLabel: response.OpenActionLabel,
 		ViewActionLabel: response.ViewActionLabel, SupportsDraft: response.SupportsDraft,
 		CompareURLTemplate: response.CompareURLTemplate, CredentialSource: response.CredentialSource,
+		BaseRepository: response.BaseRepository, HeadOwner: response.HeadOwner,
 		DefaultBranch: response.DefaultBranch, TemplatePaths: append([]string(nil), response.TemplatePaths...),
 	}, nil
 }

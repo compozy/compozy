@@ -48,6 +48,8 @@ type WorktreeExitForgeCapabilities struct {
 	CompareURLTemplate string   `json:"compare_url_template,omitempty"`
 	CredentialSource   string   `json:"credential_source,omitempty"`
 	DefaultBranch      string   `json:"default_branch,omitempty"`
+	BaseRepository     string   `json:"base_repository,omitempty"`
+	HeadOwner          string   `json:"head_owner,omitempty"`
 	TemplatePaths      []string `json:"template_paths,omitempty"`
 }
 

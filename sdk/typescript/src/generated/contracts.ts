@@ -2469,6 +2469,8 @@ export interface ForgeCapabilitiesResponse {
   template_paths?: string[];
   credential_source?: string;
   default_branch?: string;
+  base_repository?: string;
+  head_owner?: string;
   cause?: string;
   retry_after?: ISODateTime;
 }

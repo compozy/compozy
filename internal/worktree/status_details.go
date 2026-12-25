@@ -55,7 +55,7 @@ func (s *Service) displayPullRequestKey(ctx context.Context, item Worktree) (Pul
 	if err != nil {
 		return PullRequestKey{}, err
 	}
-	repo, err := s.pullRequests.RepoKey(ctx, workspace.Root)
+	repo, err := s.pullRequests.WorkspaceRepoKey(ctx, item.WorkspaceID, workspace.Root)
 	return PullRequestKey{WorkspaceID: item.WorkspaceID, RepoKey: repo, Branch: item.Branch}, err
 }
 

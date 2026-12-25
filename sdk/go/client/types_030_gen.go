@@ -121,13 +121,16 @@ type SessionPullRequestChecksPayload struct {
 	FailedNames []string    `json:"failed_names"`
 }
 
+// SessionPullRequestLookupCause is a daemon API value.
+type SessionPullRequestLookupCause string
+
 // SessionPullRequestLookupPayload is a daemon API value.
 type SessionPullRequestLookupPayload struct {
-	State      LookupState `json:"state"`
-	Cause      string      `json:"cause"`
-	ObservedAt *time.Time  `json:"observed_at"`
-	Stale      bool        `json:"stale"`
-	RetryAfter *time.Time  `json:"retry_after,omitempty"`
+	State      LookupState                   `json:"state"`
+	Cause      SessionPullRequestLookupCause `json:"cause"`
+	ObservedAt *time.Time                    `json:"observed_at"`
+	Stale      bool                          `json:"stale"`
+	RetryAfter *time.Time                    `json:"retry_after,omitempty"`
 }
 
 // SessionPullRequestPayload is a daemon API value.

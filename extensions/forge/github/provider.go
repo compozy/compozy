@@ -45,10 +45,14 @@ type Provider struct {
 	batchClosed bool
 	// credentialFlight is the running native lookup. batchMu guards it.
 	credentialFlight *credentialFlight
+	targets          map[string]repositoryTarget
 }
 
 type repositoryPayload struct {
-	DefaultBranch string `json:"default_branch"`
+	DefaultBranch string             `json:"default_branch"`
+	FullName      string             `json:"full_name"`
+	Fork          bool               `json:"fork"`
+	Parent        *repositoryPayload `json:"parent"`
 }
 
 type pullPayload struct {
@@ -117,7 +121,12 @@ func (p *Provider) Capabilities(
 		return response, err
 	}
 	response.Available = true
-	response.DefaultBranch = strings.TrimSpace(repositoryDetails.DefaultBranch)
+	target := p.rememberTarget(request.RemoteURLs, repo, &repositoryDetails)
+	response.DefaultBranch = target.defaultBranch
+	response.ServedRemote = target.base.url
+	response.BaseRepository = target.base.owner + "/" + target.base.name
+	response.HeadOwner = target.headOwner
+	response.CompareURLTemplate = target.base.url + "/compare/{base}..." + target.head("{head}")
 	return response, nil
 }
 
@@ -126,7 +135,9 @@ func (p *Provider) Status(
 	request extensioncontract.ForgeStatusRequest,
 ) (extensioncontract.ForgeStatusResponse, error) {
 	ctx = context.WithValue(ctx, forgeSourceKey{}, "forge/status")
-	repo, ok := selectRepository(request.RemoteURLs)
+	target, ok := p.pullTarget(request.RemoteURLs)
+	repo := target.base
+	request.Branch = target.head(request.Branch)
 	if !ok {
 		return extensioncontract.ForgeStatusResponse{Cause: extensioncontract.ForgeCauseUnsupportedRemote}, nil
 	}
@@ -189,7 +200,9 @@ func (p *Provider) CreatePR(
 	request extensioncontract.ForgePRCreateRequest,
 ) (extensioncontract.ForgePRCreateResponse, error) {
 	ctx = context.WithValue(ctx, forgeSourceKey{}, "forge/pr_create")
-	repo, ok := selectRepository(request.RemoteURLs)
+	target, ok := p.pullTarget(request.RemoteURLs)
+	repo := target.base
+	request.Head = target.head(request.Head)
 	if !ok {
 		return extensioncontract.ForgePRCreateResponse{Cause: extensioncontract.ForgeCauseUnsupportedRemote}, nil
 	}

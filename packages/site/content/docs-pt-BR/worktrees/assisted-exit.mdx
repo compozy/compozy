@@ -97,6 +97,15 @@ O daemon registra e ativa a extensão integrada `forge-github` na inicializaçã
 
 A entrada secreta `github_token` é opcional. Você pode reativar o provider apenas com o login da CLI do GitHub.
 
+Quando `origin` for um fork, configure outro remote para o repositório pai para direcionar os pull requests ao upstream.
+O CompozyOS confirma o repositório pai com o GitHub e respeita o remote marcado como base por `gh`.
+O diálogo mostra o dono do fork e o repositório de destino. O Git continua a enviar a branch ao fork.
+Sem um remote para o repositório pai, o pull request permanece no fork.
+
+Um login ausente ou expirado retorna `credential_absent` ou `credential_expired`. Execute `gh auth login` ou atualize o token vinculado.
+Verifique as permissões para `access_denied` e autorize o token para login único em caso de `sso_required`.
+Para `repository_not_found`, verifique o nome e o acesso ao repositório privado. Repita a consulta se ela retornar `provider_failed`.
+
 O remoto pode usar um alias de host SSH de `github.com`, por exemplo `git@github.com-work:org/repo.git`, ou o host `ssh.github.com`, que atende na porta 443. O daemon lê sua configuração de SSH para identificar a plataforma, e o Git continua a fazer push com o alias e a chave dele. No link do navegador, os aliases de `gitlab.com` e `bitbucket.org` funcionam do mesmo modo. Um alias de qualquer outro host mantém o próprio nome. Uma mudança na configuração de SSH passa a valer depois de cerca de dez minutos ou quando o daemon reinicia.
 
 Vincule o token pela entrada oculta. Mantenha o valor fora de argv.

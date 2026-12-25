@@ -210,7 +210,7 @@ func (a sessionPullRequestAdapter) RefreshBranch(
 	if err != nil {
 		return session.PullRequestView{}, err
 	}
-	repo, err := a.service.RepoKey(ctx, root)
+	repo, err := a.service.WorkspaceRepoKey(ctx, key.WorkspaceID, root)
 	if err != nil {
 		return session.PullRequestView{
 			Lookup: session.PullRequestLookup{
@@ -433,7 +433,7 @@ const localRepositoryPrefix = "local:"
 
 // linkRepository resolves the current identity that a link is saved under.
 func (a sessionPullRequestAdapter) linkRepository(ctx context.Context, workspaceID, root string) (string, error) {
-	key, err := a.service.RepoKey(ctx, root)
+	key, err := a.service.WorkspaceRepoKey(ctx, workspaceID, root)
 	return repositoryIdentity(ctx, workspaceID, key, err)
 }
 

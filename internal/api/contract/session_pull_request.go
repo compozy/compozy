@@ -28,11 +28,13 @@ type SessionPullRequestPayload struct {
 	ReadyToMerge   bool                            `json:"ready_to_merge"`
 }
 
+type SessionPullRequestLookupCause string
+
 type SessionPullRequestLookupPayload struct {
-	State      session.LookupState `json:"state"`
-	Cause      string              `json:"cause"`
-	ObservedAt *time.Time          `json:"observed_at"`
-	Stale      bool                `json:"stale"`
+	State      session.LookupState           `json:"state"`
+	Cause      SessionPullRequestLookupCause `json:"cause"`
+	ObservedAt *time.Time                    `json:"observed_at"`
+	Stale      bool                          `json:"stale"`
 	// RetryAfter is when a rate-limited forge accepts lookups again; until then refreshes return the
 	// cached facts above. Absent unless Cause is rate_limited.
 	RetryAfter *time.Time `json:"retry_after,omitempty"`

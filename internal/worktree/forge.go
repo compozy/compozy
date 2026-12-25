@@ -18,6 +18,8 @@ type ForgeCapabilities struct {
 	CompareURLTemplate string
 	CredentialSource   string
 	DefaultBranch      string
+	BaseRepository     string
+	HeadOwner          string
 	TemplatePaths      []string
 }
 

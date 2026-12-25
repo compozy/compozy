@@ -12,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/browserdata"
 	"github.com/compozy/compozy/internal/browser/importer"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/dsl"
@@ -135,6 +136,7 @@ var schemaEnumValues = withSettingsWindowManagerSchemaEnumValues(
 			"approved", "changes_requested", "review_required", specNoneKey, specUnknownKey,
 		},
 		reflect.TypeFor[session.Mergeable]():                       {"mergeable", "conflicting", specUnknownKey},
+		reflect.TypeFor[contract.SessionPullRequestLookupCause]():  extensioncontract.SessionPullRequestLookupCauses(),
 		reflect.TypeFor[session.LookupState]():                     {"ok", specPendingKey, "error", "incomplete"},
 		reflect.TypeFor[session.WorkSignalKind]():                  session.WorkSignalKindValues(),
 		reflect.TypeFor[transcript.TraceStatus]():                  transcript.TraceStatusValues(),

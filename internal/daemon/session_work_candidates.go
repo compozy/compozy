@@ -49,7 +49,7 @@ func (a sessionPullRequestAdapter) WorkPR(
 	}
 	pr, err := runtime.ForgeReadPR(
 		ctx,
-		c.ForgePRReadRequest{RemoteURLs: []string{"https://" + repo + ".git"}, Number: number},
+		c.ForgePRReadRequest{RemoteURLs: a.service.ForgeRemotes(ctx, workspaceID, repo), Number: number},
 	)
 	if err != nil {
 		return session.WorkCandidate{}, err
@@ -85,10 +85,11 @@ func (a sessionPullRequestAdapter) WorkCandidates(
 	}
 	if a.runtime != nil && !strings.HasPrefix(repo, "local:") {
 		if runtime, ok := a.runtime().(forgeDiscoveryRuntime); ok {
-			capabilities, err := runtime.ForgeCapabilities(ctx, []string{"https://" + repo + ".git"})
+			remotes := a.service.ForgeRemotes(ctx, workspaceID, repo)
+			capabilities, err := runtime.ForgeCapabilities(ctx, remotes)
 			if err == nil && capabilities.Available && capabilities.SupportsPRDiscovery && kind != "branches" {
 				return a.searchWorkPRs(ctx, runtime, workspaceID, repo, number, c.ForgePRSearchRequest{
-					RemoteURLs: []string{"https://" + repo + ".git"}, Query: query, Page: page, Limit: limit,
+					RemoteURLs: remotes, Query: query, Page: page, Limit: limit,
 				})
 			}
 		}

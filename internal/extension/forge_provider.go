@@ -380,15 +380,7 @@ func forgeProviderFailure(cause string) error {
 }
 
 func validForgeProviderCause(value string) bool {
-	switch strings.TrimSpace(value) {
-	case extensioncontract.ForgeCauseRateLimited,
-		extensioncontract.ForgeCauseCredentialExpired,
-		extensioncontract.ForgeCauseUnsupportedRemote,
-		extensioncontract.ForgeCauseCredentialAbsent:
-		return true
-	default:
-		return false
-	}
+	return slices.Contains(extensioncontract.ForgeProviderCauses(), strings.TrimSpace(value))
 }
 
 func validateForgeStatusResponse(value extensioncontract.ForgeStatusResponse) error {

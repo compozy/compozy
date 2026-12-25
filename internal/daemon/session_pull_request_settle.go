@@ -60,7 +60,7 @@ func registerSessionPullRequests(
 		if reader.service.IsDefaultBranch(ctx, root, snapshot[info.ID]) {
 			return
 		}
-		repo, err := reader.service.RepoKey(ctx, root)
+		repo, err := reader.service.WorkspaceRepoKey(ctx, info.WorkspaceID, root)
 		if err != nil {
 			return
 		}

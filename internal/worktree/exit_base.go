@@ -20,6 +20,9 @@ func (s *Service) resolveExitBase(ctx context.Context, item Worktree, status *St
 			return base
 		}
 	}
+	if forge != nil && forge.HeadOwner != "" && strings.TrimSpace(forge.DefaultBranch) != "" {
+		return strings.TrimSpace(forge.DefaultBranch)
+	}
 	if status.HasUpstream != nil && *status.HasUpstream {
 		stdout, _, err = s.runner.Run(ctx, item.Path, "rev-parse", "--abbrev-ref", "@{upstream}")
 		if err == nil {

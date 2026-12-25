@@ -54,6 +54,7 @@ var enumValuesRegistry = map[reflect.Type][]string{
 		"approved", "changes_requested", "review_required", "none", enumUnknownValue,
 	},
 	reflect.TypeFor[session.Mergeable]():                            {"mergeable", "conflicting", enumUnknownValue},
+	reflect.TypeFor[apicontract.SessionPullRequestLookupCause]():    extensioncontract.SessionPullRequestLookupCauses(),
 	reflect.TypeFor[session.LookupState]():                          {"ok", "pending", "error", "incomplete"},
 	reflect.TypeFor[session.Disposition]():                          session.DispositionValues(),
 	reflect.TypeFor[store.SteerDeliveryMode]():                      store.SteerDeliveryModeValues(),

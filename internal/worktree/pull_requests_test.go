@@ -17,6 +17,39 @@ import (
 // Owner: PullRequestService; this is its canonical suite (new subsystem).
 func TestPullRequestService(t *testing.T) {
 	t.Parallel()
+	t.Run("Should keep fork discovery scoped to the workspace that has the upstream remote", func(t *testing.T) {
+		t.Parallel()
+		runner := gitRunnerFunc(func(_ context.Context, dir string, args ...string) ([]byte, []byte, error) {
+			if args[0] == "config" {
+				if dir == "/fork" {
+					return []byte("remote.upstream.url https://github.com/acme/repo.git\n"), nil, nil
+				}
+				return nil, nil, nil
+			}
+			return []byte("https://github.com/alice/repo.git"), nil, nil
+		})
+		forge := pullRequestTestForge{status: func(_ context.Context, req ForgeStatusRequest) (*ForgeStatus, error) {
+			want := []string{"https://github.com/alice/repo.git"}
+			if req.WorkspaceID == "fork" {
+				want = append(want, "https://github.com/acme/repo.git")
+			}
+			if !slices.Equal(req.RemoteURLs, want) {
+				t.Errorf("%s remotes = %v", req.WorkspaceID, req.RemoteURLs)
+			}
+			return &ForgeStatus{}, nil
+		}}
+		service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), forge, runner, nil)
+		t.Cleanup(service.Close)
+		for _, ws := range []string{"fork", "independent"} {
+			key, err := service.WorkspaceRepoKey(t.Context(), ws, "/"+ws)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.Refresh(t.Context(), PullRequestKey{WorkspaceID: ws, RepoKey: key, Branch: "branch"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	t.Run("Should return empty cached and refreshing reads without storage", func(t *testing.T) {
 		t.Parallel()
 		service := NewPullRequestService(t.Context(), nil, nil, nil, nil)

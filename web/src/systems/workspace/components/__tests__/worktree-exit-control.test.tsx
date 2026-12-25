@@ -292,7 +292,15 @@ describe("PR action preparation", () => {
 
   it("Should resolve a cold native capability before opening the PR dialog", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const prepared = { ...exitPlanOpenPrFixture, worktree_id: "wt_cold" };
+    const prepared = {
+      ...exitPlanOpenPrFixture,
+      worktree_id: "wt_cold",
+      forge: {
+        ...exitPlanOpenPrFixture.forge!,
+        base_repository: "acme/payments",
+        head_owner: "contributor",
+      },
+    };
     const cold: WorktreeExitPlanPayload = {
       ...prepared,
       forge: undefined,
@@ -339,6 +347,9 @@ describe("PR action preparation", () => {
     expect(screen.getByRole("button", { name: "Open PR" })).toBeDisabled();
     await act(async () => resolvePreparation(prepared));
     expect(await screen.findByLabelText("Title")).toHaveValue(prepared.pr_prefill?.title);
+    expect(document.querySelector('[data-slot="worktree-pr-base-target"]')).toHaveTextContent(
+      `acme/payments:${prepared.base}`
+    );
     expect(screen.getByLabelText("Description")).toHaveValue(prepared.pr_prefill?.body);
     await user.click(screen.getByRole("button", { name: "PR actions" }));
     expect(await screen.findByRole("menuitem", { name: "Open PR (draft)" })).toBeEnabled();

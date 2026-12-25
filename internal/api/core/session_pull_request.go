@@ -129,7 +129,7 @@ func pullRequestPayload(
 ) (*contract.SessionPullRequestPayload, *contract.SessionPullRequestLookupPayload) {
 	lookup := &contract.SessionPullRequestLookupPayload{
 		State: view.Lookup.State,
-		Cause: view.Lookup.Cause,
+		Cause: contract.SessionPullRequestLookupCause(view.Lookup.Cause),
 		Stale: view.Lookup.Stale,
 	}
 	if lookup.State == "" {

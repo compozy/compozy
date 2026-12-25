@@ -196,14 +196,18 @@ describe("pullRequestChipModel", () => {
     ).toMatchObject({ kind: "branch", marker: "pending" });
     expect(
       pullRequestChipModel(
-        facts(null, { state: "error", cause: "credential_missing", observed_at: null, stale: true })
+        facts(null, { state: "error", cause: "credential_absent", observed_at: null, stale: true })
       )
-    ).toMatchObject({ kind: "branch", marker: "unavailable", detail: "GitHub not connected" });
+    ).toMatchObject({
+      kind: "branch",
+      marker: "unavailable",
+      detail: "GitHub is not connected. Run gh auth login.",
+    });
     expect(
       pullRequestChipModel(
         facts(null, {
           state: "incomplete",
-          cause: "selection_incomplete",
+          cause: "",
           observed_at: null,
           stale: true,
         })
@@ -214,6 +218,24 @@ describe("pullRequestChipModel", () => {
       detail: "Couldn't match a PR for this branch",
     });
     expect(pullRequestChipModel(facts(null))).toMatchObject({ kind: "branch", marker: null });
+  });
+
+  it("explains access failures without exposing provider responses", () => {
+    for (const [cause, message] of [
+      ["sso_required", "single sign-on"],
+      ["access_denied", "access"],
+      ["credential_expired", "expired"],
+      ["repository_not_found", "repository"],
+      ["provider_failed", "Retry"],
+    ] as const) {
+      expect(
+        pullRequestChipModel(facts(null, { state: "error", cause, observed_at: null, stale: true }))
+      ).toMatchObject({
+        kind: "branch",
+        marker: "unavailable",
+        detail: expect.stringContaining(message),
+      });
+    }
   });
 
   it("keeps stale or failed-lookup facts, muted, and never Ready", () => {

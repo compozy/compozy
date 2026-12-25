@@ -83,6 +83,9 @@ func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, 
 // callback reports workspaceID when a refresh finds another one.
 func (s *PullRequestService) DisplayRepoKey(ctx context.Context, workspaceID, root string) (string, error) {
 	fact := s.displayRepoFact(ctx, workspaceID, repoLookup{root: root})
+	if fact.err == nil {
+		s.rememberWorkspaceRoot(workspaceID, root)
+	}
 	return fact.value, fact.err
 }
 

@@ -68,3 +68,8 @@ a second CI run and cancels the first one. While the second run works, the chip 
 the second run is green, the chip shows no failure, the menu has no "Fix failing checks", and
 **Ready to merge** is available. Cancel the newest run by hand: the chip then shows the failure.
 Focused evidence: the GitHub forge provider suite. The walk is pending.
+
+In a fork with a parent remote, confirm that the chip and PR search show the upstream request.
+Confirm that Open PR names the contributor and target repository before submission.
+Remove the parent remote in a second workspace. Confirm that PR discovery there stays in the fork.
+Check access denial, missing or expired login, SSO, and repository visibility messages in both languages.

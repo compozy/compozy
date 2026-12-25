@@ -64,6 +64,8 @@ type ForgeCapabilitiesResponse struct {
 	TemplatePaths       []string   `json:"template_paths,omitempty"`
 	CredentialSource    string     `json:"credential_source,omitempty"`
 	DefaultBranch       string     `json:"default_branch,omitempty"`
+	BaseRepository      string     `json:"base_repository,omitempty"`
+	HeadOwner           string     `json:"head_owner,omitempty"`
 	Cause               string     `json:"cause,omitempty"`
 	RetryAfter          *time.Time `json:"retry_after,omitempty"`
 }

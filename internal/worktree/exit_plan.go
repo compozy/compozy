@@ -418,7 +418,7 @@ func (s *Service) readOriginRemoteURLs(ctx context.Context, path string) ([]stri
 			remotes = append(remotes, sanitized)
 		}
 	}
-	return remotes, nil
+	return forgeRemotes(ctx, s.runner, s.hosts, path, remotes), nil
 }
 
 func (s *Service) readExitCommitScope(ctx context.Context, item Worktree, status *Status) (ExitCommitScope, error) {
