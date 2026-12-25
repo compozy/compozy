@@ -21,6 +21,41 @@ var (
 	ErrPromptAttachmentDigestMismatch = errors.New("session: prompt attachment digest mismatch")
 )
 
+const (
+	// PromptAttachmentsTooLargeCode names the refusal of a prompt whose attachments exceed one ACP message.
+	PromptAttachmentsTooLargeCode = "prompt_attachments_too_large"
+	// maxPromptAttachmentsBytes bounds the files of one prompt. An adapter ends its input at a message of
+	// 32 MiB. The files grow by one third in base64, and the text of the prompt needs the rest.
+	maxPromptAttachmentsBytes int64 = 22 << 20
+)
+
+// PromptAttachmentsTooLargeError reports attachments that do not fit in one message to the coding agent.
+type PromptAttachmentsTooLargeError struct {
+	Bytes int64
+	Limit int64
+}
+
+func (e *PromptAttachmentsTooLargeError) Error() string {
+	const mebibyte = 1 << 20
+	return fmt.Sprintf(
+		"the attachments have %.1f MiB in total, and the limit of one prompt is %d MiB; "+
+			"remove a file, or send the files in more than one prompt",
+		float64(e.Bytes)/mebibyte,
+		e.Limit/mebibyte,
+	)
+}
+
+func validatePromptAttachmentsSize(metas []AttachmentMeta) error {
+	var total int64
+	for _, meta := range metas {
+		total += meta.Bytes
+	}
+	if total > maxPromptAttachmentsBytes {
+		return &PromptAttachmentsTooLargeError{Bytes: total, Limit: maxPromptAttachmentsBytes}
+	}
+	return nil
+}
+
 // AttachmentOpener is the attachment storage surface consumed during prompt dispatch.
 type AttachmentOpener interface {
 	Open(
@@ -50,6 +85,9 @@ func (m *Manager) resolvePromptAttachments(
 		return nil, nil
 	}
 	if err := validatePromptAttachmentCaps(metas, caps); err != nil {
+		return nil, err
+	}
+	if err := validatePromptAttachmentsSize(metas); err != nil {
 		return nil, err
 	}
 	if m.attachmentOpener == nil {
@@ -89,6 +127,9 @@ func (m *Manager) canonicalPromptAttachments(
 			return nil, wrapPromptAttachmentCloseError(ref.Name, err)
 		}
 		canonical = append(canonical, AttachmentMetaFromRef(ref))
+	}
+	if err := validatePromptAttachmentsSize(canonical); err != nil {
+		return nil, err
 	}
 	return canonical, nil
 }

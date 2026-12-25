@@ -1,6 +1,7 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
 import { sessionStore } from "../stores/session-store";
+import { formatAttachmentSize } from "./attachment-kinds";
 import { toast } from "@compozy/ui";
 
 const MAX_REFUSAL_REASON_LENGTH = 400;
@@ -16,6 +17,8 @@ export const SESSION_REBIND_TIMEOUT_CODE = "session_rebind_timeout";
 const PROVIDER_START_FAILED_CODE = "provider_start_failed";
 /** The message names a command or a skill that this session cannot run. */
 const COMMAND_UNAVAILABLE_CODE = "command_unavailable";
+/** The files of the message do not fit in one message to the coding agent. */
+const ATTACHMENTS_TOO_LARGE_CODE = "prompt_attachments_too_large";
 
 /** Reads the visible reason and identifies a rebind failure that preceded prompt admission. */
 export function parseSessionPromptRefusal(
@@ -94,6 +97,7 @@ function localizedRefusalReason(payload: object, reason: string, locale: Locale)
   if (code === COMMAND_UNAVAILABLE_CODE) {
     return m.transcript_status_message_uses_an_unavailable_command_or_skill({}, { locale });
   }
+  if (code === ATTACHMENTS_TOO_LARGE_CODE) return attachmentsTooLargeReason(payload, locale);
   // Restart guidance keeps the code but replaces the daemon's sentence, so it stays visible as it is.
   if (code !== PROVIDER_START_FAILED_CODE || !reason.endsWith(`(${PROVIDER_START_FAILED_CODE})`)) {
     return null;
@@ -113,6 +117,19 @@ function localizedRefusalReason(payload: object, reason: string, locale: Locale)
   if (!provider || !cause) return null;
   return m.transcript_status_provider_could_not_start(
     { provider, reason: bounded(cause) },
+    { locale }
+  );
+}
+
+/** Names the total size of the files and the limit in the units of the reader. */
+function attachmentsTooLargeReason(payload: object, locale: Locale): string | null {
+  const details = "details" in payload ? payload.details : null;
+  if (typeof details !== "object" || details === null) return null;
+  const bytes = "bytes" in details ? Number(details.bytes) : Number.NaN;
+  const limit = "max_bytes" in details ? Number(details.max_bytes) : Number.NaN;
+  if (!Number.isFinite(bytes) || !Number.isFinite(limit)) return null;
+  return m.transcript_status_attachments_are_too_large_for_one_message(
+    { size: formatAttachmentSize(bytes, locale), limit: formatAttachmentSize(limit, locale) },
     { locale }
   );
 }

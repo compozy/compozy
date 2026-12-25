@@ -2688,6 +2688,7 @@ describe("SessionChatRuntimeProvider", () => {
   it.each([
     {
       name: "the provider that did not start",
+      status: 409,
       body: {
         error:
           "Codex could not start. Retry, or select another provider. Your message wasn't sent. Cause: initialize timed out. (provider_start_failed)",
@@ -2701,6 +2702,7 @@ describe("SessionChatRuntimeProvider", () => {
     },
     {
       name: "the restart that must come first",
+      status: 409,
       body: {
         error: "Restart the daemon before you send another message.",
         code: "provider_start_failed",
@@ -2712,6 +2714,7 @@ describe("SessionChatRuntimeProvider", () => {
     },
     {
       name: "the skill that left the session",
+      status: 409,
       body: {
         error: "session: expand invoked skills: command: unavailable: /review",
         code: "command_unavailable",
@@ -2719,8 +2722,20 @@ describe("SessionChatRuntimeProvider", () => {
       sentence:
         "The message uses a command or skill that is not available in this session. Remove it, then send again.",
     },
-  ])("Should return the draft and name $name", async ({ body, sentence }) => {
-    promptResponsePromise = Promise.resolve(jsonResponse(body, { status: 409 }));
+    {
+      name: "the size of attachments that do not fit in one message",
+      status: 413,
+      body: {
+        error:
+          "the attachments have 25.0 MiB in total, and the limit of one prompt is 22 MiB; remove a file, or send the files in more than one prompt",
+        code: "prompt_attachments_too_large",
+        details: { bytes: "26214400", max_bytes: "23068672" },
+      },
+      sentence:
+        "The attachments have 25 MB in total. The limit of one message is 22 MB. Remove a file, or send the files in more than one message.",
+    },
+  ])("Should return the draft and name $name", async ({ body, sentence, status }) => {
+    promptResponsePromise = Promise.resolve(jsonResponse(body, { status }));
     const unconfirmed: string[] = [];
     const user = userEvent.setup();
     renderSessionThread({

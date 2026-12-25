@@ -268,6 +268,8 @@ func statusForSessionValidationError(err error) (int, bool) {
 		errors.Is(err, session.ErrPromptImagesUnsupported),
 		errors.Is(err, session.ErrPromptFilesUnsupported):
 		return http.StatusUnprocessableEntity, true
+	case isPromptAttachmentsTooLarge(err):
+		return http.StatusRequestEntityTooLarge, true
 	case errors.Is(err, session.ErrInvalidCommand):
 		return http.StatusBadRequest, true
 	case errors.Is(err, session.ErrCommandIngressForbidden),

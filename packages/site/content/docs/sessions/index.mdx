@@ -61,9 +61,11 @@ and are opened only when the bound ACP agent advertises the negotiated capabilit
 kind.
 
 The v1 store accepts PNG, JPEG, WebP, PDF, Markdown, and plain text. Each file is limited to 10 MiB
-and each prompt to 10 files by default. CompozyOS ignores client-supplied `Content-Type` and detects
-MIME from file bytes. For valid UTF-8 text, a `.md`, `.markdown`, or `.mdown` name selects Markdown;
-otherwise CompozyOS uses plain text. Image bytes are preserved as received, including EXIF metadata.
+and each prompt to 10 files by default. The files of one prompt can have at most 22 MiB in total,
+because a larger message does not fit in the input of the coding agent. A larger prompt returns `413`
+with the code `prompt_attachments_too_large` and does not reach the agent. CompozyOS ignores
+client-supplied `Content-Type` and detects MIME from file bytes. For valid UTF-8 text, a `.md`,
+`.markdown`, or `.mdown` name selects Markdown; otherwise CompozyOS uses plain text. Image bytes are preserved as received, including EXIF metadata.
 Images require ACP image input and PDFs require embedded context. Markdown and plain text fall back to
 text blocks when embedded context is unavailable.
 

@@ -197,7 +197,8 @@ reply, unlike other bridged routes.
 
 `session.attachments.max_file_bytes` (10 MiB), `session.attachments.max_files_per_prompt` (10), and
 `session.attachments.allowed_mime` (the v1 PNG/JPEG/WebP/PDF/Markdown/plain-text allowlist) control
-admission. `session.attachments.retention.max_count` (200),
+admission. The files of one prompt also have a fixed limit of 22 MiB in total, which no key changes.
+`session.attachments.retention.max_count` (200),
 `session.attachments.retention.max_bytes` (1 GiB), and `session.attachments.retention.max_age` (720h)
 control retention. A workspace config overlay supplies the effective values. All six paths are
 agent-mutable and restart-required; inspect or change them with `compozy config get|set|unset -o json`

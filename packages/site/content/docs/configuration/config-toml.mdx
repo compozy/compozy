@@ -1453,6 +1453,9 @@ max_age = "720h"
 | `retention.max_bytes`  | integer         | `1073741824` | Global retained byte ceiling.                    |
 | `retention.max_age`    | duration        | `720h`       | Maximum retained age before sweep.               |
 
+The files of one prompt also have a fixed limit of 22 MiB in total. A higher `max_file_bytes` does not
+change it, because a larger message does not fit in the input of the coding agent.
+
 All `session.attachments.*` changes are `restart-required`. A sweep runs at startup, during store
 access, and periodically. Archiving or clearing a conversation keeps its attachments; deleting a
 session removes its attachment directory, and unregistering a workspace removes that workspace's

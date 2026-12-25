@@ -1217,6 +1217,8 @@ max_age = "720h"
 | `retention.max_bytes`  | inteiro          | `1073741824`     | Limite global de bytes mantidos.                              |
 | `retention.max_age`    | duração          | `720h`           | Tempo máximo de retenção antes da limpeza.                    |
 
+Os arquivos de um prompt também têm um limite fixo de 22 MiB no total. Um valor maior em `max_file_bytes` não muda esse limite, porque uma mensagem maior não cabe na entrada do agente de código.
+
 Todas as alterações de `session.attachments.*` têm o ciclo de vida `restart-required`. A limpeza ocorre na inicialização, nos acessos ao armazenamento e em intervalos regulares. Arquivar ou limpar uma conversa preserva os anexos. Excluir uma sessão remove o diretório de anexos dela. Remover o registro de um workspace exclui toda a árvore de anexos desse workspace. Os pacotes de suporte excluem os arquivos de anexos e os respectivos registros da árvore de diretórios.
 
 ### Como gerenciar as configurações de anexos
