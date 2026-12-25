@@ -8137,7 +8137,8 @@ func addMCPHotActivationSchemas(t *testing.T, baseline, current map[string]any) 
 				properties["mode"] != nil {
 				properties["definition_digest"] = map[string]any{"type": "string"}
 			}
-			if properties["lineage"] != nil && properties["runtime"] != nil && properties["queue"] != nil {
+			if properties["id"] != nil && properties["lineage"] != nil && properties["runtime"] != nil &&
+				properties["queue"] != nil {
 				properties["mcp_summary"] = sessionProperties["mcp_summary"]
 			}
 			if properties["auth_acp_method"] != nil && properties["runtime_provider"] != nil &&
