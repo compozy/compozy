@@ -11,6 +11,7 @@ import (
 )
 
 type capturedMigrationLog struct {
+	level   slog.Level
 	message string
 	attrs   map[string]any
 }
@@ -38,7 +39,9 @@ func (h *migrationLogHandler) Handle(_ context.Context, record slog.Record) erro
 		attrs[attr.Key] = attr.Value.Any()
 		return true
 	})
-	h.sink.records = append(h.sink.records, capturedMigrationLog{message: record.Message, attrs: attrs})
+	h.sink.records = append(h.sink.records, capturedMigrationLog{
+		level: record.Level, message: record.Message, attrs: attrs,
+	})
 	return nil
 }
 
@@ -75,6 +78,9 @@ func TestApplyMigrationLogging(t *testing.T) {
 		if !ok {
 			t.Fatal("store.migrations.applied log not found")
 		}
+		if record.level != slog.LevelInfo {
+			t.Fatalf("applied migration level = %s, want INFO", record.level)
+		}
 		assertMigrationLogAttr(t, record, "stream", stream.Name)
 		assertMigrationLogAttr(t, record, "version", int64(2))
 		assertMigrationLogAttr(t, record, "applied_count", int64(2))
@@ -97,6 +103,9 @@ func TestApplyMigrationLogging(t *testing.T) {
 		record, ok := handler.find("store.migrations.applied")
 		if !ok {
 			t.Fatal("store.migrations.applied log not found on fast-path reopen")
+		}
+		if record.level != slog.LevelDebug {
+			t.Fatalf("reopen level = %s, want DEBUG because no migration ran", record.level)
 		}
 		assertMigrationLogAttr(t, record, "stream", stream.Name)
 		assertMigrationLogAttr(t, record, "version", int64(2))

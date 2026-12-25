@@ -106,7 +106,7 @@ func inspectSession(
 	if ctx == nil {
 		return errors.New("acp: session inspection context is required")
 	}
-	driver := New()
+	driver := New(WithLogger(inspectionLogger()))
 	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), StartOpts{
 		AgentName:  strings.TrimSpace(req.AgentName),
 		Command:    strings.TrimSpace(req.Command),

@@ -123,7 +123,7 @@ func (d *Daemon) armShutdownWatchdog(budget time.Duration) (disarm func()) {
 		const message = "daemon: shutdown watchdog forcing process exit"
 		logger := d.runtimeLogger()
 		logger.Error(message, attrs...)
-		// The daemon logger may already be closed; the default logger still records the exit.
+		// An injected logger may already be closed. The default logger still records the exit.
 		if fallback := slog.Default(); fallback != logger {
 			fallback.Error(message, attrs...)
 		}

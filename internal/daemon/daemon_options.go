@@ -55,6 +55,14 @@ func WithLogger(logger *slog.Logger) Option {
 	}
 }
 
+// WithProcessLogger sends package-level logging to the logger that the daemon creates from its
+// configuration. Only a process that exists to run one daemon uses it.
+func WithProcessLogger() Option {
+	return func(d *Daemon) {
+		d.processLogger = true
+	}
+}
+
 // WithCompozyExecutableResolver supplies the executable used by bundled extension commands.
 func WithCompozyExecutableResolver(resolver func() (string, error)) Option {
 	return func(d *Daemon) {

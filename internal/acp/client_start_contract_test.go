@@ -1123,6 +1123,32 @@ func TestInspectSessionConfigOptionsDoesNotMutateTheACPNewSession(t *testing.T) 
 	})
 }
 
+// not parallel: replaces the process-wide default slog logger.
+func TestInspectionKeepsRoutineProgressOutOfTheDaemonLog(t *testing.T) {
+	t.Run("Should log the disposable start only at debug", func(t *testing.T) {
+		var output lockedBuffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		if _, err := InspectSessionConfigOptions(testutil.Context(t), SessionInspectionRequest{
+			AgentName: "helper",
+			Command:   helperCommand(t),
+			Cwd:       t.TempDir(),
+			Env:       helperEnv("config_options", ""),
+		}); err != nil {
+			t.Fatalf("InspectSessionConfigOptions() error = %v", err)
+		}
+		logs := output.String()
+		if !strings.Contains(logs, `"level":"DEBUG","msg":"acp.start.stage"`) {
+			t.Fatalf("inspection logs = %s, want the start stages at debug", logs)
+		}
+		if strings.Contains(logs, `"level":"INFO"`) {
+			t.Fatalf("inspection logs = %s, want no information lines", logs)
+		}
+	})
+}
+
 // Invariant: discovery retains each model's acknowledged options without prompting.
 // Owning layer and canonical suite: ACP session lifecycle contract.
 func TestInspectSessionModels(t *testing.T) {

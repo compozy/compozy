@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync/atomic"
 	"time"
@@ -70,9 +71,14 @@ func (d *Daemon) timeLifecycleStep(
 		logger = slog.Default()
 	}
 	attrs := []any{logKeyPhase, string(phase), "step", step, "duration_ms", time.Since(started).Milliseconds()}
+	level := slog.LevelInfo
 	if err != nil {
 		attrs = append(attrs, "error", err)
+		level = slog.LevelError
+		if errors.Is(err, context.Canceled) {
+			level = slog.LevelWarn
+		}
 	}
-	logger.InfoContext(ctx, "daemon: lifecycle step", attrs...)
+	logger.Log(ctx, level, "daemon: lifecycle step", attrs...)
 	return err
 }

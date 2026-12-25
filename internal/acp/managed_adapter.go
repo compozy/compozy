@@ -153,7 +153,7 @@ func VerifyAdapter(ctx context.Context, launch acpadapter.Launch) (err error) {
 	if err != nil {
 		return err
 	}
-	driver := New()
+	driver := New(WithLogger(inspectionLogger()))
 	process, err := driver.launchAgentProcess(ctx, opts)
 	if err != nil {
 		return err

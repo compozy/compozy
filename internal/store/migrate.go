@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"time"
 )
 
@@ -75,7 +76,8 @@ func applyMigrationStream(
 		if _, err := prepareMigrationPlan(inspection.directory); err != nil {
 			return fmt.Errorf("store: prepare migration stream %q: %w", stream.Name, err)
 		}
-		logMigrationStreamStatus(ctx, inspection.status, startedAt)
+		// Every open of a current database takes this path, so it is routine.
+		logMigrationStreamStatus(ctx, slog.LevelDebug, inspection.status, startedAt)
 		return nil
 	}
 	bootstrapped, err := tryBootstrapMigrationStream(ctx, db, stream, inspection)
@@ -139,12 +141,12 @@ func logAppliedMigrationStream(
 	if err != nil {
 		return err
 	}
-	logMigrationStreamStatus(ctx, status, startedAt)
+	logMigrationStreamStatus(ctx, slog.LevelInfo, status, startedAt)
 	return nil
 }
 
-func logMigrationStreamStatus(ctx context.Context, status StreamStatus, startedAt time.Time) {
-	migrationLogger(ctx).InfoContext(ctx, "store.migrations.applied",
+func logMigrationStreamStatus(ctx context.Context, level slog.Level, status StreamStatus, startedAt time.Time) {
+	migrationLogger(ctx).Log(ctx, level, "store.migrations.applied",
 		"stream", status.Stream,
 		"version", status.Version,
 		"applied_count", status.AppliedCount,

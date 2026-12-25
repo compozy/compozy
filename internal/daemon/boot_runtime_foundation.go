@@ -38,6 +38,7 @@ func (d *Daemon) bootRuntimeFoundation(ctx context.Context, state *bootState, cl
 	if err := d.acquireBootLock(ctx, state, cleanup); err != nil {
 		return err
 	}
+	d.logDaemonStart(ctx, state)
 	if err := removeStaleSocket(state.cfg.Daemon.Socket); err != nil {
 		return err
 	}

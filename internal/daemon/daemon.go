@@ -247,6 +247,7 @@ type Daemon struct {
 	loadConfig                           ConfigLoader
 	logger                               *slog.Logger
 	closeLogger                          func() error
+	processLogger                        bool
 	now                                  func() time.Time
 	hostLoadSource                       doctor.HostLoadSnapshotSource
 	pid                                  func() int
