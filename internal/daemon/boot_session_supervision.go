@@ -15,6 +15,29 @@ type heartbeatWakeSweeper interface {
 	SweepHeartbeatWakeEvents(context.Context, time.Time, int) (int64, error)
 }
 
+// finishedProcessSweepLimit keeps each delete short while a long history drains over many sweeps.
+const finishedProcessSweepLimit = 256
+
+type finishedProcessSweeper interface {
+	SweepFinishedProcessRecords(context.Context, time.Time, int) (int64, error)
+}
+
+// sweepSupervisionHistory deletes one bounded batch of each history that session supervision owns.
+func sweepSupervisionHistory(ctx context.Context, state *bootState, now time.Time) error {
+	var wakeErr, previewErr, processErr error
+	if sweeper, ok := state.registry.(heartbeatWakeSweeper); ok {
+		_, wakeErr = sweeper.SweepHeartbeatWakeEvents(ctx, now, 1000)
+	}
+	if provider, ok := state.registry.(instanceRepositoryProvider); ok && provider.Instances() != nil {
+		previewErr = provider.Instances().SweepExpiredCheckPreviews(ctx, now, 1000)
+	}
+	if sweeper, ok := state.registry.(finishedProcessSweeper); ok {
+		cutoff := now.Add(-toolruntime.FinishedRecordRetention)
+		_, processErr = sweeper.SweepFinishedProcessRecords(ctx, cutoff, finishedProcessSweepLimit)
+	}
+	return errors.Join(wakeErr, previewErr, processErr)
+}
+
 func (d *Daemon) prepareBootSessionWorkSources(ctx context.Context, state *bootState) error {
 	manager, ok := state.sessions.(*session.Manager)
 	if !ok {
@@ -103,12 +126,7 @@ func (d *Daemon) bootSessionSupervision(ctx context.Context, state *bootState, c
 		var sweepErr, triageErr error
 		retentionWindow := state.currentConfig().Agents.Heartbeat.WakeEventRetention
 		if lastRetentionSweep.IsZero() || now.Sub(lastRetentionSweep) >= retentionCadence(retentionWindow) {
-			if sweeper, ok := state.registry.(heartbeatWakeSweeper); ok {
-				_, sweepErr = sweeper.SweepHeartbeatWakeEvents(ctx, now, 1000)
-			}
-			if provider, ok := state.registry.(instanceRepositoryProvider); ok && provider.Instances() != nil {
-				sweepErr = errors.Join(sweepErr, provider.Instances().SweepExpiredCheckPreviews(ctx, now, 1000))
-			}
+			sweepErr = sweepSupervisionHistory(ctx, state, now)
 			triageErr = manager.SweepTriageSessions(ctx, now.Add(-retentionWindow))
 			if sweepErr == nil && triageErr == nil {
 				lastRetentionSweep = now

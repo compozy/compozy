@@ -140,11 +140,126 @@ func TestGlobalDBToolProcessRecords(t *testing.T) {
 			t.Fatalf("UpdateProcessRecordState(missing) error = %v, want ErrProcessNotFound", err)
 		}
 	})
+
+	t.Run("Should sweep only old finished process records in bounded batches", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		globalDB := openTestGlobalDB(t)
+		cutoff := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+		old := cutoff.Add(-time.Minute)
+		for _, record := range []toolruntime.ProcessRecord{
+			{ID: "old-completed", State: toolruntime.ProcessStateCompleted, UpdatedAt: old},
+			{ID: "old-failed", State: toolruntime.ProcessStateFailed, UpdatedAt: old},
+			{ID: "old-stale", State: toolruntime.ProcessStateStale, UpdatedAt: old},
+			{ID: "old-interrupted", State: toolruntime.ProcessStateInterrupted, UpdatedAt: old},
+			{ID: "old-interrupting", State: toolruntime.ProcessStateInterrupting, UpdatedAt: old},
+			{ID: "old-running", State: toolruntime.ProcessStateRunning, UpdatedAt: old},
+			{ID: "fresh-completed", State: toolruntime.ProcessStateCompleted, UpdatedAt: cutoff},
+		} {
+			record.Source = toolruntime.ProcessSourceTerminal
+			record.CreatedAt = old
+			if err := globalDB.UpsertProcessRecord(ctx, record); err != nil {
+				t.Fatalf("UpsertProcessRecord(%q) error = %v", record.ID, err)
+			}
+		}
+		for _, want := range []int64{3, 1, 0} {
+			deleted, err := globalDB.SweepFinishedProcessRecords(ctx, cutoff, 3)
+			if err != nil {
+				t.Fatalf("SweepFinishedProcessRecords() error = %v", err)
+			}
+			if deleted != want {
+				t.Fatalf("SweepFinishedProcessRecords() = %d, want %d", deleted, want)
+			}
+		}
+		want := []string{"fresh-completed", "old-interrupting", "old-running"}
+		if got := toolProcessIDs(t, globalDB); !slices.Equal(got, want) {
+			t.Fatalf("process records after the sweep = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("Should delete the finished process records of a deleted session", func(t *testing.T) {
+		t.Parallel()
+
+		at := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+		for name, remove := range map[string]func(*testing.T, *GlobalDB, string) error{
+			"session delete": func(t *testing.T, globalDB *GlobalDB, _ string) error {
+				return globalDB.DeleteSession(testutil.Context(t), "sess-deleted")
+			},
+			"archived session delete": func(t *testing.T, globalDB *GlobalDB, workspaceID string) error {
+				ctx := testutil.Context(t)
+				if _, err := globalDB.SetSessionArchived(ctx, workspaceID, "sess-deleted", true); err != nil {
+					return err
+				}
+				return globalDB.DeleteArchivedSession(ctx, store.ArchivedSessionDelete{
+					SessionID: "sess-deleted", ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID,
+				})
+			},
+			"workspace delete": func(t *testing.T, globalDB *GlobalDB, workspaceID string) error {
+				return globalDB.DeleteWorkspace(testutil.Context(t), workspaceID)
+			},
+		} {
+			t.Run("Should cover the "+name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx := testutil.Context(t)
+				globalDB := openTestGlobalDB(t)
+				deleted := registerWorkspaceForGlobalTests(
+					t,
+					globalDB,
+					"deleted",
+					filepath.Join(t.TempDir(), "deleted"),
+				)
+				kept := registerWorkspaceForGlobalTests(t, globalDB, "kept", filepath.Join(t.TempDir(), "kept"))
+				for id, workspaceID := range map[string]string{"sess-deleted": deleted, "sess-kept": kept} {
+					info := sessionInfoForWorkspaceStateIndexTest(id, workspaceID, globalDBSessionStateStopped, at)
+					if err := globalDB.RegisterSession(ctx, &info); err != nil {
+						t.Fatalf("RegisterSession(%q) error = %v", id, err)
+					}
+					for _, state := range []toolruntime.ProcessState{
+						toolruntime.ProcessStateCompleted, toolruntime.ProcessStateInterrupting,
+					} {
+						if err := globalDB.UpsertProcessRecord(ctx, toolruntime.ProcessRecord{
+							ID: id + "-" + string(state), Source: toolruntime.ProcessSourceTerminal,
+							Owner: toolruntime.ProcessOwner{SessionID: id}, Command: "make", State: state,
+							CreatedAt: at, UpdatedAt: at,
+						}); err != nil {
+							t.Fatalf("UpsertProcessRecord(%q, %q) error = %v", id, state, err)
+						}
+					}
+				}
+
+				if err := remove(t, globalDB, deleted); err != nil {
+					t.Fatalf("%s error = %v", name, err)
+				}
+
+				// An unfinished process still needs its record for recovery.
+				want := []string{"sess-deleted-interrupting", "sess-kept-completed", "sess-kept-interrupting"}
+				if got := toolProcessIDs(t, globalDB); !slices.Equal(got, want) {
+					t.Fatalf("process records after the %s = %v, want %v", name, got, want)
+				}
+			})
+		}
+	})
 }
 
 // Invariant: a monitor definition and lifecycle survive a reopen, a stale write never
 // overwrites a newer one, and retention prunes only finished monitors.
 // Owning layer/canonical suite: globaldb daemon-owned wait persistence.
+func toolProcessIDs(t *testing.T, globalDB *GlobalDB) []string {
+	t.Helper()
+	records, err := globalDB.ListProcessRecords(testutil.Context(t), toolruntime.ProcessQuery{})
+	if err != nil {
+		t.Fatalf("ListProcessRecords() error = %v", err)
+	}
+	ids := make([]string, 0, len(records))
+	for _, record := range records {
+		ids = append(ids, record.ID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 func TestGlobalDBSessionMonitors(t *testing.T) {
 	t.Run("Should persist the browser target and HTTP status threshold [IT-016]", func(t *testing.T) {
 		t.Parallel()
