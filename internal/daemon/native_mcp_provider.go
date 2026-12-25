@@ -38,6 +38,7 @@ func (d *Daemon) newDaemonMCPToolProvider(
 			return authorizeMCPAuthNetwork(ctx, state, cfg)
 		}),
 		mcppkg.WithAuthRenewalOnStatus(state.mcpAuthRenewal.schedule),
+		mcppkg.WithToolCallTimeout(state.cfg.MCP.ToolCallTimeout),
 	}
 	if d != nil && d.getenv != nil {
 		options = append(options, mcppkg.WithSecretLookup(d.getenv))

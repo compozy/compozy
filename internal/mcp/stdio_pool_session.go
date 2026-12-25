@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -42,9 +43,14 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 			}
 			p.mu.Unlock()
 		},
+		session.progress.receive,
 	)
+	startTimedOut := errors.Is(connectCtx.Err(), context.DeadlineExceeded)
 	cancel()
 	if err != nil {
+		if startTimedOut {
+			err = stdioStartTimeoutError(spec.target.ServerName, p.cfg.ConnectTimeout)
+		}
 		// The SDK closes a session whose handshake fails; kill covers a child it never reached.
 		if launch.command.Process != nil {
 			if killErr := launch.command.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
@@ -62,6 +68,13 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 	closeErr := client.Close()
 	cleanupErr := launch.cleanup()
 	p.finishSession(session, errors.Join(waitErr, closeErr), cleanupErr)
+}
+
+func stdioStartTimeoutError(server string, limit time.Duration) error {
+	return mcpTimeoutError("", fmt.Sprintf(
+		"MCP server %q did not finish its start in %s. "+
+			"If the server needs more time, raise [mcp.stdio].connect_timeout.", server, limit,
+	), toolspkg.ErrToolTimedOut)
 }
 
 func (p *StdioSessionPool) finishConnect(session *stdioSession, client *mcpsdk.ClientSession, err error) {

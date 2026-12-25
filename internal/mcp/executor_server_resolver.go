@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
@@ -17,6 +18,8 @@ type ResolvedServer struct {
 	listingBinding          string
 	authRevision            uint64
 	requireResourceMetadata bool
+	// toolCallLimit marks a connection for a tool call, which gets its limit from its context.
+	toolCallLimit time.Duration
 
 	ConsentScope           mcpauth.ConsentScope
 	ReadOnlyOverrideOrigin *toolspkg.MCPReadOnlyOverrideOrigin

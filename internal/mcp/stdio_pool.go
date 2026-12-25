@@ -93,6 +93,8 @@ type stdioSession struct {
 	ready   chan struct{}
 	err     error
 	session *mcpsdk.ClientSession
+	// progress restarts the limits of the tool calls that run on this child.
+	progress toolProgressRouter
 
 	// Guarded by StdioSessionPool.mu.
 	inFlight    int
@@ -171,44 +173,6 @@ func prepareMCPStdioLayout(root string) (mcpStdioLayout, error) {
 		}
 	}
 	return layout, nil
-}
-
-type stdioLease struct {
-	pool    *StdioSessionPool
-	session *stdioSession
-	once    sync.Once
-}
-
-// acquire returns a live session for spec, launching it at most once for concurrent callers.
-// The launch runs on the pool lifetime, so a caller deadline never aborts a slow first start.
-func (p *StdioSessionPool) acquire(ctx context.Context, spec mcpStdioSpec) (*stdioLease, error) {
-	session, err := p.sessionFor(spec)
-	if err != nil {
-		return nil, err
-	}
-	select {
-	case <-session.ready:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	if session.err != nil {
-		return nil, session.err
-	}
-	select {
-	case session.sem <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	p.mu.Lock()
-	if session.retiring || session.terminated {
-		p.mu.Unlock()
-		<-session.sem
-		return nil, stdioUnavailableError("mcp stdio server session ended; retry the request", nil)
-	}
-	session.inFlight++
-	session.lastUsed = p.cfg.now()
-	p.mu.Unlock()
-	return &stdioLease{pool: p, session: session}, nil
 }
 
 func (p *StdioSessionPool) sessionFor(spec mcpStdioSpec) (*stdioSession, error) {
@@ -332,23 +296,6 @@ func (s *stdioSlot) releaseSecretProtection() {
 	s.secretsDigest = ""
 }
 
-type stdioExchangeOutcome uint8
-
-const (
-	stdioExchangeUnobserved stdioExchangeOutcome = iota
-	stdioExchangeSucceeded
-	stdioExchangeTimedOut
-)
-
-func (l *stdioLease) release(outcome stdioExchangeOutcome) {
-	if l == nil {
-		return
-	}
-	l.once.Do(func() {
-		l.pool.releaseSession(l.session, outcome)
-	})
-}
-
 func (p *StdioSessionPool) releaseSession(session *stdioSession, outcome stdioExchangeOutcome) {
 	p.mu.Lock()
 	session.inFlight--
@@ -373,7 +320,6 @@ func (p *StdioSessionPool) releaseSession(session *stdioSession, outcome stdioEx
 		p.closeSessionLocked(session)
 	}
 	p.mu.Unlock()
-	<-session.sem
 }
 
 func (p *StdioSessionPool) loggerFor(slot *stdioSlot) *slog.Logger {

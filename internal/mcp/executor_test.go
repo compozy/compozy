@@ -223,7 +223,7 @@ func TestMCPCallExecutor(t *testing.T) {
 			}),
 			WithDefinitionDigestKey([]byte("test installation key")),
 			WithRuntimeHealthRegistry(health),
-			WithTimeout(2*time.Second),
+			WithToolCallTimeout(2*time.Second),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -234,6 +234,12 @@ func TestMCPCallExecutor(t *testing.T) {
 			ToolID: "mcp__fixture__slow", RawToolName: "slow", Input: json.RawMessage(`{}`),
 		})
 		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+		explained, ok := errors.AsType[*toolspkg.ToolError](err)
+		for _, want := range []string{`"fixture"`, "2s", "may still run", "tool_timeout", "[mcp].tool_call_timeout"} {
+			if !ok || !strings.Contains(explained.PublicMessage, want) {
+				t.Fatalf("timeout explanation = %#v, want %q", err, want)
+			}
+		}
 		select {
 		case <-called:
 		default:
@@ -244,6 +250,78 @@ func TestMCPCallExecutor(t *testing.T) {
 			t.Fatalf("timeout health = %+v", entries)
 		}
 	})
+
+	// Invariant: the limit of a tool call covers the time without a sign of progress from the server.
+	// Owner: outbound MCP tool calls; canonical suite: TestMCPCallExecutor.
+	for _, tc := range []struct {
+		name     string
+		progress bool
+	}{
+		{name: "Should restart the tool call limit when the server reports progress", progress: true},
+		{name: "Should end a tool call that reports no progress at its limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				peer := newFakeSDKServer(func(
+					ctx context.Context, request *mcpsdk.CallToolRequest,
+				) (*mcpsdk.CallToolResult, error) {
+					for range 10 {
+						select {
+						case <-time.After(50 * time.Second):
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+						if !tc.progress {
+							continue
+						}
+						if err := request.Session.NotifyProgress(ctx, &mcpsdk.ProgressNotificationParams{
+							ProgressToken: request.Params.GetProgressToken(),
+						}); err != nil {
+							return nil, err
+						}
+					}
+					return &mcpsdk.CallToolResult{
+						Content:           []mcpsdk.Content{&mcpsdk.TextContent{Text: "built"}},
+						StructuredContent: map[string]string{"message": "built"},
+					}, nil
+				})
+				serverTransport, clientTransport := mcpsdk.NewInMemoryTransports()
+				serverCtx, stopServer := context.WithCancel(t.Context())
+				served := make(chan error, 1)
+				go func() { served <- peer.Run(serverCtx, serverTransport) }()
+
+				progress := &toolProgressRouter{}
+				session, err := (&CallExecutor{}).connectClient(t.Context(), clientTransport, progress.receive)
+				if err != nil {
+					t.Fatalf("connectClient() error = %v", err)
+				}
+				params := &mcpsdk.CallToolParams{Name: "echo", Arguments: map[string]any{"message": "build"}}
+				ctx, budget := startToolCallBudget(t.Context(), "builder", time.Minute)
+				release := progress.track(params, budget)
+				started := time.Now()
+				_, err = session.CallTool(ctx, params)
+				elapsed := time.Since(started)
+				if tc.progress && (err != nil || elapsed < 8*time.Minute) {
+					t.Fatalf("CallTool() with progress = %v after %s, want the result", err, elapsed)
+				}
+				if !tc.progress {
+					requireReason(t, normalizeMCPErrorWithContext(ctx, "mcp__builder__echo", err, false),
+						toolspkg.ReasonCallTimedOut)
+					if elapsed != time.Minute {
+						t.Fatalf("CallTool() without progress ended after %s, want 1m", elapsed)
+					}
+				}
+				release()
+				budget.stop()
+				if err := session.Close(); err != nil {
+					t.Errorf("session.Close() error = %v", err)
+				}
+				stopServer()
+				<-served
+			})
+		})
+	}
 
 	t.Run("Should distinguish an oversized HTTP discovery response from authentication failure", func(t *testing.T) {
 		t.Parallel()

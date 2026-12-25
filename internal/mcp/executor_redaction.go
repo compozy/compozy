@@ -155,6 +155,7 @@ func redactMCPToolError(err *toolspkg.ToolError) *toolspkg.ToolError {
 		redactMCPToolErrorCause(err),
 		err.ReasonCodes...,
 	)
+	redacted.PublicMessage = redactMCPDiagnosticString(err.PublicMessage)
 	if err.Operator != nil {
 		redacted.Operator = &toolspkg.OperatorFailure{
 			Cause:    redactMCPDiagnosticString(err.Operator.Cause),

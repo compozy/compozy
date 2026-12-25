@@ -19,7 +19,6 @@ import (
 	"github.com/compozy/compozy/internal/mcp/securehttp"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const executorMCPKey = "mcp"
@@ -71,89 +70,6 @@ func (e *CallExecutor) DiscoverTools(
 	return e.listResolvedTools(ctx, source, toolspkg.BackgroundMCPDiscovery(ctx) && !toolspkg.FreshMCPDiscovery(ctx))
 }
 
-// CallTool invokes one configured MCP tool.
-func (e *CallExecutor) CallTool(
-	ctx context.Context,
-	source toolspkg.SourceRef,
-	req toolspkg.MCPToolCallRequest,
-) (result toolspkg.ToolResult, err error) {
-	if e == nil {
-		return toolspkg.ToolResult{}, toolspkg.NewValidationError(
-			"executor",
-			toolspkg.ReasonDependencyMissing,
-			"mcp executor is required",
-		)
-	}
-	if ctx == nil {
-		return toolspkg.ToolResult{}, toolspkg.NewToolError(
-			toolspkg.ErrorCodeCanceled,
-			req.ToolID,
-			"mcp call context is required",
-			toolspkg.ErrToolCanceled,
-			toolspkg.ReasonCallCanceled,
-		)
-	}
-	ctx, cancel := e.callContext(ctx)
-	defer cancel()
-	ctx, releaseRedactions := withMCPRequestRedactions(ctx)
-	defer releaseRedactions()
-	defer func() {
-		err = redactMCPError(err)
-	}()
-	resolved, err := e.resolveServer(ctx, source, "")
-	if err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	if err := e.authorizeServer(ctx, source, &resolved); err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	healthObservation := e.runtimeHealth.Begin(resolved.HealthKey)
-	var runtimeHealthErr error
-	defer func() {
-		e.recordBearerRejection(ctx, &resolved, runtimeHealthErr)
-		if runtimeHealthErr != nil {
-			// The SDK error identifies bearer rejection. The returned error
-			// also carries the normalized reason for the operator.
-			e.runtimeHealth.RecordFailure(healthObservation, err)
-			return
-		}
-		e.runtimeHealth.RecordSuccess(healthObservation)
-	}()
-	authorizationHeader, err := e.prepareAuthorization(ctx, &resolved)
-	if err != nil {
-		runtimeHealthErr = err
-		return toolspkg.ToolResult{}, err
-	}
-	client, err := e.openClient(ctx, &resolved, authorizationHeader)
-	if err != nil {
-		runtimeHealthErr = err
-		return toolspkg.ToolResult{}, normalizeMCPErrorWithContext(ctx, req.ToolID, err, false)
-	}
-	defer func() {
-		err = joinMCPClientCleanup(err, client)
-	}()
-	params, err := mcpCallParams(resolved.Server, negotiatedProtocolVersion(client.session), req)
-	if err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	startedAt := time.Now()
-	mcpResult, err := client.session.CallTool(ctx, params)
-	e.observeToolExchange(ctx, client, startedAt, err)
-	if err != nil {
-		runtimeHealthErr = err
-		return toolspkg.ToolResult{}, normalizeMCPErrorWithContext(ctx, req.ToolID, err, false)
-	}
-	if err := validateMCPToolResultCapabilities(req.ToolID, mcpResult); err != nil {
-		runtimeHealthErr = err
-		return toolspkg.ToolResult{}, runtimeHealthErr
-	}
-	if result, err = toolResultFromMCP(mcpResult); err != nil {
-		runtimeHealthErr = err
-		return toolspkg.ToolResult{}, runtimeHealthErr
-	}
-	return redactMCPToolResult(result)
-}
-
 func normalizeMCPErrorWithContext(ctx context.Context, id toolspkg.ToolID, err error, discovery bool) error {
 	if errors.Is(err, mcpauth.ErrTokenRejected) {
 		return rejectedBearerError(id)
@@ -183,6 +99,9 @@ func normalizeMCPErrorWithContext(ctx context.Context, id toolspkg.ToolID, err e
 		)
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
+		if limit, ok := errors.AsType[*toolCallLimitError](context.Cause(ctx)); ok {
+			return limit.toolError(id)
+		}
 		err = ctxErr
 	} else if deadline, hasDeadline := ctx.Deadline(); hasDeadline && !time.Now().Before(deadline) {
 		err = context.DeadlineExceeded
@@ -298,38 +217,6 @@ func (e *CallExecutor) resolveServer(
 		return ResolvedServer{}, errors.New("mcp: resolved auth target does not match server config")
 	}
 	return resolved, nil
-}
-
-func mcpCallParams(
-	server compozyconfig.MCPServer,
-	protocolVersion string,
-	req toolspkg.MCPToolCallRequest,
-) (*mcpsdk.CallToolParams, error) {
-	if err := validateMCPTransportToolName(server, protocolVersion, req.RawToolName); err != nil {
-		return nil, err
-	}
-	arguments, err := decodeArguments(req.Input)
-	if err != nil {
-		return nil, err
-	}
-	return &mcpsdk.CallToolParams{Name: req.RawToolName, Arguments: arguments}, nil
-}
-
-func decodeArguments(raw json.RawMessage) (any, error) {
-	if strings.TrimSpace(string(raw)) == "" {
-		return map[string]any{}, nil
-	}
-	var value any
-	if err := json.Unmarshal(raw, &value); err != nil {
-		return nil, toolspkg.NewToolError(
-			toolspkg.ErrorCodeInvalidInput,
-			"",
-			"mcp tool input is invalid JSON",
-			fmt.Errorf("%w: %w", toolspkg.ErrToolInvalidInput, err),
-			toolspkg.ReasonSchemaInvalid,
-		)
-	}
-	return value, nil
 }
 
 func normalizeMCPError(id toolspkg.ToolID, err error) error {
