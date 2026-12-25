@@ -1778,13 +1778,14 @@ func TestReloadChangedPaths(t *testing.T) {
 			wantPending: []string{"providers.codex.command"},
 		},
 		{
-			name: "Should keep a log change restart required beside a client budget change",
+			name: "Should apply the log level and request budget while keeping rotation pending",
 			change: func(_, desired *compozyconfig.Config) {
 				desired.Client.RequestTimeout += time.Minute
 				desired.Log.Level = "debug"
+				desired.Log.MaxSizeMB++
 			},
-			wantApplied: []string{"client.request_timeout"},
-			wantPending: []string{"log.level"},
+			wantApplied: []string{"client.request_timeout", "log.level"},
+			wantPending: []string{"log.max_size_mb"},
 		},
 		{
 			// #2126: reload compares the stored automation.timezone, not the effective zone Settings reports.

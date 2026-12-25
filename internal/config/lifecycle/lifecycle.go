@@ -168,6 +168,7 @@ var Matrix = []Rule{
 	{Pattern: "window_manager.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "cmd_palette.*", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "observability.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
+	{Pattern: "log.level", Lifecycle: Live, DiffClass: DiffClassLive},
 	{Pattern: "log.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	{Pattern: "redact.*", Lifecycle: RestartRequired, DiffClass: DiffClassRestartRequired},
 	// Launch settings apply to the next Chromium process without a daemon restart.

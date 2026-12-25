@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,6 +122,36 @@ func TestDaemonSettingsRuntimeApplier(t *testing.T) {
 		}
 	})
 
+	t.Run("Should publish log levels only after successful configuration apply", func(t *testing.T) {
+		t.Parallel()
+		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
+		state := &bootState{cfg: previous, logLevel: new(slog.LevelVar)}
+		applier := daemonSettingsRuntimeApplier{daemon: &Daemon{config: previous}, state: state}
+		next := previous
+		next.Log.Level = "debug"
+		if failures := applier.ApplyActiveConfig(
+			t.Context(),
+			&next,
+		); len(failures) > 0 ||
+			state.logLevel.Level() != slog.LevelDebug {
+			t.Fatalf("debug level=%v errors=%v", state.logLevel.Level(), failures)
+		}
+		next.Log.Level = "invalid"
+		if failures := applier.ApplyActiveConfig(
+			t.Context(),
+			&next,
+		); len(failures) == 0 ||
+			state.logLevel.Level() != slog.LevelDebug {
+			t.Fatalf("invalid level=%v errors=%v", state.logLevel.Level(), failures)
+		}
+		if failures := applier.ApplyActiveConfig(
+			t.Context(),
+			&previous,
+		); len(failures) > 0 ||
+			state.logLevel.Level() != slog.LevelInfo {
+			t.Fatalf("initial level=%v errors=%v", state.logLevel.Level(), failures)
+		}
+	})
 	t.Run("Should apply attention config before publishing active config", func(t *testing.T) {
 		t.Parallel()
 

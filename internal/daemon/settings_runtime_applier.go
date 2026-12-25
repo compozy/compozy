@@ -6,6 +6,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/deadentity"
+	compozylogger "github.com/compozy/compozy/internal/logger"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 )
 
@@ -22,6 +23,10 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 		return nil
 	}
 	next := *snap
+	level, err := compozylogger.ParseLevel(next.Log.Level)
+	if err != nil {
+		return []settingspkg.ApplyFailure{configApplyFailure("log", "Invalid log level", err)}
+	}
 	previous, err := a.previousActiveConfig(ctx)
 	if err != nil {
 		return []settingspkg.ApplyFailure{
@@ -61,6 +66,9 @@ func (a daemonSettingsRuntimeApplier) ApplyActiveConfig(
 	}
 	if nextLoopTargetHealth != nil {
 		a.state.loopTargetHealth.Swap(nextLoopTargetHealth)
+	}
+	if a.state.logLevel != nil {
+		a.state.logLevel.Set(level)
 	}
 	a.state.activeCfg.Store(&next)
 	a.daemon.config = next

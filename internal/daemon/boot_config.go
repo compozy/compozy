@@ -33,7 +33,9 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 	logger := d.logger
 	closeLogger := d.closeLogger
 	if logger == nil {
+		state.logLevel = new(slog.LevelVar)
 		logger, closeLogger, err = compozylogger.New(
+			compozylogger.WithLevelVar(state.logLevel),
 			compozylogger.WithLevel(cfg.Log.Level),
 			compozylogger.WithFile(d.homePaths.LogFile),
 			compozylogger.WithFileRotation(compozylogger.FileRotationConfig{

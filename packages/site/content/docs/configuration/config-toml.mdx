@@ -2664,8 +2664,8 @@ every export request. Literal values are rejected.
 The daemon writes structured logs to `$COMPOZY_HOME/logs/compozy.log`. Rotation is owned by the daemon's
 LogSink, so operators do not need an external `logrotate` rule for the default file.
 
-Changing any `[log]` key is `restart-required` in v1. The daemon applies the new rotation
-writer on the next start.
+Change `log.level` with `compozy config set log.level debug`. The running daemon applies the level immediately.
+Use `compozy config set log.level info` to restore the default. Changes to rotation settings require a daemon restart.
 
 At `info`, mutations through HTTP, the local socket, and a remote connection remain visible, with
 rejected requests, server failures, and background repairs. The `surface` field names the entry
