@@ -83,6 +83,10 @@ func TestHookDispatchLogging(t *testing.T) {
 					entry["required"] != !tc.optional) {
 					t.Fatalf("hook failure log = %s, want WARN with the failed hook and required policy", line)
 				}
+				if cause, ok := entry["error"].(string); tc.failure != nil &&
+					(!ok || !strings.Contains(cause, tc.failure.Error())) {
+					t.Fatalf("hook failure log = %s, want the cause %q", line, tc.failure)
+				}
 			}
 			if found != tc.wantRecord {
 				t.Fatalf("dispatch log present = %t, want %t: %s", found, tc.wantRecord, logs.String())
@@ -251,6 +255,84 @@ func TestHookTelemetryRecordsFailureOutcomeAndDuration(t *testing.T) {
 	if record.Duration <= 0 {
 		t.Fatalf("record.Duration = %s, want > 0", record.Duration)
 	}
+}
+
+func TestHookTelemetryRecordsAfterTheHookContextEnds(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []HookMode{HookModeSync, HookModeAsync} {
+		t.Run("Should record the timeout of an optional hook in mode "+string(mode), func(t *testing.T) {
+			t.Parallel()
+
+			writer := &captureHookRunWriter{}
+			completions := &completionContextEmitter{}
+			hooks := newTelemetryTestHooks(t, false, HookDecl{
+				Name:         "slow-hook",
+				Event:        HookSessionPostCreate,
+				Mode:         mode,
+				Timeout:      time.Millisecond,
+				ExecutorKind: HookExecutorNative,
+			}, map[string]Executor{
+				"slow-hook": NewTypedNativeExecutor(
+					func(ctx context.Context, _ RegisteredHook, _ SessionPostCreatePayload) (SessionPostCreatePatch, error) {
+						<-ctx.Done()
+						return SessionPostCreatePatch{}, ctx.Err()
+					},
+				),
+			})
+			t.Cleanup(hooks.Close)
+
+			ctx := WithDispatchEventEmitter(WithHookRunWriter(t.Context(), writer), completions)
+			if _, err := hooks.DispatchSessionPostCreate(ctx, SessionPostCreatePayload{
+				Event:     HookSessionPostCreate,
+				SessionID: "sess-timeout",
+			}); err != nil {
+				t.Fatalf("DispatchSessionPostCreate() error = %v, want nil for an optional hook", err)
+			}
+			hooks.Close()
+
+			if record := writer.singleRecord(t); record.Outcome != HookRunOutcomeFailed || record.Error == "" {
+				t.Fatalf("record = %#v, want the failure of the hook", record)
+			}
+			if mode == HookModeAsync {
+				return
+			}
+			if len(completions.errs) != 1 || completions.errs[0] != nil {
+				t.Fatalf("completion context errors = %v, want one usable context", completions.errs)
+			}
+		})
+	}
+
+	t.Run("Should send the record to the sink after the session closes its store", func(t *testing.T) {
+		t.Parallel()
+
+		writer := &captureHookRunWriter{closed: true}
+		sink := &captureTelemetrySink{sessions: make(chan string, 2)}
+		hooks := newTelemetryTestHooks(t, false, HookDecl{
+			Name:         "late-hook",
+			Event:        HookSessionPostCreate,
+			Mode:         HookModeSync,
+			ExecutorKind: HookExecutorNative,
+		}, map[string]Executor{
+			"late-hook": NewTypedNativeExecutor(
+				func(context.Context, RegisteredHook, SessionPostCreatePayload) (SessionPostCreatePatch, error) {
+					return SessionPostCreatePatch{}, nil
+				},
+			),
+		}, WithTelemetrySink(sink))
+		if _, err := hooks.DispatchSessionPostCreate(
+			WithHookRunWriter(t.Context(), writer),
+			SessionPostCreatePayload{Event: HookSessionPostCreate, SessionID: "sess-closed"},
+		); err != nil {
+			t.Fatalf("DispatchSessionPostCreate() error = %v", err)
+		}
+		if got := len(sink.sessions); got != 1 {
+			t.Fatalf("sink calls = %d, want 1", got)
+		}
+		if got := <-sink.sessions; got != "sess-closed" {
+			t.Fatalf("sink session = %q, want sess-closed", got)
+		}
+	})
 }
 
 func TestHookTelemetryRecordsDroppedAsyncSubmission(t *testing.T) {
@@ -438,13 +520,41 @@ func TestContinueDispatch(t *testing.T) {
 type captureHookRunWriter struct {
 	mu      sync.Mutex
 	records []HookRunRecord
+	closed  bool
 }
 
-func (c *captureHookRunWriter) RecordHookRun(_ context.Context, record HookRunRecord) error {
+// RecordHookRun refuses an ended context and a closed store, as the session store does.
+func (c *captureHookRunWriter) RecordHookRun(ctx context.Context, record HookRunRecord) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed {
+		return ErrHookRunWriterClosed
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.records = append(c.records, cloneTelemetryRecord(record))
 	return nil
+}
+
+// completionContextEmitter keeps the state of the context of each completion event.
+type completionContextEmitter struct {
+	errs []error
+}
+
+func (e *completionContextEmitter) EmitHookDispatchEvent(
+	ctx context.Context,
+	_ any,
+	_ RegisteredHook,
+	phase DispatchPhase,
+	_ HookRunOutcome,
+	_ error,
+	_ int,
+	_ time.Time,
+) {
+	if phase == DispatchPhaseComplete {
+		e.errs = append(e.errs, ctx.Err())
+	}
 }
 
 func (c *captureHookRunWriter) singleRecord(t *testing.T) HookRunRecord {
@@ -468,10 +578,16 @@ func (c *captureHookRunWriter) recordsSnapshot() []HookRunRecord {
 	return records
 }
 
-func newTelemetryTestHooks(t *testing.T, debug bool, decl HookDecl, executors map[string]Executor) *Hooks {
+func newTelemetryTestHooks(
+	t *testing.T,
+	debug bool,
+	decl HookDecl,
+	executors map[string]Executor,
+	opts ...Option,
+) *Hooks {
 	t.Helper()
 
-	hooks := NewHooks(
+	hooks := NewHooks(append([]Option{
 		WithLogger(discardPoolLogger()),
 		WithDebugPatchAudit(debug),
 		WithNativeDeclarations([]HookDecl{decl}),
@@ -482,7 +598,7 @@ func newTelemetryTestHooks(t *testing.T, debug bool, decl HookDecl, executors ma
 			}
 			return executor, nil
 		}),
-	)
+	}, opts...)...)
 	if err := hooks.Rebuild(t.Context()); err != nil {
 		t.Fatalf("Rebuild() error = %v", err)
 	}
