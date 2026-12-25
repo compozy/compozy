@@ -70,6 +70,8 @@ func (r *Router) checkDatabase(ctx context.Context) error {
 	if err := r.store.Ping(ctx); err != nil {
 		return err
 	}
-	_, err := r.signingKeys(ctx)
-	return err
+	if r.probeKeys == nil {
+		return nil
+	}
+	return r.probeKeys(ctx)
 }

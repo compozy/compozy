@@ -418,6 +418,10 @@ and catch-up work.
 
 Automation schedule catch-up policy is part of the public schedule contract. Recurring schedules accept `skip_missed`, `coalesce`, `replay`, and `run_once_on_catchup`; one-time `at` schedules reject catch-up fields. Omit the policy for the target-aware default: Loop targets with a `watch-source` use `coalesce`, while other scheduled targets use `skip_missed`. `misfire_grace_seconds=0` uses the daemon jitter grace. Durable canceled runs identify `misfire_grace_exceeded` and `self_overlap` under `metadata.reason`. Catch-up starts carry structured automation-run metadata so agents can distinguish normal starts from recovered starts and reason about `concurrency: forbid|queue` outcomes.
 
+A new one-time `at` schedule with a past time fails with `invalid_schedule_time` (HTTP/UDS 422). An `at` fire that passes while the daemon is off does not run later: it leaves a `canceled` run with `misfire_grace_exceeded`. When the clock goes back, a cron with a fixed hour runs one time, and a cron with a wildcard hour runs in both hours.
+
+`failure_limit` on a job pauses it after that many scheduled runs fail in a row. `0` never pauses it. A new dynamic job gets `5`. Older, `[[automation.jobs]]` and package jobs have no limit unless their definition sets one, and only `[[automation.jobs]]` can set it in a file. CLI: `--failure-limit` on `automation jobs create|update`. Manual runs and runs that a restart interrupted do not count.
+
 CLI automation creation supports the Agent-or-Loop target union. Use `automation jobs create --loop` with repeatable `--loop-input` values and optional `--loop-input-command` for scheduled Loop starts; triggers also accept repeatable `--loop-input-mapping` templates. Global definitions require `--loop-workspace`. CLI updates change common fields and patch `--loop-input-command` on Loop jobs without replacing the target; use native tools or HTTP/UDS for target replacement.
 
 Triggers additionally accept experimental `target_kind = "agent_instance"`, `agent`, an optional
@@ -431,7 +435,7 @@ Run metadata states whether a check was scheduled, disabled or unsupported. A mi
 `trigger_target_instance_not_found` without disabling the trigger. Proposals retain event/run/trigger
 sources. Payloads grant no authority; picking a proposal is the operator's decision.
 
-Trigger events are `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`. Unknown names and surrounding whitespace are rejected; `ext.*` suffixes stay free-form.
+Trigger events are `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`. Unknown names and surrounding whitespace are rejected; `ext.*` suffixes stay free-form. The session or hook that fires a trigger does not wait for its run. A trigger that matches its own sessions stops after two nested runs, so set a `filter`.
 
 ## Session Rebuild Bounds
 
@@ -1066,7 +1070,8 @@ the proposal waiting and does not fail the completed check-in.
 daemon. `COMPOZY_CLIENT_TIMEOUT` overrides it for one invocation and wins over the file; both sources
 reject an out-of-range value. Streams are not bounded by it. Extension installs, extension updates and
 marketplace source changes or refreshes are not bounded by it either, because the daemon limits their
-downloads. Profile and workspace layers reject `client.*`. Set it with `compozy config set client.request_timeout 2m`.
+downloads. `compozy session move-to-profile` is not bounded by it, because the daemon limits the move.
+Profile and workspace layers reject `client.*`. Set it with `compozy config set client.request_timeout 2m`.
 
 A command that carries its own wait adds it to this budget: `terminal exec --yield`, `browser ... --timeout-ms`,
 `provider usage refresh --wait`, and `automation jobs trigger --wait`. `tool invoke` and `extension exec` add the

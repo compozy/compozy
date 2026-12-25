@@ -639,6 +639,74 @@ func TestPullRequestService(t *testing.T) {
 			t.Fatalf("changed checks published %d changes (err %v), want 2", wakes.Load(), err)
 		}
 	})
+	t.Run("Should give an SSH host alias the identity of its forge", func(t *testing.T) {
+		t.Parallel()
+		aliases := map[string]string{
+			"github.com-work": "github.com", "gitlab-443": "altssh.gitlab.com", "build-box": "10.0.0.7",
+		}
+		for _, testCase := range []struct {
+			remote, want string
+			lookups      int
+		}{
+			{"git@github.com-work:Acme/Repo.git", "github.com/acme/repo", 1},
+			{"ssh://git@gitlab-443/Group/Sub/Repo.git", "gitlab.com/group/sub/repo", 1},
+			{"git@build-box:Acme/Repo.git", "build-box/acme/repo", 1},
+			{"git@unknown.example:Acme/Repo.git", "unknown.example/acme/repo", 1},
+			{"ssh://git@ssh.github.com:443/Acme/Repo.git", "github.com/acme/repo", 0},
+			{"git@github.com:Acme/Repo.git", "github.com/acme/repo", 0},
+			{"https://github.com-work/Acme/Repo.git", "github.com-work/acme/repo", 0},
+		} {
+			t.Run("Should identify "+testCase.remote, func(t *testing.T) {
+				t.Parallel()
+				runner := &scriptedGitRunner{stdout: []byte(testCase.remote + "\n")}
+				service := NewPullRequestService(t.Context(), newPullRequestMemoryStore(), nil, runner, nil)
+				t.Cleanup(service.Close)
+				lookups := 0
+				service.hosts.lookup = func(_ context.Context, alias string) (string, error) {
+					lookups++
+					if name, ok := aliases[alias]; ok {
+						return name, nil
+					}
+					return "", errors.New("unknown host")
+				}
+				for _, root := range []string{"/workspace", "/workspace/other"} {
+					if key, err := service.RepoKey(t.Context(), root); err != nil || key != testCase.want {
+						t.Fatalf("identity of %s = %q, %v; want %q", root, key, err, testCase.want)
+					}
+				}
+				// Computers compare this key, and an earlier version sends the alias.
+				literal, err := NormalizeRepoKey(testCase.remote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				worktrees := NewService(newMemoryWorktreeStore(), runner, WithPullRequests(service))
+				if key, err := worktrees.RepositoryKey(t.Context(), "/workspace"); err != nil || key != literal {
+					t.Fatalf("project key = %q, %v; want %q", key, err, literal)
+				}
+				if lookups != testCase.lookups {
+					t.Fatalf("SSH lookups = %d, want %d", lookups, testCase.lookups)
+				}
+			})
+		}
+	})
+	t.Run("Should ask again for an SSH host alias after an interrupted lookup", func(t *testing.T) {
+		t.Parallel()
+		hosts := newSSHHosts()
+		ctx, cancel := context.WithCancel(t.Context())
+		hosts.lookup = func(ctx context.Context, _ string) (string, error) {
+			cancel()
+			<-ctx.Done()
+			return "", ctx.Err()
+		}
+		const remote = "git@github.com-work:acme/repo.git"
+		if got := hosts.remote(ctx, remote); got != remote {
+			t.Fatalf("interrupted lookup changed the remote to %q", got)
+		}
+		hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
+		if got := hosts.remote(t.Context(), remote); got != "ssh://git@github.com/acme/repo.git" {
+			t.Fatalf("remote after the retry = %q", got)
+		}
+	})
 	t.Run("Should normalize hosted subgroup repositories", func(t *testing.T) {
 		t.Parallel()
 		got, err := NormalizeRepoKey("git@gitlab.com:Group/Subgroup/Repo.git")

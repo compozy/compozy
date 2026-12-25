@@ -301,6 +301,8 @@ Uma resposta de `forge/status` também pode incluir `checks` (estado, totais de 
 
 A entrega gerenciada fornece `base` e `head_sha` para identificar o candidato exato que passou pela revisão. Para essa solicitação, retorne os valores observados de `head`, `base`, `head_sha` e `draft`. Sem essas evidências, o sistema não pode reutilizar o pull request. Uma chamada de `forge/pr_create` com `head_sha` só pode reutilizar um pull request aberto com a mesma branch de origem, base, commit e estado de rascunho solicitado. Se houver conflito, rejeite a solicitação. Solicitações comuns sem esse campo mantêm o contrato atual baseado na branch.
 
+O campo `remote_urls` contém o endereço da plataforma, e não o alias de host SSH do usuário. Para o remoto `git@github.com-work:org/repo.git`, o provider recebe `ssh://git@github.com/org/repo.git`. O daemon faz isso para `github.com`, `gitlab.com` e `bitbucket.org`. Um remoto em qualquer outro host chega como o Git o informa, sem credenciais.
+
 O provider integrado `forge-github` atende `github.com` e aceita rascunhos. Ele consulta o `GITHUB_TOKEN` vinculado antes de recorrer a `gh auth token` do operador. Consulte o guia de saída assistida para vincular secrets e usar o fluxo do navegador sem credenciais.
 
 ## Chame a Host API

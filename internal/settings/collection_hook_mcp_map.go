@@ -31,38 +31,7 @@ func normalizeHookDeclaration(name string, declaration hookspkg.HookDecl) (hooks
 }
 
 func hookMatcherMap(declaration hookspkg.HookDecl) map[string]any {
-	matcher := map[string]any{}
-	hookMatcherString(matcher, "agent_name", declaration.Matcher.AgentName)
-	hookMatcherString(matcher, "agent_type", declaration.Matcher.AgentType)
-	hookMatcherString(matcher, "workspace_id", declaration.Matcher.WorkspaceID)
-	hookMatcherString(matcher, "workspace_root", declaration.Matcher.WorkspaceRoot)
-	hookMatcherString(matcher, "session_type", declaration.Matcher.SessionType)
-	hookMatcherString(matcher, "input_class", declaration.Matcher.InputClass)
-	hookMatcherString(matcher, "acp_event_type", declaration.Matcher.ACPEventType)
-	hookMatcherString(matcher, "turn_id", declaration.Matcher.TurnID)
-	hookMatcherString(matcher, "tool_id", declaration.Matcher.ToolID)
-	hookMatcherString(matcher, "tool_name", declaration.Matcher.ToolName)
-	if declaration.Matcher.ToolReadOnly != nil {
-		matcher["tool_read_only"] = *declaration.Matcher.ToolReadOnly
-	}
-	hookMatcherString(matcher, "decision_class", declaration.Matcher.DecisionClass)
-	hookMatcherString(matcher, "message_role", declaration.Matcher.MessageRole)
-	hookMatcherString(matcher, "message_delta_type", declaration.Matcher.MessageDeltaType)
-	hookCompactionMatcherMap(matcher, declaration.Matcher.CompactionMatcher)
-	return matcher
-}
-
-func hookMatcherString(matcher map[string]any, key string, value string) {
-	if strings.TrimSpace(value) != "" {
-		matcher[key] = value
-	}
-}
-
-func hookCompactionMatcherMap(matcher map[string]any, compaction *hookspkg.CompactionMatcher) {
-	if compaction == nil {
-		return
-	}
-	hookMatcherString(matcher, "compaction_trigger", compaction.Trigger)
+	return compozyconfig.HookMatcherOverlayValues(declaration.Matcher)
 }
 
 func hookExecutorMap(declaration hookspkg.HookDecl) map[string]any {

@@ -59,3 +59,7 @@ With an agent job whose turn lasts longer than the trigger client's request time
 
 Regression coverage belongs to the automation manager, shared handler, CLI transport
 and native-tool suites, plus the daemon/ACP integration journey.
+
+QA impact 2026-12-25: `last_run` of a job also has `failure_streak` and `paused_job` on the run that
+reached the failure limit. Compare CLI, HTTP, UDS and the native tools for one paused job. The fields are
+absent on each other run.

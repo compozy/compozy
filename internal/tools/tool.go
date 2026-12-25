@@ -299,6 +299,8 @@ type Scope struct {
 	// AgentShell is true for a request from the shell of a managed session. The caller is then not a person,
 	// but every other part of the scope stays the one of the operator.
 	AgentShell bool `json:"-"`
+	// ShellSessionID names the session of that shell. It can only lower the permission level of the request.
+	ShellSessionID string `json:"-"`
 	// Automation records trusted hosted launch provenance for extension caller attribution.
 	Automation  bool `json:"-"`
 	AllProfiles bool `json:"-"`

@@ -75,7 +75,7 @@ Use diagnósticos por escopo nos seguintes casos.
 
 Uma ferramenta com a visibilidade `operator` é exclusiva para pessoas. No shell de uma sessão gerenciada, os comandos `compozy tool` e `compozy extension exec` tratam quem chama como um agente. Uma chamada à ferramenta retorna `tool_denied` com o motivo `visibility_denied`.
 
-A CLI marca essas solicitações com o cabeçalho `X-Compozy-Shell-Session`. Ele contém o ID da sessão, ou o nome do agente quando o shell não tem o ID da sessão. O daemon usa o cabeçalho somente nessa decisão e nas [aprovações pelo shell de um agente](#approvals-from-an-agent-shell): ele não concede identidade nem acesso. O cabeçalho não impede um processo que oculta o próprio ambiente. Por isso, use listas de bloqueio e aprovações para proteger uma ferramenta sensível.
+A CLI marca essas solicitações com o cabeçalho `X-Compozy-Shell-Session`. Ele contém o ID da sessão, ou o nome do agente quando o shell não tem o ID da sessão. O daemon usa o cabeçalho nessa decisão e nas [aprovações pelo shell de um agente](#approvals-from-an-agent-shell). Ele também avalia a chamada no [modo de permissão](/docs/sessions/permissions#permission-modes) dessa sessão quando esse modo é mais restrito que o da chamada. O cabeçalho não concede identidade nem acesso. Ele não impede um processo que oculta o próprio ambiente. Por isso, use listas de bloqueio e aprovações para proteger uma ferramenta sensível.
 
 ## Ferramentas que exigem aprovação
 

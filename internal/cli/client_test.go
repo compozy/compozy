@@ -4084,6 +4084,31 @@ func TestUnixSocketClientExtensionMethods(t *testing.T) {
 		})
 	}
 
+	t.Run("Should wait for a move to another profile that copies many files", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			transport := roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodGet {
+					return newHTTPResponse(http.StatusOK, `{}`), nil
+				}
+				select {
+				case <-time.After(10 * time.Minute):
+					return newHTTPResponse(http.StatusOK, `{}`), nil
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				}
+			})
+			client := &daemonClient{
+				target:       LocalClientTarget("/tmp/compozy.sock"),
+				httpClient:   &http.Client{Transport: transport, Timeout: defaultUnixSocketClientTimeout},
+				streamClient: &http.Client{Transport: transport},
+			}
+			if _, err := client.MoveSessionToProfile(t.Context(), "sess-a", MoveSessionToProfileRequest{}); err != nil {
+				t.Fatalf("MoveSessionToProfile() error = %v, want the answer of the daemon", err)
+			}
+		})
+	})
+
 	t.Run("Should enable an extension", func(t *testing.T) {
 		t.Parallel()
 

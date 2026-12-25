@@ -1813,6 +1813,10 @@ func TestManagerDynamicTriggerCRUDWebhookAndExtensionFire(t *testing.T) {
 	if got, want := len(fireResult.Runs), 1; got != want {
 		t.Fatalf("len(extension fire result.Runs) = %d, want %d", got, want)
 	}
+	// Extension calls are synchronous: the answer holds the final status of the run.
+	if got, want := fireResult.Runs[0].Status, RunCompleted; got != want {
+		t.Fatalf("extension fire run.Status = %q, want %q", got, want)
+	}
 
 	extensionRuns, err := manager.ListRuns(h.ctx, RunQuery{
 		ReadScope: store.ReadScope{AllProfiles: true}, TriggerID: createdExtension.ID,

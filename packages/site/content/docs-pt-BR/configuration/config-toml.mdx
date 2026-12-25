@@ -2189,6 +2189,7 @@ Cada camada acrescenta tarefas. Use um nome exclusivo para cada tarefa no respec
 | `retry.max_retries`     | inteiro  | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                    | Número máximo de novas tentativas.                                               |
 | `retry.base_delay`      | string   | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                         | Intervalo inicial entre tentativas.                                              |
 | `fire_limit`            | objeto   | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                              | Limite de disparos por tarefa.                                                   |
+| `failure_limit`         | inteiro  | `0`                                                                        | De `0` a `1000`                                                                               | Falhas seguidas de execuções agendadas que pausam esta tarefa. `0` nunca pausa.  |
 
 ## `[[automation.triggers]]`
 
@@ -2421,7 +2422,7 @@ Um comando que espera pelo próprio trabalho soma esse tempo ao prazo. Assim, o 
 - `compozy automation jobs trigger --wait` soma o próprio tempo limite.
 - `compozy tool invoke` e `compozy extension exec` somam a aprovação e a resposta mais longas que uma ferramenta pode exigir.
 
-Um comando que instala ou atualiza uma extensão, ou que adiciona, ativa ou atualiza uma fonte do marketplace, espera o download sem esse prazo, pois o daemon limita a duração do download. Fluxos de logs e terminais também não têm limite. Pressione Ctrl-C para interromper um comando que está esperando.
+Um comando que instala ou atualiza uma extensão, ou que adiciona, ativa ou atualiza uma fonte do marketplace, espera o download sem esse prazo, pois o daemon limita a duração do download. `compozy session move-to-profile` também espera sem esse prazo, pois o daemon limita a duração da cópia dos arquivos ignorados. Fluxos de logs e terminais também não têm limite. Pressione Ctrl-C para interromper um comando que está esperando.
 
 Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 

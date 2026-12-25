@@ -82,10 +82,11 @@ A tool with the `operator` visibility is only for a person. In the shell of a ma
 the tool returns `tool_denied` with the reason `visibility_denied`.
 
 The CLI marks these requests with the header `X-Compozy-Shell-Session`. The header has the session
-ID, or the agent name when the shell has no session ID. The daemon uses it only for this decision
-and for [approvals from an agent shell](#approvals-from-an-agent-shell): it gives no identity and no
-access. It does not stop a process that hides its environment, so use deny lists and approvals to
-protect a sensitive tool.
+ID, or the agent name when the shell has no session ID. The daemon uses it for this decision and for
+[approvals from an agent shell](#approvals-from-an-agent-shell). It also decides the call at the
+[permission mode](/docs/sessions/permissions#permission-modes) of that session when that mode is lower
+than the mode of the call. The header gives no identity and no access. It does not stop a process
+that hides its environment, so use deny lists and approvals to protect a sensitive tool.
 
 ## Approval-gated tools
 

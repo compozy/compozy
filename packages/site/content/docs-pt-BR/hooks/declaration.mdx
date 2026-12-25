@@ -132,22 +132,29 @@ Campos de texto de um matcher aceitam valores exatos ou curingas de `path.Match`
 
 Cada família de eventos aceita apenas seus próprios campos de matcher.
 
-| Família      | Campos de matcher permitidos                                                                                             |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `session`    | `agent_name`, `workspace_id`, `workspace_root`, `session_type`                                                           |
-| `input`      | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
-| `prompt`     | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
-| `event`      | `agent_name`, `workspace_id`, `acp_event_type`, `turn_id`                                                                |
-| `automation` | `agent_name`, `workspace_id`                                                                                             |
-| `agent`      | `agent_name`, `workspace_id`, `workspace_root`                                                                           |
-| `turn`       | `agent_name`, `workspace_id`, `workspace_root`, `input_class`                                                            |
-| `tool`       | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_id`, `tool_read_only`                               |
-| `permission` | `tool_name`, `decision_class`                                                                                            |
-| `message`    | `workspace_id`, `message_role`, `message_delta_type`                                                                     |
-| `context`    | `workspace_id`, `compaction_trigger`                                                                                     |
-| `loop`       | `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id`                                                      |
-| `spawn`      | `agent_name`, `workspace_id`, `workspace_root`, `parent_session_id`, `root_session_id`, `child_session_id`, `spawn_role` |
-| `subagent`   | `workspace_id`                                                                                                           |
+| Família          | Campos de matcher permitidos                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `session`        | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `session_type`                                            |
+| `input`          | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `input_class`                                             |
+| `prompt`         | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `input_class`                                             |
+| `event`          | `agent_name`, `workspace_id`, `worktree_id`, `acp_event_type`, `turn_id`                                                 |
+| `automation`     | `agent_name`, `workspace_id`                                                                                             |
+| `agent`          | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`                                                            |
+| `turn`           | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `input_class`                                             |
+| `tool`           | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_id`, `tool_read_only`                               |
+| `permission`     | `agent_name`, `workspace_id`, `workspace_root`, `worktree_id`, `tool_name`, `decision_class`                             |
+| `message`        | `workspace_id`, `worktree_id`, `message_role`, `message_delta_type`                                                      |
+| `context`        | `workspace_id`, `worktree_id`, `compaction_trigger`                                                                      |
+| `loop`           | `agent_name`, `workspace_id`, `loop_run_id`, `loop_name`, `node_id`                                                      |
+| `spawn`          | `agent_name`, `workspace_id`, `workspace_root`, `parent_session_id`, `root_session_id`, `child_session_id`, `spawn_role` |
+| `subagent`       | `workspace_id`                                                                                                           |
+| `window_manager` | `workspace_id`                                                                                                           |
+| `worktree`       | `workspace_id`, `workspace_root`, `worktree_id`                                                                          |
+| `terminal`       | `workspace_id`                                                                                                           |
+| `browser`        | `workspace_id`                                                                                                           |
+| `remote`         | nenhum                                                                                                                   |
+
+Só um hook em um `SKILL.md` pode definir `worktree_id`. `config.toml`, `AGENT.md` e manifestos de extensões não têm esse campo.
 
 A estrutura interna do matcher contém `agent_type`, mas nenhuma família de eventos atual aceita esse campo. Usá-lo em uma declaração causa falha na validação.
 

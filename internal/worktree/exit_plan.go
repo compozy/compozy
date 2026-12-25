@@ -98,7 +98,7 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	if paused != "" {
 		plan.GlobalPauseCause = paused
 	}
-	plan.BrowserURL = browserCompareURL(remoteURLs, base, item.Branch, forge)
+	plan.BrowserURL = browserCompareURL(s.hosts.remotes(ctx, remoteURLs), base, item.Branch, forge)
 	plan.Actions = buildExitActions(
 		status, forge, forgeStatus, baseAhead, len(remoteURLs) > 0, plan.BrowserURL, paused,
 	)

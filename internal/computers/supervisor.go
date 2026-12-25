@@ -388,6 +388,11 @@ func (s *supervisor) betterLink(current *connection) *connection {
 	}
 	probes := s.probe(routes[:index], false)
 	replacement, _ := s.connect(probes)
+	if replacement != nil && !listsRoute(s.routes(), replacement.route) {
+		// A refresh removed the better route during the dial, so the current link stays.
+		replacement.close()
+		replacement = nil
+	}
 	if replacement == nil {
 		s.scope.mu.Lock()
 		defer s.scope.mu.Unlock()

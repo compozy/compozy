@@ -105,7 +105,7 @@ func Open(ctx context.Context, cfg Config) (*App, error) {
 	a.router = api.NewRouter(db, a.Keys, a.Control.Ready, a.draining.Load, a.now)
 	a.router.Observe(metrics, a.reporter)
 	a.router.SetRevision(cfg.Revision)
-	a.router.UseSigningKeySource(a.currentSigningKeys)
+	a.router.UseSigningKeySource(a.currentSigningKeys, a.probeSigningKeys)
 	domain := cloudflare.ProductionDomain
 	if cfg.Auth != nil && cfg.Auth.HostedDomain != "" {
 		domain = cfg.Auth.HostedDomain
@@ -384,7 +384,15 @@ func (a *App) runHostedTunnelSweep(ctx context.Context) {
 	}
 }
 func (a *App) currentSigningKeys(ctx context.Context) (remoteproto.JWKS, error) {
-	retired, err := a.Store.RetiredSigningKeys(ctx)
+	return a.filterSigningKeys(a.Store.RetiredSigningKeys(ctx))
+}
+
+func (a *App) probeSigningKeys(ctx context.Context) error {
+	_, err := a.filterSigningKeys(a.Store.ProbeRetiredSigningKeys(ctx))
+	return err
+}
+
+func (a *App) filterSigningKeys(retired []string, err error) (remoteproto.JWKS, error) {
 	if err != nil {
 		return remoteproto.JWKS{}, err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -789,6 +790,47 @@ func TestExitActions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send the forge address of an SSH host alias to the provider", func(t *testing.T) {
+		t.Parallel()
+		item := Worktree{
+			ID: "wt-pr-alias", WorkspaceID: "ws-pr", Path: "/repo", Branch: "feature/pr", State: StateReady,
+		}
+		provider := &recordingExitForge{
+			create: &ForgePRResult{Status: "opened", Number: 54, URL: "https://github.com/acme/repo/pull/54"},
+			status: &ForgeStatus{Provider: "github"},
+		}
+		remote := []gitResponse{{stdout: []byte("git@github.com-work:acme/repo.git\n")}}
+		service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: remote}, WithForge(provider))
+		service.hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
+		remotes, err := service.readOriginRemoteURLs(t.Context(), item.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := &ExitPlan{Base: "main", RemoteURLs: remotes, Forge: &ForgeCapabilities{Provider: "github"}}
+		request := ExitActionRequest{Action: ExitActionOpenPR, Title: "Exit", Body: "Ready"}
+		if _, err := service.runExitPR(t.Context(), item, plan, request); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.forge.Status(t.Context(), ForgeStatusRequest{RemoteURLs: remotes}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.forge.Capabilities(t.Context(), remotes); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"ssh://git@github.com/acme/repo.git"}
+		for _, got := range [][]string{
+			provider.lastCreate.RemoteURLs, provider.lastStatus.RemoteURLs, provider.lastCapabilities,
+		} {
+			if !slices.Equal(got, want) {
+				t.Fatalf("provider remotes = %q, want %q", got, want)
+			}
+		}
+		// Git must push with the alias, because the alias selects the SSH key.
+		if !slices.Equal(plan.RemoteURLs, []string{"git@github.com-work:acme/repo.git"}) {
+			t.Fatalf("plan remotes = %q, want the original remote", plan.RemoteURLs)
+		}
+	})
+
 	t.Run("Should send a branch name when the caller names a remote-tracking base", func(t *testing.T) {
 		t.Parallel()
 		item := Worktree{
@@ -817,6 +859,65 @@ func TestExitActions(t *testing.T) {
 		if err := delivery.reconcileManagedPR(t.Context(), journal); err != nil ||
 			existing.lastStatus.Base != "release" || len(journal.Result.Steps) != 1 {
 			t.Fatalf("reconcileManagedPR() error = %v; request=%#v, want the existing PR", err, existing.lastStatus)
+		}
+	})
+
+	t.Run("Should push a delivery with the user name of an SSH address", func(t *testing.T) {
+		t.Parallel()
+		const (
+			head   = "abc123"
+			remote = "ssh://git@ssh.github.com:443/acme/repo.git"
+			ref    = "refs/heads/feature/pr"
+		)
+		pushed := ""
+		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
+			switch call.args[0] {
+			case "remote":
+				return gitResponse{stdout: []byte(remote + "\n")}
+			case "push":
+				pushed = call.args[len(call.args)-2]
+				return gitResponse{}
+			case "ls-remote":
+				if pushed != "" {
+					return gitResponse{stdout: []byte(head + "\t" + ref + "\n")}
+				}
+				return gitResponse{}
+			}
+			return gitResponse{err: fmt.Errorf("unexpected Git call: %v", call.args)}
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		recorded, err := service.readOriginRemoteURLs(t.Context(), "/repo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		journal := &managedDeliveryJournal{
+			Item: Worktree{Path: "/repo", Branch: "feature/pr"}, Head: head, RemoteURLs: recorded,
+		}
+		if _, err := service.pushManagedDelivery(t.Context(), journal); err != nil || pushed != remote {
+			t.Fatalf("pushManagedDelivery() error = %v, destination %q; want %q", err, pushed, remote)
+		}
+	})
+
+	// Invariant: only an answer from the remote or the hook ends a delivery.
+	// Owner: exit actions; the integration suite cannot produce each Git result.
+	t.Run("Should tell a declined push from a lost connection", func(t *testing.T) {
+		t.Parallel()
+		const failed = "To example.test:acme/repo.git\n!\tabc123:refs/heads/topic\t"
+		for _, tc := range []struct {
+			name, stdout string
+			err          error
+			want         bool
+		}{
+			{"a rejected branch", failed + "[rejected] (fetch first)\nDone\n", gitExitCodeError(1), true},
+			{"a branch that the server declined", failed + "[remote rejected] (denied)\nDone\n", gitExitCodeError(1), true},
+			{"a hook that stops the push", "", gitExitCodeError(1), true},
+			{"a report without an answer", failed + "[remote failure] (no status)\n", gitExitCodeError(1), false},
+			{"an unreachable remote", "", gitExitCodeError(128), false},
+			{"a time limit", "", context.DeadlineExceeded, false},
+		} {
+			if got := deliveryPushDeclined([]byte(tc.stdout), tc.err); got != tc.want {
+				t.Fatalf("%s: declined = %t, want %t", tc.name, got, tc.want)
+			}
 		}
 	})
 
@@ -853,20 +954,22 @@ func TestExitActions(t *testing.T) {
 }
 
 type recordingExitForge struct {
-	capabilities    *ForgeCapabilities
-	capabilityCalls int
-	status          *ForgeStatus
-	statusErr       error
-	statusCalls     int
-	lastStatus      ForgeStatusRequest
-	create          *ForgePRResult
-	createErr       error
-	createCalls     int
-	lastCreate      ForgePRRequest
+	capabilities     *ForgeCapabilities
+	capabilityCalls  int
+	lastCapabilities []string
+	status           *ForgeStatus
+	statusErr        error
+	statusCalls      int
+	lastStatus       ForgeStatusRequest
+	create           *ForgePRResult
+	createErr        error
+	createCalls      int
+	lastCreate       ForgePRRequest
 }
 
-func (f *recordingExitForge) Capabilities(context.Context, []string) (*ForgeCapabilities, error) {
+func (f *recordingExitForge) Capabilities(_ context.Context, remotes []string) (*ForgeCapabilities, error) {
 	f.capabilityCalls++
+	f.lastCapabilities = remotes
 	return f.capabilities, nil
 }
 

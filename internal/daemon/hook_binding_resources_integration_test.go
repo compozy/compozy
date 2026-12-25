@@ -19,7 +19,9 @@ import (
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
+	storepkg "github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/testutil"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
@@ -736,6 +738,99 @@ func TestHookBindingResourceReconcileFailurePreservesAppliedRuntimeState(t *test
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for preserved stable hook after projector failure")
 	}
+}
+
+// Invariant: a hook that an agent tool event runs writes its record through the open store of the
+// session. Only a stopped session uses the sink that opens the stored database again.
+// Owner: daemon notifier integration with a real session manager and session database.
+func TestAgentToolHooksRecordInTheSessionStore(t *testing.T) {
+	t.Run("Should use the sink only after the session stops", func(t *testing.T) {
+		home := integrationHomePaths(t)
+		workspace := newHarnessIntegrationWorkspace(
+			t, home, testConfig(t, home), filepath.Join(home.HomeDir, "workspace"),
+		)
+		manager := newHarnessIntegrationManager(
+			t,
+			home,
+			SessionManagerDeps{PromptAssembler: NewComposedAssembler()},
+			workspace,
+			newHarnessIntegrationDriver(),
+		)
+		sess, err := manager.Create(t.Context(), &session.CreateOpts{
+			AgentName: workspace.Agents[0].Name, Workspace: workspace.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		sink := &recordingHookTelemetrySink{}
+		hooks := hookspkg.NewHooks(
+			hookspkg.WithLogger(discardLogger()),
+			hookspkg.WithTelemetrySink(sink),
+			hookspkg.WithNativeDeclarations([]hookspkg.HookDecl{{
+				Name:         "tool-audit",
+				Event:        hookspkg.HookToolPreCall,
+				Mode:         hookspkg.HookModeSync,
+				ExecutorKind: hookspkg.HookExecutorNative,
+			}}),
+			hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+				return hookspkg.NewTypedNativeExecutor(
+					func(
+						context.Context,
+						hookspkg.RegisteredHook,
+						hookspkg.ToolPreCallPayload,
+					) (hookspkg.ToolCallPatch, error) {
+						return hookspkg.ToolCallPatch{}, nil
+					},
+				), nil
+			}),
+		)
+		t.Cleanup(hooks.Close)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		notifier := newHooksNotifier(discardLogger(), nil)
+		notifier.setRuntime(hooks, nil)
+		toolCall := acp.AgentEvent{
+			Type:       acp.EventTypeToolCall,
+			TurnID:     "turn-1",
+			ToolCallID: "tool-1",
+			Raw:        mustMarshalJSON(t, toolEventRaw("tool_call", "", nil)),
+		}
+
+		notifier.OnAgentEventForSession(t.Context(), sess, toolCall)
+		if got := sink.count(); got != 0 {
+			t.Fatalf("sink writes for a live session = %d, want 0", got)
+		}
+		if err := manager.Stop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		notifier.OnAgentEventForSession(t.Context(), sess, toolCall)
+		if got := sink.count(); got != 1 {
+			t.Fatalf("sink writes after the stop = %d, want 1", got)
+		}
+
+		db, err := sessiondb.OpenSessionDB(
+			t.Context(),
+			storepkg.SessionDBOwner{SessionID: sess.ID, WorkspaceID: sess.WorkspaceID},
+			sess.DBPath(),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		runs, err := db.QueryHookRuns(t.Context(), storepkg.HookRunQuery{SessionID: sess.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) != 1 || runs[0].HookName != "tool-audit" {
+			t.Fatalf("stored hook runs = %#v, want the run of the live session", runs)
+		}
+	})
 }
 
 func waitForCapturedLoopTerminalPayload(t *testing.T, capturePath string) hookspkg.LoopTerminalPayload {

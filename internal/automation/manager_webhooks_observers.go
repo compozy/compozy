@@ -2,7 +2,6 @@ package automation
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -23,7 +22,7 @@ func (m *Manager) HandleWebhook(ctx context.Context, request WebhookRequest) (Tr
 }
 
 // FireExtensionTrigger routes one extension-originated ext.* event through the shared trigger engine.
-// It answers when every matched run is accepted or refused.
+// It answers when every matched run ends. A canceled call also cancels its runs.
 func (m *Manager) FireExtensionTrigger(ctx context.Context, request ExtensionTriggerRequest) (TriggerResult, error) {
 	if err := request.Validate("extension_trigger"); err != nil {
 		return TriggerResult{}, err
@@ -44,27 +43,10 @@ func (m *Manager) FireExtensionTrigger(ctx context.Context, request ExtensionTri
 	if envelope.Data == nil {
 		envelope.Data = map[string]any{}
 	}
-	registrations, err := engine.matchActivation(envelope)
-	if err != nil {
-		return TriggerResult{}, err
-	}
-	result := TriggerResult{Matched: len(registrations), Runs: make([]Run, 0, len(registrations))}
-	var errs []error
-	for index := range registrations {
-		outcome, dispatchErr := m.dispatchUntilAccepted(
-			ctx,
-			func(ctx context.Context, accepted func(Run)) (TriggerResult, error) {
-				return engine.dispatchMatches(
-					ctx, envelope, registrations[index:index+1], triggerDispatchOptions{onReserved: accepted},
-				)
-			},
-		)
-		result.Runs = append(result.Runs, outcome.Runs...)
-		if dispatchErr != nil {
-			errs = append(errs, dispatchErr)
-		}
-	}
-	return result, errors.Join(errs...)
+	// Extension authors read the final status of each run, so this dispatch never reports an early answer.
+	return m.dispatchUntilAccepted(ctx, func(ctx context.Context, _ func(Run)) (TriggerResult, error) {
+		return engine.Fire(ctx, envelope)
+	})
 }
 
 // SessionObserver exposes the existing session notifier seam for automation

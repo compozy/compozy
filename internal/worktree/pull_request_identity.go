@@ -44,9 +44,12 @@ func NormalizeRepoKey(remote string) (string, error) {
 	return strings.ToLower(parsed.Hostname() + "/" + path), nil
 }
 
+// RepositoryKey returns the key that computers compare to find the same project. It keeps an SSH host alias,
+// because a computer with an earlier version sends and expects the alias.
 func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error) {
 	if s.pullRequests != nil {
-		return s.pullRequests.RepoKey(ctx, root)
+		fact := s.pullRequests.currentRepoFact(ctx, repoLookup{root: root})
+		return fact.originKey, fact.err
 	}
 	if s.runner == nil {
 		return "", ErrGitUnavailable
@@ -58,8 +61,9 @@ func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error
 	return NormalizeRepoKey(string(out))
 }
 
-// RepoKey answers with the current origin identity and waits for Git when the last answer is old.
-// Reads that store, start or refuse work on it use this one.
+// RepoKey answers with the current key of the repository on its forge, so an SSH host alias gives the key of
+// the forge. It waits for Git when the last answer is old. Reads that store, start or refuse work on the
+// key use this one.
 func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, error) {
 	fact := s.currentRepoFact(ctx, repoLookup{root: root})
 	return fact.value, fact.err

@@ -45,12 +45,19 @@ delivery.
       {
         "id": "run_...",
         "trigger_id": "trg_...",
-        "status": "scheduled"
+        "status": "running"
       }
     ]
   }
 }
 ```
+
+CompozyOS answers when it accepts the run, not when the agent finishes. The status in the answer is
+`running` for an agent and `delegated` for a Loop. The sender can then disconnect, and the run
+continues. A run that fails after this point does not change the answer, so read
+[the run](#monitoring-deliveries) for its result.
+
+`matched` is `0` and `runs` is empty when the filters of the trigger do not match the delivery.
 
 ## Configure a webhook trigger
 
@@ -134,11 +141,11 @@ scope. If the public address changes, the endpoint generation changes and the tr
 
 Every webhook request must include these headers:
 
-| Header                          | Required | Meaning                                                                                     |
-| ------------------------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `X-Compozy-Webhook-Timestamp`   | Yes      | Unix seconds or RFC3339 timestamp. Must be within the freshness window.                     |
-| `X-Compozy-Webhook-Signature`   | Yes      | `sha256=` followed by the HMAC-SHA256 digest.                                               |
-| `X-Compozy-Webhook-Delivery-ID` | Yes      | Idempotency key. Replays are rejected while the delivery ID is inside the freshness window. |
+| Header                          | Required | Meaning                                                                 |
+| ------------------------------- | -------- | ----------------------------------------------------------------------- |
+| `X-Compozy-Webhook-Timestamp`   | Yes      | Unix seconds or RFC3339 timestamp. Must be within the freshness window. |
+| `X-Compozy-Webhook-Signature`   | Yes      | `sha256=` followed by the HMAC-SHA256 digest.                           |
+| `X-Compozy-Webhook-Delivery-ID` | Yes      | Idempotency key. CompozyOS refuses a second use while it is active.     |
 
 The freshness window is `5m`. Requests older than the window, too far in the future, or signed with
 the wrong secret are rejected.
@@ -153,9 +160,25 @@ Use Unix seconds for the timestamp header unless your integration has a reason t
 When CompozyOS receives RFC3339, it parses the timestamp and validates the signature against the parsed
 Unix seconds value.
 
+### Repeated deliveries
+
+CompozyOS accepts each delivery one time. It refuses two kinds of repetition with `409`:
+
+- **The same delivery ID.** An ID stays active while its run is `scheduled` or `running`, and for the
+  freshness window after its first use. After that, a sender can use the ID again. This starts a new
+  run, and the earlier run stays in the history.
+- **The same signed message.** The signature does not cover the delivery ID. For this reason,
+  CompozyOS also refuses a message with the same timestamp and body under a different ID.
+
+Two different events can have the same body in the same second. Put a value in the body that is unique
+for each event, such as a build number or an event ID.
+
+To try a delivery again after a network error, send the same delivery ID with a new timestamp and
+signature. If the first attempt arrived, the answer is `409` and no second run starts.
+
 ## Payload format
 
-Request bodies are limited to `1MiB`.
+Request bodies are limited to `1MiB`, and the complete body must arrive in 30 seconds.
 
 If the body is a JSON object, CompozyOS exposes its fields under `.Data` for filters and prompt
 templates. If the JSON object does not already include `payload`, CompozyOS also adds the raw request body
@@ -244,16 +267,27 @@ Store the full webhook URL in `COMPOZY_WEBHOOK_URL`, for example:
 https://hooks.example.com/api/webhooks/workspaces/ws_123/deploy--wbh_abc123
 ```
 
+## Request limits
+
+CompozyOS has two separate limits, and each one allows 60 requests per minute:
+
+- **Signed deliveries** have one budget for each trigger.
+- **Requests without a valid signature** have one budget for each endpoint and source address.
+
+Requests without a valid signature cannot stop the signed deliveries of your app. Above a limit, the
+answer is `429` with a `Retry-After` header.
+
 ## Errors
 
-| Status | When CompozyOS returns it                                                                                          |
-| ------ | ------------------------------------------------------------------------------------------------------------------ |
-| `400`  | Invalid endpoint shape, missing required webhook headers, oversized body, or missing webhook secret configuration. |
-| `401`  | Stale timestamp, future timestamp, or invalid webhook signature.                                                   |
-| `404`  | No trigger registration matches the route.                                                                         |
-| `409`  | Disabled trigger, replay delivery ID, fire limit, duplicate registration, or read-only definition conflict.        |
-| `429`  | The delivery exceeded the per-endpoint and transport-source request budget; retry after `Retry-After`.             |
-| `503`  | Automation manager is not running.                                                                                 |
+| Status | When CompozyOS returns it                                                                                                          |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | Invalid endpoint shape, missing required webhook headers, a body that arrives too slowly, or missing webhook secret configuration. |
+| `401`  | Stale timestamp, future timestamp, or invalid webhook signature.                                                                   |
+| `404`  | No trigger registration matches the route.                                                                                         |
+| `409`  | Disabled trigger, [repeated delivery](#repeated-deliveries), fire limit, or the limit of parallel runs.                            |
+| `413`  | The body is larger than `1MiB`.                                                                                                    |
+| `429`  | The request is above one of the [request limits](#request-limits). Try again after `Retry-After`.                                  |
+| `503`  | The daemon does not accept work now, because it starts, stops, or has no signed-in account.                                        |
 
 ## Monitoring deliveries
 

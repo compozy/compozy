@@ -115,6 +115,10 @@ O CompozyOS armazena os eventos dos gatilhos como strings. O runtime atual emite
 
 O nome do evento precisa pertencer a uma dessas famílias. O CompozyOS recusa qualquer outro nome na criação porque nenhum produtor dispararia a ativação. Um gatilho para um evento desconhecido ficaria ativo sem nunca disparar. Após o prefixo `ext.`, os nomes de extensões têm formato livre. Eventos de conclusão de hooks exigem o nome do hook entre `hook.` e `.completed`. O sistema recusa espaços nas extremidades, inclusive junto à parte interna dos delimitadores do hook. O sufixo de extensão aceita texto livre, portanto valores como `ext. release` são válidos.
 
+A origem do evento não espera o gatilho. Uma sessão pode parar, e um hook pode terminar, enquanto o agente do gatilho ainda trabalha.
+
+Um gatilho pode iniciar a si mesmo de novo. Por exemplo, um gatilho em `session.stopped` sem filtro também corresponde à sessão que ele iniciou. O CompozyOS encerra essa cadeia após duas execuções, pois hooks e gatilhos compartilham um limite de [profundidade de disparo](/docs/hooks/declaration). Adicione um filtro para que o gatilho corresponda apenas às sessões desejadas.
+
 ## Correspondência e filtros
 
 O gatilho só dispara quando todas estas condições se aplicam.

@@ -1471,6 +1471,11 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 				if registry.callCount(toolID) != 1 {
 					t.Fatal("the call did not reach the tool")
 				}
+				// The daemon lowers the permission level of the call to the level of this session.
+				want := tc.headers[agentidentity.HeaderShellSession]
+				if got := registry.lastCallScope.ShellSessionID; got != want {
+					t.Fatalf("shell session of the call = %q, want %q", got, want)
+				}
 				return
 			}
 			var payload contract.ToolErrorResponse

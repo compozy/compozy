@@ -37,6 +37,8 @@ type repoLookup struct {
 // repoFact is an answer about the repository. Its error is an answer too, such as a missing origin.
 type repoFact struct {
 	value string
+	// originKey is the repository key with the SSH host alias of the origin. The value has the forge instead.
+	originKey string
 	err   error
 	until time.Time
 }
@@ -177,7 +179,14 @@ func (s *PullRequestService) readRepoFact(lookup repoLookup) (repoFact, bool) {
 	case err != nil:
 		fact.err = err
 	default:
-		fact.value, fact.err = NormalizeRepoKey(value)
+		fact.originKey, fact.err = NormalizeRepoKey(value)
+		if fact.err == nil {
+			fact.value, fact.err = NormalizeRepoKey(s.hosts.remote(ctx, value))
+		}
+		if ctx.Err() != nil {
+			// The host lookup did not end, so an alias can still be in the key.
+			return repoFact{err: fmt.Errorf("%w: %w", ErrOriginLookupFailed, ctx.Err())}, false
+		}
 	}
 	return fact, true
 }

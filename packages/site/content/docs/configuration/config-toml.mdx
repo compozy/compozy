@@ -2901,6 +2901,7 @@ See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always
 | `retry.max_retries`     | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
 | `retry.base_delay`      | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
 | `fire_limit`            | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
+| `failure_limit`         | integer | `0`                                                                  | `0` to `1000`                                                        | Failed scheduled runs in a row that pause this job. `0` never pauses it.          |
 
 ## `[[automation.triggers]]`
 
@@ -3207,8 +3208,9 @@ A command that waits for its own work adds that time to the budget, so the budge
 - `compozy tool invoke` and `compozy extension exec` add the longest approval and answer that a tool can need.
 
 A command that installs or updates an extension, or that adds, enables or refreshes a marketplace
-source, waits for the download without this budget, because the daemon limits the download. Log and
-terminal streams also have no limit. Press Ctrl-C to stop a command that waits.
+source, waits for the download without this budget, because the daemon limits the download.
+`compozy session move-to-profile` also waits without it, because the daemon limits the copy of the
+ignored files. Log and terminal streams also have no limit. Press Ctrl-C to stop a command that waits.
 
 Profiles and workspace config reject `client.*`, because the CLI resolves the budget before it selects
 a profile for the command.

@@ -218,6 +218,8 @@ Browser requests use the session cookie and fresh proofs. For a stream, mint a s
 
 The hosted route supplies the advertised HTTPS base for webhook triggers. For a self-managed HTTPS endpoint, set `remote.ingress.public_url` and forward to the tunnel listener. Keep the displayed trigger path and sign deliveries with its configured secret. Use local HTTP or UDS `POST /api/ingress/bindings` with `subject_kind: "webhook_trigger"`, `subject_id: "<trigger-id>"`, and `confirmed: true` after the operator confirms the current URL. Confirm again when the base changes. Remove a binding with `DELETE /api/ingress/bindings/webhook_trigger/{subject_id}`.
 
+A signed delivery answers when its run is accepted: `running` for an agent, `delegated` for a Loop. The run continues after the sender disconnects, so read the run for its result. `409` refuses a delivery ID that is active and a repeated signed message (same timestamp and body), so put a unique value in each body. `429` means more than 60 signed deliveries per minute for one trigger. Requests without a valid signature have a separate limit for each endpoint and source.
+
 ## Upgrading from Remote Gateway
 
 In 0.8.0 the daemon migrates app tokens, allowed browser origins, and webhook bindings. First boot

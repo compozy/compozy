@@ -41,6 +41,8 @@ type tunnel struct {
 	moveTransport *http.Transport
 	// patient serves the few routes whose reply waits on slow work; see WaitsForWork.
 	patient *http.Transport
+	// health serves only the checks, so they never wait for a stream that bridged requests hold.
+	health *http.Transport
 }
 
 // receivedConn adds the bytes that one stream exchanged with the computer to its tunnel.
@@ -132,6 +134,7 @@ func dialTunnel(
 	// Move peers have a controller-owned deadline that includes the target setup allowance.
 	t.moveTransport = t.transport.Clone()
 	t.moveTransport.ResponseHeaderTimeout = 0
+	t.health = t.transport.Clone()
 	return t, nil
 }
 
@@ -173,6 +176,7 @@ func (t *tunnel) close() {
 	t.transport.CloseIdleConnections()
 	t.moveTransport.CloseIdleConnections()
 	t.patient.CloseIdleConnections()
+	t.health.CloseIdleConnections()
 }
 
 func (c *connection) drainPolicyClose(ctx context.Context, failure error) {
@@ -215,7 +219,7 @@ func (c *connection) check(ctx context.Context, now time.Time) (drop routeDrop) 
 		return routeDrop{err: err, cause: "health_check_authentication_failed"}
 	}
 	received := c.received.Load()
-	response, err := c.transport.RoundTrip(req)
+	response, err := c.health.RoundTrip(req)
 	if err != nil {
 		if c.received.Load() > received {
 			// A large transfer delays the answer, but its progress proves that the link works.

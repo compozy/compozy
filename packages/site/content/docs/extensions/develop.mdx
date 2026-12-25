@@ -431,6 +431,11 @@ prevents reuse. A `forge/pr_create` request with `head_sha` must reuse only an o
 matching the head branch, base, commit and requested draft state, or reject the conflict.
 Ordinary requests without that field retain the existing branch-based contract.
 
+`remote_urls` holds the forge address, not the SSH host alias of the user. For the remote
+`git@github.com-work:org/repo.git`, a provider receives `ssh://git@github.com/org/repo.git`. The
+daemon does this for `github.com`, `gitlab.com` and `bitbucket.org`. A remote on any other host arrives
+as Git reports it, without credentials.
+
 The bundled `forge-github` provider serves `github.com`, supports drafts, and resolves a bound
 `GITHUB_TOKEN` before the operator's `gh auth token`. See the assisted-exit guide for secret binding
 and the zero-credential browser path.

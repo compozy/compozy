@@ -10,8 +10,13 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
-// RetiredSigningKeys uses the readiness pool, because each readiness check reads the keys.
 func (s *Store) RetiredSigningKeys(ctx context.Context) ([]string, error) {
+	return s.generated.RetiredSigningKeys(ctx)
+}
+
+// ProbeRetiredSigningKeys reads the keys for a readiness check. The public key routes use
+// RetiredSigningKeys, so their traffic cannot take the readiness connections.
+func (s *Store) ProbeRetiredSigningKeys(ctx context.Context) ([]string, error) {
 	return sqlcgen.New(s.probes).RetiredSigningKeys(ctx)
 }
 

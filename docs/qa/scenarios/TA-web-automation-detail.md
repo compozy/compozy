@@ -64,3 +64,10 @@ QA impact 2026-12-25: not walked. At 390px a webhook automation keeps its addres
 its runs inside the window, and only the example scrolls sideways. At 1024px each run stays on one line,
 its time does not wrap, and the results of all rows start at the same position. The values of the Loop
 inputs start at the same position too.
+
+### Failure limit
+
+QA impact 2026-12-25: the rail shows Pauses (After 5 failed runs in a row, or Never). When a failed run
+paused the job, the pause line below the head gives the count and tells the operator to correct the cause.
+The On switch removes the line. In the editor, Options shows Pause after failed runs with 5 for a new
+job, and an older job shows 0. Check both locales and a compact window.

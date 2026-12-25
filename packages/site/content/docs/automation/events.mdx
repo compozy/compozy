@@ -161,6 +161,14 @@ completions require a hook name between `hook.` and `.completed`. Surrounding wh
 rejected, including whitespace immediately inside the hook delimiters; extension suffixes remain
 free-form, so values such as `ext. release` are valid.
 
+The source of the event does not wait for the trigger. A session can stop, and a hook can complete,
+while the agent of the trigger still works.
+
+A trigger can start itself again. For example, a trigger on `session.stopped` without a filter also
+matches the session that it started. CompozyOS ends such a chain after two runs, because hooks and
+triggers share one limit for the [dispatch depth](/docs/hooks/declaration). Add a filter so that the
+trigger matches only the sessions that you want.
+
 ## Matching and filters
 
 A trigger fires only when all of these match:
