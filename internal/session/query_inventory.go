@@ -120,6 +120,9 @@ func (m *Manager) inventorySessionInfo(
 	if row, ok := rows[id]; ok {
 		info.InstanceID = row.InstanceID
 		info.TranscriptEpoch = row.TranscriptEpoch
+		// The archive time and the annotation live only in the catalog.
+		info.ArchivedAt = cloneTimePointer(row.ArchivedAt)
+		info.Annotation = row.Annotation
 		if row.Attention != nil {
 			applyAttentionToInfo(info, *row.Attention)
 		} else if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {

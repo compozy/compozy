@@ -30,15 +30,14 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 		return h.listAnnotatedSessions(ctx, &params, archive)
 	}
 
-	infos, err := h.sessions.ListAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	filterWorkspaceID, filterWorkspaceRoot, err := h.resolveHostAPISessionListWorkspace(
 		ctx,
 		params.Workspace,
 	)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := h.hostAPISessionInventory(ctx, filterWorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -51,17 +50,12 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 	}
 	result := make([]hostAPISessionSummary, 0, len(infos))
 	for _, info := range infos {
-		resolved, include, err := h.filterHostAPISessionListEntry(
-			ctx, info, byID, filterWorkspaceID, filterWorkspaceRoot, archive,
-		)
-		if err != nil {
-			return nil, err
-		}
-		if !include {
+		if !hostAPISessionListed(info, byID) || !hostAPISessionMatchesArchive(info, archive) ||
+			!hostAPISessionMatchesWorkspace(info, filterWorkspaceID, filterWorkspaceRoot) {
 			continue
 		}
-		summary := hostAPISummary(resolved)
-		if err := h.populateSessionSummaryFacts(ctx, resolved, &summary); err != nil {
+		summary := hostAPISummary(info)
+		if err := h.populateSessionSummaryFacts(ctx, info, &summary); err != nil {
 			return nil, err
 		}
 		result = append(result, summary)
@@ -70,31 +64,23 @@ func (h *HostAPIHandler) handleSessionsList(ctx context.Context, raw json.RawMes
 	return result, nil
 }
 
-func (h *HostAPIHandler) filterHostAPISessionListEntry(
-	ctx context.Context,
-	info *session.Info,
-	byID map[string]*session.Info,
-	filterWorkspaceID string,
-	filterWorkspaceRoot string,
-	archive store.SessionArchiveFilter,
-) (*session.Info, bool, error) {
-	if info == nil || info.ReplacedBySessionID != "" || info.Type == session.SessionTypeTriage ||
-		hostAPISideFamily(info, byID) {
-		return nil, false, nil
+// hostAPISessionInventory reads the sessions of one workspace, or of every workspace without a
+// filter. The rows carry their archive time and annotation, so the list needs no Status read for
+// each session. Both reads cover every profile, because the request has no profile filter.
+func (h *HostAPIHandler) hostAPISessionInventory(ctx context.Context, workspaceID string) ([]*session.Info, error) {
+	if workspaceID == "" {
+		return h.sessions.ListAll(ctx)
 	}
-	if (info.WorkspaceID != "" || info.Workspace != "") &&
-		!hostAPISessionMatchesWorkspace(info, filterWorkspaceID, filterWorkspaceRoot) {
-		return nil, false, nil
+	return h.sessions.ListForWorkspace(ctx, workspaceID, store.ReadScope{AllProfiles: true})
+}
+
+// hostAPISessionListed keeps the full inventory equal to the public read of one workspace.
+func hostAPISessionListed(info *session.Info, byID map[string]*session.Info) bool {
+	if info == nil || info.ReplacedBySessionID != "" || info.Type == session.SessionTypeTriage {
+		return false
 	}
-	resolved, err := h.hostAPISessionWithArchiveMetadata(ctx, info)
-	if err != nil {
-		return nil, false, err
-	}
-	if !hostAPISessionMatchesArchive(resolved, archive) ||
-		!hostAPISessionMatchesWorkspace(resolved, filterWorkspaceID, filterWorkspaceRoot) {
-		return nil, false, nil
-	}
-	return resolved, true, nil
+	internal := info.Lineage != nil && session.IsInternalSpawnRole(info.Lineage.SpawnRole)
+	return !internal && !hostAPISideFamily(info, byID)
 }
 
 func hostAPISummary(info *session.Info) hostAPISessionSummary {

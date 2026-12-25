@@ -489,6 +489,105 @@ func TestHostAPIHandlerSessionsListReturnsAuthorizedSessions(t *testing.T) {
 			t.Fatalf("sessions/list = %+v, want only successor %s", rows, replacement.Child.ID)
 		}
 	})
+
+	// Invariant: the list takes the archive state from the inventory, and a workspace filter does not
+	// read the sessions of other workspaces.
+	t.Run("Should filter live, stopped and archived sessions without a status read for each", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant("ext-allowed", []string{"sessions/list"}, []string{"session.read"})
+		foreign := env.addForeignWorkspace(t)
+		create := func(workspaceID string, stop, archive bool) string {
+			t.Helper()
+			sess, err := env.sessions.Create(t.Context(), new(session.CreateOpts{
+				AgentName: "coder", Workspace: workspaceID, Type: session.SessionTypeSystem,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stop {
+				if err := env.sessions.Stop(t.Context(), sess.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if archive {
+				if _, err := env.sessions.Archive(t.Context(), workspaceID, sess.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return sess.ID
+		}
+		live, stopped := create(env.workspaceID, false, false), create(env.workspaceID, true, false)
+		archived := create(env.workspaceID, true, true)
+		foreignLive, foreignStopped := create(foreign.ID, false, false), create(foreign.ID, true, false)
+		foreignArchived := create(foreign.ID, true, true)
+
+		for _, tc := range []struct {
+			name      string
+			params    map[string]string
+			want      []string
+			fullReads int
+		}{
+			{"active sessions of one workspace", map[string]string{"workspace": env.workspaceID},
+				[]string{live, stopped}, 0},
+			{"archived sessions of one workspace", map[string]string{"workspace": env.workspaceID, "archive": "only"},
+				[]string{archived}, 0},
+			{"every session of one workspace", map[string]string{"workspace": env.workspaceID, "archive": "include"},
+				[]string{live, stopped, archived}, 0},
+			{"active sessions of every workspace", map[string]string{},
+				[]string{live, stopped, foreignLive, foreignStopped}, 1},
+			{"archived sessions of every workspace", map[string]string{"archive": "only"},
+				[]string{archived, foreignArchived}, 1},
+		} {
+			reads := &inventoryReadSessionManager{Manager: env.sessions}
+			env.handler.sessions = reads
+			result, err := env.call(t, "ext-allowed", "sessions/list", tc.params)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			var rows []hostAPISessionSummary
+			decodeResult(t, result, &rows)
+			got := make([]string, 0, len(rows))
+			for _, row := range rows {
+				got = append(got, row.ID)
+				if want := row.ID == archived || row.ID == foreignArchived; (row.ArchivedAt != nil) != want {
+					t.Fatalf(
+						"%s: session %s archived_at = %v, want archived = %t",
+						tc.name,
+						row.ID,
+						row.ArchivedAt,
+						want,
+					)
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(tc.want)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("%s: sessions/list = %v, want %v", tc.name, got, tc.want)
+			}
+			if reads.statusReads != 0 || reads.fullReads != tc.fullReads {
+				t.Fatalf("%s: %d status reads and %d full reads, want 0 and %d",
+					tc.name, reads.statusReads, reads.fullReads, tc.fullReads)
+			}
+		}
+	})
+}
+
+// inventoryReadSessionManager counts the reads that make a list expensive on a large catalog.
+type inventoryReadSessionManager struct {
+	*session.Manager
+	statusReads int
+	fullReads   int
+}
+
+func (m *inventoryReadSessionManager) Status(ctx context.Context, id string) (*session.Info, error) {
+	m.statusReads++
+	return m.Manager.Status(ctx, id)
+}
+
+func (m *inventoryReadSessionManager) ListAll(ctx context.Context) ([]*session.Info, error) {
+	m.fullReads++
+	return m.Manager.ListAll(ctx)
 }
 
 // TestVerdictAndUsageWorkspaceBindings checks the Host API binding boundary.
@@ -4444,6 +4543,12 @@ func (m *recordingHostAPISessionManager) ListAll(context.Context) ([]*session.In
 	return nil, errors.New("unexpected ListAll call")
 }
 
+func (m *recordingHostAPISessionManager) ListForWorkspace(
+	ctx context.Context, _ string, _ store.ReadScope,
+) ([]*session.Info, error) {
+	return m.ListAll(ctx)
+}
+
 func (m *recordingHostAPISessionManager) Status(_ context.Context, id string) (*session.Info, error) {
 	for _, info := range m.infos {
 		if info.ID == id {
@@ -4765,6 +4870,12 @@ func (s promptSessionManagerStub) ListAll(ctx context.Context) ([]*session.Info,
 		return s.listAllFn(ctx)
 	}
 	return nil, errors.New("unexpected list call")
+}
+
+func (s promptSessionManagerStub) ListForWorkspace(
+	ctx context.Context, _ string, _ store.ReadScope,
+) ([]*session.Info, error) {
+	return s.ListAll(ctx)
 }
 
 func (s promptSessionManagerStub) Status(ctx context.Context, id string) (*session.Info, error) {
