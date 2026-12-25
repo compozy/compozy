@@ -106,6 +106,7 @@
     "web_core_format_percent_used": "Uso: {format_percent}",
     "web_core_usage_limit_reached": "{usage} · limite atingido",
     "web_core_format_amount_spent": "Gasto: {format_amount}",
+    "web_core_spend_cap_off": "desativado",
     "web_core_expires_expires": "expira em {expires}",
     "web_core_account": "Conta",
     "web_core_plan": "Plano",

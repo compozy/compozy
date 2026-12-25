@@ -1,3 +1,4 @@
+import { settings_forms_days } from "@compozy/i18n/messages/settings_forms";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type Dispatch, type SetStateAction } from "react";
@@ -211,7 +212,7 @@ function CaptureSection({
             testId="settings-page-observability-retention-days"
             value={draft.retention_days}
             errorMessage={validationErrors.retentionDays ?? undefined}
-            suffix="days"
+            suffix={settings_forms_days({}, { locale })}
             hideLabel
             onValidityChange={setValidationError("retentionDays")}
             onChange={value =>

@@ -5,6 +5,7 @@
 // can honor, and a daemon-unavailable banner that withdraws Refresh but keeps cached rows.
 // Boundary IN: domain components fed view models built from `_dx.md` fixtures.
 // Boundary OUT: request wiring (hooks suite), popover/overlay placement (os desktop-menubar).
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -282,6 +283,28 @@ describe("Provider usage components", () => {
       expect(detail.getByText("Claude Code OAuth")).toBeInTheDocument();
       expect(detail.getByText("Max 20x")).toBeInTheDocument();
       expect(detail.getByText("pedro@example.com")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["en", /· off$/],
+      ["pt-BR", /· desativado$/],
+    ] as const)("Should say in %s that a spend cap is off", async (locale, state) => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const target = claudeOkTarget(NOW);
+      const spend_caps = target.spend_caps.map(cap => ({ ...cap, enabled: false }));
+      render(
+        <LocaleProvider locale={locale}>
+          <ProviderUsagePanel
+            chrome="window"
+            viewModel={viewModelOf([{ ...target, spend_caps }])}
+            isMacHost
+            onRefresh={vi.fn()}
+            onAction={vi.fn()}
+          />
+        </LocaleProvider>
+      );
+      await user.click(screen.getByRole("button", { name: /^Claude/ }));
+      expect(screen.getByText(state)).toBeInTheDocument();
     });
 
     it("Should read the provider error once and keep the retry action reachable by keyboard", async () => {
