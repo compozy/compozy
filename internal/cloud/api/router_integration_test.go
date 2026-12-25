@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/gorilla/websocket"
 	"github.com/jonboulle/clockwork"
 
@@ -36,6 +38,45 @@ import (
 )
 
 func TestCloudPublicEndpoints(t *testing.T) {
+	t.Run("Should require the minimum app version only on mobile enrollment and computer access", func(t *testing.T) {
+		t.Parallel()
+		router := api.NewRouter(nil, nil, func() bool { return true }, func() bool { return false }, time.Now)
+		for _, path := range []string{"/v1/computers", "/v1/computers/cmp_1/grants", "/v1/mobile/token", "/v1/mobile/sign-in/apple", "/v1/devices/dev_1"} {
+			router.Routes().
+				HandleFunc(path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+		}
+		for _, tc := range []struct {
+			method, path, platform, version string
+			blocked                         bool
+		}{
+			{"GET", "/v1/computers", "ios", "1.9.0", true},
+			{"GET", "/v1/computers", "android", "1.10.0", false},
+			{"GET", "/v1/computers", "ios", "1.11.1", false},
+			{"GET", "/v1/computers", "darwin", "0.1.0", false},
+			{"GET", "/v1/computers", "", "", false},
+			{"POST", "/v1/mobile/token", "android", "", true},
+			{"POST", "/v1/mobile/sign-in/apple", "ios", "bad", true},
+			{"POST", "/v1/computers/cmp_1/grants", "ios", "1.0.0", true},
+			{"DELETE", "/v1/devices/dev_1", "android", "1.0.0", false},
+		} {
+			for _, floor := range []*semver.Version{nil, semver.MustParse("1.10.0")} {
+				router.SetMobileMinVersion(floor)
+				req := httptest.NewRequest(tc.method, tc.path, nil)
+				req.Header.Set("X-Compozy-Platform", tc.platform)
+				req.Header.Set("X-Compozy-Version", tc.version)
+				recorder := httptest.NewRecorder()
+				router.ServeHTTP(recorder, req)
+				want := http.StatusNoContent
+				if tc.blocked && floor != nil {
+					want = http.StatusUpgradeRequired
+				}
+				if recorder.Code != want ||
+					(want == http.StatusUpgradeRequired && !strings.Contains(recorder.Body.String(), remoteproto.AppUpdateRequired)) {
+					t.Fatalf("%+v, floor %v returned %d %s", tc, floor, recorder.Code, recorder.Body.String())
+				}
+			}
+		}
+	})
 	t.Parallel()
 
 	t.Run("Should serve readiness and sign policy with a key from both JWKS routes (UT-127)", func(t *testing.T) {

@@ -269,7 +269,8 @@ func recipientReason(
 }
 
 func alertKind(kind string) bool {
-	return kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindFinished || kind == remoteproto.PushKindReminder
+	return kind == remoteproto.PushKindNeedsYou || kind == remoteproto.PushKindFinished ||
+		kind == remoteproto.PushKindReminder
 }
 
 func validRelay(input remoteproto.PushRelayRequest) bool {

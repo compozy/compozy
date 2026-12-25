@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
+
 	"github.com/compozy/compozy/internal/cloud/admin"
 	"github.com/compozy/compozy/internal/cloud/api"
 	"github.com/compozy/compozy/internal/cloud/auth"
@@ -27,28 +29,29 @@ import (
 )
 
 type Config struct {
-	Postgres        store.Config
-	Keys            *api.SigningKeys
-	Issuer          string
-	Now             func() time.Time
-	Logger          *slog.Logger
-	Auth            *auth.Config
-	MonthlyPrice    string
-	AnnualPrice     string
-	HostedTunnels   *cloudflare.Client
-	Stripe          *billing.Stripe
-	RevenueCat      *billing.RevenueCat
-	Email           *email.Resend
-	UnsubscribeKey  []byte
-	MetricsToken    string
-	Publisher       *observe.Publisher
-	Reporter        *observe.Sentry
-	ExpectedRestore time.Time
-	Revision        string
-	Instance        string
-	DeployedAt      string
-	Admin           *admin.AccessConfig
-	Push            PushConfig
+	Postgres         store.Config
+	Keys             *api.SigningKeys
+	Issuer           string
+	Now              func() time.Time
+	Logger           *slog.Logger
+	Auth             *auth.Config
+	MonthlyPrice     string
+	AnnualPrice      string
+	HostedTunnels    *cloudflare.Client
+	Stripe           *billing.Stripe
+	RevenueCat       *billing.RevenueCat
+	Email            *email.Resend
+	UnsubscribeKey   []byte
+	MetricsToken     string
+	Publisher        *observe.Publisher
+	Reporter         *observe.Sentry
+	ExpectedRestore  time.Time
+	Revision         string
+	Instance         string
+	DeployedAt       string
+	Admin            *admin.AccessConfig
+	Push             PushConfig
+	MobileMinVersion *semver.Version
 }
 
 type App struct {
@@ -107,6 +110,7 @@ func Open(ctx context.Context, cfg Config) (*App, error) {
 	a.router = api.NewRouter(db, a.Keys, a.Control.Ready, a.draining.Load, a.now)
 	a.router.Observe(metrics, a.reporter)
 	a.router.SetDeployment(cfg.Revision, cfg.Instance, cfg.DeployedAt)
+	a.router.SetMobileMinVersion(cfg.MobileMinVersion)
 	a.router.UseSigningKeySource(a.currentSigningKeys, a.probeSigningKeys)
 	domain := cloudflare.ProductionDomain
 	if cfg.Auth != nil && cfg.Auth.HostedDomain != "" {

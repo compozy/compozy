@@ -103,7 +103,12 @@ func (s *pushServices) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 	switch token, apple := strings.CutPrefix(req.URL.Path, pushAPNsPath); {
 	case apple:
-		delivery := pushDelivery{token: token, pushType: req.Header.Get("apns-push-type"), expiration: req.Header.Get("apns-expiration"), body: body}
+		delivery := pushDelivery{
+			token:      token,
+			pushType:   req.Header.Get("apns-push-type"),
+			expiration: req.Header.Get("apns-expiration"),
+			body:       body,
+		}
 		if err := json.Unmarshal(body, &delivery.payload); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return

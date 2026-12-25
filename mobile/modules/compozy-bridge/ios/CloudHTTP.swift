@@ -61,6 +61,9 @@ struct CloudHTTP: Sendable {
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    request.setValue("ios", forHTTPHeaderField: "X-Compozy-Platform")
+    request.setValue(version, forHTTPHeaderField: "X-Compozy-Version")
     let data: Data
     let response: URLResponse
     do {

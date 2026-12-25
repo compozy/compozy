@@ -139,3 +139,8 @@ A link from outside the app never selects a screen by its path (`src/app/+native
 To add a link, read it in a service of `src/platform/` and check each field. Never show its text.
 
 `store/README.md` holds the store submission steps.
+
+## Store compatibility
+
+Set the store release version in `app.config.ts`. The native bridge reads the installed version from the iOS bundle or Android package.
+The cloud can request an update on enrollment or computer access. See the [mobile staging runbook](../docs/runbooks/cloud/mobile-e2e-staging.md#mobile-compatibility-and-push-rollout).

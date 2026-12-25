@@ -86,6 +86,21 @@ func TestLoadGoogleEndpoints(t *testing.T) {
 
 // Production runs without the store and phone credentials until the app is in the stores.
 func TestLoadServeConfig(t *testing.T) {
+	t.Run("Should parse only complete mobile store release versions", func(t *testing.T) {
+		t.Parallel()
+		for _, bad := range []string{"1.0", "v1.0.0", "1.2.3+test", "1.0.0-beta", "text", "01.2.3"} {
+			if _, err := loadMobileMinVersion(testEnv(map[string]string{envMobileMinVersion: bad})); err == nil {
+				t.Fatalf("accepted %q", bad)
+			}
+		}
+		env := productionEnv()
+		env[envMobileMinVersion] = "1.10.0"
+		settings, err := loadServeConfig(testEnv(env))
+		requireConfigError(t, err, "")
+		if settings.Cloud.MobileMinVersion == nil || settings.Cloud.MobileMinVersion.String() != "1.10.0" {
+			t.Fatal("the mobile floor was lost")
+		}
+	})
 	t.Parallel()
 
 	t.Run("Should require an explicit decision to remove expired cloud records", func(t *testing.T) {

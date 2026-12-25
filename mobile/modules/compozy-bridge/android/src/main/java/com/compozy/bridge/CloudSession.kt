@@ -53,7 +53,7 @@ class CloudSession private constructor(private val context: Context) {
 
   private val store = SecureStore(context)
   private val signOutMark = SignOutMark(context)
-  private val http = CloudHttp()
+  private val http = CloudHttp(context)
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val lock = Any()
   private var generation = 0

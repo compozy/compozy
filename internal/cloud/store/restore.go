@@ -161,8 +161,14 @@ func (s *Store) FinishRestore(ctx context.Context, point, at time.Time, missing 
 		}
 		for _, row := range missing {
 			if err := q.AppendSecurityEvent(ctx, SecurityEvent{
-				Type: "cloud_restore_missing_account", Actor: "system", At: at,
-				Details: map[string]any{"account_id": row.AccountID, "subscription_id": row.SubscriptionID, "evidence": row.Source},
+				Type:  "cloud_restore_missing_account",
+				Actor: "system",
+				At:    at,
+				Details: map[string]any{
+					"account_id":      row.AccountID,
+					"subscription_id": row.SubscriptionID,
+					"evidence":        row.Source,
+				},
 			}); err != nil {
 				return err
 			}

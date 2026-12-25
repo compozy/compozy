@@ -113,3 +113,9 @@ app build numbers, the CompozyOS version on each computer, and the `cloud-v*` ta
 3. Restart the app offline. Verify the signed-out screen and an empty notification tray.
 4. Trigger another question on the old account. Restore the network and check for late alerts.
 5. Sign in to another account. Confirm delivery only for its questions and check notification taps.
+
+### A minimum app version
+
+1. Set a staging minimum above the installed release. Start enrollment with Apple and with a browser provider.
+2. Verify the update message on each platform. Check that the cloud created no device.
+3. Remove the minimum and sign in again. Confirm that a supported build can sign out with the floor enabled.

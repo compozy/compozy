@@ -11,7 +11,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/Masterminds/semver/v3"
 
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/observe"
@@ -33,20 +36,21 @@ type EndpointStore interface {
 }
 
 type Router struct {
-	currentKeys func(context.Context) (remoteproto.JWKS, error)
-	probeKeys   func(context.Context) error
-	revision    string
-	instance    string
-	deployedAt  string
-	metrics     *observe.Metrics
-	reporter    *observe.Sentry
-	mux         *http.ServeMux
-	store       EndpointStore
-	keys        *SigningKeys
-	ready       func() bool
-	draining    func() bool
-	now         func() time.Time
-	probe       readiness
+	currentKeys      func(context.Context) (remoteproto.JWKS, error)
+	probeKeys        func(context.Context) error
+	revision         string
+	instance         string
+	deployedAt       string
+	metrics          *observe.Metrics
+	reporter         *observe.Sentry
+	mux              *http.ServeMux
+	store            EndpointStore
+	keys             *SigningKeys
+	ready            func() bool
+	draining         func() bool
+	now              func() time.Time
+	probe            readiness
+	mobileMinVersion *semver.Version
 }
 
 var _ http.Handler = (*Router)(nil)
@@ -69,6 +73,31 @@ func (r *Router) SetDeployment(revision, instance, deployedAt string) {
 	r.revision, r.instance, r.deployedAt = revision, instance, deployedAt
 }
 
+// SetMobileMinVersion sets the compatibility policy for app enrollment and computer access.
+func (r *Router) SetMobileMinVersion(version *semver.Version) { r.mobileMinVersion = version }
+
+// Keep account recovery, sign-out and provider callbacks available. The version is not a credential.
+func (r *Router) updateRequired(req *http.Request) bool {
+	if r.mobileMinVersion == nil {
+		return false
+	}
+	platform := req.Header.Get("X-Compozy-Platform")
+	if platform != remoteproto.MobilePlatformAndroid && platform != remoteproto.MobilePlatformIOS {
+		return false
+	}
+	path := req.URL.Path
+	enrollment := req.Method == http.MethodPost && (path == "/v1/mobile/token" || path == "/v1/mobile/sign-in/apple") &&
+		req.Header.Get(remoteproto.MobilePurposeHeader) != remoteproto.MobilePurposeReauth
+	list := req.Method == http.MethodGet && path == "/v1/computers"
+	grant := req.Method == http.MethodPost && strings.HasPrefix(path, "/v1/computers/") &&
+		strings.HasSuffix(path, "/grants")
+	if !enrollment && !list && !grant {
+		return false
+	}
+	version, err := semver.StrictNewVersion(req.Header.Get("X-Compozy-Version"))
+	return err != nil || version.LessThan(r.mobileMinVersion)
+}
+
 func (r *Router) Routes() *http.ServeMux {
 	return r.mux
 }
@@ -84,6 +113,15 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	defer observed.finish()
 	if rejectAccountTokenOutsideExchange(req) {
 		WriteAuthError(observed, auth.AccountTokenRouteError())
+		return
+	}
+	if r.updateRequired(req) {
+		WriteError(
+			observed,
+			http.StatusUpgradeRequired,
+			remoteproto.AppUpdateRequired,
+			"Update the CompozyOS phone app to continue.",
+		)
 		return
 	}
 	r.mux.ServeHTTP(observed, req)

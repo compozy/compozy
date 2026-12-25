@@ -15,7 +15,13 @@ import (
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
-func FinalizeRestore(ctx context.Context, cfg Config, bucket *backup.R2, point, through time.Time, out io.Writer) error {
+func FinalizeRestore(
+	ctx context.Context,
+	cfg Config,
+	bucket *backup.R2,
+	point, through time.Time,
+	out io.Writer,
+) error {
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -37,7 +43,13 @@ func FinalizeRestore(ctx context.Context, cfg Config, bucket *backup.R2, point, 
 }
 
 func finalizeRestore(
-	ctx context.Context, db *store.Store, cfg Config, bucket *backup.R2, now func() time.Time, point, through time.Time, out io.Writer,
+	ctx context.Context,
+	db *store.Store,
+	cfg Config,
+	bucket *backup.R2,
+	now func() time.Time,
+	point, through time.Time,
+	out io.Writer,
 ) error {
 	state, err := db.BeginRestore(ctx, point, through)
 	if err != nil || state.Completed {
@@ -54,7 +66,12 @@ func finalizeRestore(
 		}
 	}
 	payments := billing.New(db, billing.Config{
-		Stripe: cfg.Stripe, RevenueCat: cfg.RevenueCat, Logger: cfg.Logger, MonthlyPrice: cfg.MonthlyPrice, AnnualPrice: cfg.AnnualPrice, Now: now,
+		Stripe:       cfg.Stripe,
+		RevenueCat:   cfg.RevenueCat,
+		Logger:       cfg.Logger,
+		MonthlyPrice: cfg.MonthlyPrice,
+		AnnualPrice:  cfg.AnnualPrice,
+		Now:          now,
 	})
 	if err := payments.ReplayAfterRestore(ctx, point); err != nil {
 		return fmt.Errorf("replay Stripe events: %w", err)

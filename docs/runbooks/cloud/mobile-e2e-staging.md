@@ -157,3 +157,22 @@ Add three staging checks that notify the operator by email and do not page: `/he
 ## Rotate the fixture secrets
 
 Rotate them each year, and at once after a leak. Change the access code in the Worker and in EAS. Change the client secret in the Worker and in the GitHub environment, then deploy staging. For a new signing key, use a new `kid`.
+
+## Mobile compatibility and push rollout
+
+Keep `COMPOZY_CLOUD_MOBILE_MIN_VERSION` empty to accept every version. Use a complete release version such as `1.10.0` without a prefix or suffix.
+Set the minimum only after both stores offer the required release. Clear the value and redeploy to remove the minimum.
+
+The native clients send `X-Compozy-Version` and `X-Compozy-Platform` on cloud requests.
+The cloud returns HTTP 426 with `app_update_required` for an outdated iOS or Android app on enrollment, computer listing and grant requests.
+Clients without a platform header retain the previous behavior. Account recovery, sign-out and device revocation remain available.
+The version check informs users about compatibility. It does not authenticate a device.
+
+1. Apply cloud migration 00019 after 00018 and deploy the relay before the daemon emits reminders.
+2. Enable a minimum above the staging build. Use an enrolled phone and a new enrollment.
+3. Confirm the localized app update notice. Verify that a desktop still lists computers.
+4. Remove the minimum and confirm the next phone refresh clears the notice.
+5. Test grouped questions after the computer advertises `mobile_answers.v1`.
+6. Check reminders and provider deadlines with the mobile push QA scenario.
+
+To downgrade 00019, stop new reminder emission and wait for terminal rows to expire. The down migration preserves existing rows.

@@ -54,7 +54,10 @@ func (s *Service) ReplayAfterRestore(ctx context.Context, after time.Time) error
 
 // ReplayStoreAfterRestore includes store purchases that have neither an intent nor a subscription in the backup.
 // A RevenueCat lookup creates a customer for an unknown ID. Only query live restored accounts.
-func (s *Service) ReplayStoreAfterRestore(ctx context.Context, events []store.ArchivedEvent) ([]store.MissingRestoreAccount, error) {
+func (s *Service) ReplayStoreAfterRestore(
+	ctx context.Context,
+	events []store.ArchivedEvent,
+) ([]store.MissingRestoreAccount, error) {
 	accounts, err := s.db.RestoreBillingAccounts(ctx)
 	if err != nil {
 		return nil, err
@@ -136,7 +139,10 @@ func (s *Service) ReplayStoreAfterRestore(ctx context.Context, events []store.Ar
 }
 
 // An active subscription can predate the Stripe replay window. Inspect the active list independently of events.
-func (s *Service) missingStripeAccounts(ctx context.Context, known map[string]bool) ([]store.MissingRestoreAccount, error) {
+func (s *Service) missingStripeAccounts(
+	ctx context.Context,
+	known map[string]bool,
+) ([]store.MissingRestoreAccount, error) {
 	if s.cfg.Stripe == nil {
 		return nil, ErrUnavailable
 	}
@@ -149,7 +155,8 @@ func (s *Service) missingStripeAccounts(ctx context.Context, known map[string]bo
 		}
 		for _, sub := range page.Data {
 			account := sub.Metadata[accountMetadata]
-			if known[account] || sub.Status != "active" || !validStripeID(account, "acc_") || !validStripeID(sub.ID, "sub_") {
+			if known[account] || sub.Status != "active" || !validStripeID(account, "acc_") ||
+				!validStripeID(sub.ID, "sub_") {
 				continue
 			}
 			for _, item := range sub.Items.Data {

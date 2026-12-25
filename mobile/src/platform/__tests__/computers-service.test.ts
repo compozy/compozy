@@ -79,6 +79,25 @@ describe("ComputersService", () => {
     return { service, connectComputer, cloud, poll, statuses };
   }
 
+  test("shows an app update only for an explicit floor and clears it after rollback", async () => {
+    let response = new Response("proxy error", { status: 426 });
+    const service = new ComputersService({
+      cloudFetch: async () => response,
+      connectComputer: jest.fn(),
+    });
+    const changes = jest.fn();
+    service.onChange(changes);
+    await expect(service.list()).rejects.toThrow();
+    expect(service.appUpdateRequired()).toBe(false);
+    response = new Response(JSON.stringify({ code: "app_update_required" }), { status: 426 });
+    await expect(service.list()).rejects.toThrow();
+    expect(service.appUpdateRequired()).toBe(true);
+    expect(changes).toHaveBeenCalledWith([]);
+    response = new Response(JSON.stringify({ computers: [] }), { status: 200 });
+    await service.list();
+    expect(service.appUpdateRequired()).toBe(false);
+  });
+
   test("connects to the computers that accept phones, through the pinned route", async () => {
     const { connectComputer, poll, statuses } = setup(
       [base, { ...base, id: "cmp_02", online: false }],

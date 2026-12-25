@@ -444,7 +444,12 @@ func TestCloudRestore(t *testing.T) {
 		}, revoke.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := replica.App.Billing.GrantComplimentary(t.Context(), other, "admin:operator@example.test", at.Add(time.Hour)); err != nil {
+		if _, err := replica.App.Billing.GrantComplimentary(
+			t.Context(),
+			other,
+			"admin:operator@example.test",
+			at.Add(time.Hour),
+		); err != nil {
 			t.Fatal(err)
 		}
 		for _, id := range []string{account, "acc_lost_store"} {
@@ -502,7 +507,14 @@ func TestCloudRestore(t *testing.T) {
 		}
 		assertCloudRestoreRefused(t, cfg)
 		stripe.SetReplayEvents(events, false)
-		if err := run(t.Context(), args, testEnv(env), &out, logger); err == nil || !strings.Contains(err.Error(), "RevenueCat") {
+		if err := run(
+			t.Context(),
+			args,
+			testEnv(env),
+			&out,
+			logger,
+		); err == nil ||
+			!strings.Contains(err.Error(), "RevenueCat") {
 			t.Fatalf("restore without store credentials: %v", err)
 		}
 		assertCloudRestoreRefused(t, cfg)
@@ -518,9 +530,24 @@ func TestCloudRestore(t *testing.T) {
 		if revenueCat.Reads("acc_lost_store") != 0 || len(revenueCat.Deletes()) != 0 || revenueCat.Reads(account) != 1 {
 			t.Fatal("restore changed a missing subscriber or repeated a completed restore")
 		}
-		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.security_events WHERE type = 'cloud_restore_missing_account'", 2)
-		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.subscriptions WHERE source = 'apple' AND account_id = 'acc_restore'", 1)
-		assertRestoreCount(t, restored, "SELECT count(*) FROM %s.subscriptions WHERE source = 'complimentary' AND account_id = 'acc_restore_other'", 1)
+		assertRestoreCount(
+			t,
+			restored,
+			"SELECT count(*) FROM %s.security_events WHERE type = 'cloud_restore_missing_account'",
+			2,
+		)
+		assertRestoreCount(
+			t,
+			restored,
+			"SELECT count(*) FROM %s.subscriptions WHERE source = 'apple' AND account_id = 'acc_restore'",
+			1,
+		)
+		assertRestoreCount(
+			t,
+			restored,
+			"SELECT count(*) FROM %s.subscriptions WHERE source = 'complimentary' AND account_id = 'acc_restore_other'",
+			1,
+		)
 
 		assertRestoreCount(t, restored, `SELECT count(*) FROM %s.accounts
             WHERE (id = 'acc_restore' AND security_epoch = 1006) OR (id = 'acc_restore_other' AND security_epoch = 1001)`, 2)

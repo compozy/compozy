@@ -162,7 +162,10 @@ func (a *APNs) Send(ctx context.Context, message Message) Result {
 	request.Header.Set("apns-topic", a.config.Topic)
 	request.Header.Set("apns-push-type", pushType)
 	request.Header.Set("apns-priority", priority)
-	request.Header.Set("apns-expiration", strconv.FormatInt(providerDeadline(a.config.Now(), message.ExpiresAt).Unix(), 10))
+	request.Header.Set(
+		"apns-expiration",
+		strconv.FormatInt(providerDeadline(a.config.Now(), message.ExpiresAt).Unix(), 10),
+	)
 	if message.GroupKey != "" && len(message.GroupKey) <= maxCollapseID && !message.Background() {
 		request.Header.Set("apns-collapse-id", message.GroupKey)
 	}
