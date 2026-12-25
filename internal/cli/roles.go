@@ -30,6 +30,7 @@ func newRolesListCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   rolesListCommandUse,
 		Short: "List effective background roles",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -47,6 +48,7 @@ func newRolesListCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().String("workspace", "", "Override workspace context (ID, name, or path)")
+	addWideTableFlag(cmd)
 	return cmd
 }
 

@@ -37,7 +37,7 @@ O daemon resolve o caminho canônico da worktree antes do primeiro prompt. O reg
 ## Crie e vincule em uma só solicitação
 
 ```bash
-compozy session new --workspace . --new-worktree feature-api --agent general -o json
+compozy session new --workspace . --new-worktree=feature-api --agent general -o json
 ```
 
 O CompozyOS cria a worktree e aguarda o estado `ready` antes de criar a sessão. Uma falha no comando de preparação mantém a worktree utilizável em `ready` com `setup_state: "failed"` e um `setup_error` de tamanho limitado. A sessão ainda pode se vincular a ela.

@@ -51,6 +51,7 @@ func newSessionInputListCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 

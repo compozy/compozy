@@ -113,6 +113,7 @@ func newWorkspaceListCommand(deps commandDeps) *cobra.Command {
 
   # Return workspace records as JSON
   compozy workspace list --output json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -131,6 +132,7 @@ func newWorkspaceListCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&archived, "archived", false, "List archived projects instead of active projects")
+	addWideTableFlag(cmd)
 	return cmd
 }
 

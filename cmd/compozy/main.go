@@ -17,7 +17,8 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	exitCode := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	args := os.Args[1:]
+	exitCode := run(cli.WithConfigWarnings(ctx, args, os.Stderr), args, os.Stdout, os.Stderr)
 	stop()
 	cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	if err := acp.ShutdownAdapterInstallations(cleanup); err != nil {

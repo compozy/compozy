@@ -329,6 +329,10 @@ func configValidateBundle(record configValidateRecord) outputBundle {
 				fields = append(fields, "dot_env_status", "dot_env_repaired")
 				values = append(values, record.DotEnv.Status, strconv.FormatBool(record.DotEnv.Repaired))
 			}
+			if len(record.Warnings) > 0 {
+				fields = append(fields, configWarningsKey)
+				values = append(values, strings.Join(record.Warnings, "; "))
+			}
 			return renderToonObject("config_validation", fields, values), nil
 		},
 	}

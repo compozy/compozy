@@ -10,6 +10,25 @@ import (
 	"github.com/compozy/compozy/internal/service"
 )
 
+// executionErrorText renders an error that has no envelope. TOON keeps the original message.
+func executionErrorText(args []string, err error) string {
+	requested := requestedOutputFormat(args)
+	machine := requested == OutputJSON || requested == OutputJSONL || requested == OutputToon
+	format := OutputHuman
+	if machine && usePortuguese() {
+		format = requested
+	}
+	text, ok := format.renderExecutionError(err)
+	if !ok {
+		text = format.label(humanErrorPrefix) + err.Error()
+	}
+	if machine {
+		return text
+	}
+	// The package prefix helps in a log. It means nothing to the person who typed the command.
+	return strings.NewReplacer(": cli: ", ": ", "\ncli: ", "\n", "\n  cli: ", "\n  ").Replace(text)
+}
+
 func (format OutputFormat) renderExecutionError(err error) (string, bool) {
 	if removed, ok := errors.AsType[removedGatewayError](err); ok {
 		return removed.message(format), true
@@ -86,11 +105,14 @@ func (format OutputFormat) renderDiagnosticError(err error) (string, bool) {
 	if item.ID == "cli.daemon_unavailable" && format == OutputHuman && usePortuguese() {
 		item.Title = format.label(item.Title)
 		socket, hasSocket := item.Evidence["socket_path"].(string)
-		method, hasMethod := item.Evidence["method"].(string)
+		method, hasMethod := item.Evidence[clientMethodKey].(string)
 		path, hasPath := item.Evidence[automationPathKey].(string)
 		if hasSocket && hasMethod && hasPath {
 			item.Message = fmt.Sprintf(format.label(daemonUnavailableMessage), socket, method, path)
 		}
+	}
+	if item.ID == clientTimeoutDiagnosticID {
+		item.Title, item.Message = format.label(item.Title), format.clientTimeoutMessage(item.Evidence)
 	}
 	if item.ID == "agentidentity."+item.Code {
 		item.Title = format.label(item.Title)

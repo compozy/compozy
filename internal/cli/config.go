@@ -125,6 +125,7 @@ type configValidateRecord struct {
 	ConfigFile    string                            `json:"config_file"`
 	Redacted      bool                              `json:"redacted"`
 	Errors        []configValidationError           `json:"errors,omitempty"`
+	Warnings      []string                          `json:"warnings,omitempty"`
 	DotEnv        *compozyconfig.DotEnvRepairReport `json:"dot_env,omitzero"`
 }
 

@@ -54,6 +54,7 @@ func newHooksListCommand(deps commandDeps) *cobra.Command {
 
 The daemon scopes a user-config hook to each registered workspace. Without --workspace the table
 shows such a hook once, at its lowest order; JSON, JSONL and TOON keep every scoped entry.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -87,7 +88,8 @@ shows such a hook once, at its lowest order; JSON, JSONL and TOON keep every sco
 			if workspaceID == "" {
 				// The daemon declares a user-config hook once per registered workspace; the table
 				// shows the declaration once. JSON keeps every scoped entry.
-				bundle.human = hookListBundle(collapseWorkspaceScopedHooks(hooks)).human
+				table := hookListBundle(collapseWorkspaceScopedHooks(hooks))
+				bundle.human, bundle.layout = table.human, table.layout
 			}
 			return writeCommandOutput(cmd, bundle)
 		},
@@ -100,6 +102,7 @@ shows such a hook once, at its lowest order; JSON, JSONL and TOON keep every sco
 	cmd.Flags().StringVar(&query.Source, automationSourceKey, "", "Filter by hook source")
 	cmd.Flags().StringVar(&query.Mode, hooksModeKey, "", "Filter by hook mode")
 	configureSingleProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -157,6 +160,7 @@ func newHooksEventsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   hooksEventsKey,
 		Short: "List supported hook events",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -186,6 +190,7 @@ func newHooksRunsCommand(deps commandDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   cliRunsKey,
 		Short: "Show persisted hook execution history",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {

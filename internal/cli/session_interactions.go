@@ -9,7 +9,7 @@ import (
 )
 
 func newSessionInteractionsCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:     "interactions <session-id>",
 		Short:   "List pending session questions and permission requests",
 		Args:    exactOneNonBlankArg(),
@@ -30,6 +30,8 @@ func newSessionInteractionsCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, sessionInteractionsBundle(response))
 		},
 	}
+	addWideTableFlag(cmd)
+	return cmd
 }
 
 func newSessionPendingCommand(deps commandDeps) *cobra.Command {
@@ -53,6 +55,7 @@ func newSessionPendingCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&descendants, "descendants", false, "Include descendant sessions")
+	addWideTableFlag(cmd)
 	return cmd
 }
 

@@ -72,6 +72,7 @@ func newProviderModelsListCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "Include hidden and deprecated catalog models")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "Refresh sources before listing models")
 	cmd.Flags().BoolVar(&includeStale, "include-stale", false, "Include stale source rows")
+	addWideTableFlag(cmd)
 	return cmd
 }
 
@@ -177,6 +178,7 @@ func newProviderModelsStatusCommand(deps commandDeps) *cobra.Command {
 			return writeCommandOutput(cmd, providerModelStatusBundle(record))
 		},
 	}
+	addWideTableFlag(cmd)
 	return cmd
 }
 

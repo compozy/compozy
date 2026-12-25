@@ -10,7 +10,8 @@ import (
 )
 
 func main() {
-	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
+	args := os.Args[1:]
+	os.Exit(run(cli.WithConfigWarnings(context.Background(), args, os.Stderr), args, os.Stdout, os.Stderr))
 }
 
 func run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer) int {

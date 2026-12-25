@@ -49,6 +49,7 @@ func newObserveOverviewCommand(deps commandDeps) *cobra.Command {
 
   # Scope aggregates to one workspace with a 7-day usage window
   compozy observe overview --workspace launch-hq --usage-window 7`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cmd.Flags().Changed("usage-window") {
 				if err := observe.ValidateUsageWindowDays(usageWindow); err != nil {
