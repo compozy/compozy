@@ -93,6 +93,97 @@ func TestProcessShutdownCancellationContract(t *testing.T) {
 		})
 	})
 
+	for _, tc := range []struct {
+		name     string
+		exitCode int
+	}{
+		{name: "Should report a clean root exit while a child holds stderr"},
+		{name: "Should report a crashed root while a child holds stderr", exitCode: 23},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			childPIDPath := filepath.Join(t.TempDir(), "child.pid")
+			process, err := Launch(testContext(t), LaunchConfig{
+				Command: "sh",
+				Args: []string{
+					"-c",
+					`sleep 30 </dev/null >/dev/null & printf '%s\n' "$!" > "$1"; exit "$2"`,
+					"sh",
+					childPIDPath,
+					strconv.Itoa(tc.exitCode),
+				},
+				DisableTransport: true,
+			})
+			if err != nil {
+				t.Fatalf("Launch() error = %v", err)
+			}
+			cleanupProcessShutdownContract(t, process)
+
+			select {
+			case <-process.Done():
+			case <-time.After(5 * time.Second):
+				t.Fatal("Done() waited for the child that holds stderr")
+			}
+			if err := process.Wait(); (err != nil) != (tc.exitCode != 0) {
+				t.Fatalf("Wait() error = %v, want the result of the root", err)
+			}
+			if status, ok := process.ExitStatus(); !ok || status.ExitCode != tc.exitCode {
+				t.Fatalf("ExitStatus() = %+v, %t, want exit code %d", status, ok, tc.exitCode)
+			}
+			payload, err := os.ReadFile(childPIDPath)
+			if err != nil {
+				t.Fatalf("os.ReadFile(child pid) error = %v", err)
+			}
+			childPID, err := strconv.Atoi(strings.TrimSpace(string(payload)))
+			if err != nil {
+				t.Fatalf("parse child pid %q error = %v", payload, err)
+			}
+			waitForCondition(t, time.Second, func() bool { return !procutil.Alive(childPID) })
+		})
+	}
+
+	t.Run("Should stop a process that does not read its input", func(t *testing.T) {
+		t.Parallel()
+
+		process, err := Launch(testContext(t), LaunchConfig{
+			Command:         "sleep",
+			Args:            []string{"30"},
+			ShutdownTimeout: 50 * time.Millisecond,
+			PostSignalGrace: 50 * time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("Launch() error = %v", err)
+		}
+		cleanupProcessShutdownContract(t, process)
+		process.markReady()
+
+		callCtx, cancelCall := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancelCall()
+		called := make(chan error, 1)
+		go func() { called <- process.Call(callCtx, "echo", strings.Repeat("x", 1<<20), nil) }()
+		select {
+		case err := <-called:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Call() error = %v, want context.DeadlineExceeded", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Call() outlived its context while the pipe was full")
+		}
+
+		shutdownCtx := testContext(t)
+		stopped := make(chan error, 1)
+		go func() { stopped <- process.Shutdown(shutdownCtx) }()
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Fatalf("Shutdown() error = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Shutdown() did not escalate while the pipe was full")
+		}
+	})
+
 	t.Run("Should accept transport closure after a cooperative shutdown request", func(t *testing.T) {
 		t.Parallel()
 
