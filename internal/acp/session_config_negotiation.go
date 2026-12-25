@@ -35,7 +35,7 @@ func (d *Driver) applySessionMode(
 	if configurable {
 		modes = configOptionChoices(option)
 	}
-	modeID := preferredSessionMode(modes, permissions, process.toolGateway != nil,
+	modeID := preferredSessionMode(modes, process.permissions.fileMode(permissions), process.toolGateway != nil,
 		process.permissionModeProvider(), process.reviewerMode)
 	if process.executionPolicy == ExecutionPolicyTriage {
 		modeID = triageReadOnlyMode(process.permissionModeProvider(), modes)

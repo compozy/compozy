@@ -109,3 +109,7 @@ This is automated integration evidence, not a new live-provider or browser walk.
 
 - Under `approve-all`, `agy` selected `mode=auto` (never `yolo`); narrower agent `agy-mode-narrow` (`--acp-option mode=accept-edits`, `sess-6d6879957cfbf2a4`) took precedence; explicit `auto`/`yolo` under `approve-reads` was refused.
 - `#1618`: global and workspace `permissions.provider_full_access` (`false` with comments and `true`) stripped only the retired line after creating exact `.retired-keys.bak` backups, emitted one `WARN config.retired_keys_removed` per file, and remained idempotent on restart. Pre-registered workspace `.compozy` (`0555`) + `config.toml` (`0444`) started safely unchanged (`chmod 0555` on `$COMPOZY_HOME` itself fails daemon startup at `mkdir gateway`).
+
+Use a temporary home folder for User scope. Select `approve-edits` and then `auto`.
+For each mode, confirm that an ACP edit request waits for approval. Confirm that a direct write fails.
+Repeat with a dedicated work folder and confirm that an edit in that folder proceeds automatically.
