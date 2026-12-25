@@ -671,6 +671,7 @@
     "daemon_errors_worktree_unmerged": "A branch desta worktree tem commits sem merge.",
     "daemon_errors_worktree_safety_check_failed": "O CompozyOS não conseguiu verificar se há trabalho não salvo nesta worktree.",
     "daemon_errors_worktree_removal_failed": "O Git não conseguiu remover esta worktree.",
+    "daemon_errors_worktree_submodules_require_confirmation": "Esta worktree tem submódulos com arquivos. Confirme a remoção para excluir as cópias locais.",
     "daemon_errors_worktree_checkout_orphaned": "Os dados do Git desta worktree não foram encontrados.",
     "daemon_errors_worktree_config_invalid": "A configuração de worktrees deste projeto é inválida.",
     "daemon_errors_worktree_denied_by_hook": "Um hook recusou esta worktree.",

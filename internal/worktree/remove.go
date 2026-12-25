@@ -40,11 +40,12 @@ type HookPreRemovePayload struct {
 // unpushed commits; keepBranch removes only the checkout, so its branch keeps any
 // unpushed commits and is never reclaimed. Only force deletes uncommitted files.
 type removalMode struct {
-	force           bool
-	keepBranch      bool
-	guarded         bool
-	landedIn        string
-	extensionTarget *Worktree
+	force             bool
+	confirmSubmodules bool
+	keepBranch        bool
+	guarded           bool
+	landedIn          string
+	extensionTarget   *Worktree
 }
 
 func (s *Service) Remove(
@@ -217,8 +218,9 @@ func (s *Service) runFencedRemoval(
 	workspaceRoot string,
 	item Worktree,
 	commonDir string,
-	force bool,
+	mode removalMode,
 ) (bool, *RemovalRefusal, error) {
+	force := mode.force
 	presence, orphan, err := s.validateRemovalIdentity(ctx, item, commonDir)
 	if err != nil {
 		return false, nil, err
@@ -229,7 +231,11 @@ func (s *Service) runFencedRemoval(
 	if presence == checkoutAbsent {
 		return false, nil, s.removeAbsentCheckout(ctx, workspaceRoot, commonDir, item, force)
 	}
-	args := append(liveCheckoutRemovalArgs(commonDir, force), item.Path)
+	allowSubmodules, err := s.confirmCleanSubmodules(ctx, item.Path, mode)
+	if err != nil {
+		return false, nil, err
+	}
+	args := append(liveCheckoutRemovalArgs(commonDir, force || allowSubmodules), item.Path)
 	_, stderr, removeErr := s.runCheckoutRemoval(ctx, workspaceRoot, args...)
 	if removeErr == nil {
 		return false, nil, nil
@@ -334,6 +340,11 @@ func (s *Service) authoritativeRemovalEvaluation(
 	refusalResult, err := classifyRemovalRisk(classified, mode.force)
 	if err == nil && refusalResult == nil {
 		err = s.checkLandedRemoval(ctx, item, mode)
+	}
+	if err == nil && refusalResult == nil && !mode.force && !mode.confirmSubmodules &&
+		len(s.projectSubmodules(ctx, item.Path)) != 0 {
+		return risk, &RemovalRefusal{Code: ErrSubmodulesRequireConfirmation.Error(), Risk: risk},
+			errors.Join(ErrSubmodulesRequireConfirmation, ErrRemovalFailed)
 	}
 	return risk, refusalResult, err
 }

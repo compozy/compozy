@@ -23,6 +23,7 @@ export const WORKTREE_ERROR_CODES = {
   adoptionUnreadable: "adoption_unreadable",
   notFound: "worktree_not_found",
   discoveredChanged: "worktree_discovered_changed",
+  submodulesRequireConfirmation: "worktree_submodules_require_confirmation",
   checkoutOrphaned: "worktree_checkout_orphaned",
   removalFailed: "worktree_removal_failed",
   safetyCheckFailed: "worktree_safety_check_failed",
@@ -153,6 +154,8 @@ function refusalMessage(code: string, fallback: string, locale: Locale = getLoca
       return m.workspace_its_metadata_belongs_to_a_different_repository_nothing({}, { locale });
     case WORKTREE_ERROR_CODES.adoptionUnreadable:
       return m.workspace_its_linked_worktree_metadata_could_not_be_verified({}, { locale });
+    case WORKTREE_ERROR_CODES.submodulesRequireConfirmation:
+      return m.workspace_confirm_populated_submodules({}, { locale });
     case WORKTREE_ERROR_CODES.checkoutOrphaned:
       return m.workspace_its_git_metadata_git_is_missing_so_this({}, { locale });
     case WORKTREE_ERROR_CODES.removalFailed:

@@ -153546,6 +153546,14 @@
             }
           },
           {
+            "description": "Remove populated submodules only on a clean checkout. Excludes force and delete_branch.",
+            "in": "query",
+            "name": "confirm_submodules",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Also delete the recorded local branch after cleanup. The root checkout HEAD and default branches are kept; an unmerged branch is kept unless force is set.",
             "in": "query",
             "name": "delete_branch",

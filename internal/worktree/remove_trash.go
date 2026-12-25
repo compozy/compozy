@@ -125,7 +125,7 @@ func (s *Service) completeFencedRemoval(
 			return staged, false, refusalResult, err
 		}
 	} else {
-		irreversible, refusalResult, err := s.runFencedRemoval(ctx, workspace.Root, item, commonDir, mode.force)
+		irreversible, refusalResult, err := s.runFencedRemoval(ctx, workspace.Root, item, commonDir, mode)
 		if err != nil || refusalResult != nil {
 			return "", irreversible, refusalResult, err
 		}

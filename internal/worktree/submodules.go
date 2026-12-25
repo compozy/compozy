@@ -80,3 +80,28 @@ func folderHasFiles(root *os.Root, folder string) (hasFiles bool, err error) {
 	}
 	return err == nil, err
 }
+
+// RemoveWithSubmodules authorizes Git to remove populated submodules on a clean checkout.
+// It keeps the normal session, branch, hook and uncommitted file checks.
+func (s *Service) RemoveWithSubmodules(ctx context.Context, workspaceID, id string) (*RemovalRefusal, error) {
+	return s.remove(ctx, workspaceID, id, removalMode{confirmSubmodules: true})
+}
+
+// Git needs --force for populated submodules. Before using it, override any
+// settings that hide untracked files or submodule changes from Git status.
+func (s *Service) confirmCleanSubmodules(ctx context.Context, root string, mode removalMode) (bool, error) {
+	if !mode.confirmSubmodules || mode.force || len(s.projectSubmodules(ctx, root)) == 0 {
+		return false, nil
+	}
+	stdout, _, err := s.runner.Run(
+		ctx, root, "-c", "status.showUntrackedFiles=all", "status",
+		"--porcelain=v2", "--untracked-files=all", "--ignore-submodules=none", "-z",
+	)
+	if err != nil {
+		return false, errors.Join(ErrSafetyCheckFailed, err)
+	}
+	if len(stdout) != 0 {
+		return false, refusal(ErrSafetyCheckFailed, "the checkout or a submodule has changes")
+	}
+	return true, nil
+}

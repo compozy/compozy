@@ -358,8 +358,10 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
-		if _, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false); !errors.Is(err, ErrRemovalFailed) {
-			t.Fatalf("Remove(submodule) = %v, want Git refusal", err)
+		refused, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false)
+		if !errors.Is(err, ErrRemovalFailed) || !errors.Is(err, ErrSubmodulesRequireConfirmation) ||
+			refused == nil || refused.Code != ErrSubmodulesRequireConfirmation.Error() {
+			t.Fatalf("Remove(submodule) = %#v, %v, want confirmation", refused, err)
 		}
 		assertFileContent(t, filepath.Join(item.Path, "module", "README.md"), "initial\n")
 		if f.item(item.ID).State != StateReady {
@@ -370,6 +372,40 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("forced synchronous removal left checkout: %v", err)
+		}
+		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
+	})
+
+	t.Run("Should limit submodule confirmation to a clean checkout even if Git hides module edits", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		module := newRealGitFixture(t)
+		f.git(f.workspace.Root, "-c", "protocol.file.allow=always", "submodule", "add", module.workspace.Root, "module")
+		f.git(f.workspace.Root, "commit", "-am", "add submodule")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Confirm clean submodules",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+		f.git(item.Path, "config", "submodule.module.ignore", "all")
+		draft := filepath.Join(item.Path, "module", "draft.txt")
+		if err := os.WriteFile(draft, []byte("draft"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err == nil {
+			t.Fatal("removed a submodule with an untracked file")
+		}
+		assertFileContent(t, draft, "draft")
+		if err := os.Remove(draft); err != nil {
+			t.Fatal(err)
+		}
+		if refused, err := f.service.RemoveWithSubmodules(t.Context(), f.workspace.ID, item.ID); err != nil || refused != nil {
+			t.Fatalf("RemoveWithSubmodules(clean) = %#v, %v", refused, err)
+		}
+		if _, err := os.Stat(item.Path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("confirmed removal left the checkout: %v", err)
 		}
 		assertFileContent(t, filepath.Join(module.workspace.Root, "README.md"), "initial\n")
 	})
@@ -1497,7 +1533,7 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, _, err := f.service.runFencedRemoval(
-			t.Context(), f.workspace.Root, *item, commonDir, false,
+			t.Context(), f.workspace.Root, *item, commonDir, removalMode{},
 		); !errors.Is(err, ErrRemovalFailed) {
 			t.Fatalf("runFencedRemoval(hidden file) error = %v, want the refusal of Git", err)
 		}

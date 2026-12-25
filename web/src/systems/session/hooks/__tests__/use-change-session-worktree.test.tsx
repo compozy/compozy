@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import { filesKeys } from "@/systems/files";
 import { workspaceKeys } from "@/systems/workspace";
+import { buildWorktreeFixture } from "@/systems/workspace/mocks/worktree-fixtures";
 
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { useChangeSessionWorktree } from "../use-change-session-worktree";
 import { useForkSessionToWorktree } from "../use-fork-session-to-worktree";
+import { useSessionWorktreeBinding } from "../use-session-worktree-binding";
 import { useSessionEnvironmentControl } from "../use-session-environment-control";
 import {
   requestSessionReviewChanges,
@@ -162,6 +164,48 @@ describe("useChangeSessionWorktree", () => {
         `/c/${remoteComputerId}/api/workspaces/${WORKSPACE_ID}/sessions/${SESSION_ID}/worktree?expected_worktree_id=wt_remote_new`
       ),
     });
+  });
+
+  it("Should read only the absent bound record and keep it out of the catalog", async () => {
+    const removed = buildWorktreeFixture({
+      id: "wt_old",
+      state: "removed",
+      workspace_id: WORKSPACE_ID,
+    });
+    const current = buildWorktreeFixture({ id: "wt_live", workspace_id: WORKSPACE_ID });
+    const paths: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.pathname.includes("/worktrees")) paths.push(url.pathname + url.search);
+        if (url.pathname.endsWith("/worktrees/wt_old")) return Response.json({ worktree: removed });
+        if (url.pathname.endsWith("/worktrees"))
+          return Response.json({ worktrees: [current], discovered: [] });
+        return Response.json({ workspaces: [] });
+      })
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(
+      (worktreeId: string) =>
+        useSessionWorktreeBinding({
+          workspaceId: WORKSPACE_ID,
+          worktreeId,
+          computerId: "cmp_remote_1",
+        }),
+      {
+        initialProps: current.id,
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    await waitFor(() => expect(result.current.worktree?.id).toBe(current.id));
+    rerender(removed.id);
+    await waitFor(() => expect(result.current.worktree).toEqual(removed));
+    expect(result.current.worktrees).toEqual([current]);
+    const base = `/c/cmp_remote_1/api/workspaces/${WORKSPACE_ID}/worktrees`;
+    expect(paths).toEqual([base, `${base}/wt_old`]);
   });
 
   it("Should keep the fork dialog open with the reason when the daemon refuses the fork", async () => {

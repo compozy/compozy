@@ -275,6 +275,8 @@ var (
 	ErrForgeUnavailable      = errors.New("forge_unavailable")
 	ErrForge                 = errors.New("forge_error")
 	ErrExitActionInvalid     = errors.New("worktree_exit_action_invalid")
+
+	ErrSubmodulesRequireConfirmation = errors.New("worktree_submodules_require_confirmation")
 )
 
 type RefusalError struct {

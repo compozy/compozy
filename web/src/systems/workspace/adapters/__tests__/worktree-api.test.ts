@@ -48,13 +48,31 @@ describe("createWorktree", () => {
   });
 });
 
-// The shared list must retain tombstones used by session binding resolution;
-// visible catalog rows remain filtered by worktree-display.
 describe("fetchWorktrees", () => {
-  it("Should retain removed bindings while refreshing", async () => {
+  it("Should omit removed records from the default listing even during refresh", async () => {
+    mockJsonResponse({ worktrees: [], discovered: [] });
+    await fetchWorktrees("ws_alpha", { refresh: true });
+    await expectFetchRequest({
+      method: "GET",
+      path: "/api/workspaces/ws_alpha/worktrees?refresh=true",
+    });
+  });
+
+  it("Should scope submodule confirmation to a clean checkout", async () => {
+    mockEmptyResponse({ status: 204 });
+    await removeWorktree("ws_alpha", "wt_a", { confirmSubmodules: true, force: false });
+    await expectFetchRequest({
+      method: "DELETE",
+      path: "/api/workspaces/ws_alpha/worktrees/wt_a?force=false&confirm_submodules=true",
+    });
+  });
+
+  it("Should retain removed bindings when explicitly requested", async () => {
     const removed = buildWorktreeFixture({ state: "removed" });
     mockJsonResponse({ worktrees: [removed], discovered: [] });
-    await expect(fetchWorktrees("ws_alpha", { refresh: true })).resolves.toMatchObject({
+    await expect(
+      fetchWorktrees("ws_alpha", { refresh: true, includeRemoved: true })
+    ).resolves.toMatchObject({
       worktrees: [removed],
     });
     await expectFetchRequest({

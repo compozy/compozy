@@ -89717,6 +89717,8 @@ export interface operations {
       query?: {
         /** @description Confirm destructive removal; with delete_branch, also delete an unmerged branch */
         force?: boolean;
+        /** @description Remove populated submodules only on a clean checkout. Excludes force and delete_branch. */
+        confirm_submodules?: boolean;
         /** @description Also delete the recorded local branch after cleanup. The root checkout HEAD and default branches are kept; an unmerged branch is kept unless force is set. */
         delete_branch?: boolean;
         /** @description Act as this profile by name. If omitted, operator requests infer the target record owner; authenticated agents remain scoped to their session profile. */

@@ -50,7 +50,7 @@ export interface WorktreeRemoveDialogProps {
   /** Opt-in: also delete the local branch once the checkout is removed. */
   deleteBranch: boolean;
   onDeleteBranchChange: (deleteBranch: boolean) => void;
-  onConfirm: (force: boolean) => void;
+  onConfirm: (force: boolean, confirmSubmodules?: boolean) => void;
   /** The alternative to destroying the work: the assisted exit flow. */
   onCommitAndPush?: () => void;
   onOpenSession?: () => void;
@@ -64,6 +64,7 @@ function confirmIconForStage(stage: WorktreeRemoveStage): LucideIcon {
     case "bound-running":
       return ArrowRight;
     case "force":
+    case "submodules":
     case "orphaned":
       return TriangleAlert;
     default:
@@ -97,7 +98,11 @@ export function WorktreeRemoveDialog({
   const branchId = useId();
   const stage = resolveRemoveStage(refusal, forceRequested, boundSessions);
   const risk = refusal?.risk ?? null;
-  const isRefusal = stage === "dirty-refusal" || stage === "orphaned" || stage === "bound-running";
+  const isRefusal =
+    stage === "submodules" ||
+    stage === "dirty-refusal" ||
+    stage === "orphaned" ||
+    stage === "bound-running";
   // These two primaries leave the checkout as it is, so they do not wear the destructive fill.
   const keepsWork = stage === "dirty-refusal" || stage === "bound-running";
   const branchOptIn =
@@ -160,7 +165,7 @@ export function WorktreeRemoveDialog({
             ? boundIdleNote(boundSessions.idle, locale)
             : stage === "force"
               ? m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale })
-              : deleteBranch || !worktree.branch
+              : (deleteBranch && stage !== "submodules") || !worktree.branch
                 ? m.workspace_run_history_stays_in_the_workspace({}, { locale })
                 : m.workspace_branch_and_run_history_stay_in_the_workspace({}, { locale })
       }
@@ -204,15 +209,17 @@ export function WorktreeRemoveDialog({
         </div>
       }
       confirmLabel={
-        stage === "bound-running"
-          ? m.workspace_open_session({}, { locale })
-          : stage === "dirty-refusal"
-            ? m.workspace_commit_push_first({}, { locale })
-            : stage === "orphaned"
-              ? m.workspace_force_remove({}, { locale })
-              : stage === "force"
-                ? m.workspace_force_remove_9({}, { locale })
-                : m.workspace_remove_worktree({}, { locale })
+        stage === "submodules"
+          ? m.workspace_remove_populated_submodules({}, { locale })
+          : stage === "bound-running"
+            ? m.workspace_open_session({}, { locale })
+            : stage === "dirty-refusal"
+              ? m.workspace_commit_push_first({}, { locale })
+              : stage === "orphaned"
+                ? m.workspace_force_remove({}, { locale })
+                : stage === "force"
+                  ? m.workspace_force_remove_9({}, { locale })
+                  : m.workspace_remove_worktree({}, { locale })
       }
       cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isRemoving}
@@ -225,6 +232,7 @@ export function WorktreeRemoveDialog({
         // Nothing can be committed without Git metadata; force is the only way on,
         // and it still passes the second confirm that re-states the loss.
         if (stage === "orphaned") return onRequestForce();
+        if (stage === "submodules") return onConfirm(false, true);
         onConfirm(stage === "force");
       }}
       contentProps={{ "data-testid": "worktree-remove-dialog", "data-stage": stage }}

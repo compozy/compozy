@@ -61705,6 +61705,10 @@ export type RemoveWorktreeData = {
      */
     force?: boolean;
     /**
+     * Remove populated submodules only on a clean checkout. Excludes force and delete_branch.
+     */
+    confirm_submodules?: boolean;
+    /**
      * Also delete the recorded local branch after cleanup. The root checkout HEAD and default branches are kept; an unmerged branch is kept unless force is set.
      */
     delete_branch?: boolean;

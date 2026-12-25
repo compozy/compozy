@@ -158,6 +158,11 @@ that path, preserving the previous staged checkout. Checkouts with submodule met
 removal and its existing safeguards. Git refuses to remove a checkout with filled submodules without `--force`,
 also when the submodules have no changes. Safety checks and teardown still contribute to request time.
 
+For a clean registered worktree, select **Remove with submodules** to confirm deletion of the local submodule files.
+CompozyOS checks for changes again and keeps your branch. Push your work in each submodule before removal.
+HTTP and UDS clients receive `409` with `worktree_submodules_require_confirmation`. Repeat the DELETE request with
+`confirm_submodules=true`. Omit `force` and `delete_branch`.
+
 Without `--force`, removal rechecks the staged checkout before clearing its Git registration and
 restores it if new changes appeared during staging.
 

@@ -8,15 +8,21 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { WorktreeDetailModel, WorktreeExitProgress } from "@/systems/workspace";
+import {
+  WorktreeApiError,
+  type WorktreeDetailModel,
+  type WorktreeExitProgress,
+} from "@/systems/workspace";
 import {
   buildWorktreeFixture,
   discoveredWorktreeFixture,
+  emptyWorktreeListingFixture,
 } from "@/systems/workspace/mocks/worktree-fixtures";
 
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import type { DesktopShellModel } from "../../hooks/use-desktop-shell-model";
 import { useWorktreeDialogTargets } from "../../hooks/use-worktree-dialog-targets";
+import { WorktreeCreateDialogBoundary } from "../worktree-dialog-boundaries";
 import { DesktopWorktreeDialogs } from "../desktop-worktree-dialogs";
 
 const mocks = vi.hoisted(() => ({
@@ -133,6 +139,43 @@ function renderHarness() {
   );
 }
 
+describe("Worktree creation of the desktop shell", () => {
+  it("Should keep the random suggestion across renders and avoid local and discovered branches", ({
+    onTestFinished,
+  }) => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    onTestFinished(() => random.mockRestore());
+    const queryClient = new QueryClient();
+    const listing = {
+      ...emptyWorktreeListingFixture,
+      worktrees: [buildWorktreeFixture({ name: "existing", branch: "calm-badger" })],
+      discovered: [{ ...discoveredWorktreeFixture, branch: "calm-badger-2" }],
+    };
+    const view = () => (
+      <QueryClientProvider client={queryClient}>
+        <WorktreeCreateDialogBoundary
+          workspaceId="ws_a"
+          workspaceName="Payments"
+          listing={listing}
+          scopeId="scope-a"
+          onOpenChange={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view());
+    expect(screen.getByTestId("worktree-create-name")).toHaveAttribute(
+      "placeholder",
+      "calm-badger-3"
+    );
+    random.mockReturnValue(0.75);
+    rerender(view());
+    expect(screen.getByTestId("worktree-create-name")).toHaveAttribute(
+      "placeholder",
+      "calm-badger-3"
+    );
+  });
+});
+
 describe("Worktree details of the desktop shell", () => {
   it("Should open the details again while the report of an operation is on screen", async () => {
     mocks.detail.mockImplementation(({ worktreeId }: { worktreeId: string }) =>
@@ -169,6 +212,30 @@ describe("Failed worktree mutations of the desktop shell", () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Failed to fetch");
     fireEvent.click(within(dialog).getByTestId("worktree-adopt-submit"));
     expect(mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should confirm populated submodules without authorizing force or branch deletion", async () => {
+    const mutate = vi.fn();
+    mocks.remove.mockReturnValue({
+      error: new WorktreeApiError("Confirmation required", 409, {
+        code: "worktree_submodules_require_confirmation",
+        risk: {},
+      }),
+      isError: true,
+      isPending: false,
+      mutate,
+      variables: { worktreeID: PAYMENTS.id, force: false },
+    });
+    renderHarness();
+    fireEvent.click(screen.getByText("Remove"));
+    const dialog = await screen.findByTestId("worktree-remove-dialog");
+    expect(within(dialog).queryByTestId("worktree-remove-delete-branch")).not.toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove with submodules" }));
+    expect(mutate).toHaveBeenCalledWith(
+      { worktreeID: PAYMENTS.id, force: false, deleteBranch: false, confirmSubmodules: true },
+      expect.anything()
+    );
   });
 
   it("Should say why a removal failed when no step of the dialog explains it", async () => {

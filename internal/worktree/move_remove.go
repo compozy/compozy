@@ -141,7 +141,7 @@ func (s *Service) preRemoveMoveCheckout(ctx context.Context, ws Workspace, item 
 func (s *Service) removeMoveCheckout(ctx context.Context, ws Workspace, item Worktree, commonDir string) error {
 	// The move journal owns retries, so ordinary keep-branch recovery must never replay this deletion.
 	completion := context.WithoutCancel(ctx)
-	_, refused, err := s.runFencedRemoval(completion, ws.Root, item, commonDir, true)
+	_, refused, err := s.runFencedRemoval(completion, ws.Root, item, commonDir, removalMode{force: true})
 	if err != nil {
 		return err
 	}

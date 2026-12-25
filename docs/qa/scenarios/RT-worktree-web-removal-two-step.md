@@ -129,3 +129,12 @@ QA impact 2026-12-25: not walked. Only a primary that removes something is red. 
 and **Open session** use the default color and an icon that fits the action. The checkbox of **Also delete
 local branch** sits on the first line of its label. A detached worktree shows no **Branch** row, also in the
 missing-checkout dialog, and its removal text names no branch.
+
+## Confirm clean submodules
+
+1. Initialize a submodule in a clean registered worktree.
+2. Select **Remove** and verify that CompozyOS requests confirmation before it deletes any files.
+3. Create an untracked file in the submodule. Select **Remove with submodules** and verify that the file remains.
+4. Save the file elsewhere. Remove it from the submodule and repeat the confirmation.
+5. Verify that the checkout disappears. Check that the original repository and your branch remain.
+6. Repeat in Brazilian Portuguese with **Remover com submódulos**.
