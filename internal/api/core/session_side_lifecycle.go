@@ -113,7 +113,7 @@ func (h *BaseHandlers) DeleteSessionSide(c *gin.Context) {
 			payload.DeletedIDs = partial.DeletedIDs
 			payload.FailedID = partial.FailedID
 		}
-		c.JSON(http.StatusInternalServerError, payload)
+		c.JSON(FailureStatus(c, http.StatusInternalServerError, err), payload)
 		return
 	}
 	h.respondError(c, StatusForSessionError(err), err)

@@ -20,6 +20,8 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/ginutil"
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
@@ -81,6 +83,82 @@ func TestRespondErrorCancellation(t *testing.T) {
 				t.Fatalf("failure = %s, logs = %s", response.Body.String(), logs.String())
 			}
 		})
+	}
+}
+
+// Invariant: a writer with its own error payload follows the rules of RespondError. The request line keeps the cause
+// of a server error, and a request that its client left is no failure.
+func TestDomainErrorWriters(t *testing.T) {
+	t.Parallel()
+	handlers := &BaseHandlers{MaskInternalErrors: true}
+	for name, respond := range map[string]func(*gin.Context, error){
+		"label": func(c *gin.Context, err error) {
+			respondLabelError(c, errors.Join(store.LabelFailure("unavailable", nil), err))
+		},
+		"browser":        browserError,
+		"panel":          func(c *gin.Context, err error) { respondSessionPanel(c, http.StatusOK, nil, err) },
+		"tool":           handlers.respondToolError,
+		"terminal":       handlers.respondTerminalError,
+		"app token":      func(c *gin.Context, err error) { RespondAppTokenError(c, err, false) },
+		"ingress":        handlers.respondIngressError,
+		"profile":        respondProfileError,
+		"window manager": func(c *gin.Context, err error) { handlers.respondWindowManagerError(c, "ws-1", err) },
+		"cmd palette":    func(c *gin.Context, err error) { handlers.respondCmdPaletteError(c, "ws-1", err) },
+		"computer": func(c *gin.Context, err error) {
+			handlers.computerResult(c, 0, nil, fmt.Errorf("%w: %w", computers.ErrRequestFailed, err))
+		},
+	} {
+		for _, tc := range []struct {
+			name     string
+			err      error
+			canceled bool
+			level    string
+			cause    string
+		}{
+			{
+				name: "Should keep the cause of a live failure", err: errors.New("database is locked"),
+				level: "level=ERROR", cause: "database is locked",
+			},
+			{
+				name: "Should keep the cause after the client left", err: errors.New("database is locked"),
+				canceled: true, level: "level=WARN", cause: "database is locked",
+			},
+			{
+				name: "Should not report a canceled read", err: fmt.Errorf("read: %w", context.Canceled),
+				canceled: true, level: "level=DEBUG",
+			},
+		} {
+			t.Run(tc.name+" in the "+name+" writer", func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.canceled {
+					cancel()
+				}
+				var logs strings.Builder
+				requestLog := ginutil.RequestLog{
+					Logger:  slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+					Message: "test: request",
+					Surface: ginutil.SurfaceHTTP,
+				}
+				engine := gin.New()
+				engine.Use(requestLog.Middleware())
+				engine.GET("/api/fixture", func(c *gin.Context) { respond(c, tc.err) })
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(
+					response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/fixture", http.NoBody),
+				)
+				if tc.canceled != (response.Code == statusClientClosedRequest) ||
+					response.Code < http.StatusBadRequest {
+					t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+				}
+				line := logs.String()
+				if !strings.Contains(line, tc.level) || !strings.Contains(line, tc.cause) ||
+					strings.Contains(line, "error=") != (tc.cause != "") {
+					t.Fatalf("request line = %s, want %s with cause %q", line, tc.level, tc.cause)
+				}
+			})
+		}
 	}
 }
 

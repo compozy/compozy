@@ -3,6 +3,7 @@ package udsapi
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/gin-gonic/gin"
 )
 
 type crossWorkspaceUDSLoopStub struct {
@@ -179,6 +181,57 @@ func TestAgentMeReturnsValidatedCallerIdentity(t *testing.T) {
 			t.Fatalf("response.Me = %s, want active session in workspace ws-1", encoded)
 		}
 	})
+}
+
+func TestRequestLogNamesTheCaller(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		want    []string
+	}{
+		{
+			name: "Should name the session of an agent",
+			headers: map[string]string{
+				agentidentity.HeaderSessionID: "sess-1", agentidentity.HeaderAgent: "coder",
+			},
+			want: []string{"caller_session_id=sess-1", "caller_agent=coder"},
+		},
+		{
+			name: "Should not copy arbitrary header text",
+			headers: map[string]string{
+				agentidentity.HeaderSessionID: "private value", agentidentity.HeaderAgent: "private/value",
+			},
+			want: []string{"caller_session_id=unidentified", "caller_agent=unidentified"},
+		},
+		{name: "Should omit the identity of a person"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs strings.Builder
+			engine := gin.New()
+			engine.Use(requestLoggingMiddleware(slog.New(slog.NewTextHandler(&logs, nil)), engine))
+			engine.POST("/api/sessions/:session_id/stop", func(c *gin.Context) { c.Status(http.StatusOK) })
+			request := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, "/api/sessions/private-id/stop?token=private-query", http.NoBody,
+			)
+			for key, value := range tc.headers {
+				request.Header.Set(key, value)
+			}
+			engine.ServeHTTP(httptest.NewRecorder(), request)
+			line := logs.String()
+			for _, fragment := range append([]string{
+				"level=INFO", "surface=uds", "path=/api/sessions/:session_id/stop", "status=200",
+			}, tc.want...) {
+				if !strings.Contains(line, fragment) {
+					t.Fatalf("request line = %q, want %q", line, fragment)
+				}
+			}
+			if strings.Contains(line, "private") || strings.Contains(line, "caller_") != (len(tc.want) > 0) {
+				t.Fatalf("request line = %q", line)
+			}
+		})
+	}
 }
 
 func TestAgentMeReportsUnavailableWhenSessionServiceMissing(t *testing.T) {

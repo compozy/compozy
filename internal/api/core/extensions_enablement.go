@@ -66,8 +66,7 @@ func (h *BaseHandlers) SetExtensionEnablement(c *gin.Context) {
 
 func (h *BaseHandlers) respondExtensionEnablementError(c *gin.Context, err error) {
 	if isProfileDomainError(err) {
-		status, payload := profileErrorResponse(err)
-		c.AbortWithStatusJSON(status, payload)
+		respondProfileError(c, err)
 		return
 	}
 	h.respondExtensionError(c, ExtensionStatusCode(err), err)

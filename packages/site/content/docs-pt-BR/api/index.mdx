@@ -16,7 +16,8 @@ A CLI e a API HTTP operam sobre o mesmo estado do daemon. Consulte a [referênci
 Use as páginas por tag para consultar corpos de solicitações, esquemas de resposta, códigos de status ou formatos de eventos SSE.
 
 Solicitações canceladas pelo cliente usam o status HTTP `499`, inclusive quando o cancelamento ocorre durante a confirmação de uma transação de leitura.
-O log de acesso registra esses casos no nível WARN. Os logs de erros do servidor os excluem.
+O log de acesso registra uma leitura cancelada no nível DEBUG e uma alteração cancelada no nível INFO.
+Um cancelamento que esconde uma falha do servidor continua no nível WARN.
 Prazos de solicitação excedidos e falhas no banco de dados mantêm os respectivos códigos de erro do servidor.
 O cliente TypeScript trata `499` como erro definitivo do cliente. Um stream encerrado pelo próprio sinal de cancelamento termina sem aviso.
 
@@ -98,7 +99,6 @@ Inicie outra leitura quando o catálogo de origem mudar. Consulte os [esquemas d
 
 1. [Observabilidade](/docs/api/observe) — visão geral da tela inicial, métricas em tempo real e busca em eventos com dados sensíveis ocultos.
 2. [Loops](/docs/api/loops) — definições, execuções, tentativas de execução, paginação de resultados e recuperação em lote de nós em quarentena.
-
 3. [Logs](/docs/api/logs) — eventos do runtime em páginas de tamanho limitado e um stream ao vivo.
 
 `GET /api/logs` retorna uma página. Sem `limit`, a página tem 200 linhas. O máximo é de 1.000 linhas.
@@ -106,6 +106,7 @@ Quando `truncated` é `true`, há mais linhas para o mesmo filtro. Para ler linh
 mesmos filtros e use em `before_seq` o valor recebido em `next_before_seq`. Uma consulta com `after_seq` lê para a frente:
 use em `after_seq` o valor recebido em `next_after_seq`. Pare quando `truncated` for `false`. O comando `compozy logs` lê
 todas as páginas sozinho.
+
 ### Integrar a configuração do runtime
 
 1. [Configurações](/docs/api/settings) — leia e altere as configurações do daemon.

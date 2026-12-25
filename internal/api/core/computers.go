@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/computers/sshsetup"
 	"github.com/compozy/compozy/internal/config"
@@ -199,12 +201,17 @@ func invalidComputerBody(c *gin.Context) {
 
 func (h *BaseHandlers) computerResult(c *gin.Context, status int, body any, err error) {
 	if fault, ok := errors.AsType[*sshsetup.Failure](err); ok {
-		c.AbortWithStatusJSON(fault.HTTPStatus, setupErrorDTO(fault))
+		c.AbortWithStatusJSON(FailureStatus(c, fault.HTTPStatus, err), setupErrorDTO(fault))
 		return
 	}
 	if fault, ok := errors.AsType[*computers.Failure](err); ok {
-		c.AbortWithStatusJSON(fault.Status, contract.ErrorPayload{Code: fault.Code, Error: fault.Message,
-			Details: fault.Details})
+		ginutil.AddRequestAttrs(c, slog.String("error_code", fault.Code))
+		if errors.Is(err, computers.ErrOffline) || errors.Is(err, computers.ErrResponseTimeout) {
+			ginutil.ExpectFailure(c)
+		}
+		c.AbortWithStatusJSON(FailureStatus(c, fault.Status, err), contract.ErrorPayload{
+			Code: fault.Code, Error: fault.Message, Details: fault.Details,
+		})
 		return
 	}
 	h.accountResult(c, status, body, err)

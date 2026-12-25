@@ -96,7 +96,7 @@ func (h *Host) reconfigureListeners(
 		}
 		return nil
 	}
-	if err := run.listeners.apply(run.ctx, cfg, run.handler, publish); err != nil {
+	if err := run.listeners.apply(run.ctx, h.opts.Logger, cfg, run.handler, publish); err != nil {
 		if off {
 			h.restartHostedRoute(run)
 		}

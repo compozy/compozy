@@ -38,6 +38,7 @@ type listenerHandler struct {
 	hostedApp         http.Handler
 	redeemBrowserCode func(context.Context, remoteproto.BrowserTokenRequest) (remoteproto.GrantResponse, error)
 	browserTickets    *StreamTicketStore
+	logger            *slog.Logger
 }
 
 func (h listenerHandler) outer() http.Handler {
@@ -92,6 +93,7 @@ func (h listenerHandler) serveTunnel(w http.ResponseWriter, req *http.Request) {
 	server := &http.Server{
 		Handler: handler, ReadHeaderTimeout: headerTimeout,
 		BaseContext: func(net.Listener) context.Context { return lifetime },
+		ErrorLog:    slog.NewLogLogger(h.logger.Handler(), slog.LevelWarn),
 	}
 	server.SetKeepAlivesEnabled(false)
 	defer func() { _ = server.Close() }()

@@ -55,6 +55,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
 
@@ -8964,6 +8965,36 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 		}
 	})
 	t.Parallel()
+	t.Run("Should warn about a failed summary and not about a removed worktree", func(t *testing.T) {
+		t.Parallel()
+		for name, tc := range map[string]struct {
+			err  error
+			warn bool
+		}{
+			"removed worktree": {err: fmt.Errorf("resolve worktree: %w", worktree.ErrMissing)},
+			"failed read":      {err: errors.New("inventory failed"), warn: true},
+		} {
+			info := testutil.NewSessionInfo("sess-mcp")
+			info.WorkspaceID, info.ProfileID = "ws-mcp", store.DefaultProfileID
+			base := &testutil.StubSessionManager{
+				StatusFn: func(context.Context, string) (*session.Info, error) { return info, nil },
+			}
+			fixture := newHandlerFixture(t, base, testutil.StubObserver{}, testutil.StubWorkspaceService{})
+			var logs bytes.Buffer
+			fixture.Handlers.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			fixture.Handlers.Sessions = &sessionMCPSummaryHandlerStub{
+				sessionMCPHandlerStub: &sessionMCPHandlerStub{SessionManager: fixture.Handlers.Sessions},
+				summaryErr:            tc.err,
+			}
+			response := performRequest(
+				t, fixture.Engine, http.MethodGet, "/workspaces/ws-mcp/sessions/sess-mcp", nil,
+			)
+			warned := strings.Contains(logs.String(), "session MCP summary unavailable")
+			if response.Code != http.StatusOK || warned != tc.warn {
+				t.Fatalf("%s: detail=%d, log=%q, want a warning %v", name, response.Code, logs.String(), tc.warn)
+			}
+		}
+	})
 	t.Run("Should omit waiting previews from app-token reads without mutating operator rows", func(t *testing.T) {
 		t.Parallel()
 		info := testutil.NewSessionInfo("sess-mcp")
@@ -9196,6 +9227,7 @@ func (s *sessionMCPHandlerStub) CheckSessionMCP(_ context.Context, _ string, nam
 type sessionMCPSummaryHandlerStub struct {
 	*sessionMCPHandlerStub
 	summary      session.MCPSummary
+	summaryErr   error
 	summaryReads int
 }
 
@@ -9205,5 +9237,8 @@ var _ interface {
 
 func (s *sessionMCPSummaryHandlerStub) SessionMCPSummary(context.Context, string) (*session.MCPSummary, error) {
 	s.summaryReads++
+	if s.summaryErr != nil {
+		return nil, s.summaryErr
+	}
 	return &s.summary, nil
 }

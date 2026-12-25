@@ -128,5 +128,5 @@ func (h *BaseHandlers) respondComponentRenderError(c *gin.Context, err error) {
 	if message != "" {
 		payload.Error = message
 	}
-	c.JSON(status, payload)
+	c.JSON(FailureStatus(c, status, err), payload)
 }

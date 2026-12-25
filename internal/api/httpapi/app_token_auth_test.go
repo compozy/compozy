@@ -500,7 +500,7 @@ func TestAppTokenRequestLogging(t *testing.T) {
 			return apptoken.Token{ID: "apt_logged"}, nil
 		}}
 		router := gin.New()
-		router.Use(requestLoggingMiddleware(logger))
+		router.Use(requestLoggingMiddleware(logger, router))
 		server := &Server{host: "127.0.0.1:2123", appTokenAuth: auth}
 		WithAppTokenAuthLimiter(remotehost.NewAuthFailureLimiter(10, time.Minute, nil))(server)
 		router.Use(server.appTokenAuthMiddleware())

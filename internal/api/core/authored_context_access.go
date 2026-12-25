@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 
 	"github.com/compozy/compozy/internal/heartbeat"
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -205,7 +206,10 @@ func sessionPayloadWithQueue(ctx context.Context, reader interface {
 		PopulateSessionRelations(context.Context, *session.Info) error
 	}); ok {
 		if err := relations.PopulateSessionRelations(ctx, info); err != nil {
-			slog.WarnContext(ctx, "session detail relations unavailable", "session_id", info.ID, "error", err)
+			slog.Log(
+				ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn),
+				"session detail relations unavailable", "session_id", info.ID, "error", err,
+			)
 		}
 	}
 	payload := SessionPayloadFromInfo(info)

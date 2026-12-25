@@ -170,13 +170,13 @@ func RespondRemoteError(c *gin.Context, err error) {
 		if !failure.RetryAt.IsZero() {
 			c.Header("Retry-After", failure.RetryAt.UTC().Format(http.TimeFormat))
 		}
-		c.AbortWithStatusJSON(failure.Status, contract.ErrorPayload{
+		c.AbortWithStatusJSON(FailureStatus(c, failure.Status, err), contract.ErrorPayload{
 			Error: failure.Message, Code: failure.Code, Retryable: failure.Temporary(),
 		})
 		return
 	}
 	failure := remotehost.DescribeError(err)
-	c.AbortWithStatusJSON(failure.Status, contract.ErrorPayload{
+	c.AbortWithStatusJSON(FailureStatus(c, failure.Status, err), contract.ErrorPayload{
 		Error: failure.Message, Code: failure.Code, Details: failure.Details,
 		Field:     failure.Details["field"],
 		Retryable: failure.Status == http.StatusServiceUnavailable,

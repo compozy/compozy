@@ -5,12 +5,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 
 	"github.com/gin-gonic/gin"
 )
-
-var debugModeMu sync.Mutex
 
 // NewEngine constructs a traced Gin engine without emitting debug-mode setup output.
 func NewEngine() *gin.Engine {
@@ -18,6 +15,8 @@ func NewEngine() *gin.Engine {
 	QuietDebug(func() { engine = gin.New() })
 	engine.UseEscapedPath = true
 	engine.UnescapePathValues = false
+	// No listener has a trusted proxy, so a client must not choose the address that the daemon reads.
+	engine.ForwardedByClientIP = false
 	engine.Use(traceRequests(), decodeEscapedPathParams)
 	return engine
 }
@@ -38,15 +37,11 @@ func decodeEscapedPathParams(context *gin.Context) {
 	context.Next()
 }
 
-// QuietDebug suppresses Gin's debug-mode setup output while fn constructs or registers a router.
+// QuietDebug leaves Gin's debug mode before fn constructs or registers a router. The mode does not come back, because
+// Gin writes raw request URLs to stdout in that mode.
 func QuietDebug(fn func()) {
-	debugModeMu.Lock()
-	defer debugModeMu.Unlock()
-
-	previousMode := gin.Mode()
-	if previousMode == gin.DebugMode {
+	if gin.Mode() == gin.DebugMode {
 		gin.SetMode(gin.ReleaseMode)
-		defer gin.SetMode(previousMode)
 	}
 	fn()
 }

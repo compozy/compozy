@@ -178,7 +178,7 @@ func (h *BaseHandlers) respondProviderUsageError(c *gin.Context, err error) {
 	case providerusage.ErrorCodeProviderUsageDisabled:
 		status = http.StatusConflict
 	}
-	c.JSON(status, contract.ErrorPayload{Error: usage.Message, Code: string(usage.Code)})
+	c.JSON(FailureStatus(c, status, err), contract.ErrorPayload{Error: usage.Message, Code: string(usage.Code)})
 }
 
 // ProviderUsageView hides opt-outs in aggregate views while keeping the explicit

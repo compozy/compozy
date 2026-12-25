@@ -26,7 +26,9 @@ import (
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	apitestutil "github.com/compozy/compozy/internal/api/testutil"
+	"github.com/compozy/compozy/internal/computers"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
@@ -34,6 +36,7 @@ import (
 	monitorpkg "github.com/compozy/compozy/internal/monitor"
 	"github.com/compozy/compozy/internal/observe"
 	profilepkg "github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/retired"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
@@ -1343,7 +1346,7 @@ func TestMCPAuthCallbackHonorsLoopbackBindAndReturnsStaticPages(t *testing.T) {
 		var logs bytes.Buffer
 		logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		engine := gin.New()
-		engine.Use(requestLoggingMiddleware(logger))
+		engine.Use(requestLoggingMiddleware(logger, engine))
 		engine.GET("/api/mcp/oauth/callback", func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
@@ -4200,7 +4203,7 @@ func TestRequestLoggingClientIdentity(t *testing.T) {
 			engine := gin.New()
 			engine.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(
 				&logs, &slog.HandlerOptions{Level: slog.LevelDebug},
-			))))
+			)), engine))
 			engine.GET("/api/sessions", func(c *gin.Context) { c.Status(http.StatusOK) })
 			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/sessions", http.NoBody)
 			request.Header.Set("X-Compozy-Client-ID", tc.value)
@@ -4216,9 +4219,8 @@ func TestRequestLoggingClientIdentity(t *testing.T) {
 func TestRequestLoggingOmitsTerminalTicket(t *testing.T) {
 	var logs bytes.Buffer
 	engine := gin.New()
-	engine.Use(
-		requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))),
-	)
+	logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	engine.Use(requestLoggingMiddleware(logger, engine))
 	engine.GET("/api/terminals/:id/stream", func(c *gin.Context) { c.Status(http.StatusOK) })
 	req := httptest.NewRequestWithContext(
 		t.Context(),
@@ -4243,9 +4245,10 @@ func TestRequestLoggingLevels(t *testing.T) {
 		t.Parallel()
 		var logs bytes.Buffer
 		started, finished := make(chan struct{}), make(chan struct{})
+		logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		engine := gin.New()
 		engine.Use(func(c *gin.Context) { c.Next(); close(finished) })
-		engine.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, nil))))
+		engine.Use(requestLoggingMiddleware(logger, engine))
 		engine.GET("/api/cancel", func(c *gin.Context) {
 			close(started)
 			<-c.Request.Context().Done()
@@ -4284,33 +4287,71 @@ func TestRequestLoggingLevels(t *testing.T) {
 		if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
 			t.Fatal(err)
 		}
-		if entry["status"] != float64(499) || entry["level"] != "WARN" {
+		if entry["status"] != float64(499) || entry["level"] != "DEBUG" {
 			t.Fatalf("canceled request log = %s", logs.String())
 		}
 	})
+	const (
+		sessionsRoute = "/api/sessions"
+		presenceRoute = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
+	)
 	for _, tc := range []struct {
-		name, method, wantLevel string
-		status                  int
-		configured              slog.Level
+		name, method, route, wantLevel string
+		status                         int
+		configured                     slog.Level
 	}{
-		{"Should omit successful polling at info", http.MethodGet, "", http.StatusOK, slog.LevelInfo},
-		{"Should retain successful polling at debug", http.MethodGet, "DEBUG", http.StatusOK, slog.LevelDebug},
-		{"Should omit successful preflights at info", http.MethodOptions, "", http.StatusOK, slog.LevelInfo},
-		{"Should retain mutations at info", http.MethodPost, "INFO", http.StatusOK, slog.LevelInfo},
-		{"Should retain rejected reads at warn", http.MethodGet, "WARN", http.StatusForbidden, slog.LevelInfo},
-		{"Should report client cancellations at warn", http.MethodGet, "WARN", 499, slog.LevelInfo},
-		{"Should retain failed reads at error", http.MethodGet, "ERROR", http.StatusServiceUnavailable, slog.LevelInfo},
+		{
+			name: "Should omit successful polling at info", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain successful polling at debug", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelDebug, wantLevel: "DEBUG",
+		},
+		{
+			name: "Should omit successful preflights at info", method: http.MethodOptions, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain mutations at info", method: http.MethodPost, route: sessionsRoute,
+			status: http.StatusOK, configured: slog.LevelInfo, wantLevel: "INFO",
+		},
+		{
+			name: "Should omit a presence renewal at info", method: http.MethodPost, route: presenceRoute,
+			status: http.StatusOK, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain a refused presence renewal at warn", method: http.MethodPost, route: presenceRoute,
+			status: http.StatusNotFound, configured: slog.LevelInfo, wantLevel: "WARN",
+		},
+		{
+			name: "Should retain rejected reads at warn", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusForbidden, configured: slog.LevelInfo, wantLevel: "WARN",
+		},
+		{
+			name: "Should omit a canceled read at info", method: http.MethodGet, route: sessionsRoute,
+			status: 499, configured: slog.LevelInfo,
+		},
+		{
+			name: "Should retain a canceled mutation at info", method: http.MethodPost, route: sessionsRoute,
+			status: 499, configured: slog.LevelInfo, wantLevel: "INFO",
+		},
+		{
+			name: "Should retain failed reads at error", method: http.MethodGet, route: sessionsRoute,
+			status: http.StatusServiceUnavailable, configured: slog.LevelInfo, wantLevel: "ERROR",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: tc.configured}))
 			engine := gin.New()
-			engine.Use(requestLoggingMiddleware(logger))
-			engine.Handle(tc.method, "/api/sessions", func(c *gin.Context) {
+			engine.Use(requestLoggingMiddleware(logger, engine))
+			engine.Handle(tc.method, tc.route, func(c *gin.Context) {
 				c.JSON(tc.status, gin.H{"observed": true})
 			})
-			response := performRequest(t, engine, tc.method, "/api/sessions?token=private-query", nil)
+			path := strings.NewReplacer(":workspace_id", "ws-private", ":session_id", "sess-private").Replace(tc.route)
+			response := performRequest(t, engine, tc.method, path+"?token=private-query", nil)
 			if response.Code != tc.status || response.Body.String() != `{"observed":true}` {
 				t.Fatalf("response = %d %s", response.Code, response.Body.String())
 			}
@@ -4325,9 +4366,147 @@ func TestRequestLoggingLevels(t *testing.T) {
 				t.Fatalf("decode request log: %v", err)
 			}
 			if entry["level"] != tc.wantLevel || entry["method"] != tc.method ||
-				entry["status"] != float64(tc.status) || entry["path"] != "/api/sessions" ||
-				strings.Contains(logs.String(), "private-query") {
+				entry["status"] != float64(tc.status) || entry["path"] != tc.route || entry["surface"] != "http" ||
+				strings.Contains(logs.String(), "private") {
 				t.Fatalf("request log = %s", logs.String())
+			}
+		})
+	}
+}
+
+type failingComputers struct {
+	core.ComputersService
+	err error
+}
+
+func (s failingComputers) RoundTrip(
+	context.Context, remoteproto.ComputerID, *http.Request,
+) (*http.Response, error) {
+	return nil, s.err
+}
+
+// Invariant: the line of a request names why it failed and what it served, and it holds no request data.
+func TestRequestLoggingContent(t *testing.T) {
+	t.Parallel()
+	const (
+		transcriptRoute = "/api/workspaces/:workspace_id/sessions/:session_id/transcript"
+		transcriptPath  = "/api/workspaces/ws-private/sessions/sess-private/transcript?token=private-query"
+		bridgeRoute     = "/c/:computer_id/*path"
+	)
+	fail := func(err error) func(*gin.Engine) {
+		return func(engine *gin.Engine) {
+			engine.GET(transcriptRoute, func(c *gin.Context) {
+				core.RespondError(c, http.StatusInternalServerError, err, true)
+			})
+		}
+	}
+	bridge := func(err error) func(*gin.Engine) {
+		return func(engine *gin.Engine) {
+			handlers := &core.BaseHandlers{Computers: failingComputers{err: err}}
+			engine.GET(transcriptRoute, func(c *gin.Context) { c.Status(http.StatusOK) })
+			engine.GET(bridgeRoute, handlers.BridgeComputer)
+		}
+	}
+	for _, tc := range []struct {
+		name, path string
+		canceled   bool
+		register   func(*gin.Engine)
+		status     int
+		want       map[string]any
+	}{
+		{
+			name: "Should name the cause that the reply hides", path: transcriptPath,
+			register: fail(errors.New("database is locked")),
+			status:   http.StatusInternalServerError,
+			want:     map[string]any{"level": "ERROR", "error": "database is locked"},
+		},
+		{
+			name: "Should keep a failure that a cancellation hides", path: transcriptPath, canceled: true,
+			register: fail(errors.New("database is locked")),
+			status:   499,
+			want: map[string]any{
+				"level": "WARN", "error": "database is locked", "original_status": float64(http.StatusInternalServerError),
+			},
+		},
+		{
+			name: "Should not report a canceled read as a failure", path: transcriptPath, canceled: true,
+			register: fail(fmt.Errorf("read page: %w", context.Canceled)),
+			status:   499,
+			want:     map[string]any{"level": "DEBUG", "error": nil},
+		},
+		{
+			name: "Should name an offline computer and the route it serves", path: "/c/cmp_studio" + transcriptPath,
+			status:   http.StatusServiceUnavailable,
+			register: bridge(fmt.Errorf("%w: %w", computers.ErrOffline, errors.New("tunnel closed"))),
+			want: map[string]any{
+				"level": "WARN", "path": bridgeRoute, "bridge_path": transcriptRoute, "computer_id": "cmp_studio",
+				"error_code": computers.ErrOffline.Code, "error": "computer_offline: tunnel closed",
+			},
+		},
+		{
+			name: "Should keep a failed request of a connected computer at error",
+			path: "/c/cmp_studio/api/unknown/sess-private", status: http.StatusBadGateway,
+			register: bridge(fmt.Errorf("%w: %w", computers.ErrRequestFailed, errors.New("stream reset"))),
+			want: map[string]any{
+				"level": "ERROR", "bridge_path": "unidentified", "computer_id": "cmp_studio",
+				"error_code": computers.ErrRequestFailed.Code,
+			},
+		},
+		{
+			name: "Should separate the first byte of a stream from its life", path: transcriptPath,
+			register: func(engine *gin.Engine) {
+				engine.GET(transcriptRoute, func(c *gin.Context) {
+					if _, err := core.PrepareSSE(c); err != nil {
+						t.Error(err)
+					}
+				})
+			},
+			status: http.StatusOK,
+			want:   map[string]any{"level": "DEBUG", "streamed": true},
+		},
+		{
+			name: "Should name the check that refused a request", path: transcriptPath,
+			register: func(engine *gin.Engine) {
+				engine.Use(loopbackAPIGuard("0.0.0.0"))
+				engine.GET(transcriptRoute, func(c *gin.Context) { c.Status(http.StatusOK) })
+			},
+			status: http.StatusForbidden,
+			want:   map[string]any{"level": "WARN", "refusal": "loopback_only"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			engine := gin.New()
+			engine.Use(requestLoggingMiddleware(logger, engine), ginutil.Recovery(logger))
+			tc.register(engine)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.canceled {
+				cancel()
+			}
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+			request.Header.Set("Authorization", "Bearer private-credential")
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != tc.status {
+				t.Fatalf("status = %d, want %d; body=%s", response.Code, tc.status, response.Body.String())
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatalf("decode request log: %v: %s", err, logs.String())
+			}
+			for key, want := range tc.want {
+				if entry[key] != want {
+					t.Errorf("%s = %v, want %v", key, entry[key], want)
+				}
+			}
+			if _, timed := entry["first_byte_ms"]; timed != (tc.want["streamed"] == true) {
+				t.Errorf("first byte time present = %t", timed)
+			}
+			if strings.Contains(logs.String(), "private") {
+				t.Fatalf("request log contains request data: %s", logs.String())
 			}
 		})
 	}

@@ -35,7 +35,7 @@ type listenerRun struct {
 }
 
 func (s *listenerSet) apply(
-	ctx context.Context, cfg config.RemoteConfig, handler func(Listener) http.Handler,
+	ctx context.Context, logger *slog.Logger, cfg config.RemoteConfig, handler func(Listener) http.Handler,
 	publish func([]string, string) error,
 ) error {
 	s.mu.Lock()
@@ -56,7 +56,7 @@ func (s *listenerSet) apply(
 		return errors.Join(err, closeStagedListeners(created))
 	}
 	for addr, run := range created {
-		run.serve(ctx, handler(addr.kind))
+		run.serve(ctx, logger, handler(addr.kind))
 	}
 	for addr, run := range s.entries {
 		if _, keep := next[addr]; !keep {
@@ -163,7 +163,7 @@ func closeStagedListeners(entries map[listenAddress]*listenerRun) error {
 	return err
 }
 
-func (r *listenerRun) serve(parent context.Context, handler http.Handler) {
+func (r *listenerRun) serve(parent context.Context, logger *slog.Logger, handler http.Handler) {
 	// #nosec G118 -- the listener owns cancel until close.
 	ctx, cancel := context.WithCancel(parent)
 	r.cancel = cancel
@@ -171,11 +171,12 @@ func (r *listenerRun) serve(parent context.Context, handler http.Handler) {
 	r.server = &http.Server{
 		Handler: handler, ReadHeaderTimeout: headerTimeout, IdleTimeout: 30 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx },
+		ErrorLog:    slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	go func() {
 		defer close(r.done)
 		if err := r.server.Serve(r.listener); !errors.Is(err, http.ErrServerClosed) {
-			slog.WarnContext(ctx, "Remote listener stopped", "error", err)
+			logger.WarnContext(ctx, "Remote listener stopped", "error", err)
 		}
 	}()
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -34,7 +35,7 @@ type operatorRouteGroups struct {
 type RemoteRoutes struct{ router *gin.Engine }
 
 func NewRemoteRoutes(register func(*RemoteRoutes)) http.Handler {
-	return buildRemoteRoutes(false, register)
+	return buildRemoteRoutes(slog.Default(), false, register)
 }
 
 func (r *RemoteRoutes) Group(path string, scope remoteproto.Scope, middleware ...gin.HandlerFunc) *gin.RouterGroup {
@@ -57,7 +58,7 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 }
 
 func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
-	return buildRemoteRoutes(browser, func(routes *RemoteRoutes) {
+	return buildRemoteRoutes(handlers.Logger, browser, func(routes *RemoteRoutes) {
 		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
@@ -76,10 +77,13 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 	})
 }
 
-func buildRemoteRoutes(browser bool, register func(*RemoteRoutes)) *gin.Engine {
+func buildRemoteRoutes(logger *slog.Logger, browser bool, register func(*RemoteRoutes)) *gin.Engine {
 	router := ginutil.NewEngine()
 	router.RedirectTrailingSlash = false
-	router.Use(filePreviewBoundary(), gin.Recovery(), remoteOperatorBoundary(browser), core.ProfileLabels)
+	router.Use(
+		filePreviewBoundary(), remoteRequestLoggingMiddleware(logger), ginutil.Recovery(logger),
+		remoteOperatorBoundary(browser), core.ProfileLabels,
+	)
 	ginutil.QuietDebug(func() {
 		register(&RemoteRoutes{router})
 	})

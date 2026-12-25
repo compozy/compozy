@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"net"
 	"net/http"
@@ -75,6 +76,7 @@ func (s *Server) Start(ctx context.Context) error {
 		Handler:           core.AliasLocalComputer(s.engine),
 		ReadHeaderTimeout: defaultReadHeaderTimeout,
 		IdleTimeout:       defaultIdleTimeout,
+		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			peer, err := mcppkg.PeerInfoFromConn(conn)
 			return mcppkg.ContextWithPeerInfo(ctx, peer, err)

@@ -180,10 +180,12 @@ func (h *BaseHandlers) cmdPaletteViewService(
 
 func (h *BaseHandlers) respondCmdPaletteViewError(
 	c *gin.Context,
-	_ cmdpalette.WorkspaceID,
+	workspaceID cmdpalette.WorkspaceID,
 	err error,
 ) {
-	c.JSON(cmdPaletteViewStatus(err), contract.CmdPaletteError{Error: "view_error", Message: err.Error()})
+	status := cmdPaletteViewStatus(err)
+	addWorkspaceAttr(c, status, string(workspaceID))
+	c.JSON(FailureStatus(c, status, err), contract.CmdPaletteError{Error: "view_error", Message: err.Error()})
 }
 
 func parseCmdPaletteViewSequence(value string) (int64, error) {

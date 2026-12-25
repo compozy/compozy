@@ -191,10 +191,8 @@ func (h *BaseHandlers) respondCmdPaletteViewSessionError(
 	err error,
 ) {
 	status, code := cmdPaletteViewSessionStatus(err)
-	if status >= http.StatusInternalServerError && h.Logger != nil {
-		h.Logger.Error("command palette view session request failed", "workspace_id", workspaceID, "error", err)
-	}
-	c.JSON(status, contract.CmdPaletteError{Error: code, Message: err.Error()})
+	addWorkspaceAttr(c, status, string(workspaceID))
+	c.JSON(FailureStatus(c, status, err), contract.CmdPaletteError{Error: code, Message: err.Error()})
 }
 
 func (h *BaseHandlers) cmdPaletteViewSessionService(

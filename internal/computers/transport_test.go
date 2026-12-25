@@ -124,6 +124,9 @@ func TestTunnelTransport(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("RoundTrip(%s) error = %v, want %s", tc.path, err, tc.want.Code)
 			}
+			if err.Error() == tc.want.Error() {
+				t.Fatalf("RoundTrip(%s) error = %v, want the transport cause after the code", tc.path, err)
+			}
 		}
 		view, err := registry.Get(t.Context(), probeComputer)
 		if err != nil || view.Status != Connected {

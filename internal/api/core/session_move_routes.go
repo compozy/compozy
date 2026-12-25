@@ -199,7 +199,7 @@ func respondMove(c *gin.Context, status int, value any, err error) {
 
 func respondMoveError(c *gin.Context, err error) {
 	failure := sessionmove.Failure(err)
-	c.AbortWithStatusJSON(failure.Status, sessionmove.ErrorResponse{
+	c.AbortWithStatusJSON(FailureStatus(c, failure.Status, err), sessionmove.ErrorResponse{
 		Code:            failure.Code,
 		Error:           failure.Message,
 		Computer:        failure.Computer,

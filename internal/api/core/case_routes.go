@@ -156,5 +156,5 @@ func (h *BaseHandlers) caseError(c *gin.Context, err error) {
 	if invalid, ok := errors.AsType[*cases.OutcomeInvalidError](err); ok {
 		payload.Field = invalid.Field
 	}
-	c.JSON(status, payload)
+	c.JSON(FailureStatus(c, status, err), payload)
 }

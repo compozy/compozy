@@ -220,7 +220,7 @@ func (h *BaseHandlers) refreshProviderModels(c *gin.Context, providerParam strin
 		status := StatusForModelCatalogError(err)
 		if len(payload.Sources) > 0 {
 			payload.Error = modelcatalog.RedactString(err.Error())
-			c.JSON(status, payload)
+			c.JSON(FailureStatus(c, status, err), payload)
 			return
 		}
 		RespondError(c, status, err, h.MaskInternalErrors)

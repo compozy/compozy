@@ -185,7 +185,7 @@ func shouldBindOperatorStream(policy signInRoutePolicy, c *gin.Context) bool {
 		return true
 	}
 	if c.Request.Method == http.MethodGet {
-		if accept := c.GetHeader("Accept"); accept != "" && strings.Contains(accept, "text/event-stream") {
+		if accept := c.GetHeader("Accept"); accept != "" && strings.Contains(accept, contentTypeEventStream) {
 			return true
 		}
 	}
@@ -222,7 +222,7 @@ func (t *SignInRoutes) bindOperatorStream(lifetime context.Context, c *gin.Conte
 	c.Request = c.Request.WithContext(ctx)
 	c.Next()
 	if errors.Is(context.Cause(lifetime), account.ErrSignInRequired) &&
-		strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+		strings.HasPrefix(c.Writer.Header().Get("Content-Type"), contentTypeEventStream) {
 		t.base.writeSSEBestEffort(c.Writer, SSEMessage{Name: account.ErrSignInRequired.Code, Data: struct {
 			Code int `json:"code"`
 		}{Code: signInCloseCode}})

@@ -48,7 +48,7 @@ func (h *BaseHandlers) DraftAgentInstructions(c *gin.Context) {
 		if errors.Is(err, acp.ErrTriageUnsupported) {
 			code, status = "triage_unsupported", http.StatusUnprocessableEntity
 		}
-		c.JSON(status, contract.ErrorPayload{Code: code, Error: code})
+		c.JSON(FailureStatus(c, status, err), contract.ErrorPayload{Code: code, Error: code})
 		return
 	}
 	c.JSON(http.StatusOK, contract.DraftAgentInstructionsResponse{Instructions: instructions})

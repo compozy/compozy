@@ -41,20 +41,20 @@ func recordBrowserCloseError(c *gin.Context, err error) {
 func browserError(c *gin.Context, err error) {
 	if e, ok := errors.AsType[*browser.Error](err); ok {
 		if e.Code == browser.ErrorCodeWorkspaceAccessDenied {
-			c.JSON(http.StatusForbidden, e)
+			c.JSON(FailureStatus(c, http.StatusForbidden, err), e)
 			return
 		}
 		if e.Code == browser.ErrorCodeHostSetupRequired {
 			c.JSON(
-				http.StatusServiceUnavailable,
+				FailureStatus(c, http.StatusServiceUnavailable, err),
 				gin.H{errorCodeKey: e.Code, "message": e.Message, "remediation_command": "compozy browser setup"},
 			)
 			return
 		}
-		c.JSON(browser.HTTPStatus(e.Code), e)
+		c.JSON(FailureStatus(c, browser.HTTPStatus(e.Code), err), e)
 		return
 	}
-	c.JSON(http.StatusInternalServerError, gin.H{
+	c.JSON(FailureStatus(c, http.StatusInternalServerError, err), gin.H{
 		errorCodeKey: "browser_failed", "message": "The browser operation failed.",
 	})
 }
@@ -231,7 +231,7 @@ func (h *BaseHandlers) BrowserOperation(op string) gin.HandlerFunc {
 func (h *BaseHandlers) browserOperationError(c *gin.Context, actor browser.Actor, op string, err error) {
 	e, ok := errors.AsType[*browser.Error](err)
 	if ok && op == "certificate-trust" && e.Code == browser.ErrorCodeDesktopUnavailable {
-		c.JSON(http.StatusServiceUnavailable, e)
+		c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), e)
 		return
 	}
 	if ok && e.Code == browser.ErrorCodeEngineInstalling {
