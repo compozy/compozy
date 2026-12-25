@@ -5,6 +5,7 @@ import { ListingRowSkeleton, ListingToolbar, Section, Skeleton, SkeletonText } f
 import { ProfileSettingsListSkeleton } from "@/systems/profiles";
 
 import type { SettingsSectionSlug } from "../types";
+import { AppearanceSettingsSkeleton } from "./appearance-settings-skeleton";
 import { BrowserSettingsSkeleton } from "./browser-settings-skeleton";
 import { MarketplaceSourceRowSkeletons } from "./marketplace-source-row";
 import { MCPServersTableSkeleton } from "./mcp-servers-table";
@@ -31,13 +32,6 @@ import { SettingsSkillSourceRowSkeletons } from "./settings-skill-source-row";
 // of lines its consequence text wraps to in the loaded page.
 
 const HOOK_ROWS = ["first", "second"] as const;
-const APPEARANCE_TEXT_ROWS = [
-  { id: "interface", control: "select" },
-  { id: "code", control: "select" },
-  { id: "size", control: "segmented" },
-  { id: "spacing", control: "segmented" },
-] as const;
-const WALLPAPER_CARDS = ["flat", "ember", "mesh", "carbon"] as const;
 const SKILL_PRESET_ROWS = ["builtin", "universal", "claude"] as const;
 const SKILL_CUSTOM_ROWS = ["team"] as const;
 const pageTestId = (slug: SettingsSectionSlug): string => `settings-page-${slug}-skeleton`;
@@ -89,34 +83,6 @@ function GeneralSkeleton() {
       <SettingsGroupSkeleton rows={[{ id: "redact", description: 2 }]} />
       <SettingsGroupSkeleton action description={1} rows={[{ id: "version", control: "value" }]} />
       <SettingsAdvancedFoldSkeleton />
-    </SettingsPageSkeleton>
-  );
-}
-
-function AppearanceSkeleton() {
-  return (
-    <SettingsPageSkeleton testId={pageTestId("appearance")}>
-      <div className="flex flex-col gap-6">
-        <SettingsGroupSkeleton
-          rows={[
-            { id: "theme", control: "segmented" },
-            { id: "motion", control: "switch" },
-          ]}
-        />
-        <SettingsGroupSkeleton description={1} rows={APPEARANCE_TEXT_ROWS} />
-        <SettingsGroup bare title={<SkeletonText className="w-24" />}>
-          <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3">
-            {WALLPAPER_CARDS.map(card => (
-              <div className="overflow-hidden rounded-lg border border-line bg-card" key={card}>
-                <Skeleton className="aspect-video w-full rounded-none" />
-                <div className="px-3 py-2 text-small-body">
-                  <SkeletonText className="w-16" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </SettingsGroup>
-      </div>
     </SettingsPageSkeleton>
   );
 }
@@ -467,7 +433,7 @@ const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   general: GeneralSkeleton,
   terminal: TerminalSkeleton,
   browser: BrowserSettingsSkeleton,
-  appearance: AppearanceSkeleton,
+  appearance: AppearanceSettingsSkeleton,
   layouts: LayoutsSkeleton,
   account: AccountSkeleton,
   shortcuts: ShortcutsSkeleton,

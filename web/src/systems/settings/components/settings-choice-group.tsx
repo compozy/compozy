@@ -1,13 +1,20 @@
 import { Check } from "@compozy/ui/icons";
 
-import { RadioCard, RadioCardGroup, SkeletonText, type RadioCardGroupOption } from "@compozy/ui";
+import {
+  cn,
+  RadioCard,
+  RadioCardGroup,
+  Skeleton,
+  SkeletonText,
+  type RadioCardGroupOption,
+} from "@compozy/ui";
 
 const CHOICE_GRID_CLASS = "grid gap-2 p-3 @min-settings-takeover:grid-cols-3";
 /** Longer ladders (five permission levels) read top to bottom in one column. */
 const CHOICE_STACK_CLASS = "grid gap-2 p-3";
 
-/** One placeholder card per rung of the three-way choices this group serves. */
-const CHOICE_SKELETON_CARDS = ["first", "second", "third"] as const;
+/** One placeholder card per rung of the permission ladder, the choice a settings page loads. */
+const CHOICE_SKELETON_CARDS = ["first", "second", "third", "fourth", "fifth"] as const;
 
 export interface SettingsChoiceOption<V extends string> {
   value: V;
@@ -65,23 +72,30 @@ export function SettingsChoiceGroup<V extends string>({
   );
 }
 
+/** The placeholder in the icon well of a card, as large as the glyph it stands in for. */
+function ChoiceIconSkeleton({ className }: { className?: string }) {
+  return <Skeleton className={cn(className, "rounded-xs")} />;
+}
+
 /**
- * The choice cards in skeleton form: the real group grid and `RadioCard` shell with placeholder
- * title and description. The cards are disabled and out of the tab order, and the group is hidden
- * from assistive technology; the page's `SkeletonRegion` announces the loading.
+ * The permission ladder in skeleton form: the real stack and `RadioCard` shell with placeholder
+ * icon, title and one line of description, so the panel keeps its height. The cards are disabled
+ * and out of the tab order, and the group is hidden from assistive technology; the page's
+ * `SkeletonRegion` announces the loading.
  */
 export function SettingsChoiceGroupSkeleton() {
   return (
-    <div aria-hidden="true" className={CHOICE_GRID_CLASS}>
+    <div aria-hidden="true" className={CHOICE_STACK_CLASS}>
       {CHOICE_SKELETON_CARDS.map(card => (
         <RadioCard
           className="pointer-events-none"
           description={
             <span className="block leading-snug">
-              <SkeletonText lines={2} />
+              <SkeletonText className="w-64" />
             </span>
           }
           disabled
+          icon={ChoiceIconSkeleton}
           key={card}
           onSelect={() => undefined}
           selected={false}
