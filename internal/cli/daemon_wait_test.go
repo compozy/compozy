@@ -1334,7 +1334,7 @@ func TestDaemonStartFailureShowsTheStartLog(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			logPath := daemonStdioLogPath(homePaths)
+			logPath := homePaths.DaemonStdioLogFile
 			if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 				t.Fatal(err)
 			}

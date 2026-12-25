@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// MovePermissionWarning is a daemon API value.
+type MovePermissionWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path"`
+}
+
 // MovePreparedReceipt is a daemon API value.
 type MovePreparedReceipt struct {
 	MoveID           string `json:"move_id"`
@@ -247,6 +253,7 @@ type ObserveFailureHealthPayload struct {
 // ObserveHealthPayload is a daemon API value.
 type ObserveHealthPayload struct {
 	Status             string                          `json:"status"`
+	Reasons            []ObserveHealthReasonPayload    `json:"reasons,omitempty"`
 	UptimeSeconds      int64                           `json:"uptime_seconds"`
 	ActiveSessions     int                             `json:"active_sessions"`
 	ActiveAgents       int                             `json:"active_agents"`
@@ -258,6 +265,15 @@ type ObserveHealthPayload struct {
 	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
 	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
 	Version            string                          `json:"version"`
+}
+
+// ObserveHealthReasonPayload is a daemon API value.
+type ObserveHealthReasonPayload struct {
+	Code     string     `json:"code"`
+	Severity string     `json:"severity"`
+	Count    int        `json:"count"`
+	LastAt   *time.Time `json:"last_at,omitempty"`
+	Message  string     `json:"message"`
 }
 
 // ObserveOverviewPayload is a daemon API value.
@@ -430,18 +446,4 @@ type OutlineEntry struct {
 	Preview      string         `json:"preview"`
 	ReplyPreview string         `json:"reply_preview"`
 	At           time.Time      `json:"at"`
-}
-
-// OutlineOrigin is a daemon API value.
-type OutlineOrigin struct {
-	Kind        string `json:"kind"`
-	SessionID   string `json:"session_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	TitleAtSend string `json:"title_at_send,omitempty"`
-	Provenance  string `json:"provenance,omitempty"`
-}
-
-// OutlineResult is a daemon API value.
-type OutlineResult struct {
-	Entries []OutlineEntry `json:"entries"`
 }

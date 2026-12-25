@@ -4,6 +4,15 @@ package client
 
 import "time"
 
+// MarketplaceRefreshSourcePayload is a daemon API value.
+type MarketplaceRefreshSourcePayload struct {
+	Source     string `json:"source"`
+	Outcome    string `json:"outcome"`
+	EntryCount int    `json:"entry_count"`
+	Stale      bool   `json:"stale"`
+	ErrorClass string `json:"error_class,omitempty"`
+}
+
 // MarketplaceSection is a daemon API value.
 type MarketplaceSection struct {
 	ID    string                      `json:"id"`
@@ -436,10 +445,4 @@ type MovePart struct {
 	Items        int    `json:"items,omitzero"`
 	OmittedCount int    `json:"omitted_count,omitzero"`
 	FileName     string `json:"file_name,omitempty"`
-}
-
-// MovePermissionWarning is a daemon API value.
-type MovePermissionWarning struct {
-	Code string `json:"code"`
-	Path string `json:"path"`
 }

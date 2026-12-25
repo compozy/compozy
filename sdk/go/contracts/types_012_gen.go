@@ -4,6 +4,12 @@ package contracts
 
 import "time"
 
+type HeartbeatValidateRequest struct {
+	WorkspaceID string `json:"workspace_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	Body        string `json:"body"`
+}
+
 type HeartbeatWakeDecisionPayload struct {
 	WakeEventID       string                             `json:"wake_event_id,omitempty"`
 	Result            HeartbeatWakeResult                `json:"result"`
@@ -166,16 +172,4 @@ type InitializeRequest struct {
 	Capabilities             InitializeCapabilities `json:"capabilities"`
 	Methods                  InitializeMethods      `json:"methods"`
 	Runtime                  InitializeRuntime      `json:"runtime"`
-}
-
-type InitializeResponse struct {
-	ProtocolVersion      string                  `json:"protocol_version"`
-	ExtensionInfo        InitializeExtensionInfo `json:"extension_info"`
-	AcceptedCapabilities AcceptedCapabilities    `json:"accepted_capabilities"`
-	ImplementedMethods   []string                `json:"implemented_methods"`
-	SupportedHookEvents  []string                `json:"supported_hook_events"`
-	HeartbeatSourceKinds []HeartbeatSourceKind   `json:"heartbeat_source_kinds,omitempty"`
-	WatchSourceKinds     []string                `json:"watch_source_kinds,omitempty"`
-	CmdPaletteViews      []string                `json:"cmd_palette_views,omitempty"`
-	Supports             InitializeSupports      `json:"supports"`
 }

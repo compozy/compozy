@@ -11771,9 +11771,11 @@ export interface components {
       args?: string[];
       auth?: components["schemas"]["SettingsMCPAuthConfigPayload"] | null;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       reference?: boolean;
@@ -11789,6 +11791,7 @@ export interface components {
       secret_headers?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -11797,9 +11800,11 @@ export interface components {
       auth?: components["schemas"]["SettingsMCPAuthConfigViewPayload"] | null;
       broken_reference?: boolean;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       reference?: boolean;
@@ -11809,6 +11814,7 @@ export interface components {
       secret_headers?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -14310,6 +14316,7 @@ export interface components {
       agent_name?: string;
       computer?: string;
       folder_id?: string;
+      idempotency_key?: string;
       lineage_kind?: string;
       name?: string;
       new_worktree?: components["schemas"]["NewSessionWorktreeRequest"] | null;
@@ -14730,6 +14737,7 @@ export interface components {
       timeout_ms: number;
     };
     EvaluateResult: {
+      load_error?: components["schemas"]["TabLoadError"] | null;
       tab_id: string;
       value: unknown;
     };
@@ -18322,12 +18330,19 @@ export interface components {
       definition_digest: string;
       reason?: string;
     };
+    MCPServerLaunch: {
+      folder?: string;
+      folder_error?: string;
+      home: string;
+      home_folder?: string;
+    };
     MCPServerRow: {
       approval?: components["schemas"]["MCPServerApproval"] | null;
       args?: string[];
       callable_count: number;
       command?: string;
       failure_class?: string;
+      launch?: components["schemas"]["MCPServerLaunch"] | null;
       name: string;
       owner: string;
       profile?: string;
@@ -19017,6 +19032,7 @@ export interface components {
       /** Format: int64 */
       global_db_size_bytes: number;
       persistence: components["schemas"]["ObservePersistenceHealthPayload"];
+      reasons?: components["schemas"]["ObserveHealthReasonPayload"][];
       retention: components["schemas"]["ObserveRetentionHealthPayload"];
       /** Format: int64 */
       session_db_size_bytes: number;
@@ -19024,6 +19040,14 @@ export interface components {
       /** Format: int64 */
       uptime_seconds: number;
       version: string;
+    };
+    ObserveHealthReasonPayload: {
+      code: string;
+      count: number;
+      /** Format: date-time */
+      last_at?: string | null;
+      message: string;
+      severity: string;
     };
     ObserveOverviewPayload: {
       attention: components["schemas"]["OverviewAttentionPayload"];
@@ -20375,8 +20399,10 @@ export interface components {
       code?: string;
       default: boolean;
       display_name?: string;
+      enabled: boolean;
       env_policy?: string;
       home_policy?: string;
+      in_use: boolean;
       /** Format: date-time */
       last_probe_at?: string | null;
       login: components["schemas"]["ProviderLoginDescriptorPayload"];
@@ -20385,6 +20411,7 @@ export interface components {
       name: string;
       state: string;
       status_command?: string;
+      unverified: boolean;
     };
     ProviderSummaryPayload: {
       adapter?: components["schemas"]["ProviderAdapterPayload"] | null;
@@ -22584,6 +22611,8 @@ export interface components {
       held: boolean;
       held_instance_id?: string;
       held_reason?: string;
+      /** Format: date-time */
+      held_until?: string | null;
       id: string;
       idempotency_key?: string;
       mentions?: components["schemas"]["SessionInputMentionPayload"][];
@@ -23930,7 +23959,7 @@ export interface components {
       redact: components["schemas"]["SettingsRedactPayload"];
       /**
        * @deprecated
-       * @description Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.
+       * @description Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.
        */
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
@@ -24287,6 +24316,12 @@ export interface components {
       };
       url?: string;
     };
+    SettingsMCPLaunchPayload: {
+      folder?: string;
+      folder_error?: string;
+      home: string;
+      home_folder?: string;
+    };
     SettingsMCPSecretPreservationPayload: {
       oauth_client_secret?: boolean;
       secret_env?: string[];
@@ -24309,10 +24344,13 @@ export interface components {
       catalog_entry?: string;
       catalog_version?: string;
       command?: string;
+      cwd?: string;
       definition_source?: string;
       disabled?: boolean;
       env_keys?: string[];
       headers_configured?: boolean;
+      home_policy?: string;
+      launch?: components["schemas"]["SettingsMCPLaunchPayload"] | null;
       name: string;
       override?: components["schemas"]["SettingsMCPExtensionOverridePayload"] | null;
       owner?: string;
@@ -24324,6 +24362,7 @@ export interface components {
       scope: "user" | "profile" | "workspace" | "agent";
       secret_env_keys?: string[];
       source_metadata: components["schemas"]["SettingsSourceMetadataPayload"];
+      tool_timeout?: string;
       transport: string;
       url?: string;
       workspace_id?: string;
@@ -24332,17 +24371,20 @@ export interface components {
       args?: string[];
       auth?: components["schemas"]["SettingsMCPAuthConfigPayload"] | null;
       command?: string;
+      cwd?: string;
       env?: {
         [key: string]: string;
       };
       headers?: {
         [key: string]: string;
       };
+      home_policy?: string;
       name: string;
       read_only_tools?: string[];
       secret_env?: {
         [key: string]: string;
       };
+      tool_timeout?: string;
       transport?: string;
       url?: string;
     };
@@ -24400,7 +24442,10 @@ export interface components {
     };
     SettingsObservabilityConfigPayload: {
       enabled: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @description Warning level for the size of the saved data. CompozyOS does not enforce it.
+       */
       max_global_bytes: number;
       retention_days: number;
       transcripts: components["schemas"]["SettingsObservabilityTranscriptPayload"];
@@ -24442,10 +24487,19 @@ export interface components {
       /** Format: int64 */
       uptime_seconds: number;
     };
+    /**
+     * @deprecated
+     * @description Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.
+     */
     SettingsObservabilityTranscriptPayload: {
+      /** @deprecated */
       enabled: boolean;
-      /** Format: int64 */
+      /**
+       * Format: int64
+       * @deprecated
+       */
       max_bytes_per_session: number;
+      /** @deprecated */
       segment_bytes: number;
     };
     SettingsOperationalLinkPayload: {
@@ -26013,7 +26067,7 @@ export interface components {
     TabLoadError: {
       certificate?: components["schemas"]["CertificateDetails"] | null;
       /**
-       * @description Both browser runtimes report the same network codes. Other failures use load_failed.
+       * @description Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.
        * @enum {string}
        */
       code:
@@ -26030,7 +26084,8 @@ export interface components {
         | "net::ERR_TOO_MANY_REDIRECTS"
         | "net::ERR_BLOCKED_BY_CLIENT"
         | "net::ERR_ABORTED"
-        | "load_failed";
+        | "load_failed"
+        | "renderer_crashed";
       retry_url?: string;
       url: string;
     };
@@ -29050,6 +29105,7 @@ export interface components {
       created_branch: boolean;
       created_head?: string;
       dirty: boolean | null;
+      empty_submodules?: string[];
       id: string;
       name: string;
       origin: string;
@@ -44929,6 +44985,15 @@ export interface operations {
           "application/json": components["schemas"]["DoctorPayload"];
         };
       };
+      /** @description Unknown probe id or category */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Internal server error */
       500: {
         headers: {
@@ -49679,8 +49744,10 @@ export interface operations {
   listPermissionEntries: {
     parameters: {
       query?: {
-        /** @description UTC calendar days including today, 1 through 90 (default 30) */
+        /** @description Calendar days including today, 1 through 90 (default 30) */
         days?: string;
+        /** @description IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC */
+        tz?: string;
         /** @description Filter by agent name */
         agent?: string;
         /** @description Include only automation, daemon and extension initiators */
@@ -49746,8 +49813,10 @@ export interface operations {
   getPermissionRollup: {
     parameters: {
       query?: {
-        /** @description UTC calendar days including today, 1 through 90 (default 30) */
+        /** @description Calendar days including today, 1 through 90 (default 30) */
         days?: string;
+        /** @description IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC */
+        tz?: string;
         /** @description Filter by agent name */
         agent?: string;
         /** @description Include only automation, daemon and extension initiators */
@@ -56193,6 +56262,8 @@ export interface operations {
         workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
         /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
@@ -57114,6 +57185,8 @@ export interface operations {
         workspace_match?: "is" | "is_not";
         /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Repeatable session kinds; any selected value matches */
         kind?: ("root" | "child" | "subagent" | "always_on")[];
         /** @description Session kind match mode */
@@ -77141,6 +77214,8 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
+        /** @description Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them. */
+        include_capabilities?: boolean;
         /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
         /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
@@ -77946,6 +78021,13 @@ export interface operations {
         content: {
           "*/*": string;
         };
+      };
+      /** @description ETag matched; response body is empty */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Invalid attachment id */
       400: {

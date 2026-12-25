@@ -190,26 +190,6 @@ func (q *Queries) GetTranscriptProjectionState(ctx context.Context) (GetTranscri
 	return i, err
 }
 
-const getTranscriptToolEntry = `-- name: GetTranscriptToolEntry :one
-SELECT e.entry_key, e.message_json, e.part_count
-FROM transcript_tool_routes AS r
-JOIN transcript_entries AS e ON e.entry_key = r.entry_key
-WHERE r.tool_key = ?1 AND e.message_json IS NOT NULL
-`
-
-type GetTranscriptToolEntryRow struct {
-	EntryKey    string         `json:"entry_key"`
-	MessageJson sql.NullString `json:"message_json"`
-	PartCount   int64          `json:"part_count"`
-}
-
-func (q *Queries) GetTranscriptToolEntry(ctx context.Context, toolKey string) (GetTranscriptToolEntryRow, error) {
-	row := q.db.QueryRowContext(ctx, getTranscriptToolEntry, toolKey)
-	var i GetTranscriptToolEntryRow
-	err := row.Scan(&i.EntryKey, &i.MessageJson, &i.PartCount)
-	return i, err
-}
-
 const getTranscriptToolEntryIdentity = `-- name: GetTranscriptToolEntryIdentity :one
 SELECT e.entry_key, e.kind, e.logical_id, e.turn_id, e.base_message_id,
        COALESCE(e.message_id, '') AS message_id,

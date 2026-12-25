@@ -10,6 +10,44 @@ import (
 	"strings"
 )
 
+// StreamTerminalCatalog Stream the workspace terminal catalog
+func (c *Client) StreamTerminalCatalog(ctx context.Context, params StreamTerminalCatalogParams) (*Stream[TerminalCatalogSnapshot], error) {
+	path := "/api/workspaces/{workspace_id}/terminals/stream"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	headers := http.Header{}
+	if params.LastEventID != nil {
+		headers.Set("Last-Event-ID", *params.LastEventID)
+	}
+	query := url.Values{}
+	if params.LastEventIDQuery != nil {
+		query.Set("last_event_id", *params.LastEventIDQuery)
+	}
+	if params.IncludeContext != nil {
+		query.Set("include_context", strconv.FormatBool(*params.IncludeContext))
+	}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if params.AllProfiles != nil {
+		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return newStream[TerminalCatalogSnapshot](ctx, c, "GET", path, headers, nil, "streamTerminalCatalog")
+}
+
+// StreamTerminalsAggregateParams carries the path, query, and header parameters.
+type StreamTerminalsAggregateParams struct {
+	AllWorkspaces    *bool     `url:"all_workspaces"`
+	WorkspaceIds     *[]string `url:"workspace_ids"`
+	LastEventID      *string   `url:"Last-Event-ID"`
+	LastEventIDQuery *string   `url:"last_event_id"`
+	IncludeContext   *bool     `url:"include_context"`
+	Profile          *string   `url:"profile"`
+	AllProfiles      *bool     `url:"all_profiles"`
+}
+
 // StreamTerminalsAggregate Stream the workspace terminal catalog
 func (c *Client) StreamTerminalsAggregate(ctx context.Context, params StreamTerminalsAggregateParams) (*Stream[TerminalCatalogSnapshot], error) {
 	path := "/api/terminals/catalog-stream"
@@ -403,44 +441,4 @@ func (c *Client) UnbindIngress(ctx context.Context, params UnbindIngressParams) 
 	path = strings.ReplaceAll(path, "{subject_kind}", url.PathEscape(params.SubjectKind))
 	path = strings.ReplaceAll(path, "{subject_id}", url.PathEscape(params.SubjectID))
 	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// UnbindSessionWorktreeParams carries the path, query, and header parameters.
-type UnbindSessionWorktreeParams struct {
-	WorkspaceID        string  `url:"workspace_id"`
-	SessionID          string  `url:"session_id"`
-	Profile            *string `url:"profile"`
-	ExpectedWorktreeID *string `url:"expected_worktree_id"`
-}
-
-// UnbindSessionWorktree Return an idle session to the workspace root in place
-func (c *Client) UnbindSessionWorktree(ctx context.Context, params UnbindSessionWorktreeParams) (*SessionResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/worktree"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.ExpectedWorktreeID != nil {
-		query.Set("expected_worktree_id", *params.ExpectedWorktreeID)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionResponse
-	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// UndrainDaemon Resume admission of new work
-func (c *Client) UndrainDaemon(ctx context.Context) (*DrainStatusResponse, error) {
-	path := "/api/undrain"
-	var out DrainStatusResponse
-	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

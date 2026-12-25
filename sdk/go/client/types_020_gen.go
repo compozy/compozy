@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// OutlineOrigin is a daemon API value.
+type OutlineOrigin struct {
+	Kind        string `json:"kind"`
+	SessionID   string `json:"session_id,omitempty"`
+	AgentName   string `json:"agent_name,omitempty"`
+	TitleAtSend string `json:"title_at_send,omitempty"`
+	Provenance  string `json:"provenance,omitempty"`
+}
+
+// OutlineResult is a daemon API value.
+type OutlineResult struct {
+	Entries []OutlineEntry `json:"entries"`
+}
+
 // OverviewAgentSharePayload is a daemon API value.
 type OverviewAgentSharePayload struct {
 	AgentName string  `json:"agent_name"`

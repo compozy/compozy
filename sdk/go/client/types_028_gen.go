@@ -368,6 +368,7 @@ type SessionInputPayload struct {
 	Mentions           []SessionInputMentionPayload    `json:"mentions,omitempty"`
 	Attachments        []PromptAttachmentRef           `json:"attachments,omitempty"`
 	CoalescedWakes     int                             `json:"coalesced_wakes,omitempty"`
+	HeldUntil          *time.Time                      `json:"held_until,omitempty"`
 }
 
 // SessionInputResponse is a daemon API value.

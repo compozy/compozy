@@ -11,6 +11,17 @@ import (
 	"strings"
 )
 
+// StreamAccountSignIn Stream anonymous sign-in progress
+func (c *Client) StreamAccountSignIn(ctx context.Context) (*Stream[StreamAccountSignInFrame], error) {
+	path := "/api/account/sign-in/events"
+	return newStream[StreamAccountSignInFrame](ctx, c, "GET", path, nil, nil, "streamAccountSignIn")
+}
+
+// StreamCasesParams carries the path, query, and header parameters.
+type StreamCasesParams struct {
+	Profile *string `url:"profile"`
+}
+
 // StreamCases Stream case revision changes
 func (c *Client) StreamCases(ctx context.Context, params StreamCasesParams) (*Stream[CaseChange], error) {
 	path := "/api/cases/stream"
@@ -425,24 +436,6 @@ func (f StreamLoopRunEventsFrame) MarshalJSON() ([]byte, error) {
 // AsLoopGenerationStartedRunEventPayload decodes this payload as LoopGenerationStartedRunEventPayload.
 func (f StreamLoopRunEventsFrame) AsLoopGenerationStartedRunEventPayload() (*LoopGenerationStartedRunEventPayload, error) {
 	var out LoopGenerationStartedRunEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsLoopGateVerdictRunEventPayload decodes this payload as LoopGateVerdictRunEventPayload.
-func (f StreamLoopRunEventsFrame) AsLoopGateVerdictRunEventPayload() (*LoopGateVerdictRunEventPayload, error) {
-	var out LoopGateVerdictRunEventPayload
-	if err := json.Unmarshal(f.Raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// AsLoopRunEventPayload decodes this payload as LoopRunEventPayload.
-func (f StreamLoopRunEventsFrame) AsLoopRunEventPayload() (*LoopRunEventPayload, error) {
-	var out LoopRunEventPayload
 	if err := json.Unmarshal(f.Raw, &out); err != nil {
 		return nil, err
 	}

@@ -3047,11 +3047,17 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
             },
             "type": "object"
+          },
+          "home_policy": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -3090,6 +3096,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tool_timeout": {
+            "type": "string"
           },
           "transport": {
             "type": "string"
@@ -3130,11 +3139,17 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
             },
             "type": "object"
+          },
+          "home_policy": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -3159,6 +3174,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tool_timeout": {
+            "type": "string"
           },
           "transport": {
             "type": "string"
@@ -12948,6 +12966,9 @@
           "folder_id": {
             "type": "string"
           },
+          "idempotency_key": {
+            "type": "string"
+          },
           "lineage_kind": {
             "type": "string"
           },
@@ -14568,6 +14589,19 @@
       },
       "EvaluateResult": {
         "properties": {
+          "load_error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TabLoadError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tab_id": {
             "type": "string"
           },
@@ -26658,6 +26692,26 @@
         ],
         "type": "object"
       },
+      "MCPServerLaunch": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "folder_error": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string"
+          },
+          "home_folder": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "home"
+        ],
+        "type": "object"
+      },
       "MCPServerRow": {
         "properties": {
           "approval": {
@@ -26687,6 +26741,19 @@
           },
           "failure_class": {
             "type": "string"
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MCPServerLaunch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "name": {
             "type": "string"
@@ -29287,6 +29354,12 @@
           "persistence": {
             "$ref": "#/components/schemas/ObservePersistenceHealthPayload"
           },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ObserveHealthReasonPayload"
+            },
+            "type": "array"
+          },
           "retention": {
             "$ref": "#/components/schemas/ObserveRetentionHealthPayload"
           },
@@ -29316,6 +29389,34 @@
           "status",
           "uptime_seconds",
           "version"
+        ],
+        "type": "object"
+      },
+      "ObserveHealthReasonPayload": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "last_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "count",
+          "message",
+          "severity"
         ],
         "type": "object"
       },
@@ -34367,11 +34468,17 @@
           "display_name": {
             "type": "string"
           },
+          "enabled": {
+            "type": "boolean"
+          },
           "env_policy": {
             "type": "string"
           },
           "home_policy": {
             "type": "string"
+          },
+          "in_use": {
+            "type": "boolean"
           },
           "last_probe_at": {
             "format": "date-time",
@@ -34395,13 +34502,19 @@
           },
           "status_command": {
             "type": "string"
+          },
+          "unverified": {
+            "type": "boolean"
           }
         },
         "required": [
           "default",
+          "enabled",
+          "in_use",
           "login",
           "name",
-          "state"
+          "state",
+          "unverified"
         ],
         "type": "object"
       },
@@ -42437,6 +42550,11 @@
           "held_reason": {
             "type": "string"
           },
+          "held_until": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -47616,7 +47734,7 @@
           },
           "session_timeout": {
             "deprecated": true,
-            "description": "Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.",
+            "description": "Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.",
             "type": "string"
           },
           "terminal": {
@@ -48585,6 +48703,26 @@
         },
         "type": "object"
       },
+      "SettingsMCPLaunchPayload": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "folder_error": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string"
+          },
+          "home_folder": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "home"
+        ],
+        "type": "object"
+      },
       "SettingsMCPSecretPreservationPayload": {
         "properties": {
           "oauth_client_secret": {
@@ -48674,6 +48812,9 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "definition_source": {
             "type": "string"
           },
@@ -48688,6 +48829,22 @@
           },
           "headers_configured": {
             "type": "boolean"
+          },
+          "home_policy": {
+            "type": "string"
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsMCPLaunchPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "name": {
             "type": "string"
@@ -48751,6 +48908,9 @@
           "source_metadata": {
             "$ref": "#/components/schemas/SettingsSourceMetadataPayload"
           },
+          "tool_timeout": {
+            "type": "string"
+          },
           "transport": {
             "type": "string"
           },
@@ -48795,6 +48955,9 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
@@ -48806,6 +48969,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "home_policy": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -48821,6 +48987,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tool_timeout": {
+            "type": "string"
           },
           "transport": {
             "type": "string"
@@ -49010,6 +49179,7 @@
             "type": "boolean"
           },
           "max_global_bytes": {
+            "description": "Warning level for the size of the saved data. CompozyOS does not enforce it.",
             "format": "int64",
             "type": "integer"
           },
@@ -49125,15 +49295,20 @@
         "type": "object"
       },
       "SettingsObservabilityTranscriptPayload": {
+        "deprecated": true,
+        "description": "Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.",
         "properties": {
           "enabled": {
+            "deprecated": true,
             "type": "boolean"
           },
           "max_bytes_per_session": {
+            "deprecated": true,
             "format": "int64",
             "type": "integer"
           },
           "segment_bytes": {
+            "deprecated": true,
             "type": "integer"
           }
         },
@@ -54589,7 +54764,7 @@
             ]
           },
           "code": {
-            "description": "Both browser runtimes report the same network codes. Other failures use load_failed.",
+            "description": "Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.",
             "enum": [
               "net::ERR_NAME_NOT_RESOLVED",
               "net::ERR_CONNECTION_REFUSED",
@@ -54604,7 +54779,8 @@
               "net::ERR_TOO_MANY_REDIRECTS",
               "net::ERR_BLOCKED_BY_CLIENT",
               "net::ERR_ABORTED",
-              "load_failed"
+              "load_failed",
+              "renderer_crashed"
             ],
             "type": "string"
           },
@@ -64398,6 +64574,12 @@
           "dirty": {
             "nullable": true,
             "type": "boolean"
+          },
+          "empty_submodules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "type": "string"
@@ -86506,6 +86688,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown probe id or category"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -93737,9 +93929,17 @@
         "operationId": "listPermissionEntries",
         "parameters": [
           {
-            "description": "UTC calendar days including today, 1 through 90 (default 30)",
+            "description": "Calendar days including today, 1 through 90 (default 30)",
             "in": "query",
             "name": "days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC",
+            "in": "query",
+            "name": "tz",
             "schema": {
               "type": "string"
             }
@@ -93845,9 +94045,17 @@
         "operationId": "getPermissionRollup",
         "parameters": [
           {
-            "description": "UTC calendar days including today, 1 through 90 (default 30)",
+            "description": "Calendar days including today, 1 through 90 (default 30)",
             "in": "query",
             "name": "days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC",
+            "in": "query",
+            "name": "tz",
             "schema": {
               "type": "string"
             }
@@ -102156,6 +102364,14 @@
             }
           },
           {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
@@ -104236,6 +104452,14 @@
             "name": "agent",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -133639,6 +133863,14 @@
             }
           },
           {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
@@ -135217,6 +135449,9 @@
               }
             },
             "description": "Attachment bytes"
+          },
+          "304": {
+            "description": "ETag matched; response body is empty"
           },
           "400": {
             "content": {

@@ -4,6 +4,17 @@ package client
 
 import "time"
 
+// SubagentRemovedEvent is a daemon API value.
+type SubagentRemovedEvent struct {
+	SessionID  string `json:"session_id"`
+	SubagentID string `json:"subagent_id"`
+}
+
+// SubagentRenameRequest is a daemon API value.
+type SubagentRenameRequest struct {
+	Title string `json:"title"`
+}
+
 // SubagentRuntimePayload is a daemon API value.
 type SubagentRuntimePayload struct {
 	Agent           string `json:"agent"`
@@ -433,18 +444,3 @@ type TerminalInfoPayload struct {
 	CreatedAt    time.Time                   `json:"created_at"`
 	Exit         *TerminalExitPayload        `json:"exit,omitzero"`
 }
-
-// TerminalInputActorPayload is a daemon API value.
-type TerminalInputActorPayload struct {
-	Kind TerminalActorKind `json:"kind"`
-	ID   string            `json:"id"`
-}
-
-// TerminalInputAnswerResponse is a daemon API value.
-type TerminalInputAnswerResponse struct {
-	DeliveredBytes int  `json:"delivered_bytes"`
-	Redacted       bool `json:"redacted"`
-}
-
-// TerminalInputRejectOutcome is a daemon API value.
-type TerminalInputRejectOutcome string

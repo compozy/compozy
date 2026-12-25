@@ -4,6 +4,31 @@ package client
 
 import "time"
 
+// AgentSoulPutByPathRequest is a daemon API value.
+type AgentSoulPutByPathRequest struct {
+	WorkspaceID    string `json:"workspace_id,omitempty"`
+	Body           string `json:"body"`
+	ExpectedDigest string `json:"expected_digest"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// AgentSoulRevisionAction is a daemon API value.
+type AgentSoulRevisionAction string
+
+// AgentSoulRevisionPayload is a daemon API value.
+type AgentSoulRevisionPayload struct {
+	ID             string                             `json:"id"`
+	AgentName      string                             `json:"agent_name"`
+	SourcePath     string                             `json:"source_path"`
+	Action         AgentSoulRevisionAction            `json:"action"`
+	PreviousDigest string                             `json:"previous_digest,omitempty"`
+	NewDigest      string                             `json:"new_digest,omitempty"`
+	Diagnostics    []AuthoredContextDiagnosticPayload `json:"diagnostics,omitempty"`
+	Actor          AuthoredContextActorPayload        `json:"actor"`
+	Origin         *AuthoredContextActorPayload       `json:"origin,omitempty"`
+	CreatedAt      time.Time                          `json:"created_at"`
+}
+
 // AgentSoulRollbackByPathRequest is a daemon API value.
 type AgentSoulRollbackByPathRequest struct {
 	WorkspaceID    string `json:"workspace_id,omitempty"`
@@ -422,29 +447,4 @@ type AutonomyMatcher struct {
 	ChildSessionID       string `json:"child_session_id,omitempty"`
 	SpawnRole            string `json:"spawn_role,omitempty"`
 	ReleaseReason        string `json:"release_reason,omitempty"`
-}
-
-// AvailableComputer is a daemon API value.
-type AvailableComputer struct {
-	ID     ComputerID `json:"id"`
-	Name   string     `json:"name"`
-	Online bool       `json:"online"`
-	Added  bool       `json:"added"`
-}
-
-// AvailableComputersResponse is a daemon API value.
-type AvailableComputersResponse struct {
-	Computers []AvailableComputer `json:"computers"`
-}
-
-// Axis is a daemon API value.
-type Axis string
-
-// BackendKind is a daemon API value.
-type BackendKind string
-
-// BackoffSpec is a daemon API value.
-type BackoffSpec struct {
-	Base string `json:"base,omitempty"`
-	Max  string `json:"max,omitempty"`
 }

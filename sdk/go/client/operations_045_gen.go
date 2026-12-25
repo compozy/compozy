@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+// SetExtensionSecretsParams carries the path, query, and header parameters.
+type SetExtensionSecretsParams struct {
+	Name      string  `url:"name"`
+	Workspace *string `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
 // SetExtensionSecrets Set or bind extension environment secrets
 func (c *Client) SetExtensionSecrets(ctx context.Context, params SetExtensionSecretsParams, body SetExtensionSecretsRequest) (*ExtensionSecretsPayload, error) {
 	path := "/api/extensions/{name}/secrets"
@@ -436,15 +443,4 @@ func (f StreamAccountSignInFrame) AsAccountStatePayload() (*AccountStatePayload,
 		return nil, err
 	}
 	return &out, nil
-}
-
-// StreamAccountSignIn Stream anonymous sign-in progress
-func (c *Client) StreamAccountSignIn(ctx context.Context) (*Stream[StreamAccountSignInFrame], error) {
-	path := "/api/account/sign-in/events"
-	return newStream[StreamAccountSignInFrame](ctx, c, "GET", path, nil, nil, "streamAccountSignIn")
-}
-
-// StreamCasesParams carries the path, query, and header parameters.
-type StreamCasesParams struct {
-	Profile *string `url:"profile"`
 }

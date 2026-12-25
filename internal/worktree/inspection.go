@@ -91,8 +91,8 @@ func (s *Service) markEmptySubmodules(ctx context.Context, projectRoot string, i
 	}
 	submodules := s.projectSubmodules(ctx, projectRoot)
 	for idx := range inspections {
-		if item := &inspections[idx]; item.State == StateReady {
-			item.EmptySubmodules = submoduleFolders(item.Path, submodules, false)
+		if item := &inspections[idx]; item.Worktree.State == StateReady {
+			item.EmptySubmodules = submoduleFolders(item.Worktree.Path, submodules, false)
 		}
 	}
 }

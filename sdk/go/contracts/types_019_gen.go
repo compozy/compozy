@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+type PermissionDeniedPatch struct{}
+
 type PermissionDeniedPayload struct {
 	Event           HookEvent          `json:"event"`
 	Timestamp       time.Time          `json:"timestamp"`
@@ -237,8 +239,4 @@ type ProviderModelConfigurationPayload struct {
 	ReasoningEffort *Effort `json:"reasoning_effort,omitempty"`
 	Fast            *bool   `json:"fast,omitempty"`
 	Thinking        *bool   `json:"thinking,omitempty"`
-}
-
-type ProviderModelListResponse struct {
-	Models []ProviderModelPayload `json:"models"`
 }

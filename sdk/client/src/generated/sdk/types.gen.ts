@@ -808,9 +808,11 @@ export type AgentMCPServerInput = {
   args?: Array<string>;
   auth?: SettingsMCPAuthConfigPayload | null;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   reference?: boolean;
@@ -820,6 +822,7 @@ export type AgentMCPServerInput = {
   secret_headers?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -829,9 +832,11 @@ export type AgentMCPServerJSON = {
   auth?: SettingsMCPAuthConfigViewPayload | null;
   broken_reference?: boolean;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   reference?: boolean;
@@ -841,6 +846,7 @@ export type AgentMCPServerJSON = {
   secret_headers?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -3376,6 +3382,7 @@ export type CreateSessionRequest = {
   agent_name?: string;
   computer?: string;
   folder_id?: string;
+  idempotency_key?: string;
   lineage_kind?: string;
   name?: string;
   new_worktree?: NewSessionWorktreeRequest | null;
@@ -3824,6 +3831,7 @@ export type EvaluateRequest = {
 };
 
 export type EvaluateResult = {
+  load_error?: TabLoadError | null;
   tab_id: string;
   value: unknown;
 };
@@ -7283,12 +7291,20 @@ export type MCPServerApproval = {
   reason?: string;
 };
 
+export type MCPServerLaunch = {
+  folder?: string;
+  folder_error?: string;
+  home: string;
+  home_folder?: string;
+};
+
 export type MCPServerRow = {
   approval?: MCPServerApproval | null;
   args?: Array<string>;
   callable_count: number;
   command?: string;
   failure_class?: string;
+  launch?: MCPServerLaunch | null;
   name: string;
   owner: string;
   profile?: string;
@@ -8008,11 +8024,20 @@ export type ObserveHealthPayload = {
   failures: ObserveFailureHealthPayload;
   global_db_size_bytes: number;
   persistence: ObservePersistenceHealthPayload;
+  reasons?: Array<ObserveHealthReasonPayload>;
   retention: ObserveRetentionHealthPayload;
   session_db_size_bytes: number;
   status: string;
   uptime_seconds: number;
   version: string;
+};
+
+export type ObserveHealthReasonPayload = {
+  code: string;
+  count: number;
+  last_at?: string | null;
+  message: string;
+  severity: string;
 };
 
 export type ObserveOverviewPayload = {
@@ -9371,8 +9396,10 @@ export type ProviderStatusPayload = {
   code?: string;
   default: boolean;
   display_name?: string;
+  enabled: boolean;
   env_policy?: string;
   home_policy?: string;
+  in_use: boolean;
   last_probe_at?: string | null;
   login: ProviderLoginDescriptorPayload;
   message?: string;
@@ -9380,6 +9407,7 @@ export type ProviderStatusPayload = {
   name: string;
   state: string;
   status_command?: string;
+  unverified: boolean;
 };
 
 export type ProviderSummaryPayload = {
@@ -11544,6 +11572,7 @@ export type SessionInputPayload = {
   held: boolean;
   held_instance_id?: string;
   held_reason?: string;
+  held_until?: string | null;
   id: string;
   idempotency_key?: string;
   mentions?: Array<SessionInputMentionPayload>;
@@ -12863,7 +12892,7 @@ export type SettingsGeneralConfigPayload = {
   permissions: SettingsPermissionsPayload;
   redact: SettingsRedactPayload;
   /**
-   * Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.
+   * Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.
    *
    * @deprecated
    */
@@ -13229,6 +13258,13 @@ export type SettingsMCPExtensionOverridePayload = {
   url?: string;
 };
 
+export type SettingsMCPLaunchPayload = {
+  folder?: string;
+  folder_error?: string;
+  home: string;
+  home_folder?: string;
+};
+
 export type SettingsMCPSecretPreservationPayload = {
   oauth_client_secret?: boolean;
   secret_env?: Array<string>;
@@ -13254,10 +13290,13 @@ export type SettingsMCPServerItemPayload = {
   catalog_entry?: string;
   catalog_version?: string;
   command?: string;
+  cwd?: string;
   definition_source?: string;
   disabled?: boolean;
   env_keys?: Array<string>;
   headers_configured?: boolean;
+  home_policy?: string;
+  launch?: SettingsMCPLaunchPayload | null;
   name: string;
   override?: SettingsMCPExtensionOverridePayload | null;
   owner?: string;
@@ -13268,6 +13307,7 @@ export type SettingsMCPServerItemPayload = {
   scope: "user" | "profile" | "workspace" | "agent";
   secret_env_keys?: Array<string>;
   source_metadata: SettingsSourceMetadataPayload;
+  tool_timeout?: string;
   transport: string;
   url?: string;
   workspace_id?: string;
@@ -13277,17 +13317,20 @@ export type SettingsMCPServerPayload = {
   args?: Array<string>;
   auth?: SettingsMCPAuthConfigPayload | null;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
   headers?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   secret_env?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -13347,6 +13390,9 @@ export type SettingsMarketplaceResponse = {
 
 export type SettingsObservabilityConfigPayload = {
   enabled: boolean;
+  /**
+   * Warning level for the size of the saved data. CompozyOS does not enforce it.
+   */
   max_global_bytes: number;
   retention_days: number;
   transcripts: SettingsObservabilityTranscriptPayload;
@@ -13386,9 +13432,23 @@ export type SettingsObservabilityRuntimePayload = {
   uptime_seconds: number;
 };
 
+/**
+ * Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.
+ *
+ * @deprecated
+ */
 export type SettingsObservabilityTranscriptPayload = {
+  /**
+   * @deprecated
+   */
   enabled: boolean;
+  /**
+   * @deprecated
+   */
   max_bytes_per_session: number;
+  /**
+   * @deprecated
+   */
   segment_bytes: number;
 };
 
@@ -14952,7 +15012,7 @@ export type TabLife = {
 export type TabLoadError = {
   certificate?: CertificateDetails | null;
   /**
-   * Both browser runtimes report the same network codes. Other failures use load_failed.
+   * Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.
    */
   code:
     | "net::ERR_NAME_NOT_RESOLVED"
@@ -14968,7 +15028,8 @@ export type TabLoadError = {
     | "net::ERR_TOO_MANY_REDIRECTS"
     | "net::ERR_BLOCKED_BY_CLIENT"
     | "net::ERR_ABORTED"
-    | "load_failed";
+    | "load_failed"
+    | "renderer_crashed";
   retry_url?: string;
   url: string;
 };
@@ -17269,6 +17330,7 @@ export type WorktreePayload = {
   created_branch: boolean;
   created_head?: string;
   dirty: boolean | null;
+  empty_submodules?: Array<string>;
   id: string;
   name: string;
   origin: string;
@@ -17362,9 +17424,11 @@ export type AgentMCPServerInputWritable = {
   args?: Array<string>;
   auth?: SettingsMCPAuthConfigPayload | null;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   reference?: boolean;
@@ -17380,6 +17444,7 @@ export type AgentMCPServerInputWritable = {
   secret_headers?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -28231,6 +28296,10 @@ export type GetDoctorData = {
 
 export type GetDoctorErrors = {
   /**
+   * Unknown probe id or category
+   */
+  400: ErrorPayload;
+  /**
    * Internal server error
    */
   500: ErrorPayload;
@@ -32053,9 +32122,13 @@ export type ListPermissionEntriesData = {
   path?: never;
   query?: {
     /**
-     * UTC calendar days including today, 1 through 90 (default 30)
+     * Calendar days including today, 1 through 90 (default 30)
      */
     days?: string;
+    /**
+     * IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC
+     */
+    tz?: string;
     /**
      * Filter by agent name
      */
@@ -32113,9 +32186,13 @@ export type GetPermissionRollupData = {
   path?: never;
   query?: {
     /**
-     * UTC calendar days including today, 1 through 90 (default 30)
+     * Calendar days including today, 1 through 90 (default 30)
      */
     days?: string;
+    /**
+     * IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC
+     */
+    tz?: string;
     /**
      * Filter by agent name
      */
@@ -36249,6 +36326,10 @@ export type ListSessionsData = {
      */
     include_health?: boolean;
     /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
      * Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.
      */
     include_ancestors?: boolean;
@@ -37141,6 +37222,10 @@ export type SearchSessionsData = {
      * Filter by exact agent definition name; cannot be combined with agents
      */
     agent?: string;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
     /**
      * Repeatable session kinds; any selected value matches
      */
@@ -51962,6 +52047,10 @@ export type ListWorkspaceSessionsData = {
      * Include metadata-only health for returned sessions
      */
     include_health?: boolean;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
     /**
      * Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.
      */

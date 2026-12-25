@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+type ViewFrame struct {
+	ViewSession string           `json:"view_session"`
+	Revision    string           `json:"revision"`
+	InReplyTo   int64            `json:"in_reply_to,omitempty"`
+	Generation  uint64           `json:"generation"`
+	Payload     *ViewPayload     `json:"payload,omitempty"`
+	Patch       *ViewPatch       `json:"patch,omitempty"`
+	Collection  *ViewCollection  `json:"collection,omitempty"`
+	Resync      bool             `json:"resync,omitempty"`
+	Effects     []Effect         `json:"effects,omitempty"`
+	Handlers    []string         `json:"handlers"`
+	Block       *TranscriptBlock `json:"block,omitempty"`
+}
+
 type ViewOpenRequest struct {
 	Session      *PanelSessionContext   `json:"session,omitempty"`
 	Host         *PanelHostCapabilities `json:"host,omitempty"`
@@ -77,6 +91,7 @@ type WindowManagerChanges struct {
 type WindowManagerDesktopCreatedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -88,6 +103,7 @@ type WindowManagerDesktopCreatedPayload struct {
 type WindowManagerDesktopDeletedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -99,6 +115,7 @@ type WindowManagerDesktopDeletedPayload struct {
 type WindowManagerLayoutAppliedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -112,6 +129,7 @@ type WindowManagerObservationPatch struct{}
 type WindowManagerStackActivatedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -123,6 +141,7 @@ type WindowManagerStackActivatedPayload struct {
 type WindowManagerStackGroupedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -134,6 +153,7 @@ type WindowManagerStackGroupedPayload struct {
 type WindowManagerStackUngroupedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -145,6 +165,7 @@ type WindowManagerStackUngroupedPayload struct {
 type WindowManagerTabActivatedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -156,6 +177,7 @@ type WindowManagerTabActivatedPayload struct {
 type WindowManagerTabSplitPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -167,6 +189,7 @@ type WindowManagerTabSplitPayload struct {
 type WindowManagerTabUnsplitPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -178,6 +201,7 @@ type WindowManagerTabUnsplitPayload struct {
 type WindowManagerWindowClosedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -189,6 +213,7 @@ type WindowManagerWindowClosedPayload struct {
 type WindowManagerWindowMovedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -200,6 +225,7 @@ type WindowManagerWindowMovedPayload struct {
 type WindowManagerWindowOpenedPayload struct {
 	Event       HookEvent            `json:"event"`
 	Timestamp   time.Time            `json:"timestamp"`
+	ProfileID   string               `json:"profile_id,omitempty"`
 	WorkspaceID string               `json:"workspace_id"`
 	Revision    uint64               `json:"revision"`
 	CommandID   string               `json:"command_id"`
@@ -209,15 +235,3 @@ type WindowManagerWindowOpenedPayload struct {
 }
 
 type WorkspaceID string
-
-type WorktreeContext struct {
-	ProfileID     string `json:"profile_id,omitempty"`
-	WorktreeID    string `json:"worktree_id"`
-	WorkspaceID   string `json:"workspace_id"`
-	WorkspaceRoot string `json:"workspace_root,omitempty"`
-	Name          string `json:"name"`
-	Branch        string `json:"branch"`
-	Path          string `json:"path"`
-	Origin        string `json:"origin"`
-	RunID         string `json:"run_id,omitempty"`
-}

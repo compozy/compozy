@@ -39,6 +39,9 @@ type ProviderStatusPayload struct {
 	Name          string                         `json:"name"`
 	DisplayName   string                         `json:"display_name,omitempty"`
 	Default       bool                           `json:"default"`
+	Enabled       bool                           `json:"enabled"`
+	InUse         bool                           `json:"in_use"`
+	Unverified    bool                           `json:"unverified"`
 	Mode          string                         `json:"mode,omitempty"`
 	EnvPolicy     string                         `json:"env_policy,omitempty"`
 	HomePolicy    string                         `json:"home_policy,omitempty"`

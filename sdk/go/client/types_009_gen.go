@@ -4,6 +4,24 @@ package client
 
 import "time"
 
+// CookieImportReport is a daemon API value.
+type CookieImportReport struct {
+	ImportedCount int      `json:"imported_count"`
+	SkippedCount  int      `json:"skipped_count"`
+	SkippedHosts  []string `json:"skipped_hosts"`
+}
+
+// CopyEffect is a daemon API value.
+type CopyEffect struct {
+	Content string `json:"content"`
+}
+
+// CostSource is a daemon API value.
+type CostSource string
+
+// CostStatus is a daemon API value.
+type CostStatus string
+
 // CountedCursorPagePayload is a daemon API value.
 type CountedCursorPagePayload struct {
 	NextCursor string `json:"next_cursor,omitempty"`
@@ -114,6 +132,7 @@ type CreateSessionRequest struct {
 	ParentSessionID   string                     `json:"parent_session_id,omitempty"`
 	LineageKind       string                     `json:"lineage_kind,omitempty"`
 	FolderID          string                     `json:"folder_id,omitempty"`
+	IdempotencyKey    string                     `json:"idempotency_key,omitempty"`
 }
 
 // CreateSupportBundleRequest is a daemon API value.
@@ -425,21 +444,3 @@ type DismissComputerMoveRequest struct {
 type DismissComputerMoveResponse struct {
 	Status string `json:"status"`
 }
-
-// DismissRequest is a daemon API value.
-type DismissRequest struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	SessionID    string `json:"session_id,omitempty"`
-}
-
-// Disposition is a daemon API value.
-type Disposition string
-
-const (
-	DispositionDirect       Disposition = "direct"
-	DispositionSteering     Disposition = "steering"
-	DispositionQueued       Disposition = "queued"
-	DispositionInterrupting Disposition = "interrupting"
-	DispositionLater        Disposition = "later"
-)

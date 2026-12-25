@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+type TerminalInputProvidedPayload struct {
+	Event       HookEvent `json:"event"`
+	Timestamp   time.Time `json:"timestamp"`
+	WorkspaceID string    `json:"workspace_id"`
+	ProfileID   string    `json:"profile_id"`
+	TerminalID  string    `json:"terminal_id,omitempty"`
+	ActorKind   string    `json:"actor_kind"`
+	ActorID     string    `json:"actor_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	RunID       string    `json:"run_id,omitempty"`
+	Generation  int64     `json:"generation,omitempty"`
+	At          time.Time `json:"at"`
+	RequestID   string    `json:"request_id"`
+	Redacted    bool      `json:"redacted"`
+	Length      int       `json:"length"`
+	Outcome     string    `json:"outcome"`
+}
+
 type TerminalInputRequestedPayload struct {
 	Event       HookEvent `json:"event"`
 	Timestamp   time.Time `json:"timestamp"`
@@ -307,18 +325,3 @@ type ToolResultPatch struct {
 type ToolsErrorCode string
 
 type ToolsetID string
-
-type TranscriptAction struct {
-	ID          string               `json:"id"`
-	Title       string               `json:"title"`
-	Icon        string               `json:"icon,omitempty"`
-	Primary     bool                 `json:"primary,omitzero"`
-	Destructive bool                 `json:"destructive,omitzero"`
-	Kind        TranscriptActionKind `json:"kind"`
-	Tool        string               `json:"tool,omitempty"`
-	Input       json.RawMessage      `json:"input,omitempty"`
-	URL         string               `json:"url,omitempty"`
-	Content     string               `json:"content,omitempty"`
-	App         string               `json:"app,omitempty"`
-	Handler     string               `json:"handler,omitempty"`
-}

@@ -2613,7 +2613,7 @@ func TestBootstrapReadinessLanguage(t *testing.T) {
 	t.Run("Should report the captured output from its first complete line", func(t *testing.T) {
 		t.Parallel()
 		homePaths := mustTestHomePaths(t)
-		logPath := daemonStdioLogPath(homePaths)
+		logPath := homePaths.DaemonStdioLogFile
 		if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 			t.Fatalf("MkdirAll(logs) error = %v", err)
 		}

@@ -4,6 +4,11 @@ package contracts
 
 import "encoding/json"
 
+type PanelAttention struct {
+	Pending             []PanelAttentionItem `json:"pending,omitempty"`
+	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
+}
+
 type PanelAttentionItem struct {
 	SessionID     string   `json:"session_id"`
 	InteractionID string   `json:"interaction_id"`
@@ -316,20 +321,4 @@ type PanelMilestone struct {
 	At    int64  `json:"at"`
 	Label string `json:"label"`
 	Code  string `json:"code,omitempty"`
-}
-
-type PanelNode struct {
-	ID         string     `json:"id"`
-	Title      string     `json:"title"`
-	ShortLabel string     `json:"short_label,omitempty"`
-	SessionID  string     `json:"session_id,omitempty"`
-	Subtitle   string     `json:"subtitle,omitempty"`
-	Group      string     `json:"group,omitempty"`
-	Status     string     `json:"status,omitempty"`
-	Owner      string     `json:"owner,omitempty"`
-	Badge      *int       `json:"badge,omitempty"`
-	Critical   bool       `json:"critical,omitzero"`
-	Meta       string     `json:"meta,omitempty"`
-	Detail     string     `json:"detail,omitempty"`
-	Link       *PanelLink `json:"link,omitempty"`
 }

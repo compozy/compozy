@@ -7,6 +7,21 @@ import (
 	"time"
 )
 
+type TranscriptAction struct {
+	ID          string               `json:"id"`
+	Title       string               `json:"title"`
+	Icon        string               `json:"icon,omitempty"`
+	Primary     bool                 `json:"primary,omitzero"`
+	Destructive bool                 `json:"destructive,omitzero"`
+	Kind        TranscriptActionKind `json:"kind"`
+	Tool        string               `json:"tool,omitempty"`
+	Input       json.RawMessage      `json:"input,omitempty"`
+	URL         string               `json:"url,omitempty"`
+	Content     string               `json:"content,omitempty"`
+	App         string               `json:"app,omitempty"`
+	Handler     string               `json:"handler,omitempty"`
+}
+
 type TranscriptActionKind string
 
 const (
@@ -265,18 +280,4 @@ type ViewEvent struct {
 	Generation   uint64        `json:"generation"`
 	AckEffects   []string      `json:"ack_effects,omitempty"`
 	EffectResult *EffectResult `json:"effect_result,omitempty"`
-}
-
-type ViewFrame struct {
-	ViewSession string           `json:"view_session"`
-	Revision    string           `json:"revision"`
-	InReplyTo   int64            `json:"in_reply_to,omitempty"`
-	Generation  uint64           `json:"generation"`
-	Payload     *ViewPayload     `json:"payload,omitempty"`
-	Patch       *ViewPatch       `json:"patch,omitempty"`
-	Collection  *ViewCollection  `json:"collection,omitempty"`
-	Resync      bool             `json:"resync,omitempty"`
-	Effects     []Effect         `json:"effects,omitempty"`
-	Handlers    []string         `json:"handlers"`
-	Block       *TranscriptBlock `json:"block,omitempty"`
 }

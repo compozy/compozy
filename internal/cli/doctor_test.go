@@ -83,7 +83,7 @@ func TestDoctorCommandWithoutDaemon(t *testing.T) {
 		writeFile(t, homePaths.ConfigFile, "[defaults]\nprovider = \"codex\"\n")
 		writeFile(
 			t,
-			daemonStdioLogPath(homePaths),
+			homePaths.DaemonStdioLogFile,
 			"older line\n\x1b[31mlisten tcp 127.0.0.1:2323: address already in use\n",
 		)
 

@@ -158,6 +158,7 @@ type AuthoredContextObservationPatch struct {
 }
 
 type AuthoredContextProvenance struct {
+	ProfileID        string `json:"profile_id,omitempty"`
 	WorkspaceID      string `json:"workspace_id,omitempty"`
 	AgentName        string `json:"agent_name,omitempty"`
 	SourcePath       string `json:"source_path,omitempty"`

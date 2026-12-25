@@ -7,6 +7,36 @@ import (
 	"time"
 )
 
+// ToolDescriptorPayload is a daemon API value.
+type ToolDescriptorPayload struct {
+	CheckInWritable     bool                  `json:"check_in_writable"`
+	Access              string                `json:"access"`
+	ToolID              ToolID                `json:"tool_id"`
+	Backend             ToolBackendRefPayload `json:"backend"`
+	DisplayTitle        string                `json:"display_title,omitempty"`
+	FriendlyVerb        string                `json:"friendly_verb,omitempty"`
+	Preview             string                `json:"preview,omitempty"`
+	Description         string                `json:"description"`
+	InputSchema         json.RawMessage       `json:"input_schema"`
+	OutputSchema        json.RawMessage       `json:"output_schema,omitempty"`
+	OutputViews         *ResultViews          `json:"output_views,omitempty"`
+	InputSchemaDigest   string                `json:"input_schema_digest"`
+	OutputSchemaDigest  string                `json:"output_schema_digest,omitempty"`
+	Source              ToolSourceRefPayload  `json:"source"`
+	Visibility          Visibility            `json:"visibility"`
+	Risk                RiskClass             `json:"risk"`
+	RemoteScope         Scope                 `json:"remote_scope,omitempty"`
+	ReadOnly            bool                  `json:"read_only"`
+	Destructive         bool                  `json:"destructive"`
+	OpenWorld           bool                  `json:"open_world"`
+	RequiresInteraction bool                  `json:"requires_interaction"`
+	ConcurrencySafe     bool                  `json:"concurrency_safe"`
+	MaxResultBytes      int64                 `json:"max_result_bytes,omitzero"`
+	Toolsets            []ToolsetID           `json:"toolsets,omitempty"`
+	Tags                []string              `json:"tags,omitempty"`
+	SearchHints         []string              `json:"search_hints,omitempty"`
+}
+
 // ToolErrorPayload is a daemon API value.
 type ToolErrorPayload struct {
 	InputSchema     json.RawMessage            `json:"input_schema,omitempty"`
@@ -400,49 +430,4 @@ type UpdateExtensionsRequest struct {
 	Version         string           `json:"version,omitempty"`
 	CheckOnly       bool             `json:"check_only,omitzero"`
 	AllowUnverified bool             `json:"allow_unverified,omitzero"`
-}
-
-// UpdateJobRequest is a daemon API value.
-type UpdateJobRequest struct {
-	TargetInstanceScope *string             `json:"target_instance_scope,omitempty"`
-	ExpiresAt           *time.Time          `json:"expires_at,omitempty"`
-	ClearExpiresAt      bool                `json:"clear_expires_at,omitempty"`
-	DeliveryMode        *string             `json:"delivery_mode,omitempty"`
-	RequiredReads       *[]RequiredReadSpec `json:"required_reads,omitzero"`
-	RespectQuietWindow  *bool               `json:"respect_quiet_window,omitempty"`
-	Name                *string             `json:"name,omitempty"`
-	Prompt              *string             `json:"prompt,omitempty"`
-	Schedule            *ScheduleSpec       `json:"schedule,omitempty"`
-	Task                *JobTaskConfig      `json:"task,omitempty"`
-	LoopTarget          *LoopTarget         `json:"loop_target,omitempty"`
-	LoopInputCommand    *string             `json:"loop_input_command,omitempty"`
-	Enabled             *bool               `json:"enabled,omitempty"`
-	Retry               *RetryConfig        `json:"retry,omitempty"`
-	FireLimit           *FireLimitConfig    `json:"fire_limit,omitempty"`
-}
-
-// UpdateMarketplaceSourceRequest is a daemon API value.
-type UpdateMarketplaceSourceRequest struct {
-	Enabled *bool `json:"enabled"`
-}
-
-// UpdateProfileRequest is a daemon API value.
-type UpdateProfileRequest struct {
-	Color *string `json:"color,omitzero"`
-	Icon  *string `json:"icon,omitzero"`
-	Emoji *string `json:"emoji,omitzero"`
-}
-
-// UpdateSettingsAttentionPayload is a daemon API value.
-type UpdateSettingsAttentionPayload struct {
-	Toasts          bool      `json:"toasts"`
-	Sound           bool      `json:"sound"`
-	System          bool      `json:"system"`
-	MutedWorkspaces *[]string `json:"muted_workspaces,omitzero"`
-}
-
-// UpdateSettingsAttentionRequest is a daemon API value.
-type UpdateSettingsAttentionRequest struct {
-	Config           UpdateSettingsAttentionPayload `json:"config"`
-	ExpectedRevision string                         `json:"expected_revision,omitempty"`
 }

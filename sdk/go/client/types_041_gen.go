@@ -4,6 +4,43 @@ package client
 
 import "time"
 
+// WorktreeExitPlanResponse is a daemon API value.
+type WorktreeExitPlanResponse struct {
+	WorktreeID       string                         `json:"worktree_id"`
+	Primary          WorktreeExitAction             `json:"primary,omitempty"`
+	Actions          []WorktreeExitActionPlan       `json:"actions"`
+	GlobalPauseCause string                         `json:"global_pause_cause,omitempty"`
+	CommitScope      WorktreeExitCommitScope        `json:"commit_scope"`
+	BrowserURL       string                         `json:"browser_url,omitempty"`
+	Forge            *WorktreeExitForgeCapabilities `json:"forge,omitzero"`
+	ForgeStatus      *WorktreeForgeStatusPayload    `json:"forge_status,omitzero"`
+	PRPrefill        *WorktreeExitPRPrefill         `json:"pr_prefill,omitzero"`
+	Cleanup          WorktreeExitCleanupEvidence    `json:"cleanup"`
+	Base             string                         `json:"base,omitempty"`
+}
+
+// WorktreeForgeStatusPayload is a daemon API value.
+type WorktreeForgeStatusPayload struct {
+	Provider  string     `json:"provider"`
+	PRNumber  *int       `json:"pr_number"`
+	PRState   *string    `json:"pr_state"`
+	PRURL     string     `json:"pr_url,omitempty"`
+	Merged    *bool      `json:"merged"`
+	FetchedAt *time.Time `json:"fetched_at"`
+}
+
+// WorktreeInspectionResponse is a daemon API value.
+type WorktreeInspectionResponse struct {
+	Worktree WorktreePayload             `json:"worktree"`
+	Status   *WorktreeStatusPayload      `json:"status"`
+	Forge    *WorktreeForgeStatusPayload `json:"forge"`
+	Repo     WorktreeRepoPayload         `json:"repo"`
+	Bindings WorktreeBindingsPayload     `json:"bindings"`
+}
+
+// WorktreeOrigin is a daemon API value.
+type WorktreeOrigin string
+
 // WorktreePayload is a daemon API value.
 type WorktreePayload struct {
 	ID              string    `json:"id"`
@@ -34,6 +71,7 @@ type WorktreePayload struct {
 	AgentActivity   string    `json:"agent_activity"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
+	EmptySubmodules []string  `json:"empty_submodules,omitempty"`
 }
 
 // WorktreeRemovalResult is a daemon API value.

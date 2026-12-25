@@ -258,6 +258,7 @@ export interface AgentHeartbeatHistoryParams {
 export interface AgentHeartbeatPolicyResolvedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -541,6 +542,7 @@ export interface AgentSoulHistoryResponse {
 export interface AgentSoulMutationAfterPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -665,6 +667,7 @@ export interface AgentSoulSectionPayload {
 export interface AgentSoulSnapshotResolvedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -785,6 +788,7 @@ export interface AuthoredContextObservationPatch {
 }
 
 export interface AuthoredContextProvenance {
+  profile_id?: string;
   workspace_id?: string;
   agent_name?: string;
   source_path?: string;
@@ -3166,6 +3170,7 @@ export interface ListLogsParams {
   component?: string;
   error_only?: boolean;
   after_seq?: number;
+  before_seq?: number;
   since?: ISODateTime;
   limit?: number;
 }
@@ -4027,6 +4032,14 @@ export interface ModelsStatusParams {
   provider_id?: string;
 }
 
+export interface HealthReason {
+  code: string;
+  severity: string;
+  count: number;
+  last_at?: ISODateTime;
+  message: string;
+}
+
 export interface PersistenceHealth {
   status: string;
   global_db_size_bytes: number;
@@ -4133,6 +4146,7 @@ export interface SessionActivityHealth {
 
 export interface ObserveHealth {
   status: string;
+  reasons?: HealthReason[];
   uptime_seconds: number;
   active_sessions: number;
   active_agents: number;
@@ -4966,6 +4980,7 @@ export interface RemotePushPayload {
   timestamp: ISODateTime;
   event_id: string;
   kind: string;
+  profile_id?: string;
   session_id: string;
   device_count: number;
   state: string;
@@ -7426,6 +7441,7 @@ export interface WindowManagerActor {
 export interface WindowManagerDesktopCreatedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7437,6 +7453,7 @@ export interface WindowManagerDesktopCreatedPayload {
 export interface WindowManagerDesktopDeletedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7448,6 +7465,7 @@ export interface WindowManagerDesktopDeletedPayload {
 export interface WindowManagerLayoutAppliedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7461,6 +7479,7 @@ export type WindowManagerObservationPatch = Record<string, never>;
 export interface WindowManagerStackActivatedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7472,6 +7491,7 @@ export interface WindowManagerStackActivatedPayload {
 export interface WindowManagerStackGroupedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7483,6 +7503,7 @@ export interface WindowManagerStackGroupedPayload {
 export interface WindowManagerStackUngroupedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7494,6 +7515,7 @@ export interface WindowManagerStackUngroupedPayload {
 export interface WindowManagerTabActivatedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7505,6 +7527,7 @@ export interface WindowManagerTabActivatedPayload {
 export interface WindowManagerTabSplitPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7516,6 +7539,7 @@ export interface WindowManagerTabSplitPayload {
 export interface WindowManagerTabUnsplitPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7527,6 +7551,7 @@ export interface WindowManagerTabUnsplitPayload {
 export interface WindowManagerWindowClosedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7538,6 +7563,7 @@ export interface WindowManagerWindowClosedPayload {
 export interface WindowManagerWindowMovedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7549,6 +7575,7 @@ export interface WindowManagerWindowMovedPayload {
 export interface WindowManagerWindowOpenedPayload {
   event: HookEvent;
   timestamp: ISODateTime;
+  profile_id?: string;
   workspace_id: string;
   revision: number;
   command_id: string;
@@ -7620,6 +7647,7 @@ export interface WorktreePreRemovePayload {
   worktree: WorktreeContext;
   force: boolean;
   risk: WorktreeRisk;
+  discovered?: boolean;
   denied?: boolean;
   deny_reason?: string;
 }

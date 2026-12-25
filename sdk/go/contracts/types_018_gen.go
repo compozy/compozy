@@ -7,6 +7,22 @@ import (
 	"time"
 )
 
+type PanelNode struct {
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	ShortLabel string     `json:"short_label,omitempty"`
+	SessionID  string     `json:"session_id,omitempty"`
+	Subtitle   string     `json:"subtitle,omitempty"`
+	Group      string     `json:"group,omitempty"`
+	Status     string     `json:"status,omitempty"`
+	Owner      string     `json:"owner,omitempty"`
+	Badge      *int       `json:"badge,omitempty"`
+	Critical   bool       `json:"critical,omitzero"`
+	Meta       string     `json:"meta,omitempty"`
+	Detail     string     `json:"detail,omitempty"`
+	Link       *PanelLink `json:"link,omitempty"`
+}
+
 type PanelPart struct {
 	Ref    string          `json:"ref"`
 	Cursor string          `json:"cursor,omitempty"`
@@ -218,5 +234,3 @@ type PendingInteractionPayload struct {
 	Resolution         string        `json:"resolution,omitempty"`
 	ResolvedBy         string        `json:"resolved_by,omitempty"`
 }
-
-type PermissionDeniedPatch struct{}

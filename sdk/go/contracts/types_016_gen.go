@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+type ModelCatalogSourceRefPayload struct {
+	SourceID    string `json:"source_id"`
+	SourceKind  string `json:"source_kind"`
+	Priority    int    `json:"priority"`
+	RefreshedAt string `json:"refreshed_at,omitempty"`
+	Stale       bool   `json:"stale"`
+	LastError   string `json:"last_error,omitempty"`
+}
+
 type ModelCatalogSourceStatusPayload struct {
 	FailureReason string `json:"failure_reason,omitempty"`
 	SourceID      string `json:"source_id"`
@@ -121,6 +130,7 @@ type ModelsStatusParams struct {
 
 type ObserveHealth struct {
 	Status             string                  `json:"status"`
+	Reasons            []HealthReason          `json:"reasons,omitempty"`
 	UptimeSeconds      int64                   `json:"uptime_seconds"`
 	ActiveSessions     int                     `json:"active_sessions"`
 	ActiveAgents       int                     `json:"active_agents"`
@@ -200,9 +210,4 @@ type PanelAnnotation struct {
 type PanelAnnotationMatch struct {
 	Namespace string   `json:"namespace"`
 	Kinds     []string `json:"kinds"`
-}
-
-type PanelAttention struct {
-	Pending             []PanelAttentionItem `json:"pending,omitempty"`
-	UnavailableSessions int                  `json:"unavailable_sessions,omitzero"`
 }

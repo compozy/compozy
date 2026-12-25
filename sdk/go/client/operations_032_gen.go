@@ -386,6 +386,7 @@ type ListSessionsParams struct {
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	WorkspaceMatch            *string   `url:"workspace_match"`
 	IncludeHealth             *bool     `url:"include_health"`
+	IncludeCapabilities       *bool     `url:"include_capabilities"`
 	IncludeAncestors          *bool     `url:"include_ancestors"`
 	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`

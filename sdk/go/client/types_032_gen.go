@@ -270,6 +270,14 @@ type SettingsMCPExtensionOverridePayload struct {
 	URL     string            `json:"url,omitempty"`
 }
 
+// SettingsMCPLaunchPayload is a daemon API value.
+type SettingsMCPLaunchPayload struct {
+	Folder      string `json:"folder,omitempty"`
+	FolderError string `json:"folder_error,omitempty"`
+	Home        string `json:"home"`
+	HomeFolder  string `json:"home_folder,omitempty"`
+}
+
 // SettingsMCPSecretPreservationPayload is a daemon API value.
 type SettingsMCPSecretPreservationPayload struct {
 	SecretEnv         []string `json:"secret_env,omitempty"`
@@ -304,6 +312,10 @@ type SettingsMCPServerItemPayload struct {
 	Args               []string                               `json:"args,omitempty"`
 	EnvKeys            []string                               `json:"env_keys,omitempty"`
 	SecretEnvKeys      []string                               `json:"secret_env_keys,omitempty"`
+	CWD                string                                 `json:"cwd,omitempty"`
+	HomePolicy         string                                 `json:"home_policy,omitempty"`
+	ToolTimeout        string                                 `json:"tool_timeout,omitempty"`
+	Launch             *SettingsMCPLaunchPayload              `json:"launch,omitzero"`
 	URL                string                                 `json:"url,omitempty"`
 	Auth               *SettingsMCPAuthConfigViewPayload      `json:"auth,omitzero"`
 	AuthStatus         *SettingsMCPAuthStatusPayload          `json:"auth_status,omitzero"`
@@ -326,6 +338,9 @@ type SettingsMCPServerPayload struct {
 	Args          []string                      `json:"args,omitempty"`
 	Env           map[string]string             `json:"env,omitempty"`
 	SecretEnv     map[string]string             `json:"secret_env,omitempty"`
+	CWD           string                        `json:"cwd,omitempty"`
+	HomePolicy    string                        `json:"home_policy,omitempty"`
+	ToolTimeout   string                        `json:"tool_timeout,omitempty"`
 	URL           string                        `json:"url,omitempty"`
 	Auth          *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
 }
@@ -426,20 +441,4 @@ type SettingsPermissionMode string
 // SettingsPermissionsPayload is a daemon API value.
 type SettingsPermissionsPayload struct {
 	Mode SettingsPermissionMode `json:"mode"`
-}
-
-// SettingsPersonaResponse is a daemon API value.
-type SettingsPersonaResponse struct {
-	Section         SettingsSectionName        `json:"section"`
-	Scope           SettingsLayeredScopeKind   `json:"scope"`
-	Revision        string                     `json:"revision,omitempty"`
-	WorkspaceID     string                     `json:"workspace_id,omitempty"`
-	Profile         string                     `json:"profile,omitempty"`
-	AvailableScopes []SettingsLayeredScopeKind `json:"available_scopes"`
-	Config          SettingsDefaultsPayload    `json:"config"`
-}
-
-// SettingsProviderAdaptersPayload is a daemon API value.
-type SettingsProviderAdaptersPayload struct {
-	AutoUpdate bool `json:"auto_update"`
 }

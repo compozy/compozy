@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type ServerWait struct {
+	Address string    `json:"address"`
+	Since   time.Time `json:"since"`
+}
+
 type SessionActivityHealth struct {
 	SessionID          string     `json:"session_id"`
 	TurnID             string     `json:"turn_id,omitempty"`
@@ -239,8 +244,4 @@ type SessionHealthPayload struct {
 	LastPresenceAt      *time.Time                       `json:"last_presence_at,omitempty"`
 	LastError           string                           `json:"last_error,omitempty"`
 	UpdatedAt           time.Time                        `json:"updated_at"`
-}
-
-type SessionHealthResponse struct {
-	Health SessionHealthPayload `json:"health"`
 }

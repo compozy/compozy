@@ -172,6 +172,14 @@ type GridTile struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
+type HealthReason struct {
+	Code     string    `json:"code"`
+	Severity string    `json:"severity"`
+	Count    int       `json:"count"`
+	LastAt   time.Time `json:"last_at,omitzero"`
+	Message  string    `json:"message"`
+}
+
 type HeartbeatActorKind string
 
 type HeartbeatActorPayload struct {
@@ -190,19 +198,4 @@ type HeartbeatAuthorityPayload struct {
 type HeartbeatConfigProvenancePayload struct {
 	Digest string                       `json:"digest"`
 	Subset HeartbeatConfigSubsetPayload `json:"subset"`
-}
-
-type HeartbeatConfigSubsetPayload struct {
-	Enabled                      bool   `json:"enabled"`
-	MaxBodyBytes                 int64  `json:"max_body_bytes"`
-	ContextProjectionBytes       int64  `json:"context_projection_bytes"`
-	MinInterval                  string `json:"min_interval"`
-	DefaultInterval              string `json:"default_interval"`
-	WakeCooldown                 string `json:"wake_cooldown"`
-	MaxWakesPerCycle             int    `json:"max_wakes_per_cycle"`
-	ActiveSessionOnly            bool   `json:"active_session_only"`
-	AllowActiveHoursPreferences  bool   `json:"allow_active_hours_preferences"`
-	WakeEventRetention           string `json:"wake_event_retention"`
-	SessionHealthStaleAfter      string `json:"session_health_stale_after"`
-	SessionHealthHookMinInterval string `json:"session_health_hook_min_interval"`
 }

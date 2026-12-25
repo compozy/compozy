@@ -67,7 +67,7 @@ func runDaemonDetached(ctx context.Context, deps commandDeps) (
 }
 
 func daemonStartLogSize(homePaths compozyconfig.HomePaths) int64 {
-	info, err := os.Stat(daemonStdioLogPath(homePaths))
+	info, err := os.Stat(homePaths.DaemonStdioLogFile)
 	if err != nil {
 		return 0
 	}
@@ -91,7 +91,7 @@ func daemonStartFailure(homePaths compozyconfig.HomePaths, previousLog int64, ca
 			lines = append(lines, format.label("Last lines of the daemon start log")+":", reason)
 		}
 		next := format.label("To find the cause, run `compozy doctor` or read %s")
-		return strings.Join(append(lines, fmt.Sprintf(next, daemonStdioLogPath(homePaths))), "\n")
+		return strings.Join(append(lines, fmt.Sprintf(next, homePaths.DaemonStdioLogFile)), "\n")
 	}}
 }
 

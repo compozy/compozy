@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+type ResourceSource struct {
+	Kind ResourceSourceKind `json:"kind"`
+	ID   string             `json:"id"`
+}
+
 type ResourceSourceKind string
 
 type ResourcesListParams struct {
@@ -150,9 +155,4 @@ type Scope string
 type Section struct {
 	Title string `json:"title,omitempty"`
 	Rows  []Row  `json:"rows"`
-}
-
-type ServerWait struct {
-	Address string    `json:"address"`
-	Since   time.Time `json:"since"`
 }

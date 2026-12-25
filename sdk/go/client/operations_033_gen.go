@@ -30,6 +30,9 @@ func (c *Client) ListSessions(ctx context.Context, params ListSessionsParams) (*
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
 	}
+	if params.IncludeCapabilities != nil {
+		query.Set("include_capabilities", strconv.FormatBool(*params.IncludeCapabilities))
+	}
 	if params.IncludeAncestors != nil {
 		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))
 	}
@@ -442,9 +445,4 @@ func (c *Client) ListTerminalsAggregate(ctx context.Context, params ListTerminal
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListToolApprovalGrantsParams carries the path, query, and header parameters.
-type ListToolApprovalGrantsParams struct {
-	WorkspaceID string `url:"workspace_id"`
 }

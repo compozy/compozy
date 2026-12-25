@@ -187,7 +187,7 @@ func doctorItems(spec diagnosticspkg.ItemSpec, options ...diagnosticspkg.ItemOpt
 
 // daemonStartLogTail keeps the last lines that explain a daemon that stopped before it was ready.
 func daemonStartLogTail(homePaths compozyconfig.HomePaths) string {
-	data, err := readFileTail(daemonStdioLogPath(homePaths), doctorStartLogMaxBytes)
+	data, err := readFileTail(homePaths.DaemonStdioLogFile, doctorStartLogMaxBytes)
 	if err != nil {
 		return ""
 	}

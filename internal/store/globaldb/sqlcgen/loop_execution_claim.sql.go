@@ -143,16 +143,21 @@ SET status = 'completed',
     claim_token = NULL,
     ended_at = ?1,
     error = NULL,
-    result_json = ?2
-WHERE id = ?3
+    result_json = ?2,
+    tokens_used = CASE
+      WHEN ?3 > tokens_used THEN ?3
+      ELSE tokens_used
+    END
+WHERE id = ?4
   AND kind = 'coordinator'
   AND status IN ('claimed', 'starting', 'running')
-  AND claim_token_hash = ?4
+  AND claim_token_hash = ?5
 `
 
 type CompleteCoordinatorExecutionParams struct {
 	EndedAt        sql.NullString `json:"ended_at"`
 	ResultJson     sql.NullString `json:"result_json"`
+	TokensUsed     int64          `json:"tokens_used"`
 	ID             string         `json:"id"`
 	ClaimTokenHash sql.NullString `json:"claim_token_hash"`
 }
@@ -161,6 +166,7 @@ func (q *Queries) CompleteCoordinatorExecution(ctx context.Context, arg Complete
 	result, err := q.db.ExecContext(ctx, completeCoordinatorExecution,
 		arg.EndedAt,
 		arg.ResultJson,
+		arg.TokensUsed,
 		arg.ID,
 		arg.ClaimTokenHash,
 	)
@@ -188,11 +194,21 @@ func (q *Queries) CountActiveCoordinatorExecutionLeases(ctx context.Context, now
 
 const countActiveWorkspaceExecutionLeases = `-- name: CountActiveWorkspaceExecutionLeases :one
 SELECT COUNT(1)
-FROM loop_executions
-WHERE workspace_id = ?1
-  AND status IN ('claimed', 'starting', 'running')
-  AND lease_until IS NOT NULL
-  AND lease_until > ?2
+FROM loop_executions AS e
+WHERE e.workspace_id = ?1
+  AND e.kind <> 'coordinator'
+  AND e.status IN ('claimed', 'starting', 'running')
+  AND e.lease_until IS NOT NULL
+  AND e.lease_until > ?2
+  AND NOT EXISTS (
+      SELECT 1 FROM loop_goal_checkpoints AS gc
+      WHERE gc.loop_run_id = e.loop_run_id
+        AND gc.generation = e.generation
+        AND gc.node_id = e.node_id
+        AND gc.item_index = e.item_index
+        AND gc.execution_id = e.id
+        AND gc.phase = 'waiting'
+  )
 `
 
 type CountActiveWorkspaceExecutionLeasesParams struct {

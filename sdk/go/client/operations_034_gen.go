@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+// ListToolApprovalGrantsParams carries the path, query, and header parameters.
+type ListToolApprovalGrantsParams struct {
+	WorkspaceID string `url:"workspace_id"`
+}
+
 // ListToolApprovalGrants List remembered native-tool approval decisions for one workspace
 func (c *Client) ListToolApprovalGrants(ctx context.Context, params ListToolApprovalGrantsParams) (*ToolApprovalGrantListResponse, error) {
 	path := "/api/tool-approval-grants"
@@ -179,6 +184,7 @@ type ListWorkspaceSessionsParams struct {
 	WorkspaceID               string    `url:"workspace_id"`
 	WorkspaceIds              *[]string `url:"workspace_ids"`
 	IncludeHealth             *bool     `url:"include_health"`
+	IncludeCapabilities       *bool     `url:"include_capabilities"`
 	IncludeAncestors          *bool     `url:"include_ancestors"`
 	AncestorScope             *string   `url:"ancestor_scope"`
 	SkipTotal                 *bool     `url:"skip_total"`
@@ -243,6 +249,9 @@ func (c *Client) ListWorkspaceSessions(ctx context.Context, params ListWorkspace
 	}
 	if params.IncludeHealth != nil {
 		query.Set("include_health", strconv.FormatBool(*params.IncludeHealth))
+	}
+	if params.IncludeCapabilities != nil {
+		query.Set("include_capabilities", strconv.FormatBool(*params.IncludeCapabilities))
 	}
 	if params.IncludeAncestors != nil {
 		query.Set("include_ancestors", strconv.FormatBool(*params.IncludeAncestors))

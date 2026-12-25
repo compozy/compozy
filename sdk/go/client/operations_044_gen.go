@@ -254,6 +254,7 @@ type SearchSessionsParams struct {
 	WorkspaceIds         *[]string `url:"workspace_ids"`
 	WorkspaceMatch       *string   `url:"workspace_match"`
 	Agent                *string   `url:"agent"`
+	IncludeCapabilities  *bool     `url:"include_capabilities"`
 	Kind                 *[]string `url:"kind"`
 	KindMatch            *string   `url:"kind_match"`
 	Agents               *[]string `url:"agents"`
@@ -299,6 +300,9 @@ func (c *Client) SearchSessions(ctx context.Context, params SearchSessionsParams
 	}
 	if params.Agent != nil {
 		query.Set("agent", *params.Agent)
+	}
+	if params.IncludeCapabilities != nil {
+		query.Set("include_capabilities", strconv.FormatBool(*params.IncludeCapabilities))
 	}
 	if params.Kind != nil {
 		for _, value := range *params.Kind {
@@ -437,11 +441,4 @@ func (c *Client) SetExtensionInputs(ctx context.Context, params SetExtensionInpu
 		return nil, err
 	}
 	return &out, nil
-}
-
-// SetExtensionSecretsParams carries the path, query, and header parameters.
-type SetExtensionSecretsParams struct {
-	Name      string  `url:"name"`
-	Workspace *string `url:"workspace"`
-	Profile   *string `url:"profile"`
 }

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+type ProviderModelListResponse struct {
+	Models []ProviderModelPayload `json:"models"`
+}
+
 type ProviderModelPayload struct {
 	ProviderID             string                              `json:"provider_id"`
 	ModelID                string                              `json:"model_id"`
@@ -70,6 +74,7 @@ type RemotePushPayload struct {
 	Timestamp   time.Time `json:"timestamp"`
 	EventID     string    `json:"event_id"`
 	Kind        string    `json:"kind"`
+	ProfileID   string    `json:"profile_id,omitempty"`
 	SessionID   string    `json:"session_id"`
 	DeviceCount int       `json:"device_count"`
 	State       string    `json:"state"`
@@ -141,9 +146,4 @@ type ResourceSnapshotRecord struct {
 	ID    string          `json:"id"`
 	Scope ResourceScope   `json:"scope"`
 	Spec  json.RawMessage `json:"spec"`
-}
-
-type ResourceSource struct {
-	Kind ResourceSourceKind `json:"kind"`
-	ID   string             `json:"id"`
 }
