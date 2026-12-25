@@ -172,6 +172,84 @@ func TestPersonalization(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name string
+		id   CommandID
+		hide func(*dynamicTestProvider, *contributionTestProvider)
+	}{
+		{
+			name: "Should hide and keep the signals of a disabled extension",
+			id:   "ext.notes.capture",
+			hide: func(_ *dynamicTestProvider, extensions *contributionTestProvider) {
+				extensions.contribution = Contribution{}
+			},
+		},
+		{
+			name: "Should hide and keep the signals of core commands while the core catalog has an error",
+			id:   "session.new",
+			hide: func(core *dynamicTestProvider, _ *contributionTestProvider) {
+				core.err = errors.New("catalog read failed")
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
+			store := &personalizationStoreStub{rows: PersonalizationRows{
+				Usage:     []UsageSignal{{CommandID: tc.id, Weight: 2, LastUsedAt: now.UnixMilli()}},
+				QueryHits: []QueryHit{{Query: "ca", CommandID: tc.id, Weight: 1, LastUsedAt: now.UnixMilli()}},
+				Pins:      []Pin{{CommandID: tc.id, PinnedAt: 1}},
+			}}
+			service, core, extensions := personalizationSourcesRegistry(t, store, func() time.Time { return now })
+			commands, contribution := core.commands, extensions.contribution
+			tc.hide(core, extensions)
+
+			hidden, err := service.Personalization(t.Context(), testProfileLens, "workspace-a")
+			if err != nil {
+				t.Fatalf("Personalization(hidden) error = %v", err)
+			}
+			if len(hidden.Usage) != 0 || len(hidden.QueryHits) != 0 || len(hidden.Pins) != 0 {
+				t.Fatalf("hidden snapshot = %#v, want no signal of an absent command", hidden)
+			}
+			if len(store.prunedCommands) != 0 || len(store.prunedUsage) != 0 || len(store.prunedHits) != 0 {
+				t.Fatalf("pruned commands/usage/hits = %#v/%#v/%#v, want none",
+					store.prunedCommands, store.prunedUsage, store.prunedHits)
+			}
+
+			core.commands, core.err, extensions.contribution = commands, nil, contribution
+			restored, err := service.Personalization(t.Context(), testProfileLens, "workspace-a")
+			if err != nil {
+				t.Fatalf("Personalization(restored) error = %v", err)
+			}
+			if len(restored.Usage) != 1 || len(restored.QueryHits) != 1 || len(restored.Pins) != 1 ||
+				restored.Pins[0].CommandID != tc.id {
+				t.Fatalf("restored snapshot = %#v, want the pin and the ranking of %q", restored, tc.id)
+			}
+		})
+	}
+
+	t.Run("Should delete the weak old ranking of an absent extension and keep its pin", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
+		old := now.Add(-121 * 24 * time.Hour).UnixMilli()
+		id := CommandID("ext.notes.capture")
+		store := &personalizationStoreStub{rows: PersonalizationRows{
+			Usage:     []UsageSignal{{CommandID: id, Weight: 0.01, LastUsedAt: old}},
+			QueryHits: []QueryHit{{Query: "ca", CommandID: id, Weight: 0.01, LastUsedAt: old}},
+			Pins:      []Pin{{CommandID: id, PinnedAt: 1}},
+		}}
+		service := personalizationTestRegistry(t, store, func() time.Time { return now })
+		if _, err := service.Personalization(t.Context(), testProfileLens, "workspace-a"); err != nil {
+			t.Fatalf("Personalization() error = %v", err)
+		}
+		if !reflect.DeepEqual(store.prunedUsage, []CommandID{id}) ||
+			!reflect.DeepEqual(store.prunedHits, []string{"ca\x00" + string(id)}) ||
+			len(store.prunedCommands) != 0 {
+			t.Fatalf("pruned commands/usage/hits = %#v/%#v/%#v, want the weak ranking only",
+				store.prunedCommands, store.prunedUsage, store.prunedHits)
+		}
+	})
+
 	t.Run("Should degrade corrupt reads to stable empty signals and log once", func(t *testing.T) {
 		t.Parallel()
 		store := &personalizationStoreStub{readErr: errors.New("corrupt row")}
@@ -298,6 +376,26 @@ func personalizationTestRegistryWithLogger(
 		&testExecutor{},
 		options...,
 	)
+}
+
+func personalizationSourcesRegistry(
+	t *testing.T,
+	store *personalizationStoreStub,
+	clock func() time.Time,
+) (*Service, *dynamicTestProvider, *contributionTestProvider) {
+	t.Helper()
+	extensionCommand := testDescriptor("ext.notes.capture")
+	extensionCommand.Source = Source{Kind: SourceKindExtension, Extension: "notes"}
+	core := &dynamicTestProvider{commands: []Descriptor{testDescriptor("session.new")}}
+	extensions := &contributionTestProvider{contribution: Contribution{Commands: []Descriptor{extensionCommand}}}
+	service, err := NewRegistry([]ProviderRegistration{
+		{Source: Source{Kind: SourceKindCore}, Provider: core},
+		{Source: Source{Kind: SourceKindExtension}, Provider: extensions},
+	}, nil, nil, &testExecutor{}, WithPersonalizationStore(store), WithClock(clock))
+	if err != nil {
+		t.Fatalf("NewRegistry() error = %v", err)
+	}
+	return service, core, extensions
 }
 
 type personalizationStoreStub struct {

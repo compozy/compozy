@@ -40,6 +40,10 @@ Walk (task_11 plan):
 8. Reset from Settings > Palette (scope confirmation) — pins, recents, frecency, and query learning
    clear for this workspace only; the root returns to curated defaults; a second tab reflects the
    reset on next open; `DELETE /api/cmd-palette/personalization` behaves identically.
+9. Pin an extension command and run it several times. Disable the extension and open the palette:
+   the command, its pin and its recent use are absent. Enable the extension and open the palette
+   again: the pin is at its old position and the command has its old ranking. Do the same with an
+   update of another extension while the palette is open.
 
 Expected evidence: before/after screenshots of the rest state (learning, pins, post-reset curated
 defaults), `personalization show` transcripts for both workspaces and around the master-switch

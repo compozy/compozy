@@ -102,16 +102,12 @@ func (s *Service) Personalization(
 	if !enabled {
 		return newPersonalizationSnapshotForLens(profileLens, nil, nil, nil)
 	}
-	descriptors, _, _, err := s.collectDescriptors(ctx, CatalogRequest{
+	descriptors, sources, _, err := s.collectDescriptors(ctx, CatalogRequest{
 		ProfileLens: profileLens,
 		WorkspaceID: workspaceID,
 	})
 	if err != nil {
 		return Snapshot{}, err
-	}
-	valid := make(map[CommandID]struct{}, len(descriptors))
-	for _, descriptor := range descriptors {
-		valid[descriptor.ID] = struct{}{}
 	}
 	rows, err := s.personalization.CmdPalettePersonalization(ctx, profileLens.ID, workspaceID)
 	if err != nil {
@@ -119,7 +115,7 @@ func (s *Service) Personalization(
 		return newPersonalizationSnapshotForLens(profileLens, nil, nil, nil)
 	}
 	usage, queryHits, pins := s.maintainPersonalization(
-		ctx, profileLens.ID, workspaceID, valid, rows,
+		ctx, profileLens.ID, workspaceID, newCommandPresence(descriptors, sources), rows,
 	)
 	return newPersonalizationSnapshotForLens(profileLens, usage, queryHits, pins)
 }
@@ -256,21 +252,56 @@ func (s *Service) ResetPersonalization(
 	return s.NotifyCatalogChanged(ctx, profileLens, workspaceID)
 }
 
+// commandPresence separates a command that is absent now from a command that was removed.
+type commandPresence struct {
+	listed      map[CommandID]struct{}
+	coreHealthy bool
+}
+
+func newCommandPresence(descriptors []Descriptor, sources []SourceStatus) commandPresence {
+	listed := make(map[CommandID]struct{}, len(descriptors))
+	for _, descriptor := range descriptors {
+		listed[descriptor.ID] = struct{}{}
+	}
+	core := Source{Kind: SourceKindCore}.ID()
+	return commandPresence{
+		listed: listed,
+		coreHealthy: slices.ContainsFunc(sources, func(status SourceStatus) bool {
+			return status.Source == core && status.Status == SourceHealthy
+		}),
+	}
+}
+
+func (p commandPresence) lists(commandID CommandID) bool {
+	_, ok := p.listed[commandID]
+	return ok
+}
+
+// removed reports that no source can give the command again. A healthy core catalog is complete, so a core
+// command that it does not list was removed. An extension command is also absent while its extension is
+// disabled, loads or has an error, so its signals stay stored and hidden until the command returns.
+func (p commandPresence) removed(commandID CommandID) bool {
+	return !p.lists(commandID) && p.coreHealthy &&
+		!strings.HasPrefix(string(commandID), extensionSourcePrefix)
+}
+
+// maintainPersonalization returns the signals of the listed commands. It deletes the signals of a removed
+// command and each weak old signal. A pin of an absent command has no age limit.
 func (s *Service) maintainPersonalization(
 	ctx context.Context,
 	profileLensID ProfileLensID,
 	workspaceID WorkspaceID,
-	valid map[CommandID]struct{},
+	presence commandPresence,
 	rows PersonalizationRows,
 ) ([]UsageSignal, []QueryHit, []Pin) {
 	now := s.now().UTC()
 	usage := make([]UsageSignal, 0, len(rows.Usage))
 	queryHits := make([]QueryHit, 0, len(rows.QueryHits))
 	pins := make([]Pin, 0, len(rows.Pins))
-	staleCommands := make(map[CommandID]struct{})
+	removedCommands := make(map[CommandID]struct{})
 	for _, signal := range rows.Usage {
-		if _, ok := valid[signal.CommandID]; !ok {
-			staleCommands[signal.CommandID] = struct{}{}
+		if presence.removed(signal.CommandID) {
+			removedCommands[signal.CommandID] = struct{}{}
 			continue
 		}
 		last := time.UnixMilli(signal.LastUsedAt)
@@ -283,11 +314,13 @@ func (s *Service) maintainPersonalization(
 			}
 			continue
 		}
-		usage = append(usage, signal)
+		if presence.lists(signal.CommandID) {
+			usage = append(usage, signal)
+		}
 	}
 	for _, hit := range rows.QueryHits {
-		if _, ok := valid[hit.CommandID]; !ok {
-			staleCommands[hit.CommandID] = struct{}{}
+		if presence.removed(hit.CommandID) {
+			removedCommands[hit.CommandID] = struct{}{}
 			continue
 		}
 		last := time.UnixMilli(hit.LastUsedAt)
@@ -300,16 +333,20 @@ func (s *Service) maintainPersonalization(
 			}
 			continue
 		}
-		queryHits = append(queryHits, hit)
+		if presence.lists(hit.CommandID) {
+			queryHits = append(queryHits, hit)
+		}
 	}
 	for _, pin := range rows.Pins {
-		if _, ok := valid[pin.CommandID]; !ok {
-			staleCommands[pin.CommandID] = struct{}{}
+		if presence.removed(pin.CommandID) {
+			removedCommands[pin.CommandID] = struct{}{}
 			continue
 		}
-		pins = append(pins, pin)
+		if presence.lists(pin.CommandID) {
+			pins = append(pins, pin)
+		}
 	}
-	for commandID := range staleCommands {
+	for commandID := range removedCommands {
 		if err := s.personalization.PruneCmdPaletteCommand(
 			ctx, profileLensID, workspaceID, commandID,
 		); err != nil {
