@@ -93,6 +93,7 @@
     "session_list_approval": "Aprovação",
     "session_list_input": "Entrada",
     "session_list_stopped_early": "Parou antes do fim",
+    "session_list_turn_failed": "Turno com falha",
     "session_list_waiting": "Aguardando",
     "session_list_in_review": "Em revisão",
     "session_list_child_of": "Filha de",

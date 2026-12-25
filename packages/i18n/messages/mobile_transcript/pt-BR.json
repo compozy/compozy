@@ -67,6 +67,7 @@
     "mobile_transcript_monitor_other": "Acionado",
     "mobile_transcript_subagent_update": "Atualização do subagente",
     "mobile_transcript_child_session": "Sessão filha · {outcome}",
+    "mobile_transcript_child_session_updates": "Atualizações de sessões filhas",
     "mobile_transcript_child_session_name": "Sessão filha {name} · {outcome}",
     "mobile_transcript_child_needs_attention": "Requer atenção",
     "mobile_transcript_child_stopped": "Interrompida",

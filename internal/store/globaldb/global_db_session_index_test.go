@@ -3264,6 +3264,28 @@ func TestSessionAttentionEndedEarlyMarkDrivesDurableCatalog(t *testing.T) {
 	if got := page(store.SessionCatalogPageQuery{Badges: []string{"done"}}); !slices.Equal(got, []string{sessionID}) {
 		t.Fatalf("done page after clear = %#v, want the unseen settled session", got)
 	}
+
+	// A look at the session settles a failed turn, also when its result was already seen. An early stop stays.
+	failedMark := store.FailedTurnMark("turn-failed")
+	for _, tc := range []struct{ mark, want string }{
+		{mark: failedMark}, {mark: failedMark}, {mark: "turn-early", want: "turn-early"},
+	} {
+		if _, err := globalDB.MarkSessionEndedEarly(ctx, sessionID, tc.mark); err != nil {
+			t.Fatalf("MarkSessionEndedEarly(%q) error = %v", tc.mark, err)
+		}
+		if got := page(
+			store.SessionCatalogPageQuery{Badges: []string{"needs-attention"}},
+		); !slices.Equal(got, []string{sessionID}) {
+			t.Fatalf("needs-attention page with mark %q = %#v, want the session", tc.mark, got)
+		}
+		seen, err := globalDB.MarkSessionSeen(ctx, sessionID, time.Now())
+		if err != nil {
+			t.Fatalf("MarkSessionSeen() with mark %q error = %v", tc.mark, err)
+		}
+		if seen.After.EndedEarlyTurnID != tc.want || seen.After.Unseen() {
+			t.Fatalf("MarkSessionSeen() with mark %q = %#v, want mark %q", tc.mark, seen.After, tc.want)
+		}
+	}
 }
 
 func TestSessionAttentionDismissClearsSeenSourcesUntilTheNextOccurrence(t *testing.T) {

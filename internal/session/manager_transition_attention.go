@@ -34,24 +34,23 @@ func (m *Manager) publishLifecycleAttentionTransition(
 	before *Info,
 	after *Info,
 ) {
-	m.publishLifecycleAttentionTransitionWake(ctx, before, after, true, "")
+	m.publishLifecycleAttentionTransitionWake(ctx, before, after, settledTurn{})
 }
 
 // publishLifecycleAttentionTransitionWake publishes the canonical attention edge
-// and optionally dispatches the completed spawn wake. A canceled child turn still
-// emits its catalog event, wait-badge edge, and attention hooks, but must not wake
-// its creator with a false "completed" reason.
+// and dispatches the spawn wake that matches how turn ended. A canceled child turn
+// still emits its catalog event, wait-badge edge, and attention hooks, but does not
+// wake its creator. A failed turn wakes the creator with a "failed" reason.
 func (m *Manager) publishLifecycleAttentionTransitionWake(
 	ctx context.Context,
 	before *Info,
 	after *Info,
-	deliverCompletedWake bool,
-	completedTurnID string,
+	turn settledTurn,
 ) {
 	if after == nil {
 		return
 	}
-	m.recordCaseTurnCompletion(ctx, after.ID, completedTurnID)
+	m.recordCaseTurnCompletion(ctx, after.ID, turn.id)
 	// Native-work settlement may write parent attention; finish it before taking the publication lock.
 	m.publishSubagentLifecycleEdge(ctx, before, after)
 	// Lock contention cannot discard a committed edge; manager shutdown cancels the wait.
@@ -79,8 +78,7 @@ func (m *Manager) publishLifecycleAttentionTransitionWake(
 	if active, ok := m.Get(after.ID); ok {
 		applyAttentionToInfo(&afterCopy, attentionProjectionFromInfo(active.Info()))
 	}
-	wake := m.publishLifecycleAttentionTransitionWakeLocked(ctx, &beforeCopy, &afterCopy,
-		deliverCompletedWake, completedTurnID)
+	wake := m.publishLifecycleAttentionTransitionWakeLocked(ctx, &beforeCopy, &afterCopy, turn)
 	unlock()
 	if wake != nil {
 		wake()
@@ -89,7 +87,7 @@ func (m *Manager) publishLifecycleAttentionTransitionWake(
 
 // publishLifecycleAttentionTransitionWakeLocked leaves creator delivery outside the session lock.
 func (m *Manager) publishLifecycleAttentionTransitionWakeLocked(
-	ctx context.Context, before, after *Info, deliverCompletedWake bool, completedTurnID string,
+	ctx context.Context, before, after *Info, turn settledTurn,
 ) func() {
 	m.rememberPublishedAttention(after)
 	m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, after))
@@ -98,10 +96,13 @@ func (m *Manager) publishLifecycleAttentionTransitionWakeLocked(
 		if provenanceWakeCandidate(after) && after.State == StateStopped && before.State != StateStopped {
 			return func() { m.retryChildSettleWake(ctx, after) }
 		}
-		if deliverCompletedWake && completedTurnID != "" && (to == BadgeIdle || to == BadgeDone) {
-			return func() { m.retryChildSettleWakeForTurn(ctx, after, completedTurnID) }
+		if turn.id == "" || turn.canceled() || turn.stopping || !settledTurnBadge(after, to) {
+			return nil
 		}
-		return nil
+		if turn.failed() {
+			return func() { m.dispatchSettledTurnWake(ctx, after, to, turn) }
+		}
+		return func() { m.retryChildSettleWakeForTurn(ctx, after, turn.id) }
 	}
 	if from == BadgeWaiting || to == BadgeWaiting {
 		m.logger.InfoContext(ctx, "waiting_transition", "component", "session", "session_id", after.ID,
@@ -125,8 +126,8 @@ func (m *Manager) publishLifecycleAttentionTransitionWakeLocked(
 		m.publishSessionCatalogEvent(sessionAttentionCatalogEvent(event))
 	}
 	m.dispatchSessionAttentionChanged(ctx, after, event)
-	if !deliverCompletedWake && (to == BadgeDone || to == BadgeIdle) {
+	if (turn.canceled() || turn.stopping) && settledTurnBadge(after, to) {
 		return nil
 	}
-	return func() { m.dispatchSpawnWakeForTurn(ctx, after, to, completedTurnID) }
+	return func() { m.dispatchSettledTurnWake(ctx, after, to, turn) }
 }

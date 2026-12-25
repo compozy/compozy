@@ -126,6 +126,7 @@
     "session_status_stop_not_confirmed": "Interrupção não confirmada",
     "session_status_stopped_before_delivering": "Parou antes da entrega",
     "session_status_stopped_before_delivering_no_pull_request_and_nothing": "Parou antes da entrega: não há pull request nem execução que possa retomá-la",
+    "session_status_turn_failed": "Turno com falha",
     "session_status_value_is_blocked": "Bloqueio em {value}",
     "session_status_value_went_stale": "Sem atualização de {value}",
     "session_status_cant_check_noun": "Não foi possível verificar {noun}",

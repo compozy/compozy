@@ -2432,6 +2432,7 @@
     "Session Health": "Integridade da sessão",
     "Wake State": "Estado da reativação",
     "ended_early": "turno encerrado antes do previsto",
+    "turn_failed": "turno com falha",
     "check_reason.session_health_stale": "dados de integridade da sessão desatualizados",
     "check_reason.session_health_hung": "sessão sem resposta",
     "check_reason.session_health_dead": "sessão inativa",

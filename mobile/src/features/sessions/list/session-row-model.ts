@@ -73,18 +73,26 @@ const SOURCE_RANK: Record<string, number> = { attention: 0, stale: 1, unknown: 2
 /** A sentence can start with the name of a source. */
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** How the last turn ended, when the computer names it as the cause. */
+function turnEndCause(attention: string | undefined, locale: Locale): string | null {
+  if (attention === "ended_early") return m.mobile_list_stopped_before_delivering({}, { locale });
+  if (attention === "turn_failed") return m.mobile_list_turn_failed({}, { locale });
+  return null;
+}
+
 /** Why the computer asks for attention, as on the desktop. Null when it names no cause. */
 export function attentionReason(session: SessionSummary, locale: Locale): string | null {
-  const endedEarly = session.badge === "needs-attention" && session.attention === "ended_early";
+  const turnEnd =
+    session.badge === "needs-attention" ? turnEndCause(session.attention, locale) : null;
   if (session.returned_from_later_at) {
-    return `${m.mobile_list_back_from_later({}, { locale })}${endedEarly ? " (+1)" : ""}`;
+    return `${m.mobile_list_back_from_later({}, { locale })}${turnEnd ? " (+1)" : ""}`;
   }
   if (session.badge !== "needs-attention") return null;
   const causes: string[] = [];
   if (session.attention === "stop_verification_failed" && session.state !== "stopped") {
     causes.push(m.mobile_list_stop_not_confirmed({}, { locale }));
-  } else if (endedEarly) {
-    causes.push(m.mobile_list_stopped_before_delivering({}, { locale }));
+  } else if (turnEnd) {
+    causes.push(turnEnd);
   }
   const sources = (session.supervision?.sources ?? [])
     .filter(source => source.state in SOURCE_RANK)

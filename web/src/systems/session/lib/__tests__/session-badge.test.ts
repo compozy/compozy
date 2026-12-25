@@ -214,6 +214,21 @@ describe("needs-attention reason (#760)", () => {
     expect(sessionAttentionReason(early, "running")).toBeNull();
   });
 
+  it("Should name a failed turn, also behind a return from Later", () => {
+    const failed = { attention: "turn_failed", state: "active" as const, supervision: null };
+    expect(sessionAttentionReason(failed, "needs-attention")).toEqual({
+      summary: "Turn failed",
+      detail: "Turn failed",
+    });
+    expect(sessionAttentionReason(failed, "running")).toBeNull();
+    expect(
+      sessionAttentionReason(
+        { ...failed, returned_from_later_at: "2026-10-30T09:00:00Z" },
+        "needs-attention"
+      )
+    ).toEqual({ summary: "Back from Later (+1)", detail: "Back from Later\nTurn failed" });
+  });
+
   it("Should say a session is back from Later on its return date, whatever the badge (#1076)", () => {
     const back = {
       state: "stopped" as const,

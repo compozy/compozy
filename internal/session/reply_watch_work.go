@@ -181,7 +181,7 @@ func replyWakeLabel(meta *acp.PromptSyntheticMeta, sender string) string {
 	switch meta.Kind {
 	case acp.PromptSyntheticKindMonitor:
 		return "monitor wakes"
-	case SpawnWakeKindChildSettled, subagentWakeKind:
+	case SpawnWakeKindChildSettled, acp.PromptSyntheticKindSessionChild, subagentWakeKind:
 		return "subagent or child completion wakes"
 	case acp.PromptSyntheticKindSessionReply:
 		if meta.ChildSessionID != "" && meta.ChildSessionID != sender {

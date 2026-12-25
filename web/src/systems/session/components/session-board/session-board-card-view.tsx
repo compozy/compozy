@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type { SessionRuntimeLabel } from "../../types";
-import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../../lib/session-attention-reason";
+import { namesTurnEnd, sessionAttentionReason } from "../../lib/session-attention-reason";
 import {
   sessionBoardCardGroup,
   sessionBoardCardLineage,
@@ -164,10 +164,9 @@ function buildSessionBoardCardViewModel(
   const title = getSessionDisplayTitle(session, () => (agent.known ? agent.label : null), locale);
   const untitled = title === getUntitledSessionTitle({}, { locale });
   const status = sessionBoardCardStatus(session, undefined, locale);
-  const attention =
-    session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, session.badge, locale)
-      : null;
+  const attention = namesTurnEnd(session.attention)
+    ? sessionAttentionReason(session, session.badge, locale)
+    : null;
   const meta = sessionBoardCardMeta(session, workspaceName);
   const waiting = sessionBoardCardWaiting(session, locale);
   const rollup = hideRollup ? null : sessionBoardCardRollup(session, locale);

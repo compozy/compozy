@@ -8,14 +8,31 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// A watch on a message queued behind this turn must not suppress this turn's completion.
+// replyWatchCoversWake settles a wake whose result already reaches the creator as the reply of a watched turn.
+func (m *Manager) replyWatchCoversWake(
+	ctx context.Context, creatorSessionID string, info *Info, event SpawnWakeEvent,
+) bool {
+	if !m.creatorReplyCoversTurn(ctx, creatorSessionID, event.ChildSessionID, event.settledTurnID) {
+		return false
+	}
+	if err := m.recordChildWakeCoverage(ctx, creatorSessionID, event); err != nil {
+		m.releaseSpawnWakeEvent(event.WakeEventID)
+		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)
+		return true
+	}
+	m.childWakePending.Delete(info.ID)
+	m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "reply_watch_covers", nil)
+	return true
+}
+
+// A watch on a message queued behind this turn must not suppress the result of this turn.
 func (m *Manager) creatorReplyCoversTurn(
 	ctx context.Context,
 	creatorSessionID string,
 	childSessionID string,
-	completedTurnID string,
+	settledTurnID string,
 ) bool {
-	turnID := strings.TrimSpace(completedTurnID)
+	turnID := strings.TrimSpace(settledTurnID)
 	service, ok := m.ReplyWatches().(*replyWatchService)
 	if turnID == "" || !ok || service == nil || service.store == nil {
 		return false
@@ -68,7 +85,7 @@ func (s *replyWatchService) deliveredCreatorReply(
 		}
 		return found && watch.ID == origin.ReplyWatchID && watch.SenderSessionID == creatorSessionID &&
 			watch.TurnID == turnID && watch.State == store.ReplyWatchDelivered &&
-			watch.Outcome == store.ReplyOutcomeCompleted
+			(watch.Outcome == store.ReplyOutcomeCompleted || watch.Outcome == store.ReplyOutcomeFailed)
 	})
 	if err != nil {
 		s.manager.logReplyWatchLookupFailure(ctx, creatorSessionID, childSessionID, err)

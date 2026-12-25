@@ -17,6 +17,7 @@
     "web_chat_show_more": "Mostrar mais",
     "web_chat_scroll_to_latest": "Ir para a mensagem mais recente",
     "web_chat_child_session": "Sessão filha",
+    "web_chat_child_session_updates": "Atualizações de sessões filhas",
     "web_chat_subagent_update": "Atualização do subagente",
     "web_chat_process_exited": "Processo encerrado",
     "web_chat_output_matched": "Saída correspondente",

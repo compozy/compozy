@@ -9,6 +9,9 @@ const PromptSyntheticKindSessionReply = "session_reply"
 // PromptSyntheticKindMonitor attributes daemon wakes emitted by fired session monitors.
 const PromptSyntheticKindMonitor = "monitor"
 
+// PromptSyntheticKindSessionChild attributes the result notifications of child sessions to their creator.
+const PromptSyntheticKindSessionChild = "session_child"
+
 // PromptSyntheticMeta captures stable daemon-owned metadata for one synthetic prompt turn.
 type PromptSyntheticMeta struct {
 	Hop                  int             `json:"hop,omitzero"`
@@ -40,7 +43,7 @@ func (m *PromptSyntheticMeta) InputKind() string {
 		return ""
 	}
 	if strings.TrimSpace(m.Kind) == "" && strings.TrimSpace(m.ChildSessionID) != "" {
-		return "session_child"
+		return PromptSyntheticKindSessionChild
 	}
 	return strings.TrimSpace(m.Kind)
 }

@@ -67,6 +67,7 @@
     "mobile_transcript_monitor_other": "Fired",
     "mobile_transcript_subagent_update": "Subagent update",
     "mobile_transcript_child_session": "Child session · {outcome}",
+    "mobile_transcript_child_session_updates": "Child session updates",
     "mobile_transcript_child_session_name": "Child session {name} · {outcome}",
     "mobile_transcript_child_needs_attention": "Needs attention",
     "mobile_transcript_child_stopped": "Stopped",

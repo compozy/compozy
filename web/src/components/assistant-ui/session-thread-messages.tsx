@@ -40,6 +40,7 @@ import {
   SessionAgentMessage,
   SessionAutomatedMessage,
   SessionChildWakeMessage,
+  SessionChildrenWakeMessage,
   SessionSubagentWakeMessage,
   SessionMonitorWakeMessage,
   SessionReplyMessage,
@@ -67,6 +68,8 @@ function SessionThreadMessage() {
       return <SessionMonitorWakeMessage wake={wake.monitor} />;
     case "child":
       return <SessionChildWakeMessage child={wake.child} />;
+    case "children":
+      return <SessionChildrenWakeMessage />;
     case "subagent":
       return <SessionSubagentWakeMessage />;
   }

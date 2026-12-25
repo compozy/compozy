@@ -139,7 +139,7 @@ type Info struct {
 	LastSeenRevision       int64
 	LastSeenAt             *time.Time
 	AttentionChangedAt     *time.Time
-	// EndedEarlyTurnID names the settled turn that ended without delivering work.
+	// EndedEarlyTurnID names the settled turn that ended without delivering work, or marks a failed turn.
 	EndedEarlyTurnID    string
 	PendingInteractions []store.PendingInteraction
 	ArchivedAt          *time.Time

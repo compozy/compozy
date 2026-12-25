@@ -359,6 +359,12 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 	if s.state.sessionMonitors == nil {
 		return false
 	}
+	childBadge := session.BadgeForInfo(child)
+	turnFailed := session.TurnFailedAttention(child, childBadge)
+	if badge == session.BadgeFailed && !turnFailed && childBadge != session.BadgeFailed {
+		// Someone watched this turn fail, so the badge does not show the failure to a monitor.
+		return false
+	}
 	for _, item := range s.state.sessionMonitors.List(creatorID) {
 		state := settledMonitorState(string(badge))
 		if item.Kind != monitor.KindSession || !slices.Contains(item.TargetSessionIDs, child.ID) {
@@ -373,7 +379,10 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 			}
 			_, covered := monitor.EvaluateTargets(
 				monitor.Spec{States: item.States, TargetScopes: item.TargetScopes, Until: monitor.UntilAny},
-				[]monitor.TargetStatus{{SessionID: child.ID, State: state, SettledRevision: child.LastSettledRevision}},
+				[]monitor.TargetStatus{{
+					SessionID: child.ID, State: state,
+					SettledRevision: child.LastSettledRevision, TurnFailed: turnFailed,
+				}},
 			)
 			if covered {
 				return true

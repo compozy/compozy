@@ -111,8 +111,9 @@ func (h *BaseHandlers) sessionHealthPayloadForRoute(
 	payload.Escalated = new(info.StopEscalated)
 	badge := session.BadgeForHealth(info, health)
 	payload.Attention = sessionAttention(info)
-	// A degraded or hung runtime outranks the early stop, so the cause follows the badge.
-	if payload.Attention == session.EndedEarlyAttentionCode && badge != session.BadgeNeedsAttention {
+	// A degraded or hung runtime outranks a failed turn and an early stop, so the cause follows the badge.
+	if badge != session.BadgeNeedsAttention && (payload.Attention == session.EndedEarlyAttentionCode ||
+		payload.Attention == session.TurnFailedAttentionCode) {
 		payload.Attention = ""
 	}
 	return payload, badge, info, true

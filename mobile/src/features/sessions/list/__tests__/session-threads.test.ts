@@ -583,6 +583,17 @@ describe("session row", () => {
     expect(view.accessibilityLabel).toContain("Pull request 418");
   });
 
+  it("Should name a failed last turn as the cause", () => {
+    const { rows } = listedSessions(both, FIXTURE_NOW, "en");
+    const row = rows.find(item => item.session.id === "ses_refund_migration")!;
+    const session = { ...row.session, badge: "needs-attention", attention: "turn_failed" } as const;
+    const view = rowView(
+      { ...row, session },
+      { child: false, branch: null, now: FIXTURE_NOW, locale: "en" }
+    );
+    expect(view.accessibilityLabel).toContain("Turn failed");
+  });
+
   it("Should draw the last known state of an offline computer without activity", () => {
     expect(viewOf("ses_backup")).toMatchObject({
       glyph: "idle",
