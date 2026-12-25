@@ -282,7 +282,7 @@ func TestConversionAndStatusHelpers(t *testing.T) {
 				SpawnRole:       session.SpawnRoleAutoTitle,
 			},
 		},
-	}, "ws_alpha", store.ReadScope{ProfileID: store.DefaultProfileID})
+	}, "ws_alpha", store.ReadScope{ProfileID: store.DefaultProfileID}, 0)
 	if len(sessions) != 1 || sessions[0].ID != "sess-1" {
 		t.Fatalf("SessionPayloadsForWorkspace() = %#v", sessions)
 	}
@@ -2543,6 +2543,7 @@ func TestSessionPayloadOptionalRelations(t *testing.T) {
 				t.Context(),
 				reader,
 				&session.Info{ID: "detail", Name: "Detail"},
+				0,
 			)
 			if err != nil || payload.ID != "detail" || payload.Name != "Detail" || payload.Queue == nil ||
 				payload.Queue.Cap != 7 {

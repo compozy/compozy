@@ -39,5 +39,8 @@ func (n *daemonNativeTools) sessionPin(
 	if err != nil {
 		return toolspkg.ToolResult{}, core.NativeToolError(req.ToolID, err)
 	}
-	return sessionRecordViews.result(req.View, core.SessionPayloadFromInfo(info))
+	return sessionRecordViews.result(
+		req.View,
+		core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren),
+	)
 }

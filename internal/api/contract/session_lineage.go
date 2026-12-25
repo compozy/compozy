@@ -25,16 +25,10 @@ type SessionDerivationPayload struct {
 	CopyOmittedCount *int `json:"copy_omitted_count,omitzero"`
 }
 
-// SessionLineagePayloadFromStore converts durable session lineage metadata into
-// the safe public payload used across daemon read surfaces. An unset max_children
-// projects store.DefaultSpawnMaxChildren.
-func SessionLineagePayloadFromStore(lineage *store.SessionLineage) *SessionLineagePayload {
-	return SessionLineagePayloadWithSpawnDefault(lineage, 0)
-}
-
-// SessionLineagePayloadWithSpawnDefault converts lineage like SessionLineagePayloadFromStore,
-// but projects an unset max_children as defaultMaxChildren, the configured
-// session.spawn.max_children. A non-positive value selects store.DefaultSpawnMaxChildren.
+// SessionLineagePayloadWithSpawnDefault converts durable session lineage metadata into
+// the safe public payload used across daemon read surfaces. It projects an unset
+// max_children as defaultMaxChildren, the configured session.spawn.max_children.
+// A non-positive value selects store.DefaultSpawnMaxChildren.
 func SessionLineagePayloadWithSpawnDefault(
 	lineage *store.SessionLineage,
 	defaultMaxChildren int,

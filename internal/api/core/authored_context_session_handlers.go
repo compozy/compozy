@@ -51,7 +51,9 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 		UpdatedAt:           health.UpdatedAt,
 	}
 	if info != nil {
-		response.Lineage = contract.SessionLineagePayloadFromStore(info.Lineage)
+		response.Lineage = contract.SessionLineagePayloadWithSpawnDefault(
+			info.Lineage, h.Config.Session.Spawn.MaxChildren,
+		)
 		response.Derivation = sessionDerivationPayload(info.Derivation)
 	}
 	queue, err := h.Sessions.InputQueueSummary(c.Request.Context(), health.SessionID)

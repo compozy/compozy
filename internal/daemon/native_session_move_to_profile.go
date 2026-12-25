@@ -69,9 +69,10 @@ func (n *daemonNativeTools) sessionMoveToProfile(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeProfileMoveError(req.ToolID, err)
 	}
-	copyPayload := core.SessionPayloadFromInfo(result.Copy)
+	spawnMaxChildren := n.deps.Config.Session.Spawn.MaxChildren
+	copyPayload := core.SessionPayloadFromInfo(result.Copy, spawnMaxChildren)
 	return sessionMoveToProfileViews.result(req.View, sessionMoveToProfileResult{
-		Session: copyPayload, Original: core.SessionPayloadFromInfo(result.Original),
+		Session: copyPayload, Original: core.SessionPayloadFromInfo(result.Original, spawnMaxChildren),
 		WorktreeID: result.WorktreeID, Branch: result.Branch,
 	})
 }

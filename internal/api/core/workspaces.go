@@ -171,7 +171,9 @@ func (h *BaseHandlers) workspaceDetailSessions(
 	if err != nil {
 		return nil, err
 	}
-	return h.decorateSessionOwners(ctx, SessionPayloadsForWorkspace(sessions, workspaceID, scope))
+	return h.decorateSessionOwners(ctx, SessionPayloadsForWorkspace(
+		sessions, workspaceID, scope, h.Config.Session.Spawn.MaxChildren,
+	))
 }
 
 func (h *BaseHandlers) resolveWorkspaceDetail(
@@ -487,6 +489,7 @@ func SessionPayloadsForWorkspace(
 	infos []*session.Info,
 	workspaceID string,
 	readScope store.ReadScope,
+	spawnMaxChildren int,
 ) []contract.SessionPayload {
 	visible := visibleSessionInfosInternal(filterSessionInfosByWorkspaceIDInternal(infos, workspaceID))
 	filtered := visible[:0]
@@ -495,5 +498,5 @@ func SessionPayloadsForWorkspace(
 			filtered = append(filtered, info)
 		}
 	}
-	return SessionPayloadsFromInfos(filtered)
+	return SessionPayloadsFromInfos(filtered, spawnMaxChildren)
 }

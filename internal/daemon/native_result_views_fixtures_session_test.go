@@ -25,6 +25,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 			CreatedAt:     now,
 			UpdatedAt:     now,
 		},
+		0,
 	)
 	payload.StopReason = "failed"
 	payload.StopDetail = "provider failed"
@@ -123,6 +124,7 @@ func nativeResultViewFixturesSession(t *testing.T) []nativeResultViewFixture {
 				CreatedAt:     now,
 				UpdatedAt:     now,
 			},
+			0,
 		)
 		rows = append(
 			rows,

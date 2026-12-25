@@ -155,7 +155,7 @@ func (n *daemonNativeTools) sessionRewind(
 		return toolspkg.ToolResult{}, core.CheckpointError(ctx, err)
 	}
 	return sessionRewindViews.result(req.View, contract.SessionConversationRewindResponse{
-		Session: core.SessionPayloadFromInfo(result.Session.Info()),
+		Session: core.SessionPayloadFromInfo(result.Session.Info(), n.deps.Config.Session.Spawn.MaxChildren),
 		Rewind:  core.SessionRewindPayload(result, route.access),
 	})
 }

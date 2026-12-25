@@ -15722,6 +15722,33 @@ func TestDaemonNativeSessionSpawnOrchestration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report the configured child cap that the spawn engine enforces", func(t *testing.T) {
+		t.Parallel()
+
+		manager := newManager(nil)
+		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID: id, ProfileID: store.DefaultProfileID, AgentName: "creator",
+				WorkspaceID: workspaceID, State: session.StateActive,
+				Lineage: &store.SessionLineage{RootSessionID: id},
+			}, nil
+		}
+		var config compozyconfig.Config
+		config.Session.Spawn.MaxChildren = 2
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Config: config, Sessions: manager,
+			Workspaces: nativeTestWorkspaceServiceWithRootAndIdentity(t, t.TempDir(), workspaceID),
+		}, nativeApproveAllPolicyInputs())
+		result, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionStatus,
+			Input:  json.RawMessage(`{"session_id":"` + callerID + `","result_view":"full"}`),
+		})
+		if err != nil {
+			t.Fatalf("Registry.Call(session_status) error = %v", err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"spawn_budget":{"max_children":2,`))
+	})
+
 	t.Run("Should keep the runtime override rule when a spawn passes model without provider", func(t *testing.T) {
 		t.Parallel()
 
@@ -15932,7 +15959,7 @@ func TestDaemonNativeSessionResultsMatchOutputSchemas(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			envelope, err := json.Marshal(map[string]any{"session": core.SessionPayloadFromInfo(info)})
+			envelope, err := json.Marshal(map[string]any{"session": core.SessionPayloadFromInfo(info, 0)})
 			if err != nil {
 				t.Fatalf("marshal session envelope error = %v", err)
 			}
@@ -18054,7 +18081,7 @@ func TestNativeSessionResultViews(t *testing.T) {
 						t.Fatalf("%s reduction %.2f%% < 80%%", tc.id, reduction)
 					}
 					if tc.id == toolspkg.ToolIDSessionStatus {
-						previous, err := core.SessionPayloadWithQueue(t.Context(), manager, info)
+						previous, err := core.SessionPayloadWithQueue(t.Context(), manager, info, 0)
 						if err != nil {
 							t.Fatal(err)
 						}

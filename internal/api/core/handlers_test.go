@@ -9177,7 +9177,7 @@ func TestSessionMCPDetailAndScope(t *testing.T) {
 			if (payload.Session.MCPSummary != nil) != (count > 0) {
 				t.Fatalf("summary=%+v", payload.Session.MCPSummary)
 			}
-			list := core.SessionPayloadsFromInfos([]*session.Info{info})
+			list := core.SessionPayloadsFromInfos([]*session.Info{info}, 0)
 			data, err := json.Marshal(list)
 			if err != nil {
 				t.Fatal(err)

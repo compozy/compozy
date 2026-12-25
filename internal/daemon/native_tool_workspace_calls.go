@@ -151,7 +151,9 @@ func (n *daemonNativeTools) workspaceDescribe(
 		Preview: func(workspaceDescribeResult) string { return workspaceID },
 	}).result(req.View, workspaceDescribeResult{
 		Workspace: core.WorkspacePayloadFromWorkspace(resolved.Workspace),
-		Sessions:  core.SessionPayloadsForWorkspace(sessions, workspaceID, readScope),
+		Sessions: core.SessionPayloadsForWorkspace(
+			sessions, workspaceID, readScope, n.deps.Config.Session.Spawn.MaxChildren,
+		),
 		Agents:    core.AgentPayloadsFromEntries(agents, &resolved.Config),
 		Skills:    core.WorkspaceSkillPayloads(resolved.Skills),
 		Providers: core.SessionProviderOptionPayloadsFromConfig(&resolved.Config),

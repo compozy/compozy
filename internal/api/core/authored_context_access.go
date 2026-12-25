@@ -131,7 +131,7 @@ func (h *BaseHandlers) sessionPayloadWithOptionalHealth(
 		}
 		healthReader = h.SessionHealth
 	}
-	payload, err := sessionPayloadWithQueue(ctx, h.Sessions, info, healthReader)
+	payload, err := sessionPayloadWithQueue(ctx, h.Sessions, info, h.Config.Session.Spawn.MaxChildren, healthReader)
 	if err != nil {
 		return contract.SessionPayload{}, err
 	}
@@ -186,13 +186,13 @@ func (h *BaseHandlers) heartbeatWakeEvents(
 // SessionPayloadWithQueue adds the durable admission summary to a session detail.
 func SessionPayloadWithQueue(ctx context.Context, reader interface {
 	InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
-}, info *session.Info) (contract.SessionPayload, error) {
-	return sessionPayloadWithQueue(ctx, reader, info, nil)
+}, info *session.Info, spawnMaxChildren int) (contract.SessionPayload, error) {
+	return sessionPayloadWithQueue(ctx, reader, info, spawnMaxChildren, nil)
 }
 
 func sessionPayloadWithQueue(ctx context.Context, reader interface {
 	InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
-}, info *session.Info, healthReader SessionHealthReader) (contract.SessionPayload, error) {
+}, info *session.Info, spawnMaxChildren int, healthReader SessionHealthReader) (contract.SessionPayload, error) {
 	// A payload displays authority; it must not run live MCP discovery per session.
 	ctx = toolspkg.WithCachedMCPProjection(ctx)
 	if info != nil && (info.Lineage == nil || info.Lineage.EffectiveMCPServers == nil) {
@@ -212,7 +212,7 @@ func sessionPayloadWithQueue(ctx context.Context, reader interface {
 			)
 		}
 	}
-	payload := SessionPayloadFromInfo(info)
+	payload := SessionPayloadFromInfo(info, spawnMaxChildren)
 	queue, err := reader.InputQueueSummary(ctx, info.ID)
 	if err != nil {
 		return contract.SessionPayload{}, err
