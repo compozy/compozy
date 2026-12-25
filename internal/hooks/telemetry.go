@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -202,15 +203,25 @@ func (h *Hooks) emitHookRun(
 
 	h.metrics.observeHookRun(record)
 
+	sessionID := sessionIDFromPayload(payload)
+	h.persistHookRun(ctx, sessionID, record)
+	// The nesting limit refused this hook, so it did not finish.
+	if errors.Is(err, ErrDispatchDepthExceeded) {
+		return
+	}
+	h.notifyRunObserver(ctx, sessionID, record)
+}
+
+func (h *Hooks) persistHookRun(ctx context.Context, sessionID string, record HookRunRecord) {
 	if writer := HookRunWriterFromContext(ctx); writer != nil {
 		if writeErr := writer.RecordHookRun(ctx, record); writeErr != nil {
 			h.logger.WarnContext(
 				ctx,
 				"hook.dispatch.telemetry_write_failed",
 				"hook",
-				hook.Name,
+				record.HookName,
 				"event",
-				hook.Event.String(),
+				record.Event.String(),
 				"error",
 				writeErr,
 			)
@@ -218,27 +229,41 @@ func (h *Hooks) emitHookRun(
 		return
 	}
 
-	if h.telemetrySink == nil {
+	if h.telemetrySink == nil || sessionID == "" {
 		return
 	}
-
-	sessionID := sessionIDFromPayload(payload)
-	if strings.TrimSpace(sessionID) == "" {
-		return
-	}
-
 	if writeErr := h.telemetrySink.WriteHookRecord(ctx, sessionID, record); writeErr != nil {
 		h.logger.WarnContext(
 			ctx,
 			"hook.dispatch.telemetry_write_failed",
 			"hook",
-			hook.Name,
+			record.HookName,
 			"event",
-			hook.Event.String(),
+			record.Event.String(),
 			"session_id",
 			sessionID,
 			"error",
 			writeErr,
+		)
+	}
+}
+
+func (h *Hooks) notifyRunObserver(ctx context.Context, sessionID string, record HookRunRecord) {
+	if h.runObserver == nil || sessionID == "" {
+		return
+	}
+	if err := h.runObserver.WriteHookRecord(ctx, sessionID, record); err != nil {
+		h.logger.WarnContext(
+			ctx,
+			"hook.dispatch.observer_failed",
+			"hook",
+			record.HookName,
+			"event",
+			record.Event.String(),
+			"session_id",
+			sessionID,
+			"error",
+			err,
 		)
 	}
 }

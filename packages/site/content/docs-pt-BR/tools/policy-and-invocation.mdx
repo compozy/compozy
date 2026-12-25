@@ -75,7 +75,7 @@ Use diagnósticos por escopo nos seguintes casos.
 
 Uma ferramenta com a visibilidade `operator` é exclusiva para pessoas. No shell de uma sessão gerenciada, os comandos `compozy tool` e `compozy extension exec` tratam quem chama como um agente. Uma chamada à ferramenta retorna `tool_denied` com o motivo `visibility_denied`.
 
-A CLI marca essas solicitações com o cabeçalho `X-Compozy-Shell-Session`. Ele contém o ID da sessão, ou o nome do agente quando o shell não tem o ID da sessão. O daemon usa o cabeçalho somente nessa decisão: ele não concede identidade nem acesso. O cabeçalho não impede um processo que oculta o próprio ambiente. Por isso, use listas de bloqueio e aprovações para proteger uma ferramenta sensível.
+A CLI marca essas solicitações com o cabeçalho `X-Compozy-Shell-Session`. Ele contém o ID da sessão, ou o nome do agente quando o shell não tem o ID da sessão. O daemon usa o cabeçalho somente nessa decisão e nas [aprovações pelo shell de um agente](#approvals-from-an-agent-shell): ele não concede identidade nem acesso. O cabeçalho não impede um processo que oculta o próprio ambiente. Por isso, use listas de bloqueio e aprovações para proteger uma ferramenta sensível.
 
 ## Ferramentas que exigem aprovação
 
@@ -89,6 +89,21 @@ compozy tool invoke <tool-id> \
 ```
 
 Não armazene tokens de aprovação na memória, na documentação, nos logs ou nos prompts. Trate-os como credenciais de curta duração.
+
+### Aprovações pelo shell de um agente
+
+Uma sessão de agente não pode aprovar o próprio trabalho. No shell de uma sessão gerenciada:
+
+| Comando                                                       | Resultado                                                                                                      |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `compozy tool approve`                                        | `tool_denied` com o motivo `approval_self_denied`.                                                             |
+| `compozy approvals resolve --decision approved`               | HTTP 403 `approval_self_denied`. A sessão ainda pode negar ou cancelar.                                        |
+| `compozy session approve`, `compozy session clarify answer`   | Recusado para a própria sessão. Um agente sempre ativo só responde às sessões da própria linhagem.             |
+| `compozy tool approvals set`, `compozy tool approvals revoke` | HTTP 403 `approval_self_denied` abaixo de `approve-all`. As ferramentas nativas pedem a aprovação do operador. |
+
+A sessão chama a ferramenta diretamente, e o CompozyOS consulta o operador quando uma aprovação é necessária.
+
+Se o seu próprio terminal ainda tiver `COMPOZY_SESSION_ID` de uma sessão encerrada, esses comandos informam `the CompozyOS session of this shell has ended`. Abra um novo terminal, ou limpe `COMPOZY_SESSION_ID` e `COMPOZY_AGENT`, e execute o comando novamente.
 
 ### Aprovações pendentes na paleta de comandos
 
@@ -108,7 +123,7 @@ HTTP e UDS oferecem `POST /api/tools/approvals/{id}/resolve?profile=<owner>` com
 
 Quando uma sessão gerenciada responde a um pedido de aprovação de ferramenta nativa com `allow-always` ou `reject-always`, o CompozyOS salva a decisão no banco de dados do workspace. A chave exige correspondência exata entre workspace, agente, ID da ferramenta e digest SHA-256 da entrada original. Uma mudança de agente ou entrada gera um novo pedido.
 
-Operadores e agentes gerenciados também podem definir uma decisão explícita de maior alcance. O escopo de agente vale para um agente e uma ferramenta, com qualquer entrada. O escopo de ferramenta vale para todos os agentes e entradas dessa ferramenta no workspace. Essa interface de gerenciamento não aceita um digest de entrada. Assim, ela não permite simular uma decisão exata tomada em resposta a um pedido.
+Operadores e agentes gerenciados também podem definir uma decisão explícita de maior alcance. Um agente gerenciado usa `compozy__tool_approvals_set`, que consulta o operador abaixo de `approve-all`. O escopo de agente vale para um agente e uma ferramenta, com qualquer entrada. O escopo de ferramenta vale para todos os agentes e entradas dessa ferramenta no workspace. Essa interface de gerenciamento não aceita um digest de entrada. Assim, ela não permite simular uma decisão exata tomada em resposta a um pedido.
 
 Primeiro, o CompozyOS verifica se a chamada inclui um token de aprovação de uso único. Sem esse token, consulta a decisão salva antes de pedir aprovação novamente. Uma permissão salva libera a chamada e uma recusa salva a bloqueia. As decisões persistem após o reinício do daemon e valem apenas no workspace de origem. Elas não ampliam as permissões do ACP nem a política do workspace.
 

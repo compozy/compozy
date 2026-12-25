@@ -159,11 +159,7 @@ func (s *PullRequestService) runRepoLookup(lookup repoLookup, flight *repoFlight
 func (s *PullRequestService) readRepoFact(lookup repoLookup) (repoFact, bool) {
 	ctx, cancel := context.WithTimeout(s.ctx, repoLookupTimeout)
 	defer cancel()
-	args := []string{"remote", "get-url", "origin"}
-	if lookup.defaultBranch {
-		args = []string{"symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"}
-	}
-	out, _, err := s.runner.Run(ctx, lookup.root, args...)
+	value, err := s.askRepo(ctx, lookup)
 	if err != nil {
 		_, exited := errors.AsType[*exec.ExitError](err)
 		if !exited || ctx.Err() != nil || errors.Is(err, context.Canceled) ||
@@ -174,18 +170,27 @@ func (s *PullRequestService) readRepoFact(lookup repoLookup) (repoFact, bool) {
 	// Missing and local origins are facts too. Otherwise every list read starts Git again for a
 	// workspace that cannot have a hosted pull request.
 	fact := repoFact{until: s.now().Add(repoFactTTL)}
-	value := strings.TrimSpace(string(out))
 	switch {
-	case lookup.defaultBranch && err == nil:
-		fact.value = strings.TrimPrefix(value, "origin/")
 	case lookup.defaultBranch:
-		// No local origin HEAD. The conventional names apply.
+		// Without a local remote HEAD the value is empty, and the conventional names apply.
+		fact.value = value
 	case err != nil:
 		fact.err = err
 	default:
 		fact.value, fact.err = NormalizeRepoKey(value)
 	}
 	return fact, true
+}
+
+// askRepo reads local metadata only. It does not contact a remote.
+func (s *PullRequestService) askRepo(ctx context.Context, lookup repoLookup) (string, error) {
+	read := ReadGitWith(s.runner, lookup.root)
+	if lookup.defaultBranch {
+		remote, _, err := RemoteDefaultBranch(ctx, read)
+		return remote.Branch, err
+	}
+	out, err := read(ctx, "remote", "get-url", originRemote)
+	return strings.TrimSpace(string(out)), err
 }
 
 // finishRepoLookup stores an answer, releases the readers, and reports the workspaces that show an

@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -57,6 +58,9 @@ func (e *Engine) redactStringWithSecrets(value string, secrets []string) string 
 func (e *Engine) applyAdditiveHeuristics(redacted string) string {
 	if e == nil || !e.heuristicsEnabled {
 		return redacted
+	}
+	if strings.Contains(redacted, privateKeyBlockEnd) {
+		redacted = privateKeyBlockPattern.ReplaceAllString(redacted, Marker)
 	}
 	if len(redacted) >= minProviderTokenLength {
 		if mask := providerTokenCandidateMask(redacted); mask != 0 {

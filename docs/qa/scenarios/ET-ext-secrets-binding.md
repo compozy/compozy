@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-extension-kit-lifecycle
 expected: A declared environment key binds to an existing Vault reference or hidden input at the exact extension instance scope, while list and every transport expose only bound key names.
 entry_points: /docs/extensions/secrets, /docs/extensions/install and CLI extension secrets reference; compozy extension install (TTY input prompt); compozy extension secrets set --value-stdin|bind|list|unset [--workspace] -o json|jsonl|toon; GET|PUT|DELETE /api/extensions/:name/secrets[/env] over HTTP and UDS; compozy doctor --only extension
-qa_status: fail
+qa_status: untested
 bug_ids: [BUG-20261122-install-enable-500, BUG-20261122-unset-input-binding-resurrected, BUG-20261122-workspace-enable-reads-global-inputs]
 fix_status: fixed
 retest_status: pass
@@ -47,6 +47,17 @@ Steps:
 
 Pass: the value never appears in CLI output, logs, events, SSE or transcripts; the daemon's own
 `ACME_TOKEN` environment variable never reaches the subprocess.
+
+QA impact 2026-12-24: CompozyOS keeps `COMPOZY_VAULT_KEY` and `COMPOZY_INTERNAL_*` away from
+extensions. Status reset to `untested` until step 6 is walked.
+
+6. Start the daemon with `COMPOZY_VAULT_KEY`, `LOOKUP_MODE=fast` and `SIGNING_KEY=qa` in its
+   environment. Install two local extensions, each with one MCP server. `key-reader` sets
+   `env = { KEY = "{{env:COMPOZY_VAULT_KEY}}" }`. `neighbor` sets
+   `env = { MODE = "{{env:LOOKUP_MODE}}", KEY = "{{env:SIGNING_KEY}}" }`. Restart the daemon. It starts,
+   the server of `neighbor` is available and the server of `key-reader` is not. The daemon log names
+   `key-reader` and the refused variable, and it holds a warning about `SIGNING_KEY`.
+   `compozy extension provenance neighbor` lists `daemon_env:LOOKUP_MODE` and `daemon_env:SIGNING_KEY`.
 
 src: .compozy/tasks/extension-inputs-setup-deps/_tests.md
 

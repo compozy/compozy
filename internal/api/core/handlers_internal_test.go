@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/gin-gonic/gin"
@@ -24,7 +26,9 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/remotehost"
+	"github.com/compozy/compozy/internal/remoteproto"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -314,6 +318,145 @@ func TestRemoteDeviceViewOwner(t *testing.T) {
 			owner, bridged := remoteDeviceViewOwner(tc.principal, tc.remote)
 			if owner != tc.want || bridged != tc.bridged {
 				t.Fatalf("%s: owner = %+v, %v; want %+v, %v", tc.name, owner, bridged, tc.want, tc.bridged)
+			}
+		}
+	})
+}
+
+type remoteComputerStub struct {
+	ComputersService
+	roundTrip func(*http.Request) (*http.Response, error)
+}
+
+func (s remoteComputerStub) RoundTrip(
+	_ context.Context, _ remoteproto.ComputerID, req *http.Request,
+) (*http.Response, error) {
+	return s.roundTrip(req)
+}
+
+type bridgedUploadWriter struct {
+	*httptest.ResponseRecorder
+	moved int
+}
+
+func (r *bridgedUploadWriter) SetReadDeadline(time.Time) error {
+	r.moved++
+	return nil
+}
+
+// Invariant: a request body for another computer can take as long as its bytes keep coming, and the limit
+// for its reads never ends the response.
+func TestBridgedUploadLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("Should deliver bytes that arrive after the read limit of the local server", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		reading := make(chan struct{})
+		handlers := &BaseHandlers{Computers: remoteComputerStub{
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				close(reading)
+				body, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, errors.Join(computers.ErrRequestFailed, err)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(body)),
+				}, nil
+			},
+		}}
+		router := gin.New()
+		router.Any(ComputerBridgeRoute, handlers.BridgeComputer)
+		server := httptest.NewUnstartedServer(router)
+		// The limit for the complete request ends before the handler can read the first byte.
+		server.Config.ReadTimeout = time.Nanosecond
+		server.Config.ReadHeaderTimeout = time.Minute
+		server.Config.IdleTimeout = time.Minute
+		server.Start()
+		t.Cleanup(server.Close)
+
+		source, upload := io.Pipe()
+		sent := make(chan error, 1)
+		go func() {
+			select {
+			case <-reading:
+			case <-ctx.Done():
+			}
+			_, err := io.WriteString(upload, "late bytes")
+			sent <- errors.Join(err, upload.Close())
+		}()
+		request, err := http.NewRequestWithContext(
+			ctx, http.MethodPost, server.URL+"/c/cmp_fixture/api/uploads", source,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatalf("upload error = %v", err)
+		}
+		defer response.Body.Close()
+		if body, err := io.ReadAll(response.Body); err != nil || response.StatusCode != http.StatusOK ||
+			string(body) != "late bytes" {
+			t.Fatalf("upload = HTTP %d %q, %v; want the late bytes", response.StatusCode, body, err)
+		}
+		if err := <-sent; err != nil {
+			t.Fatalf("send the late bytes: %v", err)
+		}
+	})
+
+	t.Run("Should end an upload that stops", func(t *testing.T) {
+		t.Parallel()
+		ended := make(chan error, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			_, err := io.Copy(io.Discard, &idleReadBody{
+				ReadCloser: req.Body, controller: http.NewResponseController(w), idle: time.Millisecond,
+			})
+			ended <- err
+		}))
+		t.Cleanup(server.Close)
+		source, upload := io.Pipe()
+		t.Cleanup(func() {
+			if err := upload.Close(); err != nil {
+				t.Errorf("close the upload: %v", err)
+			}
+		})
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The server can close the connection before its answer, so only the read result counts.
+		if response, err := server.Client().Do(request); err == nil {
+			defer response.Body.Close()
+		}
+		if err := <-ended; !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("stopped upload error = %v, want %v", err, os.ErrDeadlineExceeded)
+		}
+	})
+
+	t.Run("Should not move the deadline after the last byte or after the close", func(t *testing.T) {
+		t.Parallel()
+		for name, end := range map[string]func(io.ReadCloser) error{
+			"last byte": func(body io.ReadCloser) error { _, err := io.ReadAll(body); return err },
+			"close":     func(body io.ReadCloser) error { return body.Close() },
+		} {
+			writer := &bridgedUploadWriter{ResponseRecorder: httptest.NewRecorder()}
+			body := &idleReadBody{
+				ReadCloser: io.NopCloser(strings.NewReader("upload")),
+				controller: http.NewResponseController(writer), idle: time.Minute,
+			}
+			if _, err := body.Read(make([]byte, 1)); err != nil || writer.moved != 1 {
+				t.Fatalf("%s: first read moved the deadline %d times, error %v; want one", name, writer.moved, err)
+			}
+			if err := end(body); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			moved := writer.moved
+			if _, err := body.Read(make([]byte, 1)); err != nil && !errors.Is(err, io.EOF) {
+				t.Fatalf("%s: later read error = %v", name, err)
+			}
+			if writer.moved != moved {
+				t.Fatalf("%s: a later read moved the deadline of the connection", name)
 			}
 		}
 	})

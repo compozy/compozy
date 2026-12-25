@@ -75,5 +75,14 @@ ORDER BY i.account_id, i.kind, i.computer_id;
 -- name: LockOperationalMailAccount :one
 SELECT id FROM accounts WHERE id = $1 FOR UPDATE;
 
+-- name: ClaimOperationalMail :execrows
+INSERT INTO cloud_email_claims (account_id, delivery_key, claimed_until)
+VALUES (sqlc.arg(account_id), sqlc.arg(delivery_key), sqlc.arg(claimed_until))
+ON CONFLICT (account_id, delivery_key) DO UPDATE SET claimed_until = excluded.claimed_until
+WHERE cloud_email_claims.claimed_until <= sqlc.arg(as_of)::timestamptz;
+
+-- name: ReleaseOperationalMail :exec
+DELETE FROM cloud_email_claims WHERE account_id = $1 AND delivery_key = $2;
+
 -- name: CompleteOperationalMail :execrows
 INSERT INTO cloud_email_deliveries (account_id, delivery_key) VALUES ($1, $2) ON CONFLICT DO NOTHING;

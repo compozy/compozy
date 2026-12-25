@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -190,6 +191,85 @@ while :; do read hold <&3; done`
 		const missingProcessGroupID = 1 << 30
 		if err := SignalProcessGroupID(missingProcessGroupID, syscall.SIGTERM); err != nil {
 			t.Fatalf("SignalProcessGroupID() error = %v, want nil", err)
+		}
+	})
+}
+
+// Invariant: a stopped command can clean up, no group member outlives the stop, and each wait has a limit.
+// Owning layer/canonical suite: procutil real-process group signaling.
+func TestStopCommandProcessGroup(t *testing.T) {
+	t.Parallel()
+
+	start := func(t *testing.T, script string, args ...string) (*exec.Cmd, *os.File) {
+		t.Helper()
+		read, write, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeHoldPipe(t, read) })
+		//nolint:noctx // StopCommandProcessGroup owns the end of this command.
+		command := exec.Command("sh", append([]string{"-c", script, "sh"}, args...)...)
+		command.Stdout = write
+		ConfigureCommandProcessGroup(command)
+		startErr := command.Start()
+		closeHoldPipe(t, write)
+		if startErr != nil {
+			t.Fatal(startErr)
+		}
+		if err := read.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		ready := make([]byte, len("ready\n"))
+		if _, err := io.ReadFull(read, ready); err != nil {
+			t.Fatalf("command did not become ready: %v", err)
+		}
+		return command, read
+	}
+	wait := func(command *exec.Cmd) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- command.Wait() }()
+		return done
+	}
+
+	t.Run("Should let a command remove its lock file", func(t *testing.T) {
+		t.Parallel()
+		lock := filepath.Join(t.TempDir(), "index.lock")
+		command, _ := start(
+			t, `trap 'rm -f "$1"; exit 3' TERM; : >"$1"; echo ready; while :; do sleep 0.1; done`, lock,
+		)
+		err := StopCommandProcessGroup(command, wait(command), CommandStopGrace)
+		if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 3 {
+			t.Fatalf("StopCommandProcessGroup() error = %v, want the exit code of the handler", err)
+		}
+		if _, err := os.Stat(lock); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(lock) error = %v, want it removed", err)
+		}
+	})
+
+	t.Run("Should kill a descendant that ignores the stop request", func(t *testing.T) {
+		t.Parallel()
+		command, output := start(
+			t, `sh -c 'trap "" TERM; echo ready; while :; do sleep 0.1; done' & wait`,
+		)
+		err := StopCommandProcessGroup(command, wait(command), 100*time.Millisecond)
+		if errors.Is(err, ErrCommandNotReaped) {
+			t.Fatalf("StopCommandProcessGroup() error = %v, want a reaped command", err)
+		}
+		// The descendant holds the write end, so the end of the stream proves that it is gone.
+		if _, err := io.Copy(io.Discard, output); err != nil {
+			t.Fatalf("read output after the stop: %v", err)
+		}
+	})
+
+	t.Run("Should return when the command cannot be reaped", func(t *testing.T) {
+		t.Parallel()
+		command, _ := start(t, "echo ready; exec sleep 600")
+		err := StopCommandProcessGroup(command, make(chan error), 10*time.Millisecond)
+		if !errors.Is(err, ErrCommandNotReaped) {
+			t.Fatalf("StopCommandProcessGroup() error = %v, want ErrCommandNotReaped", err)
+		}
+		if _, ok := errors.AsType[*exec.ExitError](command.Wait()); !ok {
+			t.Fatal("the command was not killed")
 		}
 	})
 }

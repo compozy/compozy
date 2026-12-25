@@ -240,6 +240,7 @@ func loadEditableMCPJSONDocumentWithShadowing(
 		snake:  newMCPJSONCollection("mcp_servers"),
 	}
 
+	content = fileutil.TrimUTF8ByteOrderMark(content)
 	if len(bytes.TrimSpace(content)) == 0 {
 		return document, nil
 	}

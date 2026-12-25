@@ -391,6 +391,31 @@ func configValueContainsRedaction(value any) bool {
 	return false
 }
 
+// projectHomeWarning reports a COMPOZY_HOME that only a project .env file sets. The config commands still
+// follow it for one release, but the daemon and each other command ignore that file. Removal: v0.9.0.
+func projectHomeWarning(cmd *cobra.Command, deps commandDeps) func(string) (compozyconfig.HomePaths, error) {
+	warned := false
+	return func(workspaceRoot string) (compozyconfig.HomePaths, error) {
+		selected, err := deps.resolveHomeForWorkspace(workspaceRoot)
+		if err != nil || warned {
+			return selected, err
+		}
+		active, err := deps.resolveHome()
+		if err != nil {
+			return compozyconfig.HomePaths{}, err
+		}
+		if selected.HomeDir != active.HomeDir {
+			warned = true
+			cmd.PrintErrf(
+				commandLabel(cmd, "warning: %s sets COMPOZY_HOME to %s, but the daemon uses %s. "+
+					"Set COMPOZY_HOME in your shell before v0.9.0.\n"),
+				compozyconfig.WorkspaceDotEnvFile(workspaceRoot), selected.HomeDir, active.HomeDir,
+			)
+		}
+		return selected, nil
+	}
+}
+
 func windowManagerWarningOutput(cmd *cobra.Command) compozyconfig.LoadOption {
 	seen := make(map[string]bool)
 	return compozyconfig.WithWindowManagerWarning(func(key string, translated bool) {

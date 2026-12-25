@@ -288,8 +288,7 @@ func (s *Sessions) authenticate(
 	if !ValidOpaqueSecret(credential, "rc_") {
 		return Principal{}, ErrSessionInvalid
 	}
-	s.serial.Lock()
-	defer s.serial.Unlock()
+	// The row and the proof need no serial lock, so a slow host write does not delay remote requests.
 	session, err := s.store.RemoteSession(ctx, sha256.Sum256([]byte(credential)))
 	if errors.Is(err, ErrMissing) {
 		return Principal{}, ErrSessionInvalid
@@ -309,21 +308,24 @@ func (s *Sessions) authenticate(
 			return Principal{}, err
 		}
 	}
-	if err := s.checkDevice(ctx, session); err != nil {
+	if err := s.checkApproval(ctx, session); err != nil {
 		return Principal{}, err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := s.admission.check(session, now); err != nil {
-		return Principal{}, err
-	}
-	scopes := make(map[remoteproto.Scope]bool, len(session.Scopes))
+	principal := Principal{DeviceID: session.DeviceID, SessionID: session.ID, Route: session.Route,
+		Scopes:  make(map[remoteproto.Scope]bool, len(session.Scopes)),
+		Browser: session.Browser, session: session, proof: proof.Token}
 	for _, scope := range session.Scopes {
-		scopes[scope] = true
+		principal.Scopes[scope] = true
 	}
-	return Principal{DeviceID: session.DeviceID, SessionID: session.ID, Scopes: scopes, Route: session.Route,
-		Browser: session.Browser, Kind: s.admission.deviceKind(session.DeviceID), session: session,
-		epoch: s.admission.snapshot.SecurityEpoch, proof: proof.Token}, nil
+	err = s.whenSettled(s.mu.RLocker(), func() error {
+		principal.Kind = s.admission.deviceKind(session.DeviceID)
+		principal.epoch = s.admission.snapshot.SecurityEpoch
+		return s.admitLocked(session, now)
+	})
+	if err != nil {
+		return Principal{}, err
+	}
+	return principal, nil
 }
 
 func (s *Sessions) emit(kind remoteproto.ControlType, payload any) {

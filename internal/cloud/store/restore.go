@@ -129,7 +129,7 @@ func (s *Store) BeginRestore(ctx context.Context, point, through time.Time) (Res
 func (s *Store) ApplyRestore(
 	ctx context.Context, point, at time.Time, archiveID int64, events []ArchivedEvent,
 ) error {
-	return s.Transaction(ctx, func(q *Queries) error {
+	return s.maintenance(ctx, func(q *Queries) error {
 		row, err := q.generated.LockCloudRestore(ctx, timestamp(point))
 		if err != nil || row.AppliedAt.Valid {
 			return err

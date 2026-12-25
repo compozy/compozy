@@ -7,11 +7,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/compozy/compozy/internal/account"
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/api/ginutil"
 	automationpkg "github.com/compozy/compozy/internal/automation"
-	"github.com/compozy/compozy/internal/ingress"
 	"github.com/gin-gonic/gin"
 )
 
@@ -354,71 +351,6 @@ func (h *BaseHandlers) AutomationTriggerRuns(c *gin.Context) {
 	query.ReadScope = readScope
 
 	h.respondAutomationRuns(c, query)
-}
-
-// DeliverGlobalWebhook handles external webhook delivery for global triggers.
-func (h *BaseHandlers) DeliverGlobalWebhook(c *gin.Context) {
-	h.deliverWebhook(c, automationpkg.AutomationScopeGlobal, nil)
-}
-
-// DeliverWorkspaceWebhook handles external webhook delivery for workspace-scoped triggers.
-func (h *BaseHandlers) DeliverWorkspaceWebhook(c *gin.Context) {
-	h.deliverWebhook(c, automationpkg.AutomationScopeWorkspace, nil)
-}
-
-func (h *BaseHandlers) RemoteWebhookHandler(
-	scope automationpkg.Scope, admit func(context.Context, automationpkg.Trigger) error,
-) gin.HandlerFunc {
-	return func(c *gin.Context) { h.deliverWebhook(c, scope, admit) }
-}
-
-func (h *BaseHandlers) deliverWebhook(
-	c *gin.Context, scope automationpkg.Scope, admit func(context.Context, automationpkg.Trigger) error,
-) {
-	if h.Account != nil && h.Account.AdmitNewWork() != nil {
-		refuseSignedOutWebhook(c)
-		return
-	}
-	manager, ok := h.requireAutomationManager(c)
-	if !ok {
-		return
-	}
-
-	request, err := webhookRequestFromHTTP(c, scope)
-	if err != nil {
-		h.respondError(c, StatusForAutomationError(err), err)
-		return
-	}
-
-	request.Admit = admit
-	result, err := manager.HandleWebhook(c.Request.Context(), request)
-	if err != nil {
-		switch {
-		case errors.Is(err, account.ErrSignInRequired):
-			refuseSignedOutWebhook(c)
-		case errors.Is(err, ingress.ErrUnavailable):
-			c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), contract.ErrorPayload{
-				Error: "Webhook ingress is unavailable.", Code: ingress.ErrUnavailable.Error(), Retryable: true,
-			})
-		case errors.Is(err, ingress.ErrNotConfirmed):
-			c.JSON(http.StatusConflict, contract.ErrorPayload{
-				Error: "Confirm this webhook's current endpoint before accepting deliveries.",
-				Code:  ingress.ErrNotConfirmed.Error(),
-			})
-		default:
-			h.respondError(c, StatusForAutomationError(err), err)
-		}
-		return
-	}
-	c.JSON(http.StatusOK, contract.WebhookDeliveryResponse{Result: WebhookDeliveryPayloadFromResult(result)})
-}
-
-func refuseSignedOutWebhook(c *gin.Context) {
-	ginutil.ExpectFailure(c)
-	c.Header("Retry-After", "60")
-	c.JSON(FailureStatus(c, http.StatusServiceUnavailable, account.ErrSignInRequired), contract.ErrorPayload{
-		Error: account.ErrSignInRequired.Message, Code: account.ErrSignInRequired.Code, Retryable: true,
-	})
 }
 
 func (h *BaseHandlers) requireAutomationManager(c *gin.Context) (AutomationManager, bool) {

@@ -145,25 +145,24 @@ func (s *Service) protectedBranchReason(ctx context.Context, root, branch string
 	if err != nil && !gitExitedWithCode(err, 1) {
 		return "", fmt.Errorf("worktree: inspect root branch: %w", err)
 	}
-	defaultBranch := defaultBaseBranch
-	stdout, _, err = s.runner.Run(ctx, root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
+	remote, known, err := RemoteDefaultBranch(ctx, ReadGitWith(s.runner, root))
 	if err != nil {
-		if !gitExitedWithCode(err, 1) {
-			return "", fmt.Errorf("worktree: inspect remote default branch: %w", err)
-		}
+		return "", fmt.Errorf("worktree: inspect remote default branch: %w", err)
+	}
+	if !known {
 		remotes, _, remoteErr := s.runner.Run(ctx, root, "remote")
 		if remoteErr != nil {
 			return "", fmt.Errorf("worktree: inspect remotes: %w", remoteErr)
 		}
 		if strings.TrimSpace(string(remotes)) != "" {
 			return "", errors.New(
-				"worktree: remote default branch is unknown; refresh origin/HEAD before deleting a local branch",
+				"worktree: remote default branch is unknown; run git remote set-head <remote> --auto, " +
+					"then delete the local branch",
 			)
 		}
-	} else if value := strings.TrimSpace(string(stdout)); value != "" {
-		defaultBranch = strings.TrimPrefix(value, "origin/")
+		remote.Branch = defaultBaseBranch
 	}
-	if branch == defaultBranch {
+	if branch == remote.Branch {
 		return BranchKeptDefaultBranch, nil
 	}
 	return "", nil

@@ -971,7 +971,7 @@ func waitForHTTPAutomationRun(
 ) compozycontract.RunPayload {
 	t.Helper()
 
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -983,11 +983,11 @@ func waitForHTTPAutomationRun(
 	for {
 		var response compozycontract.RunResponse
 		err := harness.HTTPJSON(waitCtx, http.MethodGet, "/api/automation/runs/"+url.PathEscape(runID), nil, &response)
-		if err == nil && response.Run.ID == runID {
+		if err == nil && response.Run.ID == runID && response.Run.EndedAt != nil {
 			return response.Run
 		}
 		lastErr = err
-		lastSeen = response.Run.ID
+		lastSeen = response.Run.ID + " " + string(response.Run.Status)
 		select {
 		case <-waitCtx.Done():
 			t.Fatalf(

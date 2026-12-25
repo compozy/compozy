@@ -33,7 +33,7 @@ O leitor aplica regras estritas. Campos desconhecidos no cabeçalho impedem o ca
 | `tools`            | array de strings                 | vazio                                                                 | ToolIDs canônicos exatos ou curingas por prefixo de namespace.                                | Sintaxe da lista adicional de ferramentas permitidas para o agente.                                               |
 | `toolsets`         | array de strings                 | vazio                                                                 | ToolsetIDs canônicos.                                                                         | Conjuntos adicionais de ferramentas permitidos para o agente, identificados pelo nome.                            |
 | `deny_tools`       | array de strings                 | vazio                                                                 | ToolIDs canônicos exatos ou curingas por prefixo de namespace.                                | Restrições de ferramentas que sempre reduzem as permissões do agente.                                             |
-| `permissions`      | string                           | `[permissions].mode`, com valor padrão `approve-all`                  | `deny-all`, `approve-reads`, `approve-all`                                                    | Modo de permissão específico do agente.                                                                           |
+| `permissions`      | string                           | `[permissions].mode`, com valor padrão `approve-all`                  | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all`                           | Modo de permissão específico do agente.                                                                           |
 | `workspace_access` | string                           | ausente                                                               | ausente ou `unrestricted`                                                                     | Permissão que apenas o operador pode conceder para acessar todos os projetos, o escopo Usuário e todos os perfis. |
 | `skills`           | objeto                           | vazio                                                                 | No momento, o único valor aceito é `disabled`.                                                | Registro de desativação de skills por nome lógico e política de sobreposição local do agente.                     |
 | `category_path`    | array de strings                 | vazio                                                                 | Segmentos de caminho não vazios, sem `.`, `..`, `/` ou `\`.                                   | Hierarquia usada apenas para exibição na CLI, na API e na interface web.                                          |
@@ -222,13 +222,13 @@ Ao iniciar a sessão, o CompozyOS aplica primeiro o modelo, atualiza as opções
 
 ### `permissions`
 
-| Atributo        | Valor                                                   |
-| --------------- | ------------------------------------------------------- |
-| Tipo            | string                                                  |
-| Padrão          | `[permissions].mode`, cujo valor padrão é `approve-all` |
-| Obrigatório     | não                                                     |
-| Valores válidos | `deny-all`, `approve-reads`, `approve-all`              |
-| Descrição       | Substitui o modo de permissão global para este agente.  |
+| Atributo        | Valor                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Tipo            | string                                                                                                                             |
+| Padrão          | `[permissions].mode`, cujo valor padrão é `approve-all`                                                                            |
+| Obrigatório     | não                                                                                                                                |
+| Valores válidos | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all`                                                                |
+| Descrição       | Substitui o modo de permissão global para este agente. Consulte [Modos de permissão](/docs/sessions/permissions#permission-modes). |
 
 ### `workspace_access`
 
@@ -502,7 +502,7 @@ O runtime atual difere do rascunho mais abrangente da RFC 001 nos pontos a segui
 | `skills.extra_sources` | Adicionar raízes de skills específicas do agente. | Rejeitado. O runtime configura as raízes de busca de skills. Consulte [`skills.sources` e `skills.custom_sources`](/docs/skills/sources). |
 | `categories`           | Agrupamento ambíguo por várias tags.              | Rejeitado.                                                                                                                                |
 
-Os exemplos da RFC também usam valores de permissão como `plan`. A versão atual do CompozyOS usa `deny-all`, `approve-reads` e `approve-all`.
+Os exemplos da RFC também usam valores de permissão como `plan`. A versão atual do CompozyOS usa `deny-all`, `approve-reads`, `approve-edits`, `auto` e `approve-all`.
 
 ## Erros comuns
 
@@ -512,7 +512,7 @@ Os exemplos da RFC também usam valores de permissão como `plan`. A versão atu
 | `config: unterminated YAML frontmatter` | Falta o delimitador de fechamento.                                      | Feche o cabeçalho antes do corpo do prompt.                                                                 |
 | `unknown field`                         | O cabeçalho contém um campo do rascunho ou com erro de digitação.       | Remova o campo ou mova a opção para uma configuração compatível.                                            |
 | `agent prompt is required`              | O corpo após o cabeçalho está vazio.                                    | Adicione o prompt do agente.                                                                                |
-| `agent.permissions must be one of ...`  | Valor de permissão incompatível.                                        | Use `deny-all`, `approve-reads` ou `approve-all`.                                                           |
+| `agent.permissions must be one of ...`  | Valor de permissão incompatível.                                        | Use `deny-all`, `approve-reads`, `approve-edits`, `auto` ou `approve-all`.                                  |
 | `workspace_access_operator_only`        | Um agente tentou definir ou ampliar `workspace_access`.                 | Defina o valor pessoalmente no editor do agente ou no arquivo.                                              |
 | `workspace_access_untrusted_source`     | Um agente do marketplace ou de uma extensão declarou o campo.           | O carregador remove o campo. Para conceder essa permissão, defina o agente na sua própria pasta de agentes. |
 | `agent.category_path[...]`              | Um segmento da categoria está vazio, é `.` ou `..` ou contém uma barra. | Use um array de segmentos de caminho válidos, como `["Marketing", "Sales"]`.                                |

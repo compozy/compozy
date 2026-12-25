@@ -49,6 +49,7 @@ func (e *TriggerEngine) Shutdown(ctx context.Context) error {
 	e.registrations = make(map[string]TriggerRegistration)
 	e.webhookIndex = make(map[string]string)
 	e.deliveries = make(map[string]time.Time)
+	e.fireLimitHolds = make(map[string]time.Time)
 	return nil
 }
 
@@ -126,6 +127,7 @@ func (e *TriggerEngine) Unregister(id string) error {
 
 	e.deleteWebhookIndexLocked(trimmedID)
 	delete(e.registrations, trimmedID)
+	delete(e.fireLimitHolds, trimmedID)
 	return nil
 }
 
@@ -134,11 +136,7 @@ func (e *TriggerEngine) Fire(ctx context.Context, envelope ActivationEnvelope) (
 	if ctx == nil {
 		return TriggerResult{}, errors.New("automation: trigger fire context is required")
 	}
-	if err := envelope.Validate("envelope"); err != nil {
-		return TriggerResult{}, err
-	}
-
-	registrations, err := e.matchingRegistrations(envelope)
+	registrations, err := e.matchActivation(envelope)
 	if err != nil {
 		return TriggerResult{}, err
 	}
@@ -181,37 +179,23 @@ func (e *TriggerEngine) FireHookCompletion(
 
 // HandleWebhook authenticates, normalizes, and dispatches one webhook delivery.
 func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookRequest) (TriggerResult, error) {
+	return e.handleWebhook(ctx, request, nil)
+}
+
+// handleWebhook reports the stored run of an agent-session target to onReserved before its session starts.
+func (e *TriggerEngine) handleWebhook(
+	ctx context.Context,
+	request WebhookRequest,
+	onReserved func(Run),
+) (TriggerResult, error) {
 	if ctx == nil {
 		return TriggerResult{}, errors.New("automation: webhook context is required")
 	}
-	if err := request.Validate(triggerEventWebhook); err != nil {
-		return TriggerResult{}, err
-	}
-
-	parsed, err := ParseWebhookEndpoint(request.Endpoint)
+	registration, forgetSecret, err := e.authenticateWebhook(ctx, request)
 	if err != nil {
 		return TriggerResult{}, err
 	}
-	registration, err := e.webhookRegistration(request.Scope, request.WorkspaceID, parsed)
-	if err != nil {
-		return TriggerResult{}, err
-	}
-	if err := ValidateWebhookTimestamp(request.Timestamp, e.now(), e.webhookFreshnessWindow); err != nil {
-		return TriggerResult{}, err
-	}
-	webhookSecret, cleanup, err := e.resolveWebhookSecret(ctx, registration.Trigger)
-	if err != nil {
-		return TriggerResult{}, err
-	}
-	defer cleanup()
-	if err := ValidateWebhookSignature(
-		webhookSecret,
-		request.Timestamp,
-		request.Payload,
-		request.Signature,
-	); err != nil {
-		return TriggerResult{}, err
-	}
+	defer forgetSecret()
 	if !registration.Trigger.Enabled {
 		return TriggerResult{}, ErrWebhookTriggerDisabled
 	}
@@ -232,7 +216,7 @@ func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookReques
 	if err := admission.CheckRuntime(ctx, e.workAdmission); err != nil {
 		return TriggerResult{}, fmt.Errorf("automation: admit webhook delivery: %w", err)
 	}
-	claim, err := e.claimWebhookDelivery(ctx, registration.Trigger, request.DeliveryID)
+	claim, err := e.claimWebhookDelivery(ctx, registration.Trigger, request)
 	if err != nil {
 		return TriggerResult{}, err
 	}
@@ -243,11 +227,50 @@ func (e *TriggerEngine) HandleWebhook(ctx context.Context, request WebhookReques
 		return TriggerResult{}, err
 	}
 	// Once an attempt records the run, the dispatcher tracks subsequent attempts independently.
-	result, err := e.dispatchAfterFilter(
-		ctx, envelope, []TriggerRegistration{registration}, claim.reservedRun, releaseAdmission,
-	)
+	result, err := e.dispatchMatches(ctx, envelope, []TriggerRegistration{registration}, triggerDispatchOptions{
+		filter:        true,
+		reservedRun:   claim.reservedRun,
+		onRunRecorded: releaseAdmission,
+		onReserved:    onReserved,
+	})
 	if len(result.Runs) == 0 {
 		e.releaseWebhookDelivery(ctx, claim)
 	}
 	return result, err
+}
+
+// authenticateWebhook resolves the endpoint and proves that the owner of its secret signed the request.
+// The secret stays registered for redaction until the caller calls the returned function.
+func (e *TriggerEngine) authenticateWebhook(
+	ctx context.Context,
+	request WebhookRequest,
+) (TriggerRegistration, func(), error) {
+	if err := request.Validate(triggerEventWebhook); err != nil {
+		return TriggerRegistration{}, nil, err
+	}
+	parsed, err := ParseWebhookEndpoint(request.Endpoint)
+	if err != nil {
+		return TriggerRegistration{}, nil, err
+	}
+	registration, err := e.webhookRegistration(request.Scope, request.WorkspaceID, parsed)
+	if err != nil {
+		return TriggerRegistration{}, nil, err
+	}
+	if err := ValidateWebhookTimestamp(request.Timestamp, e.now(), e.webhookFreshnessWindow); err != nil {
+		return TriggerRegistration{}, nil, err
+	}
+	webhookSecret, forgetSecret, err := e.resolveWebhookSecret(ctx, registration.Trigger)
+	if err != nil {
+		return TriggerRegistration{}, nil, err
+	}
+	if err := ValidateWebhookSignature(
+		webhookSecret,
+		request.Timestamp,
+		request.Payload,
+		request.Signature,
+	); err != nil {
+		forgetSecret()
+		return TriggerRegistration{}, nil, err
+	}
+	return registration, forgetSecret, nil
 }

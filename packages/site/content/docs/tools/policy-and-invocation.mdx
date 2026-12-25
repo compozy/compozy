@@ -82,9 +82,10 @@ A tool with the `operator` visibility is only for a person. In the shell of a ma
 the tool returns `tool_denied` with the reason `visibility_denied`.
 
 The CLI marks these requests with the header `X-Compozy-Shell-Session`. The header has the session
-ID, or the agent name when the shell has no session ID. The daemon uses it only for this decision:
-it gives no identity and no access. It does not stop a process that hides its environment, so use
-deny lists and approvals to protect a sensitive tool.
+ID, or the agent name when the shell has no session ID. The daemon uses it only for this decision
+and for [approvals from an agent shell](#approvals-from-an-agent-shell): it gives no identity and no
+access. It does not stop a process that hides its environment, so use deny lists and approvals to
+protect a sensitive tool.
 
 ## Approval-gated tools
 
@@ -101,6 +102,23 @@ compozy tool invoke <tool-id> \
 
 Do not persist approval tokens in memory, docs, logs, or prompts. Treat
 them as short-lived credentials.
+
+### Approvals from an agent shell
+
+An agent session cannot approve its own work. In the shell of a managed session:
+
+| Command                                                       | Result                                                                                          |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `compozy tool approve`                                        | `tool_denied` with the reason `approval_self_denied`.                                           |
+| `compozy approvals resolve --decision approved`               | HTTP 403 `approval_self_denied`. The session can still deny or cancel.                          |
+| `compozy session approve`, `compozy session clarify answer`   | Refused for the session itself. An always-on agent can answer only the sessions of its lineage. |
+| `compozy tool approvals set`, `compozy tool approvals revoke` | HTTP 403 `approval_self_denied` below `approve-all`. The native tools ask the operator instead. |
+
+The session calls the tool directly, and CompozyOS asks the operator when an approval is necessary.
+
+If your own terminal still has `COMPOZY_SESSION_ID` from a session that ended, these commands report
+`the CompozyOS session of this shell has ended`. Open a new terminal, or clear `COMPOZY_SESSION_ID`
+and `COMPOZY_AGENT`, and run the command again.
 
 ### Pending command-palette approvals
 
@@ -131,7 +149,8 @@ When a managed session answers a native-tool approval prompt with `allow-always`
 workspace, agent, tool ID, and the SHA-256 digest of the authored input must all match. A different
 agent or input prompts again.
 
-Operators and managed agents can also set an explicit wider decision. Agent scope matches one
+Operators and managed agents can also set an explicit wider decision. A managed agent uses
+`compozy__tool_approvals_set`, which asks the operator below `approve-all`. Agent scope matches one
 agent and tool across every input; tool scope matches the tool across every agent and input in the
 workspace. This management path never accepts an input digest, so it cannot fabricate an exact
 prompt-origin decision.

@@ -18,6 +18,8 @@ type Inspection struct {
 	ForgeStatus   *ForgeStatus
 	Repo          RepoState
 	AgentActivity AgentActivity
+	// EmptySubmodules lists the submodule folders that have files in the project folder and none in this worktree.
+	EmptySubmodules []string
 }
 
 type DetailedListing struct {
@@ -46,6 +48,9 @@ func (s *Service) Inspect(ctx context.Context, workspaceID, ref string) (*Inspec
 		return nil, err
 	}
 	inspection.Repo = repo
+	if repo.GitAvailable && item.State == StateReady {
+		inspection.EmptySubmodules = submoduleFolders(item.Path, s.projectSubmodules(ctx, workspace.Root), false)
+	}
 	inspection.ForgeStatus = s.readDisplayPullRequest(ctx, *item)
 	return &inspection, nil
 }
@@ -72,8 +77,24 @@ func (s *Service) ListDetails(
 			return nil, err
 		}
 	}
+	if listing.Repo.GitAvailable {
+		s.markEmptySubmodules(ctx, listing.projectRoot, inspections)
+	}
 	s.hydrateDisplayPullRequests(ctx, inspections)
 	return &DetailedListing{Worktrees: inspections, Discovered: listing.Discovered, Repo: listing.Repo}, nil
+}
+
+// markEmptySubmodules reads the submodules of the project once for all rows.
+func (s *Service) markEmptySubmodules(ctx context.Context, projectRoot string, inspections []Inspection) {
+	if len(inspections) == 0 {
+		return
+	}
+	submodules := s.projectSubmodules(ctx, projectRoot)
+	for idx := range inspections {
+		if item := &inspections[idx]; item.State == StateReady {
+			item.EmptySubmodules = submoduleFolders(item.Path, submodules, false)
+		}
+	}
 }
 
 // inspectRows adds cached status and live activity to a list. It reads both once for all rows.

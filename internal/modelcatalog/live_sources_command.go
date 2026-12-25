@@ -10,13 +10,18 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/subprocess"
 )
 
-const noDiscoveryDiagnostic = "no diagnostic output"
+const (
+	noDiscoveryDiagnostic = "no diagnostic output"
+	discoveryPipeDelay    = time.Second
+)
 
 // discoveryFailure returns the redacted discovery failure diagnostic, or nil on success.
 func discoveryFailure(
@@ -168,7 +173,7 @@ func (ExecDiscoveryCommandExecutor) RunDiscoveryCommand(
 	var stderr bytes.Buffer
 	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	runErr := runDiscoveryProcess(cmd)
 	if _, seekErr := stdout.Seek(0, io.SeekStart); seekErr != nil {
 		return DiscoveryCommandResult{}, errors.Join(runErr, seekErr)
 	}
@@ -196,4 +201,23 @@ func (ExecDiscoveryCommandExecutor) RunDiscoveryCommand(
 		return result, fmt.Errorf("model catalog: discovery command failed: %w", runErr)
 	}
 	return result, nil
+}
+
+// runDiscoveryProcess ends the helpers of a command with its context, because a helper can keep the error pipe open.
+func runDiscoveryProcess(cmd *exec.Cmd) error {
+	cmd.WaitDelay = discoveryPipeDelay
+	procutil.ConfigureCommandProcessGroup(cmd)
+	cmd.Cancel = func() error { return procutil.SignalCommandProcessGroup(cmd, syscall.SIGKILL) }
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if err := procutil.RegisterCommandProcessGroup(cmd); err != nil {
+		return errors.Join(err, cmd.Cancel(), cmd.Wait())
+	}
+	err := cmd.Wait()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The command succeeded and its output file is complete. Only a helper still holds the error pipe.
+		err = nil
+	}
+	return errors.Join(err, procutil.ReleaseCommandProcessGroup(cmd))
 }

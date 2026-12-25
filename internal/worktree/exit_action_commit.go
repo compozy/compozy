@@ -19,7 +19,7 @@ func (s *Service) runExitCommit(
 		return s.runSelectedExitCommit(ctx, operation, action, item, scope, message)
 	}
 	step := ExitStepResult{Phase: ExitPhaseCommit, State: exitStepCompleted}
-	if _, stderr, err := s.runner.Run(ctx, item.Path, "add", "-A"); err != nil {
+	if _, stderr, err := s.runDeliveryGit(ctx, item.Path, nil, "add", "-A"); err != nil {
 		step.State, step.Output = exitStepFailed, exitCommandOutput(nil, stderr, err)
 		return step, err
 	}
@@ -71,21 +71,7 @@ func (s *Service) runExitCommitArgs(
 	worktreePath string,
 	args ...string,
 ) ([]byte, []byte, error) {
-	runner, ok := s.runner.(StreamingGitRunner)
-	if !ok {
-		return s.runner.Run(ctx, worktreePath, args...)
-	}
-	return runner.RunStreaming(ctx, worktreePath, func(output GitOutput) {
-		chunk := redactExitHookChunk(string(output.Chunk))
-		if chunk == "" {
-			return
-		}
-		s.emitExit(ctx, EventExitHookOutput, operation, ExitEventPayload{
-			OperationID: operation.ID,
-			Action:      action,
-			Phase:       ExitPhaseCommit,
-			Stream:      string(output.Stream),
-			Chunk:       chunk,
-		})
-	}, args...)
+	return s.runDeliveryGit(
+		ctx, worktreePath, s.exitHookOutput(ctx, operation, action, ExitPhaseCommit), args...,
+	)
 }

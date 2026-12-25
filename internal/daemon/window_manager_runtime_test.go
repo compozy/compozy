@@ -87,7 +87,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 			t.Fatalf("Rebuild() error = %v", err)
 		}
 		state := &bootState{logger: discardLogger(), hookDispatcher: dispatcher}
-		observer := newWindowManagerHookObserver(state)
+		observer := newWindowManagerHookObserver(state, "profile-marketing")
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
 
@@ -110,6 +110,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 			select {
 			case payload := <-seen:
 				if payload.Event != item.hook ||
+					payload.ProfileID != "profile-marketing" ||
 					payload.WorkspaceID != "workspace-a" ||
 					payload.Revision != 7 ||
 					payload.CommandID != string(item.command) ||
@@ -200,7 +201,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 		for _, testCase := range cases {
 			t.Run("Should map "+testCase.name, func(t *testing.T) {
 				t.Parallel()
-				dispatches := windowManagerHookPayloads(testCase.event)
+				dispatches := windowManagerHookPayloads(store.DefaultProfileID, testCase.event)
 				if len(dispatches) != len(testCase.want) {
 					t.Fatalf("dispatch count = %d, want %d: %+v", len(dispatches), len(testCase.want), dispatches)
 				}
@@ -221,7 +222,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 
 	t.Run("Should tolerate an unavailable late-bound dispatcher", func(t *testing.T) {
 		t.Parallel()
-		observer := newWindowManagerHookObserver(&bootState{logger: discardLogger()})
+		observer := newWindowManagerHookObserver(&bootState{logger: discardLogger()}, store.DefaultProfileID)
 		observer(t.Context(), windowmanager.Event{
 			WorkspaceID: "workspace-a",
 			CommandID:   windowmanager.CommandDesktopCreate,
@@ -2034,7 +2035,9 @@ func TestWindowManagerTabHookTransitions(t *testing.T) {
 			nil,
 			windowmanager.DefaultConfig(),
 			windowmanager.WithEventObserver(
-				newWindowManagerHookObserver(&bootState{hookDispatcher: dispatcher, logger: discardLogger()}),
+				newWindowManagerHookObserver(
+					&bootState{hookDispatcher: dispatcher, logger: discardLogger()}, store.DefaultProfileID,
+				),
 			),
 		)
 		if err != nil {

@@ -195,7 +195,7 @@ func (s *Service) createManagedDeliveryCommit(
 				return err
 			}
 		} else {
-			if _, _, err := s.runner.Run(ctx, j.Item.Path, "add", "-A"); err != nil {
+			if _, _, err := s.runDeliveryGit(ctx, j.Item.Path, nil, "add", "-A"); err != nil {
 				return err
 			}
 			if _, _, err := s.runExitCommitCommand(

@@ -257,6 +257,27 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// pacedReader gives one byte of the response after each pause. As a real connection, it stops with its request.
+type pacedReader struct {
+	request   *http.Request
+	remaining int
+	pause     time.Duration
+}
+
+func (r *pacedReader) Read(destination []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	select {
+	case <-time.After(r.pause):
+	case <-r.request.Context().Done():
+		return 0, r.request.Context().Err()
+	}
+	r.remaining--
+	destination[0] = 'x'
+	return 1, nil
+}
+
 type updateReadCloserProbe struct {
 	reader   io.Reader
 	closeErr error

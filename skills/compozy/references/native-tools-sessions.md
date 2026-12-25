@@ -126,8 +126,10 @@ remain visible during provider outages. Explicit refresh is available through
 project root, untracked files included: `session_id` (required), optional `workspace`, `scope`
 (`branch` diffs the working tree against its merge base with `base`; `uncommitted` diffs it
 against HEAD; omitted picks `branch` when HEAD is ahead of the base, else `uncommitted`), `base` (any Git-resolvable ref; omitted uses the
-worktree's base ref, then `origin/HEAD`, then `main` or `master`), `patch_paths` (at most 20 root-relative paths),
-and `reveal`. The root is the session's bound worktree, else its project root; it never follows the
+worktree's base ref, then the remote default branch, then `main` or `master`), `patch_paths` (at most 20
+root-relative paths), and `reveal`. When the branch already has newer commits of the remote default branch,
+the omitted base is that default branch. A repository without a commit reports every file as new in the
+`uncommitted` scope. The root is the session's bound worktree, else its project root; it never follows the
 provider's resumed CWD. The result is the summary (`root`, `head`, `base`, `totals`, `files` with
 status, `old_path` for renames, `+/-` counts and `binary`/`generated`/`sensitive` flags,
 `truncated`, `revision`, and the cached `pull_request` when one exists) plus `patches` for the

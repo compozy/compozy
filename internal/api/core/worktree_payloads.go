@@ -21,6 +21,7 @@ func WorktreePayloadFromInspection(inspection *worktree.Inspection) contract.Wor
 		CreateError: item.CreateFailure(), BaseRef: item.BaseRef, CreatedBranch: item.CreatedBranch,
 		RunNamespace: item.RunNamespace, CreatedHead: item.CreatedHead, RunID: item.RunID,
 		AgentActivity: string(inspection.AgentActivity), CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt,
+		EmptySubmodules: inspection.EmptySubmodules,
 	}
 	if inspection.Status != nil {
 		payload.Ahead = inspection.Status.Ahead

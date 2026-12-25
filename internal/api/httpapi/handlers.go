@@ -111,7 +111,7 @@ type handlerConfig struct {
 	openAPI               *core.OpenAPIDocument
 	ingress               core.IngressService
 	migrationNotices      core.MigrationNoticeStore
-	ingressLimiter        *ingress.RateLimiter
+	ingressLimiter        *ingress.DeliveryLimiter
 	componentImages       ComponentImageLimits
 	staticFS              fs.FS
 	homePaths             compozyconfig.HomePaths
@@ -138,7 +138,7 @@ type Handlers struct {
 	resourceAuth    []gin.HandlerFunc
 	Extensions      ExtensionService
 	boundHost       string
-	ingressLimiter  *ingress.RateLimiter
+	ingressLimiter  *ingress.DeliveryLimiter
 	componentImages ComponentImageLimits
 }
 
@@ -156,7 +156,7 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 	boundHost := handlerBoundHost(cfg)
 	ingressLimiter := cfg.ingressLimiter
 	if ingressLimiter == nil {
-		ingressLimiter = ingress.NewRateLimiter(
+		ingressLimiter = ingress.NewDeliveryLimiter(
 			defaultIngressRequestLimit,
 			defaultIngressRequestWindow,
 			func() time.Time { return time.Now().UTC() },

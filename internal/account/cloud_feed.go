@@ -10,6 +10,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/retry"
 	"github.com/compozy/compozy/internal/sse"
 )
 
@@ -75,16 +76,18 @@ func (s *Service) runFeed(g *generation, feed *cloudFeed) {
 		g.feed = nil
 		s.updateFeedLocked(g)
 	}()
-	pause := time.Second
+	// A cloud replica that closes ends many feeds at the same moment, so each daemon waits a random time.
+	next := retry.DecorrelatedJitter(retry.DecorrelatedJitterConfig{BaseDelay: time.Second, MaxDelay: time.Minute})
+	var pause time.Duration
 	for feed.ctx.Err() == nil {
 		connected, err := s.receiveFeed(feed.ctx, g)
 		if connected {
-			pause = time.Second
+			pause = 0
 		}
-		if !s.wait(feed.ctx, max(pause, cloudclient.RetryDelay(s.clock.Now(), err))) {
+		pause = next(retry.DelayInput{Previous: pause, Err: err})
+		if !s.wait(feed.ctx, pause+cloudclient.RetryDelay(s.clock.Now(), err)) {
 			return
 		}
-		pause = min(30*time.Second, 2*pause)
 	}
 }
 

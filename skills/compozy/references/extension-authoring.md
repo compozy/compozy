@@ -413,7 +413,9 @@ kind `extension_host`, canonical `input_schema`/`output_schema`, risk metadata, 
 Resource-only extensions hand-write only `resources.skills|agents|loops|automation|layouts`. An
 automation resource using the removed `memory.consolidated` event fails validation in v0.6.1.
 Resource paths resolve inside the extension root; `{{config_dir}}` is that root and
-`{{env:NAME}}` reads the daemon process environment. Hooks, tools, command groups, MCP servers,
+`{{env:NAME}}` reads the daemon process environment. A template or an `env:` reference cannot read
+`COMPOZY_VAULT_KEY` or a `COMPOZY_INTERNAL_*` variable. Bind each credential through `secret_env`.
+Provenance lists each daemon variable that the manifest reads as `daemon_env:<NAME>`. Hooks, tools, command groups, MCP servers,
 dynamic resource publication, and subprocess behavior require a supported code toolchain.
 
 When one extension ships both a Loop and tools, actions in that Loop may call only tools owned by

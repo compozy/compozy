@@ -67,6 +67,36 @@ func TestHostedProbeDescriptor(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep the wait that a rate-limited route asks for", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name   string
+			status int
+			header string
+			want   time.Duration
+		}{
+			{"a relay limit", http.StatusTooManyRequests, "90", 90 * time.Second},
+			{"an overloaded computer", http.StatusServiceUnavailable, "5", 5 * time.Second},
+			{"a limit without a time", http.StatusTooManyRequests, "", 0},
+			{"another failure", http.StatusBadGateway, "90", 0},
+		} {
+			client := &http.Client{Transport: probeRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: tc.status, Header: http.Header{"Retry-After": {tc.header}},
+					Body: http.NoBody, Request: req,
+				}, nil
+			})}
+			_, err := FetchDescriptor(t.Context(), origin, client)
+			var wait time.Duration
+			if refusal, ok := errors.AsType[*DescriptorRefusal](err); ok {
+				wait = refusal.RetryAfter
+			}
+			if !errors.Is(err, ErrDescriptorUnavailable) || wait != tc.want {
+				t.Fatalf("%s: error = %v, wait = %s, want %s", tc.name, err, wait, tc.want)
+			}
+		}
+	})
+
 	t.Run("Should keep an unrelated proxy DNS failure out of the public resolver", func(t *testing.T) {
 		t.Parallel()
 		client := &http.Client{Transport: hostedProbeTransport{

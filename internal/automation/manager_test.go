@@ -706,6 +706,7 @@ func TestManagerObserversAndRunsRouteTriggerEvents(t *testing.T) {
 		t.Fatalf("Fire() error = %v", err)
 	}
 
+	joinOwnedRuns(t, manager)
 	if got, want := h.sessions.promptCount(), 4; got != want {
 		t.Fatalf("Prompt() call count = %d, want %d", got, want)
 	}
@@ -717,6 +718,136 @@ func TestManagerObserversAndRunsRouteTriggerEvents(t *testing.T) {
 	if got, want := len(runs), 4; got != want {
 		t.Fatalf("len(runs) = %d, want %d", got, want)
 	}
+}
+
+func TestManagerSessionEventRuns(t *testing.T) {
+	t.Parallel()
+
+	newEventManager := func(t *testing.T, h *managerHarness, event string, options ...Option) *Manager {
+		t.Helper()
+		manager := h.newManager(t, compozyconfig.AutomationConfig{
+			Triggers: []compozyconfig.AutomationTrigger{
+				managerConfigTrigger(AutomationScopeWorkspace, "session-event", h.workspaceRoot, event),
+			},
+		}, options...)
+		if err := manager.Start(h.ctx); err != nil {
+			t.Fatalf("manager.Start() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Shutdown(testutil.Context(t)); err != nil {
+				t.Errorf("manager.Shutdown() error = %v", err)
+			}
+		})
+		return manager
+	}
+
+	for _, tc := range []struct {
+		name  string
+		event string
+		fire  func(session.Notifier, context.Context, *session.Session)
+	}{
+		{
+			name:  "Should return from a created session before the triggered turn ends",
+			event: sessionEventCreated,
+			fire:  session.Notifier.OnSessionCreated,
+		},
+		{
+			name:  "Should return from a stopped session before the triggered turn ends",
+			event: sessionEventStopped,
+			fire:  session.Notifier.OnSessionStopped,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newManagerHarness(t)
+			release := make(chan struct{})
+			h.sessions = newManagerSessionStub(sessionAttemptPlan{promptRelease: release})
+			manager := newEventManager(t, h, tc.event)
+			returned := make(chan struct{})
+			go func() {
+				defer close(returned)
+				// The context of the source session ends with its operation.
+				ctx, cancel := context.WithCancel(h.ctx)
+				defer cancel()
+				tc.fire(manager.SessionObserver(), ctx, &session.Session{
+					ID:          "sess-source",
+					AgentName:   "reviewer",
+					WorkspaceID: h.workspace.ID,
+					Workspace:   h.workspace.RootDir,
+				})
+			}()
+			waitForAutomationSignal(t, returned, "the session observer")
+			close(release)
+			joinOwnedRuns(t, manager)
+			if runs := listManagerRuns(t, h, manager); len(runs) != 1 || runs[0].Status != RunCompleted {
+				t.Fatalf("runs = %#v, want one completed run", runs)
+			}
+		})
+	}
+
+	hookRecord := hookspkg.HookRunRecord{HookName: "audit", Outcome: hookspkg.HookRunOutcomeApplied}
+
+	t.Run("Should end a chain of sessions that start the same hook automation", func(t *testing.T) {
+		t.Parallel()
+
+		h := newManagerHarness(t)
+		release := make(chan struct{})
+		plans := make([]sessionAttemptPlan, 4)
+		for index := range plans {
+			plans[index] = sessionAttemptPlan{
+				workspaceID: h.workspace.ID, promptStarted: make(chan struct{}, 1), promptRelease: release,
+			}
+		}
+		h.sessions = newManagerSessionStub(plans...)
+		h.sessions.setStatus(&session.Info{ID: "sess-source", WorkspaceID: h.workspace.ID})
+		manager := newEventManager(t, h, hookCompletionEvent(hookRecord.HookName))
+		// Tool and turn hooks of a session use contexts that carry no nesting level.
+		sources := []string{"sess-source", "sess-1", "sess-2"}
+		for index, source := range sources {
+			if err := manager.HookTelemetrySink().WriteHookRecord(h.ctx, source, hookRecord); err != nil {
+				t.Fatalf("WriteHookRecord(%s) error = %v", source, err)
+			}
+			waitForAutomationSignal(t, plans[index].promptStarted, "the run of "+source)
+		}
+		if err := manager.HookTelemetrySink().WriteHookRecord(h.ctx, "sess-3", hookRecord); err != nil {
+			t.Fatalf("WriteHookRecord(sess-3) error = %v", err)
+		}
+		close(release)
+		joinOwnedRuns(t, manager)
+		if got, want := len(listManagerRuns(t, h, manager)), len(sources); got != want {
+			t.Fatalf("runs = %d, want %d before the nesting limit", got, want)
+		}
+	})
+
+	t.Run("Should not read the session of a hook without a ready automation", func(t *testing.T) {
+		t.Parallel()
+
+		h := newManagerHarness(t)
+		h.sessions.setStatus(&session.Info{ID: "sess-source", WorkspaceID: h.workspace.ID})
+		manager := newEventManager(t, h, hookCompletionEvent(hookRecord.HookName))
+		fire := func(record hookspkg.HookRunRecord) {
+			t.Helper()
+			if err := manager.HookTelemetrySink().WriteHookRecord(h.ctx, "sess-source", record); err != nil {
+				t.Fatalf("WriteHookRecord() error = %v", err)
+			}
+			joinOwnedRuns(t, manager)
+		}
+		fire(hookspkg.HookRunRecord{HookName: "unrelated", Outcome: hookspkg.HookRunOutcomeApplied})
+		if got := h.sessions.statusReadCount(); got != 0 {
+			t.Fatalf("session reads for an unrelated hook = %d, want 0", got)
+		}
+		// The run after the limit learns the hold. Later events stay cheap until the limit has room.
+		for range DefaultFireLimitConfig().Max + 3 {
+			fire(hookRecord)
+		}
+		if got, want := h.sessions.statusReadCount(), DefaultFireLimitConfig().Max+1; got != want {
+			t.Fatalf("session reads = %d, want %d", got, want)
+		}
+		if got, want := h.sessions.promptCount(), DefaultFireLimitConfig().Max; got != want {
+			t.Fatalf("Prompt() call count = %d, want %d", got, want)
+		}
+	})
 }
 
 func TestManagerDisabledWebhookReturnsDistinctRejection(t *testing.T) {
@@ -865,6 +996,7 @@ func TestManagerHandleWebhookWithConfigSecretEnv(t *testing.T) {
 	if got, want := result.Matched, 1; got != want {
 		t.Fatalf("result.Matched = %d, want %d", got, want)
 	}
+	joinOwnedRuns(t, manager)
 	if got, want := h.sessions.promptCount(), 1; got != want {
 		t.Fatalf("Prompt() call count = %d, want %d", got, want)
 	}
@@ -1233,6 +1365,41 @@ func TestManagerUpdateJobRejectsDaemonLifecycleCommands(t *testing.T) {
 	}
 }
 
+func TestManagerOneTimeScheduleInThePast(t *testing.T) {
+	t.Parallel()
+
+	h := newManagerHarness(t)
+	current := time.Date(2026, 4, 12, 11, 0, 0, 0, time.UTC)
+	manager := h.newManager(t, compozyconfig.AutomationConfig{}, WithManagerNow(func() time.Time { return current }))
+	past := current.Add(-time.Minute).Format(time.RFC3339)
+	oneTimeJob := func(at string) Job {
+		job := testJob(AutomationScopeWorkspace, "one-time", h.workspace.ID)
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: at}
+		return job
+	}
+
+	if _, err := manager.CreateJob(h.ctx, oneTimeJob(past)); !errors.Is(err, ErrInvalidScheduleTime) {
+		t.Fatalf("CreateJob(past time) error = %v, want ErrInvalidScheduleTime", err)
+	}
+	created, err := manager.CreateJob(h.ctx, oneTimeJob(current.Add(time.Hour).Format(time.RFC3339)))
+	if err != nil {
+		t.Fatalf("CreateJob(future time) error = %v", err)
+	}
+	changed := created
+	changed.Schedule = &ScheduleSpec{Mode: ScheduleModeAt, Time: past}
+	if _, err := manager.UpdateJob(h.ctx, changed); !errors.Is(err, ErrInvalidScheduleTime) {
+		t.Fatalf("UpdateJob(past time) error = %v, want ErrInvalidScheduleTime", err)
+	}
+
+	// A job that already ran keeps its time and stays editable.
+	current = current.Add(2 * time.Hour)
+	renamed := created
+	renamed.Name = "one-time-renamed"
+	if updated, err := manager.UpdateJob(h.ctx, renamed); err != nil || updated.Name != renamed.Name {
+		t.Fatalf("UpdateJob(saved time) = %#v, %v, want the new name", updated, err)
+	}
+}
+
 func TestManagerDynamicLoopTargetCRUDValidatesLoopStarter(t *testing.T) {
 	t.Parallel()
 
@@ -1464,6 +1631,7 @@ func TestManagerDynamicTriggerCRUDWebhookAndExtensionFire(t *testing.T) {
 	if got, want := webhookResult.Matched, 1; got != want {
 		t.Fatalf("webhook result.Matched = %d, want %d", got, want)
 	}
+	joinOwnedRuns(t, manager)
 
 	if err := manager.DeleteTrigger(h.ctx, updatedWebhook.ID); err != nil {
 		t.Fatalf("manager.DeleteTrigger(webhook) error = %v", err)
@@ -2456,6 +2624,38 @@ func (h *managerHarness) newManager(t *testing.T, cfg compozyconfig.AutomationCo
 	return manager
 }
 
+// joinOwnedRuns joins the event, webhook and manual runs that the manager started.
+func joinOwnedRuns(t *testing.T, manager *Manager) {
+	t.Helper()
+
+	done := make(chan struct{})
+	go func() {
+		manager.ownedRuns.Wait()
+		close(done)
+	}()
+	waitForAutomationSignal(t, done, "the runs of the manager")
+}
+
+func waitForAutomationSignal(t *testing.T, signal <-chan struct{}, subject string) {
+	t.Helper()
+
+	select {
+	case <-signal:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for %s", subject)
+	}
+}
+
+func listManagerRuns(t *testing.T, h *managerHarness, manager *Manager) []Run {
+	t.Helper()
+
+	runs, err := manager.ListRuns(h.ctx, RunQuery{ReadScope: store.ReadScope{AllProfiles: true}})
+	if err != nil {
+		t.Fatalf("ListRuns() error = %v", err)
+	}
+	return runs
+}
+
 func (h *managerHarness) webhookSecretStore(t testing.TB) WebhookSecretStore {
 	t.Helper()
 
@@ -2506,6 +2706,7 @@ type managerSessionStub struct {
 	creator      *recordingSessionCreator
 	statuses     map[string]*session.Info
 	statusErrors map[string]error
+	statusReads  int
 }
 
 func newManagerSessionStub(plans ...sessionAttemptPlan) *managerSessionStub {
@@ -2568,10 +2769,17 @@ func (s *managerSessionStub) StopWithCause(
 	return nil
 }
 
+func (s *managerSessionStub) statusReadCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.statusReads
+}
+
 func (s *managerSessionStub) Status(_ context.Context, id string) (*session.Info, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.statusReads++
 	if err := s.statusErrors[id]; err != nil {
 		return nil, err
 	}

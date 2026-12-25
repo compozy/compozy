@@ -777,7 +777,7 @@ func TestPullRequestRepositoryFacts(t *testing.T) {
 				func(context.Context, string, ...string) ([]byte, []byte, error) {
 					runs.Add(1)
 					<-release
-					return []byte("origin/trunk"), nil, nil
+					return []byte("refs/remotes/origin/trunk"), nil, nil
 				}), nil)
 			t.Cleanup(service.Close)
 			roots := make(map[string]string)
@@ -807,7 +807,7 @@ func TestPullRequestRepositoryFacts(t *testing.T) {
 	})
 	t.Run("Should not take an interrupted default branch lookup for an answer", func(t *testing.T) {
 		t.Parallel()
-		runner := &scriptedGitRunner{stdout: []byte("origin/trunk\n")}
+		runner := &scriptedGitRunner{stdout: []byte("refs/remotes/origin/trunk\n")}
 		service := NewPullRequestService(t.Context(), nil, nil, runner, nil)
 		t.Cleanup(service.Close)
 		now := statusTestClock()

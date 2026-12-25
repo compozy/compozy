@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -182,7 +183,11 @@ func (s *Service) runWorktreeCommand(
 	}
 	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := execabs.CommandContext(setupCtx, shell, "-c", command)
+	if err := setupCtx.Err(); err != nil {
+		return SetupFailed, err.Error()
+	}
+	cmd := execabs.CommandContext(context.WithoutCancel(setupCtx), shell, "-c", command)
+	cmd.WaitDelay = gitOutputDrainLimit
 	cmd.Dir = item.Path
 	cmd.Stdin = nil
 	cmd.Env = setupEnvironment(s.environ(), workspace, item, shell)
@@ -216,10 +221,18 @@ func (s *Service) runWorktreeCommand(
 	var runErr error
 	select {
 	case runErr = <-waitCh:
+		// The command itself succeeded. A background process that it started kept the output open.
+		if errors.Is(runErr, exec.ErrWaitDelay) {
+			runErr = nil
+		}
 		runErr = errors.Join(runErr, procutil.ReleaseCommandProcessGroup(cmd))
 	case <-setupCtx.Done():
-		killErr := procutil.KillCommandProcessGroupAndWait(cmd, time.Second)
-		runErr = errors.Join(setupCtx.Err(), killErr, <-waitCh)
+		stopErr := procutil.StopCommandProcessGroup(cmd, waitCh, procutil.CommandStopGrace)
+		if errors.Is(stopErr, procutil.ErrCommandNotReaped) {
+			// The process can still write to the buffers, so they are not safe to read.
+			stdout, stderr = newCappedBuffer(0), newCappedBuffer(0)
+		}
+		runErr = errors.Join(setupCtx.Err(), stopErr)
 	}
 	if runErr == nil {
 		return SetupOK, ""

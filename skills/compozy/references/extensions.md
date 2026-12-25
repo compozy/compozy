@@ -327,6 +327,8 @@ retain that same pin. Plugins remain unverified regardless of layout or cache in
 package installs without contacting its source; missing/corrupt bytes are acquired again only if the
 live package has the same digest. `extension_source_changed` (409) requires a new listing and approval;
 `source_unreachable` (503) means the cache is unavailable and the source could not supply the package.
+For a Git repository, the error text and the `error_class` of the source name the cause:
+`repository_not_found`, `authentication_required`, `ref_not_found` or `host_unreachable`.
 Updates resolve `(source_ref, entry_id)` from installed provenance, so source renames keep identity.
 Changed bytes count as an update even when the declared version stays the same. Publication and
 rollback use the existing extension lifecycle; shared credentials and other attachments stay intact.
@@ -540,7 +542,9 @@ manifest, permission, and consent-area report that never executes extension code
 
 `compozy extension dev` and `compozy extension reload` build locally and send the resulting hash. The
 native `compozy__extensions_dev` and `compozy__extensions_reload` never build: call
-`compozy__extensions_build` first and pass its `generation_hash`.
+`compozy__extensions_build` first and pass its `generation_hash`. That build runs without the
+credentials of the daemon and ends after 10 minutes. If the build needs a credential, ask the
+operator to run `compozy extension build` in a shell that has it.
 
 `compozy extension publish [generation-directory] --repository <owner/name> --tag <tag> [--draft]`
 uploads that generation's archive plus its `<asset>.sha256` sidecar to a GitHub release and returns

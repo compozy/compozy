@@ -76,3 +76,6 @@ suite covers both cases; `agents.spec.ts` always-on vocabulary journeys own the 
 In a narrow dialog check name, avatar options and instructions before scrolling to the preview and
 run settings. Check that the footer stays reachable. Repeat with the advanced tools section and a
 provider error. Widen the dialog and check that both columns scroll independently.
+
+QA impact 2026-12-24: enter the display name `Revisão de Código`. The suggested agent id must be
+`revisao-de-codigo`. An existing agent keeps its id.

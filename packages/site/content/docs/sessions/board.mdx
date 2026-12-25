@@ -271,18 +271,18 @@ A new window starts at **All computers**.
 A card shows one status. In **Needs you** it is the reason you are needed; everywhere else it is the
 pull request signal that most needs attention.
 
-| Status            | Meaning                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Approval          | The agent is waiting for you to approve a tool call.                                        |
-| Input             | The agent asked you a question.                                                             |
-| Auth              | The provider needs you to sign in.                                                          |
-| Failed            | The session failed.                                                                         |
-| Checks failing    | At least one CI check failed on the PR head.                                                |
-| Changes requested | A reviewer requested changes.                                                               |
-| Conflicts         | The PR conflicts with its base branch.                                                      |
-| Ready to merge    | Open, not a draft, checks passing (or none), approved (or no review needed), and mergeable. |
-| Draft             | The PR is a draft.                                                                          |
-| Merged · Closed   | The PR is finished.                                                                         |
+| Status            | Meaning                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Approval          | The agent is waiting for you to approve a tool call.                                                                       |
+| Input             | The agent asked you a question.                                                                                            |
+| Auth              | The provider needs you to sign in.                                                                                         |
+| Failed            | The session failed.                                                                                                        |
+| Checks failing    | At least one CI check failed on the PR head. A canceled check does not count when a newer run of its workflow replaced it. |
+| Changes requested | A reviewer requested changes.                                                                                              |
+| Conflicts         | The PR conflicts with its base branch.                                                                                     |
+| Ready to merge    | Open, not a draft, checks passing (or none), approved (or no review needed), and mergeable.                                |
+| Draft             | The PR is a draft.                                                                                                         |
+| Merged · Closed   | The PR is finished.                                                                                                        |
 
 "Ready to merge" appears only when every one of those facts is known and fresh. If GitHub has not
 answered yet, or the last lookup failed, the card shows no status rather than guessing.

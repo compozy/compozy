@@ -38,6 +38,8 @@ type Listing struct {
 	Worktrees  []Worktree
 	Discovered []DiscoveredWorktree
 	Repo       RepoState
+
+	projectRoot string
 }
 
 func (s *Service) invalidateDiscovery(workspaceID string) {
@@ -94,7 +96,7 @@ func (s *Service) list(
 	if err != nil {
 		return nil, err
 	}
-	listing := &Listing{Repo: repo}
+	listing := &Listing{Repo: repo, projectRoot: workspace.Root}
 	readRows := s.store.ListUnremoved
 	if includeRemoved {
 		readRows = s.store.List

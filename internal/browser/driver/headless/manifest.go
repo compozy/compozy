@@ -82,7 +82,7 @@ func VerifyManifest(ctx context.Context) (err error) {
 		if urls[a.platform] != a.url() {
 			return fmt.Errorf("unexpected archive URL for %s", a.platform)
 		}
-		if err := download(ctx, client, a, a.url(), io.Discard); err != nil {
+		if err := fetchArchive(ctx, client, a, a.url(), io.Discard); err != nil {
 			return fmt.Errorf("verify %s: %w", a.platform, err)
 		}
 	}

@@ -196,7 +196,8 @@ func (d *Daemon) observeMobilePush(ctx context.Context, state *bootState, observ
 	}
 	payload := hookspkg.RemotePushPayload{
 		Timestamp: d.now().UTC(),
-		EventID:   observation.EventID, Kind: string(observation.Kind), SessionID: observation.SessionID,
+		EventID:   observation.EventID, Kind: string(observation.Kind),
+		ProfileID: observation.ProfileID, SessionID: observation.SessionID,
 		DeviceCount: observation.DeviceCount, State: observation.State, Reason: observation.Reason,
 	}
 	dispatch := state.notifier.DispatchRemotePushSent

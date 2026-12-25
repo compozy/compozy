@@ -226,7 +226,7 @@ func (n *daemonNativeTools) worktreeRemoveDiscovered(
 	}
 	path := input.Path
 	refusal, err := n.deps.Worktrees.RemoveDiscovered(
-		ctx, workspaceID, path, worktree.RemoveDiscoveredOptions{Force: input.Force},
+		ctx, workspaceID, path, worktree.RemoveDiscoveredOptions{ProfileID: scope.ProfileID, Force: input.Force},
 	)
 	if refusal != nil {
 		partial, marshalErr := structuredResult(core.WorktreeRemovalRefusalPayload(*refusal), refusal.Code)
@@ -291,6 +291,6 @@ func (n *daemonNativeTools) worktreeRemoveBatch(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	result := core.RemoveWorktreeBatch(ctx, n.deps.Worktrees, workspaceID, request, nil, nil)
+	result := core.RemoveWorktreeBatch(ctx, n.deps.Worktrees, workspaceID, scope.ProfileID, request, nil, nil)
 	return structuredResult(result, fmt.Sprintf("%d worktree removal results", len(result.Results)))
 }

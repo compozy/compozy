@@ -97,13 +97,14 @@ rereads the plan on that frame. Removal also emits
 fails or times out; removal continues. Exit progress adds
 `worktree.exit_action_started`, `worktree.exit_action_step`, `worktree.exit_hook_output`, and exactly
 one of `worktree.exit_action_completed`, `worktree.exit_action_failed`, or
-`worktree.exit_action_canceled`.
+`worktree.exit_action_canceled`. `worktree.exit_hook_output` carries the redacted output of the Git
+hooks while a commit or a push runs. Its `phase` is `commit` or `push`.
 
 Extensions may register synchronous `worktree.pre_create` and `worktree.pre_remove` gates. An
 explicit denial blocks the operation; a hook execution failure fails open and is logged. For a
 discovered checkout, the `worktree.pre_remove` payload carries `discovered: true`, an empty
-`worktree_id` and no `origin`; stale entries skip the gate because nothing on disk is removed. The
-`worktree.created`, `worktree.adopted`, and `worktree.removed` hooks are observe-only and fail open.
+`worktree_id`, no `origin` and the `profile_id` of the profile that requested the removal; stale
+entries skip the gate because nothing on disk is removed. The `worktree.created`, `worktree.adopted`, and `worktree.removed` hooks are observe-only and fail open.
 
 ## Deterministic error codes
 

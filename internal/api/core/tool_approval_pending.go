@@ -28,6 +28,9 @@ func (h *BaseHandlers) ResolvePendingToolApproval(c *gin.Context) {
 		})
 		return
 	}
+	if request.Decision == toolspkg.ApprovalApproved && !h.requirePendingApprovalOperator(c) {
+		return
+	}
 	if h.ApprovalCoordinator == nil {
 		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
 		return

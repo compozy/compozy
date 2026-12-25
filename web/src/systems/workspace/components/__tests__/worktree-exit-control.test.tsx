@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@compozy/i18n/react";
+import { TooltipProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionCreateProvider, createSessionCreateStore } from "@/systems/session";
 import { statusKeys } from "@/systems/status/lib/query-keys";
@@ -13,6 +14,7 @@ import {
   forgeCapabilitiesFixture,
 } from "../../mocks/worktree-exit-fixtures";
 import type { WorktreeExitPlanPayload } from "../../types";
+import { WorktreeDetailDialog } from "../worktree-detail-dialog";
 import { WorktreePrDialog } from "../worktree-pr-dialog";
 
 import { act, render, screen, waitFor } from "@testing-library/react";
@@ -92,6 +94,40 @@ function ColdWorktreeExit({ onPrepareError }: { onPrepareError?: (message: strin
     </>
   );
 }
+
+describe("WorktreeDetailDialog", () => {
+  it("Should name the empty submodule folders with the command that fills them", () => {
+    const detail = (folders?: string[]) => (
+      <LocaleProvider locale="pt-BR">
+        <TooltipProvider>
+          <WorktreeDetailDialog
+            open
+            onOpenChange={vi.fn()}
+            model={{
+              worktree: buildWorktreeFixture({ empty_submodules: folders }),
+              status: undefined,
+              forgeStatus: undefined,
+              ladder: undefined,
+              state: "ready",
+              isRunning: false,
+              onAction: vi.fn(),
+              progress: undefined,
+              onDismissProgress: vi.fn(),
+            }}
+          />
+        </TooltipProvider>
+      </LocaleProvider>
+    );
+    const view = render(detail(["libs/shared", "vendor/sdk"]));
+
+    const notice = screen.getByRole("note");
+    expect(notice).toHaveTextContent("libs/shared e vendor/sdk");
+    expect(notice).toHaveTextContent("git submodule update --init --recursive");
+
+    view.rerender(detail());
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
 
 describe("PR action preparation", () => {
   it("Should translate GitHub actions in place and submit the unmodified PR draft", async () => {

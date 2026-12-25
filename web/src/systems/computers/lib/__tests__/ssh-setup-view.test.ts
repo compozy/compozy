@@ -263,6 +263,28 @@ describe("computer-view enrichments", () => {
     expect(linger.attentionReason?.command).toContain("loginctl enable-linger pedro");
   });
 
+  it("tells how to reconnect a computer that needs an SSH password in the language of the viewer", () => {
+    const computer = makeComputer({
+      status: "offline",
+      diagnosis: {
+        step: "route",
+        code: "ssh_auth_failed",
+        message: "This computer needs an SSH key or agent to reconnect.",
+        at: "2026-11-22T12:00:00Z",
+      },
+    });
+
+    for (const [locale, need] of [
+      ["en", "devbox needs an SSH key or agent"],
+      ["pt-BR", "devbox precisa de uma chave SSH"],
+    ] as const) {
+      const diagnosis = toComputerView(computer, {}, locale).diagnosis;
+      expect(diagnosis?.message).toContain(need);
+      expect(diagnosis?.steps.find(step => step.status === "failed")?.message).toContain(need);
+      expect(diagnosis?.whatToTry?.join(" ")).toContain("compozy computer update cmp_devbox");
+    }
+  });
+
   it("marks SSH host suggestions as alreadyAdded and maps remote host status", () => {
     const existing = makeComputer();
     const suggestion = toSSHHostSuggestionView(

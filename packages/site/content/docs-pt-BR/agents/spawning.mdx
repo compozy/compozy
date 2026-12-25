@@ -53,7 +53,7 @@ Antes de iniciar o processo, o driver ACP verifica os seguintes requisitos.
 - Cada diretório adicional não vazio deve ter um caminho absoluto e apontar para um diretório existente.
 - Após resolver os links simbólicos, o driver remove os diretórios adicionais duplicados.
 - O driver ignora diretórios adicionais iguais à raiz principal do workspace.
-- O modo de permissão deve ser `deny-all`, `approve-reads` ou `approve-all`.
+- O modo de permissão deve ser um dos [modos de permissão](/docs/sessions/permissions#permission-modes): `deny-all`, `approve-reads`, `approve-edits`, `auto` ou `approve-all`.
 
 ## Comandos de provider em delegações
 

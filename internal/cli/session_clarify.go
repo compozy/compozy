@@ -85,7 +85,7 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			answer, err := client.AnswerSessionClarification(
-				cmd.Context(),
+				withClientAgentShell(cmd.Context(), deps),
 				strings.TrimSpace(args[0]),
 				strings.TrimSpace(args[1]),
 				request,

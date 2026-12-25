@@ -232,6 +232,8 @@ offer only a one-time allow or rejection; blocked command shapes never run. Reme
 approval is bound to the command, arguments, working directory, and environment.
 
 `terminal_write` uses the ordinary native-tool policy and has no terminal-specific typing grant.
+Each call asks for approval at every level below `approve-all`. An operator can set an agent-wide
+decision for `compozy__terminal_write`.
 Every authorized operator and agent in the same workspace and profile may write, answer input,
 resize, signal, or close the terminal while other actors remain attached. Each write call is one
 atomic submission: its bytes cannot interleave with another submission, and submissions are applied

@@ -17,7 +17,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -73,8 +72,7 @@ type Client struct {
 	baseRaw string
 	http    *http.Client
 	now     func() time.Time
-	mu      sync.Mutex
-	backoff *Failure
+	backoff requestBackoff
 }
 
 func New(opts ...Option) (*Client, error) {
@@ -144,11 +142,9 @@ func (c *Client) open(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	backoff := c.backoff
-	c.mu.Unlock()
-	if backoff != nil && c.now().Before(backoff.RetryAt) {
-		return nil, backoff
+	group := groupOf(path)
+	if failure := c.backoff.active(group, c.now()); failure != nil {
+		return nil, failure
 	}
 	var body io.Reader
 	var payload []byte
@@ -200,12 +196,12 @@ func (c *Client) open(
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		defer response.Body.Close()
 		defer drain(ctx, response.Body)
-		return nil, c.readFailure(response)
+		return nil, c.readFailure(group, response)
 	}
 	return response, nil
 }
 
-func (c *Client) readFailure(response *http.Response) *Failure {
+func (c *Client) readFailure(group endpointGroup, response *http.Response) *Failure {
 	var wire struct {
 		Code   string `json:"code"`
 		Error  string `json:"error"`
@@ -225,16 +221,14 @@ func (c *Client) readFailure(response *http.Response) *Failure {
 	}
 	failure.RetryAt = retryAt(c.now(), response.Header.Get("Retry-After"))
 	if !failure.RetryAt.IsZero() {
-		c.mu.Lock()
-		if c.backoff == nil || failure.RetryAt.After(c.backoff.RetryAt) {
-			c.backoff = failure
-		}
-		c.mu.Unlock()
+		c.backoff.extend(group, failure)
 	}
 	return failure
 }
 
+// retryAt omits the monotonic reading of now, because that clock stops while the computer sleeps.
 func retryAt(now time.Time, value string) time.Time {
+	now = now.Round(0)
 	if seconds, err := strconv.ParseInt(value, 10, 32); err == nil && seconds >= 0 {
 		return now.Add(time.Duration(seconds) * time.Second)
 	}

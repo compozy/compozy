@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/account"
-	gocron "github.com/go-co-op/gocron/v2"
 )
 
 func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
@@ -21,14 +20,13 @@ func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
 
 	switch job.Schedule.Mode {
 	case ScheduleModeCron:
-		cronImpl := gocron.NewDefaultCron(false)
-		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, resolveJobLocation(job.Schedule.Timezone, s.location), now); err != nil {
+		fires, err := newCronFires(job.Schedule.Expr, resolveJobLocation(job.Schedule.Timezone, s.location), now)
+		if err != nil {
 			return schedulePlan{}, fmt.Errorf("automation: validate cron schedule for job %q: %w", job.ID, err)
 		}
 		return schedulePlan{
 			register: true,
-			nextRun:  cronImpl.Next(now),
+			nextRun:  fires.next(now),
 		}, nil
 	case ScheduleModeEvery:
 		interval, err := time.ParseDuration(strings.TrimSpace(job.Schedule.Interval))

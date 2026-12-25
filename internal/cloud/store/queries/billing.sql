@@ -7,6 +7,9 @@ SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(subscription_id)::text));
 INSERT INTO stripe_events (event_id, type, received_at, processed_at) VALUES ($1, $2, $3, $3)
 ON CONFLICT DO NOTHING;
 
+-- name: StripeEventRecorded :one
+SELECT EXISTS (SELECT 1 FROM stripe_events WHERE event_id = $1);
+
 -- name: MarkStripeEventProcessed :exec
 UPDATE stripe_events SET processed_at = $2 WHERE event_id = $1;
 

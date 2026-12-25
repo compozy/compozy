@@ -146,6 +146,8 @@
     "workspace_this_worktree_is_no_longer_available": "This worktree is no longer available.",
     "workspace_name_worktree_details": "{name} worktree details",
     "workspace_worktree_details": "Worktree details",
+    "workspace_empty_submodules": "Empty submodules",
+    "workspace_empty_submodules_fill": "This worktree has no files for {folders}. Run the command below in the worktree to get them. After that, Git refuses a normal removal. Delete the worktree with compozy worktree remove --force.",
     "workspace_remove_10": "Remove…",
     "workspace_git_actions": "Git actions",
     "workspace_worktree_exit_progress": "Worktree exit progress",

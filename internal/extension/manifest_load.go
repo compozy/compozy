@@ -15,6 +15,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/extension/agentplugin"
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/modelcatalog"
 )
 
@@ -206,7 +207,7 @@ func loadManifestTOMLContent(path string, data []byte) (*Manifest, error) {
 				}
 			}
 			// The decoder measures offsets from the first byte after the byte order mark.
-			source := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+			source := fileutil.TrimUTF8ByteOrderMark(data)
 			if bytes.HasPrefix(data, []byte("\xff\xfe")) || bytes.HasPrefix(data, []byte("\xfe\xff")) {
 				source = data[2:]
 			}

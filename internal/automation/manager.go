@@ -224,7 +224,7 @@ type Manager struct {
 	jobRevision       int64
 	triggerRevision   int64
 	resourceOverlayMu sync.Mutex
-	manualRuns        *sync.WaitGroup
+	ownedRuns         *sync.WaitGroup
 	shutdownDone      chan struct{}
 }
 

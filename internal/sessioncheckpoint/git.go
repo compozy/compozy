@@ -19,6 +19,9 @@ import (
 	"golang.org/x/sys/execabs"
 )
 
+// gitOutputDrainLimit bounds the wait for output after Git exits.
+const gitOutputDrainLimit = 5 * time.Second
+
 var errNotRepository = errors.New("no Git repository found")
 
 type gitRepo struct {
@@ -54,8 +57,10 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 	if g.excludes != "" {
 		prefix = append(prefix, "-c", "core.excludesFile="+g.excludes)
 	}
+	// Cancellation goes through StopCommandProcessGroup: an immediate kill would leave ref and index lock files.
 	// #nosec G204 -- The package selects Git subcommands. Paths use separate arguments or stdin. No shell runs.
-	cmd := execabs.CommandContext(ctx, "git", append(prefix, args...)...)
+	cmd := execabs.CommandContext(context.WithoutCancel(ctx), "git", append(prefix, args...)...)
+	cmd.WaitDelay = gitOutputDrainLimit
 	cmd.Dir, cmd.Stdin, cmd.Stdout = g.dir, in, out
 	cmd.Env = slices.DeleteFunc(procutil.FilteredDaemonEnv(nil), func(entry string) bool {
 		return strings.HasPrefix(strings.ToUpper(entry), "GIT_")
@@ -99,7 +104,7 @@ func (g gitRepo) stream(ctx context.Context, in io.Reader, out io.Writer, args .
 	select {
 	case err = <-done:
 	case <-ctx.Done():
-		err = errors.Join(ctx.Err(), procutil.KillCommandProcessGroupAndWait(cmd, time.Second), <-done)
+		err = errors.Join(ctx.Err(), procutil.StopCommandProcessGroup(cmd, done, procutil.CommandStopGrace))
 	}
 	if err = errors.Join(ctx.Err(), err, procutil.ReleaseCommandProcessGroup(cmd)); err != nil {
 		if exited(err, 128) && bytes.HasPrefix(diagnostic.Bytes(), []byte("fatal: not a git repository (or any ")) {

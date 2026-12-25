@@ -10,8 +10,9 @@ import (
 	"github.com/compozy/compozy/internal/remoteproto"
 )
 
+// RetiredSigningKeys uses the readiness pool, because each readiness check reads the keys.
 func (s *Store) RetiredSigningKeys(ctx context.Context) ([]string, error) {
-	return s.generated.RetiredSigningKeys(ctx)
+	return sqlcgen.New(s.probes).RetiredSigningKeys(ctx)
 }
 
 func (s *Store) PublishSigningKeys(ctx context.Context, retired string, now time.Time) error {

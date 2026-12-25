@@ -87,6 +87,10 @@ func (d *Dispatcher) dispatchAttempt(ctx context.Context, req DispatchRequest, a
 	if req.loopTarget() != nil {
 		return d.dispatchLoopBackedAttempt(ctx, req, scheduledRun, attempt)
 	}
+	if req.onReserved != nil {
+		req.onReserved(*cloneRun(scheduledRun))
+		ctx = runtimeOwnedContext(ctx)
+	}
 
 	return d.dispatchAgentSession(ctx, req, scheduledRun, attempt)
 }
@@ -140,6 +144,8 @@ func (d *Dispatcher) dispatchAgentSession(
 			errors.New("automation: session creator returned empty session"),
 		)
 	}
+
+	defer d.trackSessionDepth(ctx, createdSession.ID)()
 
 	runningRun, err := d.transitionRun(ctx, scheduledRun, func(run *Run, _ time.Time) {
 		run.Status = RunRunning
@@ -287,6 +293,10 @@ func (d *Dispatcher) reserveExistingRun(ctx context.Context, req DispatchRequest
 	if err != nil {
 		if reserved.Status == RunScheduled && scheduledAdmissionInterrupted(ctx, req, err) {
 			return reserved, errors.Join(errScheduledAdmissionDeferred, err)
+		}
+		if reserved.Status == RunScheduled && req.Kind != DispatchKindSchedule {
+			// The webhook claim never started, so the ingress can release it for a later delivery.
+			return nil, err
 		}
 		return reserved, err
 	}

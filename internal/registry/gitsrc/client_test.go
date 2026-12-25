@@ -13,9 +13,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/compozy/compozy/internal/outboundpolicy"
 	"github.com/compozy/compozy/internal/registry"
@@ -221,6 +224,172 @@ func TestClientCheckout(t *testing.T) {
 	})
 }
 
+func TestGitCommandStop(t *testing.T) {
+	t.Parallel()
+
+	// The background process stands for a transport helper, which keeps the output pipes of Git open.
+	const script = `sleep 60 & echo started; echo started >&2; wait`
+	stop := func(ctx context.Context, t *testing.T, command gitCommand, args ...string) error {
+		t.Helper()
+		if runtime.GOOS == "windows" {
+			t.Skip("the fake Git command needs a POSIX shell")
+		}
+		command.executable = "/bin/sh"
+		started := time.Now()
+		err := command.run(ctx, append([]string{"-c", script}, args...)...)
+		if elapsed := time.Since(started); elapsed > 30*time.Second {
+			t.Fatalf("run() returned after %s, want an end soon after the stop", elapsed)
+		}
+		return err
+	}
+
+	t.Run("Should end the helper of a canceled command", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		err := stop(ctx, t, gitCommand{stdout: writerFunc(cancel)})
+		if err == nil || ctx.Err() == nil {
+			t.Fatalf("run() = %v with context %v, want a stopped command", err, ctx.Err())
+		}
+	})
+
+	t.Run("Should end a transfer without progress", func(t *testing.T) {
+		t.Parallel()
+		err := stop(t.Context(), t, gitCommand{stall: 100 * time.Millisecond}, gitProgressFlag)
+		if !errors.Is(err, ErrHostUnreachable) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("run() = %v, want ErrHostUnreachable after the stall limit", err)
+		}
+	})
+
+	t.Run("Should accept a slow transfer while it reports progress", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			stalled := false
+			silence := time.AfterFunc(gitStallLimit, func() { stalled = true })
+			watch := &progressWatch{messages: io.Discard, silence: silence, limit: gitStallLimit}
+			for range 10 {
+				<-time.After(gitStallLimit / 2)
+				if _, err := watch.Write([]byte("Receiving objects:  1%\r")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			synctest.Wait()
+			if stalled {
+				t.Fatal("the transfer stopped while it reported progress")
+			}
+			<-time.After(gitStallLimit + time.Second)
+			synctest.Wait()
+			if !stalled {
+				t.Fatal("the silent transfer did not stop")
+			}
+		})
+	})
+}
+
+type writerFunc func()
+
+func (f writerFunc) Write(content []byte) (int, error) {
+	f()
+	return len(content), nil
+}
+
+func TestGitFailure(t *testing.T) {
+	t.Parallel()
+
+	cause := errors.New("exit status 128")
+	for _, tc := range []struct {
+		name     string
+		messages string
+		want     error
+		text     string
+	}{
+		{
+			name:     "Should report a repository that asks for a sign-in",
+			messages: "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+			want:     ErrAuthenticationRequired,
+			text:     "terminal prompts disabled",
+		},
+		{
+			name:     "Should report a missing repository without the text of the server",
+			messages: "remote: server text\nfatal: repository 'https://example.com/acme/none/' not found\n",
+			want:     ErrRepositoryNotFound,
+			text:     "acme/none",
+		},
+		{
+			name:     "Should report a missing branch after the progress",
+			messages: "Receiving objects:  50% (1/2)\rfatal: Remote branch nope not found in upstream origin\n",
+			want:     ErrRefNotFound,
+			text:     "nope",
+		},
+		{
+			name:     "Should report a missing commit",
+			messages: "fatal: remote error: upload-pack: not our ref 1111111111111111111111111111111111111111\n",
+			want:     ErrRefNotFound,
+			text:     "not our ref",
+		},
+		{
+			name: "Should report a host that refuses the connection",
+			messages: "fatal: unable to access 'https://example.com/x/': " +
+				"Failed to connect to example.com port 443 after 0 ms: Couldn't connect to server\n",
+			want: ErrHostUnreachable,
+			text: "port 443",
+		},
+		{
+			name:     "Should keep the message of an unknown failure",
+			messages: "fatal: early EOF\n",
+			want:     cause,
+			text:     "early EOF",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := newGitFailure(tc.messages, cause)
+			if !errors.Is(err, tc.want) || !errors.Is(err, cause) || !strings.Contains(err.Error(), tc.text) {
+				t.Fatalf("newGitFailure() = %v, want %v with %q", err, tc.want, tc.text)
+			}
+			if strings.Contains(err.Error(), "server text") || strings.Contains(err.Error(), "Receiving") {
+				t.Fatalf("newGitFailure() = %v, want only the messages of Git", err)
+			}
+		})
+	}
+
+	t.Run("Should classify the messages of the installed Git", func(t *testing.T) {
+		t.Parallel()
+		executable, err := exec.LookPath("git")
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := filepath.Join(t.TempDir(), "source")
+		if err := runGitCommand(t.Context(), executable, "init", "--", source); err != nil {
+			t.Fatal(err)
+		}
+		err = runGitCommand(
+			t.Context(),
+			executable,
+			"-c",
+			"user.name=Fixture",
+			"-c",
+			"user.email=fixture@example.invalid",
+			"-c",
+			"commit.gpgsign=false",
+			"-C",
+			source,
+			"commit",
+			"--allow-empty",
+			"-m",
+			"fixture",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = runGitCommand(t.Context(), executable, "-c", "protocol.file.allow=always", "clone", gitProgressFlag,
+			"--branch", "missing", "--", source, filepath.Join(t.TempDir(), "checkout"))
+		if !errors.Is(err, ErrRefNotFound) {
+			t.Fatalf("clone of a missing branch = %v, want ErrRefNotFound", err)
+		}
+	})
+}
+
 func TestClientDownload(t *testing.T) {
 	t.Parallel()
 
@@ -299,7 +468,7 @@ func TestClientDownload(t *testing.T) {
 			"-c", "credential.helper=",
 			"-c", "credential.interactive=false",
 			"-c", "core.hooksPath=" + os.DevNull,
-			"clone", "--depth", "1", "--single-branch", "--branch", "v1.2.3", "--",
+			"clone", "--progress", "--depth", "1", "--single-branch", "--branch", "v1.2.3", "--",
 			"https://example.com/acme/fixture.git", gotArgs[len(gotArgs)-1],
 		}
 		if !reflect.DeepEqual(gotArgs, wantArgs) {

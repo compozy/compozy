@@ -14,6 +14,8 @@ returns `approval_id`. Operators inspect it with `compozy approvals show <id>`, 
 `compozy approvals cancel <id>`. These commands use the selected profile (flag, environment, then
 remembered selection). Pass `--profile <owner>` after switching away from the approval's owner.
 Approval admits asynchronous execution; inspect `execution_status` before claiming completion.
+An agent session cannot approve: the daemon refuses its `approved` decision with
+`approval_self_denied`. It can deny or cancel.
 The Web palette presents Approve/Deny for its pending invocation and reads the terminal result.
 HTTP/UDS clients use `POST /api/tools/approvals/{id}/resolve?profile=<owner>` with an explicit
 `decision`. The request rechecks profile availability and session binding; HTTP decisions require

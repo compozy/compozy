@@ -143,6 +143,10 @@ outside authored single quotes, double quotes, and backslash escapes because `sh
 the complete quoting context. Dynamic command templates also reject actions inside shell comments
 and `<<` constructs such as heredocs and here-strings.
 
+A `command` check gets the environment of the daemon without its credentials. CompozyOS removes
+each variable whose name looks like a key, token, password, or session. If a check needs a
+credential, let the command read it itself, for example from an env file of the project.
+
 The contract may react to terminal truth with `on_done`, `on_noop`, `on_blocked`, `on_failed`,
 `on_exhausted`, `on_stalled`, and `on_canceled`. Each list contains
 [effects](/docs/loops/failure-handling#effects-observe-committed-truth); terminal effects observe the

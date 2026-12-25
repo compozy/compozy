@@ -1,11 +1,14 @@
 package config
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 
 	"strings"
+
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
@@ -354,7 +357,8 @@ func newOverlayEditor(path string, contents []byte) (*OverlayEditor, error) {
 	if _, err := parseOverlayDocument(contents); err != nil {
 		return nil, fmt.Errorf("config: parse config overlay %q: %w", source, err)
 	}
-	return &OverlayEditor{content: append([]byte(nil), contents...), source: source}, nil
+	// A saved overlay has no byte order mark.
+	return &OverlayEditor{content: bytes.Clone(fileutil.TrimUTF8ByteOrderMark(contents)), source: source}, nil
 }
 
 // EditConfigOverlay applies one validated mutation to a canonical TOML overlay

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	c "github.com/compozy/compozy/internal/extension/contract"
@@ -78,4 +79,18 @@ func forgeRPCRateLimit(err error) (bool, *time.Time) {
 		return false, nil
 	}
 	return true, data.RetryAfter
+}
+
+// forgeCallError puts the reason that a provider gave before the protocol error. JSON-RPC carries the
+// reason in the error data, so the protocol error alone reads only "Internal error".
+func forgeCallError(err error) error {
+	rpc, ok := errors.AsType[*subprocess.RPCError](err)
+	if !ok {
+		return err
+	}
+	reason := extensionRPCErrorMessage(rpc)
+	if reason == "" || reason == strings.TrimSpace(rpc.Message) {
+		return err
+	}
+	return fmt.Errorf("%s: %w", reason, err)
 }

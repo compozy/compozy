@@ -145,6 +145,8 @@ type WebhookRequest struct {
 	Payload     []byte                               `json:"payload,omitempty"`
 	Data        map[string]any                       `json:"data,omitempty"`
 	Admit       func(context.Context, Trigger) error `json:"-"`
+	// Verified runs after the signature check of a new delivery and before the delivery is claimed.
+	Verified func(Trigger) error `json:"-"`
 }
 
 // Validate ensures the request can be normalized before any dispatch occurs.
@@ -185,6 +187,8 @@ type TriggerEngine struct {
 	registrations map[string]TriggerRegistration
 	webhookIndex  map[string]string
 	deliveries    map[string]time.Time
+	// fireLimitHolds keeps the next allowed start of each trigger that hook events pushed past its limit.
+	fireLimitHolds map[string]time.Time
 }
 
 // NewTriggerEngine constructs a trigger runtime over the shared dispatcher path.
@@ -201,6 +205,7 @@ func NewTriggerEngine(dispatcher TriggerDispatcher, opts ...TriggerEngineOption)
 		registrations:          make(map[string]TriggerRegistration),
 		webhookIndex:           make(map[string]string),
 		deliveries:             make(map[string]time.Time),
+		fireLimitHolds:         make(map[string]time.Time),
 	}
 
 	for _, opt := range opts {

@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: Assisted exit chooses the correct base, prefills an unambiguous base-tree pull-request template, creates at most one GitHub pull request, and reuses an existing open pull request on repetition.
 entry_points: compozy worktree status --forge; compozy worktree exit|pr -o json; GET .../exit; POST .../exit/actions
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -17,3 +17,9 @@ overlaps: RT-worktree-exit-push-publish; RT-worktree-exit-browser-fallback
 ---
 
 QA impact: Task 05 adds the `forge.provider` GitHub pull-request path and idempotent create contract.
+
+2026-12-24 impact: open the plan from worktrees that start at `main`, `origin/main`, a tag and a commit.
+Verify that `base` is always a branch name of the remote, without `origin/`. A tag or a commit gives the
+default branch. With an old local `main`, verify that the commit count and the template come from
+`origin/main`. Then request a base that does not exist on GitHub. Verify that the error includes the
+reason of GitHub and no credential.

@@ -114,6 +114,8 @@ O campo `verification` usa o mesmo formato de [critérios de decisão](#the-gate
 
 Uma verificação `command` contém código de shell escrito pelo autor. Todo valor de runtime inserido em `check` deve terminar com `| shellQuote`, como no exemplo acima. A publicação e a simulação rejeitam substituições sem aspas para impedir que uma entrada, um payload de gatilho ou uma saída de nó introduza sintaxe de shell. Mantenha a ação do template fora de aspas simples, aspas duplas e escapes com barra invertida. A função `shellQuote` já fornece todas as aspas necessárias. Templates de comandos dinâmicos também rejeitam ações em comentários de shell e em construções `<<`, como heredocs e here-strings.
 
+Uma verificação `command` recebe o ambiente do daemon sem as credenciais dele. O CompozyOS remove cada variável cujo nome parece uma chave, um token, uma senha ou uma sessão. Se a verificação precisar de uma credencial, faça o próprio comando ler o valor, por exemplo de um arquivo de ambiente do projeto.
+
 O contrato pode reagir ao resultado final com `on_done`, `on_noop`, `on_blocked`, `on_failed`, `on_exhausted`, `on_stalled` e `on_canceled`. Cada lista contém [efeitos](/docs/loops/failure-handling#effects-observe-committed-truth). Os efeitos finais observam o resultado e nunca o alteram.
 
 ## O grafo do corpo

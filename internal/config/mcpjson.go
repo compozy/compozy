@@ -48,7 +48,7 @@ func ParseMCPServersJSON(content []byte, source string) ([]MCPServer, error) {
 func parseMCPServersJSON(content []byte, source string, agentSidecar bool) ([]MCPServer, error) {
 	sourceName := cmp.Or(strings.TrimSpace(source), MCPJSONName)
 
-	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder := json.NewDecoder(bytes.NewReader(fileutil.TrimUTF8ByteOrderMark(content)))
 	var root map[string]json.RawMessage
 	if err := decoder.Decode(&root); err != nil {
 		return nil, fmt.Errorf("config: decode MCP JSON %q: %w", sourceName, err)

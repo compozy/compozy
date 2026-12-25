@@ -208,6 +208,7 @@ Watch issues.
   it("Should give a new action an id the file accepts, never a taken one", () => {
     expect(actionIdFor("Triage new issues!", [])).toBe("triage-new-issues");
     expect(actionIdFor("42 things", ["things"])).toBe("things-2");
+    expect(actionIdFor("Publicar correção", [])).toBe("publicar-correcao");
     expect(actionIdFor("", [])).toBe("action");
   });
 

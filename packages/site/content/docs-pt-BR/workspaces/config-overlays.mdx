@@ -195,13 +195,14 @@ Resultado efetivo do workspace
 
 ## `.env` e `COMPOZY_HOME`
 
-Se a raiz do workspace contiver `.env`, o CompozyOS o carrega antes de determinar os diretórios locais dessa configuração. Assim, um workspace pode definir `COMPOZY_HOME` para as sessões que o utilizam.
+O daemon lê `COMPOZY_HOME` do ambiente do próprio processo. Um `COMPOZY_HOME` no arquivo `.env` de um workspace não muda o diretório de dados do daemon nem das sessões. Defina a variável antes de iniciar o daemon e use o mesmo valor em cada shell que executa a CLI.
 
-```dotenv
-COMPOZY_HOME=/Users/you/.compozy-checkout
+```bash
+export COMPOZY_HOME="$HOME/.compozy-checkout"
+compozy daemon start
 ```
 
-Use esse recurso com cuidado. Ele muda os locais da configuração global, dos agentes, das skills, das sessões, dos logs, do socket e do banco nessa resolução. Na maioria dos projetos, prefira `<workspace>/.compozy/config.toml` para o comportamento específico do projeto e mantenha `COMPOZY_HOME` estável.
+Os comandos `compozy config` ainda leem `COMPOZY_HOME` do `.env` de um workspace quando o shell não define a variável. Nesse caso eles mostram um aviso, porque o daemon usa outro diretório de dados. Eles ignoram o arquivo a partir da v0.9.0. Use `<workspace>/.compozy/config.toml` para o comportamento específico do projeto.
 
 ## Comportamento em caso de falha
 

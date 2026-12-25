@@ -85,10 +85,11 @@ func profileFileSecretRefEdits(path, oldName, newName string, apply bool) (count
 		return changed, writePersistedFileInDirectory(directory, name, path, rendered, true)
 	}
 	var edits []profileRefEdit
+	document := fileutil.TrimUTF8ByteOrderMark(original)
 	if name == MCPJSONName {
-		edits, err = profileJSONRefEdits(original, rename)
+		edits, err = profileJSONRefEdits(document, rename)
 	} else {
-		edits, err = profileTOMLRefEdits(original, rename)
+		edits, err = profileTOMLRefEdits(document, rename)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("config: inspect profile references in %q: %w", path, err)
@@ -97,7 +98,7 @@ func profileFileSecretRefEdits(path, oldName, newName string, apply bool) (count
 		return len(edits), nil
 	}
 	slices.SortFunc(edits, func(a, b profileRefEdit) int { return cmp.Compare(b.start, a.start) })
-	rendered := original
+	rendered := document
 	for _, edit := range edits {
 		rendered = replaceOffsets(rendered, edit.start, edit.end, edit.content)
 	}

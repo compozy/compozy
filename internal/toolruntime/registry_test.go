@@ -106,6 +106,34 @@ func TestRegistryCheckpointsProcessLifecycle(t *testing.T) {
 	})
 }
 
+// Invariant: a process record keeps no credential of the command line.
+func TestRegistryRedactsStoredArguments(t *testing.T) {
+	t.Parallel()
+
+	token := "glpat-" + strings.Repeat("a1", 10)
+	store := NewMemoryStore()
+	registry := NewRegistry(store, WithDaemonPID(4242))
+	if _, err := registry.Register(t.Context(), RegisterConfig{
+		ID: "proc-args", Source: ProcessSourceHook, Command: "curl",
+		Owner: ProcessOwner{SessionID: "sess-1", TurnID: "turn-1", HookName: "hook.alpha"},
+		Args: []string{
+			"-H", "Authorization: Bearer opaque-value", "--passphrase", "opaque-value",
+			strings.Repeat("x", maxCommandLength-10) + " " + token, "https://example.invalid/items",
+		},
+		Cwd: "/workspace",
+	}); err != nil {
+		t.Fatalf("Register() error = %v", err)
+	}
+	args := listAllRecords(t, store)[0].Args
+	stored := strings.Join(args, " ")
+	if strings.Contains(stored, "opaque-value") || strings.Contains(stored, "glpat-") {
+		t.Fatalf("stored arguments = %q, want no credential", stored)
+	}
+	if args[0] != "-H" || args[len(args)-1] != "https://example.invalid/items" {
+		t.Fatalf("stored arguments = %q, want the harmless arguments", args)
+	}
+}
+
 func TestRegistryRegisterValidatesPIDStartTime(t *testing.T) {
 	t.Parallel()
 

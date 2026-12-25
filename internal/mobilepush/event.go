@@ -36,6 +36,7 @@ type Event struct {
 	EventID     string
 	Kind        Kind
 	ComputerID  remoteproto.ComputerID
+	ProfileID   string
 	SessionID   string
 	WorkspaceID string
 	RequestID   string

@@ -141,6 +141,7 @@ type bootState struct {
 	telemetry             *telemetrySlot
 	lifecycleObservers    *sessionLifecycleFanout
 	hookTelemetrySinks    *hookTelemetryFanout
+	hookRunObservers      *hookTelemetryFanout
 	hooks                 hookRuntime
 	hookDispatcher        *hookspkg.Hooks
 	hookBindings          hookBindingPublisher

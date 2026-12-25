@@ -65,6 +65,10 @@ A operação continua se a conexão da solicitação cair. Acompanhe o fluxo da 
 compozy worktree exit-cancel feature-auth --workspace . --op wtexit_01... -o json
 ```
 
+O commit e o push executam os hooks Git do seu repositório. `worktree.exit_hook_output` mostra o que os hooks imprimem nas duas etapas. Cada comando Git tem 15 minutos para terminar. Depois desse limite, a operação falha e a mensagem informa que o Git não terminou. Deixe os hooks mais rápidos ou execute o comando em um terminal. Quando você cancela ou o limite acaba, o CompozyOS primeiro pede que o Git pare. Assim, o Git remove os próprios arquivos de lock e o próximo comando no repositório funciona.
+
+O push publica a branch com o próprio nome dela, mesmo que uma worktree antiga ainda tenha a branch base como upstream.
+
 ### 4. Abra ou consulte o pull request
 
 Consulte o plano novamente após o push. Se `open_pr` estiver ativo, use o valor de `base`, a terminologia da plataforma, o suporte a rascunhos e `pr_prefill`.
@@ -75,7 +79,13 @@ compozy worktree pr feature-auth --workspace . \
   --base main --draft -o json
 ```
 
+`base` é sempre o nome de uma branch do remoto. Uma worktree pode começar em `origin/main`, em uma tag ou em um commit. O plano usa então a branch correspondente, ou a branch padrão do repositório quando o ponto de partida não é uma branch. Se o GitHub recusar o pull request, o erro inclui o motivo informado pelo GitHub.
+
 Tentar criar novamente um pull request que já está aberto retorna o existente. Se o plano oferecer `view_pr`, use a URL indicada para acessar o pull request.
+
+### 5. Consulte as evidências para a limpeza
+
+O plano também informa em `cleanup` se é seguro remover a worktree. Commits que não estão em nenhuma branch remota nem em outra branch local bloqueiam a limpeza, por exemplo com `2 commits are not pushed yet.` Uma branch remota com o mesmo nome não serve de prova, pois ela pode ser mais antiga que o seu último commit. Consulte [Remoção e recuperação](/docs/worktrees/removal-and-recovery).
 
 ## Configuração do provider do GitHub
 

@@ -342,6 +342,64 @@ enabled = false
 	assertPrivatePathMode(t, homePaths.ConfigFile, 0o600)
 }
 
+func TestConfigDocumentsWithByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should edit a config overlay and save it without the mark", func(t *testing.T) {
+		t.Parallel()
+		homePaths, err := ResolveHomePathsFrom(filepath.Join(t.TempDir(), "home"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := ResolveConfigWriteTarget(homePaths, "", WriteScopeUser, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, homePaths.ConfigFile, fileutil.UTF8ByteOrderMark+
+			"[defaults]\n# keep this comment\nagent = \"legacy\"\n\n[observability]\nenabled = false\n")
+
+		cfg, err := EditConfigOverlay(homePaths, "", target, func(editor *OverlayEditor) error {
+			return editor.SetValue([]string{"defaults", "agent"}, "general")
+		})
+		if err != nil {
+			t.Fatalf("EditConfigOverlay() error = %v", err)
+		}
+		if cfg.Defaults.Agent != "general" {
+			t.Fatalf("Defaults.Agent = %q, want general", cfg.Defaults.Agent)
+		}
+		contents, err := os.ReadFile(homePaths.ConfigFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "[defaults]\n# keep this comment\nagent = \"general\"\n\n[observability]\nenabled = false\n"
+		if string(contents) != want {
+			t.Fatalf("saved config = %q, want %q", contents, want)
+		}
+	})
+
+	t.Run("Should rename the profile references", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		for name, document := range map[string]string{
+			ConfigName:  "token = \"vault:profiles/%s/providers/codex/token\"\n",
+			MCPJSONName: `{"token": "vault:profiles/%s/providers/codex/token"}`,
+		} {
+			path := filepath.Join(root, name)
+			writeFile(t, path, fileutil.UTF8ByteOrderMark+strings.ReplaceAll(document, "%s", "dev"))
+			if err := RewriteProfileSecretRefs(root, "dev", "creative"); err != nil {
+				t.Fatalf("RewriteProfileSecretRefs(%s) error = %v", name, err)
+			}
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.ReplaceAll(document, "%s", "creative"); string(contents) != want {
+				t.Fatalf("%s = %q, want %q", name, contents, want)
+			}
+		}
+	})
+}
+
 func TestEditConfigOverlayRejectsSymlinkWithoutReadingTarget(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {

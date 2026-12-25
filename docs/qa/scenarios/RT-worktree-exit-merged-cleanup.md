@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: Assisted exit gives fresh forge-merged evidence precedence, distinguishes local-only from remote cleanup, blocks on stale or conflicting evidence, and never removes a worktree while an exit operation is running.
 entry_points: compozy worktree status --forge; compozy worktree exit|remove -o json; GET .../exit; POST .../exit/actions
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -35,3 +35,9 @@ into main, delete the remote feature branch, and fetch with prune. Verify:
 Owning automated check: `CGO_ENABLED=1 go test -race -tags=integration ./internal/worktree
 -run TestWorktreeLifecycleIntegration/Should_clean_up_a_gone_upstream`.
 The real Git boundary is exercised; forge responses are supplied at the provider/store boundary.
+
+## Commits after a push
+
+Push a branch, make one more local commit, and read `compozy worktree exit <ref> -o json`. Verify that
+`cleanup.safe` is false and that `cleanup.blocker` is `1 commit is not pushed yet.` A remote branch with
+the same name must not make the plan safe. `TestExitPlan` in `internal/worktree` owns the rule.

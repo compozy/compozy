@@ -1,3 +1,5 @@
+import { stripAccents } from "@/lib/strip-accents";
+
 import type { WorktreePayload } from "../types";
 
 const NON_SLUG_CHARACTER = /[^a-z0-9]+/g;
@@ -10,8 +12,7 @@ const FALLBACK_SLUG = "worktree";
  * never gets created.
  */
 export function sanitizeWorktreeName(value: string): string {
-  const slug = value
-    .trim()
+  const slug = stripAccents(value)
     .toLowerCase()
     .replace(NON_SLUG_CHARACTER, "-")
     .replace(REPEATED_DASH, "-")

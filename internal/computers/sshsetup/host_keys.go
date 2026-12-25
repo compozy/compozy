@@ -47,7 +47,7 @@ func (m *Manager) hostKey(ctx context.Context, job *setupRun, t target, fingerpr
 
 func checkFingerprint(key ssh.PublicKey, expected string) error {
 	if expected != "" && ssh.FingerprintSHA256(key) != expected {
-		return failure(http.StatusUnprocessableEntity, "ssh_host_key_changed",
+		return failure(http.StatusUnprocessableEntity, CodeHostKeyChanged,
 			"The host key does not match the supplied fingerprint.")
 	}
 	return nil

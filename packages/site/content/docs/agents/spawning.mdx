@@ -55,7 +55,7 @@ The ACP driver validates these before launch:
 - Each non-empty additional dir must be absolute and resolve to an existing directory.
 - Duplicate additional dirs are removed after symlink resolution.
 - An additional dir equal to the primary workspace root is skipped.
-- Permissions must be `deny-all`, `approve-reads`, or `approve-all`.
+- Permissions must be one of the [permission modes](/docs/sessions/permissions#permission-modes): `deny-all`, `approve-reads`, `approve-edits`, `auto`, or `approve-all`.
 
 ## Delegated provider commands
 

@@ -69,6 +69,7 @@ func (h *BaseHandlers) BridgeComputer(c *gin.Context) {
 		return
 	}
 	ginutil.SetBridgedPath(c, out.URL.Path)
+	out.Body = bridgedUpload(c.Writer, out)
 	proxy := httputil.ReverseProxy{
 		Rewrite: func(*httputil.ProxyRequest) {},
 		Transport: computerBridgeTransport{

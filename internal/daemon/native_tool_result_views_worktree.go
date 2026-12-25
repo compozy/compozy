@@ -48,6 +48,8 @@ type compactWorktree struct {
 	Ahead         *int   `json:"ahead"`
 	Behind        *int   `json:"behind"`
 	AgentActivity string `json:"agent_activity"`
+
+	EmptySubmodules []string `json:"empty_submodules,omitempty"`
 }
 
 func projectCompactWorktree(p contract.WorktreePayload) compactWorktree {
@@ -71,6 +73,7 @@ func projectCompactWorktree(p contract.WorktreePayload) compactWorktree {
 		Ahead:           p.Ahead,
 		Behind:          p.Behind,
 		AgentActivity:   p.AgentActivity,
+		EmptySubmodules: p.EmptySubmodules,
 	}
 }
 

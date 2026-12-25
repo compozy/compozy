@@ -648,6 +648,33 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 	})
 }
 
+// Invariant: a Loop command check runs project code without the credentials of the daemon.
+// Owner: daemon command adapter; canonical runtime adapter suite.
+func TestLoopGateCommandRunnerShouldKeepDaemonCredentialsOut(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "provider-value")
+	t.Setenv("COMPOZY_VAULT_KEY", "vault-master-value")
+	t.Setenv("COMPOZY_TEST_LOOP_CHECK_FLAG", "kept")
+	runner := loopGateCommandRunner{
+		workspaceResolver: loopActionBinderWorkspaceResolver{
+			byID: map[string]workspacepkg.ResolvedWorkspace{
+				"ws-command": {Workspace: workspacepkg.Workspace{ID: "ws-command", RootDir: t.TempDir()}},
+			},
+		},
+		processRegistry: toolruntime.NewRegistry(toolruntime.NewMemoryStore()),
+	}
+	result, err := runner.RunCommand(t.Context(), gate.CommandRequest{
+		WorkspaceID: "ws-command", LoopRunID: "loop-command",
+		Command: `printf '%s|%s|%s|%s|%s' "${ANTHROPIC_API_KEY-unset}" "${COMPOZY_VAULT_KEY-unset}" ` +
+			`"$COMPOZY_TEST_LOOP_CHECK_FLAG" "${PATH:+path}" "${COMPOZY_BIN:+bin}"`,
+	})
+	if err != nil {
+		t.Fatalf("RunCommand() error = %v", err)
+	}
+	if want := "unset|unset|kept|path|bin"; result.Stdout != want {
+		t.Fatalf("check environment = %q, want %q", result.Stdout, want)
+	}
+}
+
 func TestLoopGateCommandRunnerShouldExecuteInResolvedWorkspace(t *testing.T) {
 	t.Parallel()
 

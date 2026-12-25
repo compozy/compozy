@@ -84,14 +84,15 @@ func (h *BaseHandlers) GetTool(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.ToolResponse{Tool: ToolPayloadFromView(&view)})
 }
 
-// CreateToolApproval mints one daemon-memory approval reference for a concrete invocation.
+// CreateToolApproval mints one daemon-memory approval reference for a concrete invocation. Only the operator
+// can mint one.
 func (h *BaseHandlers) CreateToolApproval(c *gin.Context) {
 	if h.Tools == nil || h.ToolApprovals == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("tool approval service is not configured"))
 		return
 	}
 	id, ok := h.toolIDParam(c)
-	if !ok {
+	if !ok || !h.requireToolApprovalOperator(c, id) {
 		return
 	}
 	var req contract.ToolApprovalRequest

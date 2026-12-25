@@ -23,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -160,6 +161,57 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 	) {
 		t.Fatalf("ResolveWorktreeWorkspace(nil) error = %v, want ErrNotFound", err)
 	}
+}
+
+func TestDaemonWorktreeHookDispatcher(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should let the profile of a discovered checkout refuse its removal", func(t *testing.T) {
+		t.Parallel()
+		var seen []hookspkg.WorktreePreRemovePayload
+		hooks := hookspkg.NewHooks(
+			hookspkg.WithLogger(discardLogger()),
+			hookspkg.WithNativeDeclarations([]hookspkg.HookDecl{{
+				Name: "keep-checkouts", Event: hookspkg.HookWorktreePreRemove, Mode: hookspkg.HookModeSync,
+				HookPlacement: &hookspkg.HookPlacement{ProfileID: "profile-marketing"},
+				ExecutorKind:  hookspkg.HookExecutorNative,
+			}}),
+			hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+				return hookspkg.NewTypedNativeExecutor(func(
+					_ context.Context, _ hookspkg.RegisteredHook, payload hookspkg.WorktreePreRemovePayload,
+				) (hookspkg.WorktreeControlPatch, error) {
+					seen = append(seen, payload)
+					return hookspkg.WorktreeControlPatch{Deny: true, DenyReason: "kept for review"}, nil
+				}), nil
+			}),
+		)
+		t.Cleanup(hooks.Close)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatalf("Rebuild() error = %v", err)
+		}
+		dispatcher := daemonWorktreeHookDispatcher{hooks: hooks}
+		for _, tc := range []struct {
+			profileID string
+			denied    bool
+		}{
+			{profileID: "profile-marketing", denied: true},
+			{profileID: store.DefaultProfileID},
+		} {
+			verdict, err := dispatcher.DispatchWorktreeHook(t.Context(), worktree.HookRequest{
+				Event: worktree.EventPreRemove,
+				Payload: worktree.HookPreRemovePayload{
+					Worktree:   worktree.HookWorktree{ProfileID: tc.profileID, WorkspaceID: "ws-1", Name: "stray"},
+					Discovered: true,
+				},
+			})
+			if err != nil || verdict.Denied != tc.denied {
+				t.Fatalf("DispatchWorktreeHook(%s) = %#v, %v, want denied %t", tc.profileID, verdict, err, tc.denied)
+			}
+		}
+		if len(seen) != 1 || !seen[0].Discovered || seen[0].Worktree.Name != "stray" {
+			t.Fatalf("pre-remove payloads = %#v, want one discovered checkout", seen)
+		}
+	})
 }
 
 func TestDaemonExecutionWorktreesResolveServiceAfterConsumerBoot(t *testing.T) {
@@ -1625,6 +1677,18 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		if branch, err := reader.CurrentBranch(t.Context(), root); err != nil || branch != "" {
 			t.Fatalf("origin default=%q %v", branch, err)
+		}
+		for _, args := range [][]string{
+			{"symbolic-ref", "--delete", "refs/remotes/origin/HEAD"},
+			{"remote", "add", "upstream", "https://forge.test/acme/project.git"},
+			{"symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/topic"},
+		} {
+			if _, _, err := runner.Run(t.Context(), root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if branch, err := reader.CurrentBranch(t.Context(), root); err != nil || branch != "" {
+			t.Fatalf("default of another remote=%q %v", branch, err)
 		}
 		if branch, err := reader.CurrentBranch(t.Context(), t.TempDir()); err != nil || branch != "" {
 			t.Fatalf("nonrepo=%q %v", branch, err)

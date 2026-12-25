@@ -367,6 +367,10 @@ func TestCloudDeviceSessions(t *testing.T) {
 		if err := f.replica.App.Accounts.SweepAccountEmail(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		// The background worker of the replica can have the claim when the test runs its own sweep.
+		testutil.Eventually(t, "first enrollment notice", 3*time.Second, func() bool {
+			return len(resend.Messages()) > 0
+		})
 		messages := resend.Messages()
 		if len(messages) != 1 || messages[0].Subject != "New sign-in to CompozyOS on MacBook Pro (Lisbon, PT)" {
 			t.Fatal("the first enrollment did not send the expected security notice")

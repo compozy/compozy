@@ -51,36 +51,35 @@ func OnStreamClose(ctx context.Context, closeStream func(int, string)) {
 	}
 }
 
+// BeginRequest registers a request of an authenticated principal, so a revocation can end it.
 func (s *Sessions) BeginRequest(
 	ctx context.Context,
 	principal Principal,
 	mutation bool,
 ) (context.Context, func(), error) {
-	s.serial.Lock()
-	defer s.serial.Unlock()
-	session, err := s.store.RemoteSession(ctx, principal.session.CredentialHash)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := s.checkDevice(ctx, session); err != nil {
-		return nil, nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.admission.check(session, s.now()); err != nil {
-		return nil, nil, err
-	}
-	principal.epoch = s.admission.snapshot.SecurityEpoch
-	principal.Kind = s.admission.deviceKind(session.DeviceID)
+	session := principal.session
 	// #nosec G118 -- the registered request owns cancel until release or revocation.
 	request, cancel := context.WithCancelCause(ctx)
-	live := &liveRequest{principal: principal, session: session, cancel: cancel}
+	live := &liveRequest{session: session, cancel: cancel}
 	if !mutation {
 		if tunnel, ok := ctx.Value(tunnelLifetimeKey{}).(*tunnelLifetime); ok {
 			live.tunnel = tunnel
 		}
 	}
-	s.live[live] = struct{}{}
+	err := s.whenSettled(&s.mu, func() error {
+		if err := s.admitLocked(session, s.now()); err != nil {
+			return err
+		}
+		principal.epoch = s.admission.snapshot.SecurityEpoch
+		principal.Kind = s.admission.deviceKind(session.DeviceID)
+		live.principal = principal
+		s.live[live] = struct{}{}
+		return nil
+	})
+	if err != nil {
+		cancel(err)
+		return nil, nil, err
+	}
 	request = context.WithValue(request, requestKey{}, live)
 	if mutation {
 		request = store.ContextWithMutationCommitGuard(request, s.acquireCommit)
@@ -92,6 +91,35 @@ func (s *Sessions) BeginRequest(
 		cancel(nil)
 	}
 	return request, release, nil
+}
+
+// whenSettled runs admit under lock. A blocked admission means that a security change is in progress, so admit
+// runs again after that change instead of refusing the request.
+func (s *Sessions) whenSettled(lock sync.Locker, admit func() error) error {
+	lock.Lock()
+	err := admit()
+	lock.Unlock()
+	if !errors.Is(err, ErrSnapshotPending) {
+		return err
+	}
+	s.serial.Lock()
+	defer s.serial.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
+	return admit()
+}
+
+// admitLocked checks a session row that the caller read before mu. Every revocation is recorded under mu, so a row
+// from before the revocation cannot admit a request.
+func (s *Sessions) admitLocked(session Session, now time.Time) error {
+	if s.locallyRevoked[session.DeviceID] || s.retiredSigningKeys[session.SigningKeyID] ||
+		(session.SigningKeyID == "" && len(s.retiredSigningKeys) != 0) {
+		return ErrDeviceRevoked
+	}
+	if _, revoked := s.revokedSessions[session.ID]; revoked {
+		session.Revoked = true
+	}
+	return s.admission.check(session, now)
 }
 
 func (s *Sessions) acquireCommit(ctx context.Context) (func(), error) {

@@ -44,6 +44,21 @@ agent definitions, skills, and extension manifests into one deterministic pipeli
 The `source` and `skill_source` values in catalog output are assigned by CompozyOS from the declaration
 location. They are not fields you normally write.
 
+Give a hook a credential through `secret_env`. CompozyOS resolves the reference when the hook runs and
+hides the value in the run history. A name that looks like a credential is refused in `env`.
+
+```bash
+printf "%s" "$AUDIT_TOKEN" | compozy vault put vault:hooks/audit/token --value-stdin
+```
+
+```toml
+[[hooks.declarations]]
+name = "audit-tools"
+event = "tool.post_call"
+command = "./hooks/audit.sh"
+secret_env = { AUDIT_TOKEN = "vault:hooks/audit/token" }
+```
+
 ## Execution Model
 
 <Mermaid
@@ -69,7 +84,7 @@ CompozyOS orders hooks by source, then priority, then name:
 1. Source order: `native`, `config`, `extension`, `agent_definition`, `skill`.
 2. Higher `priority` runs before lower `priority`.
 3. Skill hooks with the same priority are ordered by skill source: `bundled`, `marketplace`,
-   `user`, `additional`, `workspace`.
+   `user`, `profile`, `additional`, `workspace`, `workspace_profile`.
 4. Ties sort by hook name.
 
 Default priorities are:
@@ -184,8 +199,8 @@ Subprocess details:
 - CompozyOS resolves the command with `exec.LookPath`; bare commands use `PATH`.
 - The command is not run through a shell unless you explicitly use `sh`, `bash`, or another shell as
   the command.
-- Environment is restricted to a safe allowlist plus explicit `env` entries.
-- Stdout and stderr capture is capped at `8 KiB`; truncated output ends with `...[truncated]`.
+- Environment is restricted to a safe allowlist plus explicit `env` and `secret_env` entries.
+- Stdout and stderr capture is capped at `1 MiB` each; truncated output ends with `...[truncated]`.
 - A timed-out process gets a graceful termination window before CompozyOS kills it.
 
 ## Complete Example: Config Tool Gate
@@ -276,7 +291,8 @@ process.stdout.write(
 
 Extension manifests can package hook declarations with the extension. Relative commands stay inside
 the extension root; `{{config_dir}}` expands to that root and `{{env:NAME}}` expands from the daemon
-process environment.
+process environment. Bind a credential through `secret_env`: a template cannot read
+[the variables CompozyOS reserves](/docs/extensions/manifest#subprocess).
 
 ```toml
 [extension]

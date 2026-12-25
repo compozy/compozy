@@ -72,6 +72,8 @@ Para investigar uma aprovação, procure o ID da solicitação do registro de pe
 
 A ferramenta `terminal_write` segue a política geral de ferramentas nativas. Ela não exige uma permissão de digitação específica do terminal nem depende de quem o abriu. As interfaces de aprovação de ferramentas existentes continuam sendo a referência para decisões salvas sobre ferramentas nativas.
 
+A entrada no terminal pode executar comandos. Por isso, cada chamada de `terminal_write` pede aprovação em todos os níveis de permissão abaixo de `approve-all`. Uma resposta `allow-always` salva apenas a mesma entrada exata. Para que um agente digite sem confirmação, defina uma decisão para todo o agente em `compozy__terminal_write`, como explica a seção [Decisões salvas para ferramentas nativas](/docs/tools/policy-and-invocation#remembered-native-tool-decisions).
+
 Qualquer operador ou agente autorizado no mesmo workspace e perfil pode escrever, responder, redimensionar, enviar sinais ou fechar o terminal enquanto outros continuam conectados. Cada gravação é atômica e mantém os bytes juntos. O daemon aplica as gravações na ordem de recebimento. O vínculo com uma execução registra a origem da ação e não concede exclusividade. A verificação da geração do runtime continua a recusar ações de agentes de gerações anteriores.
 
 ## Solicitações de entrada
@@ -90,4 +92,4 @@ Toda leitura ou citação do terminal recebe a marca `untrusted: true`. Nunca in
 
 ## Gerenciamento de permissões de agentes sempre ativos
 
-Um agente sempre ativo e seus descendentes não podem criar nem revogar permissões persistentes de ferramentas. O operador gerencia essas permissões, inclusive as usadas em comandos do terminal. A restrição se aplica a ferramentas nativas, HTTP e UDS, independentemente do nível de permissão do agente ou da autorização para aprovar ações na sessão.
+Um agente sempre ativo e seus descendentes não podem criar nem revogar permissões persistentes de ferramentas. O operador gerencia essas permissões, inclusive as usadas em comandos do terminal. A restrição se aplica a ferramentas nativas, CLI, HTTP e UDS, independentemente do nível de permissão do agente ou da autorização para aprovar ações na sessão. Consulte [Aprovações pelo shell de um agente](/docs/tools/policy-and-invocation#approvals-from-an-agent-shell) para as regras de todas as sessões de agentes.

@@ -9,7 +9,13 @@ both boundaries. HTTP/UDS tool and toolset routes accept the `profile` query sel
 one profile and reject `all_profiles=true`. An approval token belongs to its minting profile as well
 as its tool, session, workspace, agent, and input. Keep that scope unchanged when invoking it.
 
-Prefer `tool approve --input <json>` with the same input you will invoke. Approval issuance binds
+In the shell of a managed session, do not run `tool approve`, and do not approve your own request with
+`approvals resolve`, `session approve` or `session clarify answer`: the daemon refuses with
+`approval_self_denied` or `session_approve_outside_lineage`. Call the tool itself, and CompozyOS asks the
+operator. Below `approve-all`, change a remembered decision with `compozy__tool_approvals_set` or
+`compozy__tool_approvals_revoke`, not with `compozy tool approvals`.
+
+For an operator, prefer `tool approve --input <json>` with the same input the call will use. Approval issuance binds
 native workspace names, paths, and inherited operator workspace selection to the same canonical
 input as dispatch. The returned `input_digest` describes that bound input. If supplying both input
 and `--input-digest`, the supplied digest must match the submitted JSON before binding. Digest-only

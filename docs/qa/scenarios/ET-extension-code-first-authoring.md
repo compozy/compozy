@@ -36,6 +36,12 @@ confirm disabled tools and removed extensions disappear from their registries. T
 packages must start without access to the source directory's dependencies. The fixture registry
 serves the actual generated archives; it does not replace the extension subprocess or SDK.
 
+QA impact 2026-12-24: a build that the daemon starts gets no daemon credential. Start the daemon with a
+test variable `QA_BUILD_TOKEN`. Build an extension whose `build` script prints that variable and then
+fails. Through `compozy__extensions_build`, confirm that the value is absent and that the error holds
+only the end of the output. Run `compozy extension build` in a shell that has the variable and confirm
+that the script reads it.
+
 Focused re-walk 2026-09-30: `TC-EXT-005` passed against a freshly built daemon and both current
 SDKs (one Playwright journey, 17.8 seconds). Each language returned changed tool output after
 updating to 0.2.0, disappeared from the callable tool registry on disable, and disappeared from

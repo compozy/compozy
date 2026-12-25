@@ -72,13 +72,13 @@ func (s *PullRequestService) DisplayRepoKey(ctx context.Context, workspaceID, ro
 	return fact.value, fact.err
 }
 
-// IsDefaultBranch uses the local origin HEAD; absent metadata falls back to the
+// IsDefaultBranch uses the local remote HEAD; absent metadata falls back to the
 // conventional names. It never contacts the remote and caches each root briefly.
 func (s *PullRequestService) IsDefaultBranch(ctx context.Context, root, branch string) bool {
 	return slices.Contains(s.DefaultBranchNames(ctx, root), branch)
 }
 
-// DefaultBranchNames answers with the current origin HEAD. When Git does not answer, the last known
+// DefaultBranchNames answers with the current local remote HEAD. When Git does not answer, the last known
 // name is better than the conventional names.
 func (s *PullRequestService) DefaultBranchNames(ctx context.Context, root string) []string {
 	lookup := repoLookup{root: root, defaultBranch: true}

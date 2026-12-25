@@ -40,6 +40,7 @@ type Relay interface {
 type Observation struct {
 	EventID     string
 	Kind        Kind
+	ProfileID   string
 	SessionID   string
 	DeviceCount int
 	State       string

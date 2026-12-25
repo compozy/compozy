@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/cloud/cloudflare"
 	"github.com/compozy/compozy/internal/cloud/plan"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -163,13 +162,14 @@ func (s *Service) insertHostedTunnel(
 	return store.HostedTunnel{}, errHostedUnavailable
 }
 
+// applyHostedTunnel returns the connector token of the route. A route that already has the requested origin
+// changes nothing. Any other route takes the provider lease first.
 func (s *Service) applyHostedTunnel(
 	ctx context.Context, computer store.ControlComputer, ref store.TunnelRef, origin string,
 ) (remoteproto.HostedTunnel, error) {
-	if err := s.beginHostedProvision(ctx, ref); err != nil {
-		return remoteproto.HostedTunnel{}, err
-	}
-	var result remoteproto.HostedTunnel
+	var tunnel store.HostedTunnel
+	var mode string
+	var leased bool
 	err := s.accountTransaction(ctx, computer.AccountID, func(q *store.Queries, account store.ControlAccount) error {
 		if err := activeAccount(account); err != nil {
 			return err
@@ -181,102 +181,48 @@ func (s *Service) applyHostedTunnel(
 		if !current.RemoteEnabled {
 			return errComputerDisabled
 		}
-		tunnel, err := q.LockHostedTunnel(ctx, ref.ComputerID)
+		tunnel, err = q.LockHostedTunnel(ctx, ref.ComputerID)
 		if err != nil {
 			return err
 		}
-		if tunnel.Generation != ref.Generation || (tunnel.State != tunnelActive && tunnel.State != tunnelProvisioning) {
+		now := s.config.Now()
+		if tunnel.Generation != ref.Generation {
 			return errHostedUnavailable
 		}
-		mode, err := s.hostedTunnelMode(ctx, q, account.ID, tunnel, s.config.Now())
-		if err != nil {
+		switch tunnel.State {
+		case tunnelActive:
+			leased = tunnel.Origin != origin
+		case tunnelReserved, tunnelProvisioning:
+			leased = true
+		default:
+			return errHostedUnavailable
+		}
+		mode, err = s.hostedTunnelMode(ctx, q, account.ID, tunnel, now)
+		if err != nil || !leased {
 			return err
 		}
-		result, err = s.provisionGeneration(ctx, q, current, tunnel, origin, mode)
+		if tunnel.State == tunnelActive {
+			// A stop during the change must not leave an origin that Cloudflare does not have.
+			tunnel.Origin = ""
+		} else {
+			tunnel.State = tunnelProvisioning
+		}
+		tunnel, err = leaseHostedTunnel(ctx, q, tunnel, now)
 		return err
 	})
-	if err != nil {
-		return remoteproto.HostedTunnel{}, err
-	}
-	if result.ConnectorToken == "" {
+	if errors.Is(err, errHostedLeased) {
 		return remoteproto.HostedTunnel{}, errHostedUnavailable
 	}
-	return result, nil
-}
-
-func (s *Service) beginHostedProvision(ctx context.Context, ref store.TunnelRef) error {
-	return s.db.Transaction(ctx, func(q *store.Queries) error {
-		tunnel, err := q.LockHostedTunnel(ctx, ref.ComputerID)
-		if err != nil || tunnel.Generation != ref.Generation || tunnel.State != tunnelReserved {
-			return err
-		}
-		tunnel.State = tunnelProvisioning
-		_, err = q.UpdateHostedTunnel(ctx, tunnel)
-		return err
-	})
-}
-
-func (s *Service) provisionGeneration(
-	ctx context.Context,
-	q *store.Queries,
-	computer store.ControlComputer,
-	tunnel store.HostedTunnel,
-	origin, mode string,
-) (remoteproto.HostedTunnel, error) {
-	provider := s.config.HostedTunnels
-	result := remoteproto.HostedTunnel{Hostname: tunnel.Hostname, Mode: mode}
-	if tunnel.State == tunnelActive {
-		var newOrigin string
-		if tunnel.Origin != origin {
-			newOrigin = origin
-		}
-		token, err := provider.Credentials(ctx, tunnel.Hostname, tunnel.Generation, tunnel.CloudflareID, newOrigin)
-		if err != nil {
-			return remoteproto.HostedTunnel{}, errHostedUnavailable
-		}
-		if newOrigin != "" {
-			tunnel.Origin = origin
-			if _, err := q.UpdateHostedTunnel(ctx, tunnel); err != nil {
-				return remoteproto.HostedTunnel{}, err
-			}
-		}
-		result.ConnectorToken = token
-		return result, nil
+	if err != nil {
+		return remoteproto.HostedTunnel{}, err
 	}
-	call, cancel := context.WithTimeout(ctx, 17*time.Second)
-	defer cancel()
-	var err error
-	for range 3 {
-		var id string
-		id, result.ConnectorToken, err = provider.Provision(
-			call,
-			tunnel.Hostname,
-			tunnel.Generation,
-			tunnel.CloudflareID,
-			origin,
-		)
-		if id != "" {
-			tunnel.CloudflareID = id
-		}
-		if err == nil || call.Err() != nil || errors.Is(err, cloudflare.ErrOutsideDomain) {
-			break
-		}
+	result := remoteproto.HostedTunnel{Hostname: tunnel.Hostname, Mode: mode}
+	if leased {
+		result.ConnectorToken, err = s.changeHostedRoute(ctx, computer, tunnel, origin)
+	} else {
+		result.ConnectorToken, err = s.connectorToken(ctx, tunnel)
 	}
 	if err != nil {
-		tunnel.State = tunnelFailed
-		if _, err := q.UpdateHostedTunnel(ctx, tunnel); err != nil {
-			return remoteproto.HostedTunnel{}, err
-		}
-		return remoteproto.HostedTunnel{}, s.hostedAudit(ctx, q, computer, tunnel, "hosted_tunnel_failed")
-	}
-	tunnel.State, tunnel.Origin = tunnelActive, origin
-	if _, err := q.UpdateHostedTunnel(ctx, tunnel); err != nil {
-		return remoteproto.HostedTunnel{}, err
-	}
-	if err := s.hostedAudit(ctx, q, computer, tunnel, "hosted_tunnel_provisioned"); err != nil {
-		return remoteproto.HostedTunnel{}, err
-	}
-	if err := notifyHostedChanged(ctx, q, computer); err != nil {
 		return remoteproto.HostedTunnel{}, err
 	}
 	return result, nil

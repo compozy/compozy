@@ -171,6 +171,8 @@ Cada build cria um diretório imutável `dist/gen-<hash>`. O hash é a soma de v
 
 Para pacotes com código, o build identifica as ferramentas necessárias. Se houver um script `build` no `package.json`, ele usa Bun ou npm. Se houver um `go.mod`, executa `go build`. Use `--build-command` para substituir o comando, `--timeout` para aumentar o tempo limite da descrição e `--output-dir` para mudar a raiz das gerações. Uma raiz de saída personalizada serve para empacotamento independente. Apenas `<source>/dist` pode servir de base para um vínculo de desenvolvimento. Pacotes exclusivos de recursos não aceitam `--build-command` porque o build nunca executa código.
 
+Um comando de build que passa de 10 minutos termina com um erro. Um build que um agente inicia com `compozy__extensions_build` roda no daemon e não recebe as credenciais do daemon. Se o build precisar de uma credencial, como o token de um registro privado, execute `compozy extension build` no seu próprio shell.
+
 ```bash
 compozy extension validate ./dist/gen-cc1358…
 ```
@@ -470,7 +472,7 @@ O acesso a Soul, Heartbeat e à integridade da sessão exige permissões por mé
 
 As permissões de leitura e escrita pertencem a áreas distintas. Assim, uma extensão de revisão somente leitura pode ser distribuída sem solicitar permissão para alterar dados.
 
-O contexto definido pelo autor também aciona os hooks de observação `agent.soul.snapshot.resolved`, `agent.soul.mutation.after`, `agent.heartbeat.policy.resolved` e `agent.heartbeat.wake.before`. Só o último pode ser síncrono. Nele, `cancel: true` impede ativações de `timer` e `instance_check`. Origens antigas de ativação ignoram o cancelamento. Outros dois hooks são `agent.heartbeat.wake.after` e `session.health.update.after`. Os dados enviados incluem informações compactas de procedência, como IDs de snapshots, hashes, responsável e origem com dados confidenciais ocultos. Nunca incluem o conteúdo bruto de `SOUL.md` ou `HEARTBEAT.md`, tokens de reserva em texto aberto ou transcrições completas de prompts.
+O contexto definido pelo autor também aciona os hooks de observação `agent.soul.snapshot.resolved`, `agent.soul.mutation.after`, `agent.heartbeat.policy.resolved` e `agent.heartbeat.wake.before`. Só o último pode ser síncrono. Nele, `cancel: true` impede ativações de `timer` e `instance_check`. Origens antigas de ativação ignoram o cancelamento. Outros dois hooks são `agent.heartbeat.wake.after` e `session.health.update.after`. Os dados enviados incluem informações compactas de procedência, como o perfil dono, IDs de snapshots, hashes, responsável e origem com dados confidenciais ocultos. Nunca incluem o conteúdo bruto de `SOUL.md` ou `HEARTBEAT.md`, tokens de reserva em texto aberto ou transcrições completas de prompts.
 
 Para cancelar uma ativação proativa, o hook pode retornar `{"cancel":true,"reason":"maintenance_window"}`. O evento de ativação armazenado mantém `hook_cancelled` como motivo e registra o texto fornecido em `detail` com os dados confidenciais ocultos e um limite de 300 bytes. Omitir o motivo também cancela a verificação.
 
@@ -486,7 +488,7 @@ A edição de Soul continua disponível nas interfaces específicas da CLI, de H
 
 ## Distribua código e recursos
 
-Qualquer extensão pode incluir um kit estático que o daemon publica enquanto ela estiver ativa. O kit pode conter skills, diretórios de agentes, automações em TOML, layouts em JSON, Loops, hooks e servidores MCP. Os caminhos devem apontar para dentro da raiz da extensão. O marcador `{{config_dir}}` representa essa raiz e `{{env:NAME}}` lê o ambiente do processo do daemon.
+Qualquer extensão pode incluir um kit estático que o daemon publica enquanto ela estiver ativa. O kit pode conter skills, diretórios de agentes, automações em TOML, layouts em JSON, Loops, hooks e servidores MCP. Os caminhos devem apontar para dentro da raiz da extensão. O marcador `{{config_dir}}` representa essa raiz e `{{env:NAME}}` lê o ambiente do processo do daemon. Vincule uma credencial com `secret_env`: um template não pode ler [as variáveis que o CompozyOS reserva](/docs/extensions/manifest#subprocess).
 
 Consulte a referência de cada campo em [Manifesto da extensão](/docs/extensions/manifest).
 

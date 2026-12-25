@@ -283,7 +283,7 @@ func (s *Service) prepareCreate(
 	path := strings.TrimSpace(options.Path)
 	_, placementRoot := s.worktreeSettings(workspace)
 	if path == "" {
-		path = filepath.Join(placementRoot, SanitizeName(workspace.Name), names.Directory)
+		path = filepath.Join(placementRoot, projectDirectory(workspace), names.Directory)
 	}
 	path, err := filepath.Abs(filepath.Clean(path))
 	if err != nil {
@@ -383,7 +383,12 @@ func (s *Service) materializePending(
 		if err := s.revalidateMutationPath(ctx, workspace, *item, placementRoot, explicitPath); err != nil {
 			return err
 		}
-		if _, stderr, err := s.runner.Run(ctx, workspace.Root, "branch", item.Branch, item.BaseRef); err != nil {
+		args := []string{"branch", item.Branch, item.BaseRef}
+		// Git refuses to push a branch when its upstream has another name, so the base is not an upstream then.
+		if !strings.HasSuffix(item.BaseRef, "/"+item.Branch) {
+			args = append(args, "--no-track")
+		}
+		if _, stderr, err := s.runner.Run(ctx, workspace.Root, args...); err != nil {
 			return refusal(ErrBaseRefNotFound, diagnostics.RedactAndBound(string(stderr), 2048))
 		}
 	}

@@ -246,11 +246,11 @@ config file.
 
 ## Path Overrides
 
-| Setting                         | Affects                | Notes                                                                                            |
-| ------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `COMPOZY_HOME`                  | All global home paths. | Resolved before global config is loaded. Workspace `.env` can set it for workspace config loads. |
-| `[daemon].socket`               | Daemon socket path.    | `~` is expanded. Daemon boot resolves the final socket path to an absolute path.                 |
-| `[http].host` and `[http].port` | HTTP/SSE bind address. | These are not file paths but affect browser/API endpoint locations.                              |
+| Setting                         | Affects                | Notes                                                                                                                                                                            |
+| ------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_HOME`                  | All global home paths. | Resolved from the process environment before global config is loaded. The daemon ignores a value in a [workspace `.env`](/docs/workspaces/config-overlays#env-and-compozy_home). |
+| `[daemon].socket`               | Daemon socket path.    | `~` is expanded. Daemon boot resolves the final socket path to an absolute path.                                                                                                 |
+| `[http].host` and `[http].port` | HTTP/SSE bind address. | These are not file paths but affect browser/API endpoint locations.                                                                                                              |
 
 ## Special Cases
 

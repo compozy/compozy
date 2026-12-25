@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/fileutil"
@@ -335,6 +336,34 @@ func TestResolveRemotePackages(t *testing.T) {
 		assertAcquisitionClean(t, resolver)
 	})
 
+	t.Run("Should finish an archive that takes longer than a document request", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			root := t.TempDir()
+			writeMarketplaceDocument(t, root, "plugin.json", []byte(`{"name":"tool"}`))
+			archive := githubSnapshotArchive(t, root)
+			client := &http.Client{
+				Transport: marketplaceRoundTripper(func(request *http.Request) (*http.Response, error) {
+					response := marketplaceHTTPResponse(t, request, http.StatusOK, string(archive))
+					response.Body = io.NopCloser(&slowArchive{
+						request: request,
+						content: bytes.NewReader(archive),
+						part:    len(archive)/4 + 1,
+						pause:   fetchTimeout / 2,
+					})
+					return response, nil
+				}),
+			}
+			sources := Sources{TempDir: t.TempDir(), HTTPClient: client}
+			snapshot, err := sources.openArchive(t.Context(), "https://8.8.8.8/tool.tar.gz")
+			if err != nil {
+				t.Fatalf("slow archive = %v", err)
+			}
+			if err := snapshot.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
 	t.Run("Should remove extracted archives when the HTTP reader fails to close", func(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
@@ -360,6 +389,23 @@ func TestResolveRemotePackages(t *testing.T) {
 		assertAcquisitionClean(t, resolver)
 		assertCacheEmpty(t, resolver.Cache)
 	})
+}
+
+// slowArchive gives one part after each pause. As a real connection, it stops with its request.
+type slowArchive struct {
+	request *http.Request
+	content io.Reader
+	part    int
+	pause   time.Duration
+}
+
+func (r *slowArchive) Read(destination []byte) (int, error) {
+	select {
+	case <-time.After(r.pause):
+		return r.content.Read(destination[:min(len(destination), r.part)])
+	case <-r.request.Context().Done():
+		return 0, r.request.Context().Err()
+	}
 }
 
 type acquisitionCloseFailure struct {

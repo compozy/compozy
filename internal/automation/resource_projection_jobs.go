@@ -82,6 +82,9 @@ func (m *Manager) updateJobResource(ctx context.Context, job Job) (Job, error) {
 	if err := m.validateJobDefinition(ctx, next); err != nil {
 		return Job{}, err
 	}
+	if err := validateOneTimeSchedule(current.Spec.Schedule, next.Schedule, m.now()); err != nil {
+		return Job{}, err
+	}
 	updated, err := m.jobResources.Put(ctx, currentResourceActor(current.Source, m.resourceActor), resources.Draft[Job]{
 		ID:              current.ID,
 		Scope:           ResourceScopeForAutomation(next.Scope, next.WorkspaceID),

@@ -95,8 +95,8 @@ func wireAutomationObservers(state *bootState, manager automationRuntime) {
 	if state.lifecycleObservers != nil {
 		state.lifecycleObservers.Add(manager.SessionObserver())
 	}
-	if state.hookTelemetrySinks != nil {
-		state.hookTelemetrySinks.Add(manager.HookTelemetrySink())
+	if state.hookRunObservers != nil {
+		state.hookRunObservers.Add(manager.HookTelemetrySink())
 	}
 }
 

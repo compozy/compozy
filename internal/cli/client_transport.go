@@ -176,7 +176,8 @@ func withClientAgentCredentials(ctx context.Context, credentials agentidentity.C
 
 type clientAgentShellContextKey struct{}
 
-// withClientAgentShell marks the requests of a tool command that runs in the shell of a managed session.
+// withClientAgentShell marks the requests of a tool or approval command that runs in the shell of a managed
+// session.
 func withClientAgentShell(ctx context.Context, deps commandDeps) context.Context {
 	credentials := agentCredentialsFromEnv(deps)
 	caller := cmp.Or(credentials.SessionID, credentials.AgentName)

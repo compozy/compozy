@@ -62,6 +62,8 @@ type setupRun struct {
 	status             Status
 	answer             func(Answer) error
 	reservationExpires time.Time
+	// shared belongs to the goroutine of the setup. offered waits for the forward of the new route.
+	shared, offered *sharedConnection
 }
 
 func New(
@@ -90,8 +92,12 @@ func New(
 			),
 		},
 	}
-	m.forwards = &forwardPool{ssh: opener, pins: m.pins, ask: m.forwardPrompt,
+	m.forwards = &forwardPool{ssh: opener, pins: m.pins, ask: m.forwardPrompt, take: m.takeConnection,
 		processes: make(map[forwardKey]*forwardProcess)}
+	// A daemon that stopped without cleanup can leave a control socket.
+	if err := os.RemoveAll(m.controlSockets()); err != nil {
+		m.logger.WarnContext(ctx, "computers.ssh_socket_not_removed", "error", err)
+	}
 	return m
 }
 

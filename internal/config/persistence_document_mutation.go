@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	tomlast "github.com/pelletier/go-toml/v2/unstable"
 )
 
@@ -206,9 +207,14 @@ func deleteArrayTableItemInOverlayDocument(
 	return append([]byte(nil), source...), false, nil
 }
 
-func parseOverlayDocument(source []byte) (*overlayDocument, error) {
+func parseOverlayDocument(contents []byte) (*overlayDocument, error) {
+	source := bytes.Clone(contents)
+	// The parser rejects a byte order mark. Spaces keep each offset valid for the caller's bytes.
+	for idx := range len(source) - len(fileutil.TrimUTF8ByteOrderMark(source)) {
+		source[idx] = ' '
+	}
 	document := &overlayDocument{
-		source:      append([]byte(nil), source...),
+		source:      source,
 		expressions: make([]overlayExpression, 0),
 	}
 	if len(bytes.TrimSpace(source)) == 0 {

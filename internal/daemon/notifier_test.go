@@ -16,6 +16,7 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/api/core"
 	apitest "github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
@@ -23,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/skills"
+	"github.com/compozy/compozy/internal/soul"
 	"github.com/compozy/compozy/internal/store"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/compozy/compozy/internal/testutil"
@@ -413,6 +415,108 @@ func TestHooksNotifierSubprocessHealthRuntimeForwarding(t *testing.T) {
 		}
 		if healthRuntime.stopped[0] != stopped {
 			t.Fatal("stopped session was projected, want the full runtime session pointer")
+		}
+	})
+}
+
+type stubSoulAuthoring struct {
+	core.SoulAuthoringService
+}
+
+func (stubSoulAuthoring) Validate(context.Context, soul.ValidateRequest) (soul.ValidateResult, error) {
+	return soul.ValidateResult{}, nil
+}
+
+func (stubSoulAuthoring) Put(_ context.Context, req soul.PutRequest) (soul.MutationResult, error) {
+	return soul.MutationResult{Revision: soul.Revision{ProfileID: req.Target.ProfileID, AgentName: "coder"}}, nil
+}
+
+type stubHeartbeatServices struct {
+	core.HeartbeatAuthoringService
+}
+
+func (stubHeartbeatServices) Validate(
+	context.Context, heartbeat.ValidateRequest,
+) (heartbeat.ValidateResult, error) {
+	return heartbeat.ValidateResult{}, nil
+}
+
+func (stubHeartbeatServices) Wake(context.Context, heartbeat.WakeRequest) (heartbeat.WakeDecision, error) {
+	return heartbeat.WakeDecision{}, nil
+}
+
+// Invariant: the events of SOUL.md, HEARTBEAT.md and wakes carry the profile that owns the agent.
+func TestAuthoredContextHooksCarryTheAgentOwner(t *testing.T) {
+	t.Parallel()
+
+	const owner = "profile-marketing"
+	t.Run("Should run the hooks of the profile that owns the agent", func(t *testing.T) {
+		t.Parallel()
+		events := []hookspkg.HookEvent{
+			hookspkg.HookAgentSoulSnapshotResolved,
+			hookspkg.HookAgentSoulMutationAfter,
+			hookspkg.HookAgentHeartbeatPolicyResolved,
+			hookspkg.HookAgentHeartbeatWakeBefore,
+			hookspkg.HookAgentHeartbeatWakeAfter,
+		}
+		decls := make([]hookspkg.HookDecl, 0, len(events))
+		for _, event := range events {
+			decls = append(decls, hookspkg.HookDecl{
+				Name: event.String(), Event: event, Mode: hookspkg.HookModeAsync,
+				HookPlacement: &hookspkg.HookPlacement{ProfileID: owner},
+				ExecutorKind:  hookspkg.HookExecutorNative,
+			})
+		}
+		seen := make(chan hookspkg.HookEvent, len(events))
+		hooks := hookspkg.NewHooks(
+			hookspkg.WithLogger(discardLogger()),
+			hookspkg.WithNativeDeclarations(decls),
+			hookspkg.WithAsyncQueueCapacity(len(events)),
+			hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+				return hookspkg.NewNativeExecutor(
+					func(_ context.Context, hook hookspkg.RegisteredHook, _ []byte) ([]byte, error) {
+						seen <- hook.Event
+						return []byte(`{}`), nil
+					},
+				), nil
+			}),
+		)
+		t.Cleanup(hooks.Close)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatalf("Rebuild() error = %v", err)
+		}
+		notifier := newHooksNotifier(discardLogger(), time.Now)
+		notifier.setRuntime(hooks, nil)
+
+		souls := hookedSoulAuthoringService{next: stubSoulAuthoring{}, hooks: notifier}
+		soulTarget := soul.AuthoringTarget{ProfileID: owner, AgentName: "coder"}
+		if _, err := souls.Validate(t.Context(), soul.ValidateRequest{Target: soulTarget}); err != nil {
+			t.Fatalf("soul Validate() error = %v", err)
+		}
+		if _, err := souls.Put(t.Context(), soul.PutRequest{Target: soulTarget}); err != nil {
+			t.Fatalf("soul Put() error = %v", err)
+		}
+		checks := hookHeartbeatAuthoringService(stubHeartbeatServices{}, notifier)
+		if _, err := checks.Validate(t.Context(), heartbeat.ValidateRequest{
+			Target: heartbeat.AuthoringTarget{ProfileID: owner, AgentName: "coder"},
+		}); err != nil {
+			t.Fatalf("heartbeat Validate() error = %v", err)
+		}
+		wakes := hookHeartbeatWakeService(stubHeartbeatServices{}, notifier)
+		if _, err := wakes.Wake(t.Context(), heartbeat.WakeRequest{ProfileID: owner, AgentName: "coder"}); err != nil {
+			t.Fatalf("Wake() error = %v", err)
+		}
+
+		hooks.Close()
+		close(seen)
+		var got []hookspkg.HookEvent
+		for event := range seen {
+			got = append(got, event)
+		}
+		slices.Sort(got)
+		want := slices.Sorted(slices.Values(events))
+		if !slices.Equal(got, want) {
+			t.Fatalf("hooks of the owner ran for %q, want %q", got, want)
 		}
 	})
 }

@@ -40,8 +40,19 @@ Use structured output for reads and mutations:
 need live Git status. A checkout that does not answer in 10 seconds has null `dirty`, `ahead` and
 `behind` in its row; inspect that worktree to read the cause.
 
+Without `--base`, a new branch starts from the default branch of the remote. The base is the remote
+branch, such as `origin/main`, when the local branch has no commits of its own or is absent. The base is
+the local branch when it has commits that the remote does not have. CompozyOS does not contact the remote
+and does not move the local branch. Run `git fetch` first when the work needs the newest commits.
+
 Adopting the same path again is idempotent. If a registered path is `missing`, adoption revalidates
 its Git identity and restores the existing record to `ready`; a different repository remains refused.
+
+Git leaves submodule folders empty in a new worktree, and CompozyOS does not fill them. `inspect`, `list`,
+`compozy__worktree_inspect` and `compozy__worktree_list` return `empty_submodules`: the folders that have
+files in the project folder and none in the worktree. When a build needs them, run
+`git submodule update --init --recursive` in the worktree. Git then refuses a removal without force, also
+when the submodules have no changes. Push the work in each submodule before a forced removal deletes it.
 
 Creation is asynchronous. Follow the catalog/per-worktree streams or inspect the record while it is
 `pending`; success reaches `ready`. A failed accepted creation rolls back in order — the linked
@@ -108,15 +119,19 @@ The daemon validates it at acceptance and again under the repository lock immedi
 Exact relative file paths use literal Git pathspecs; directories, traversal, Git metadata and symlink
 paths are refused. Selective commit preserves unrelated staged versions and untracked local task files.
 Accepted and terminal step events record the selected paths. A changed scope requires fresh review.
-An empty message becomes `Update N files`. Push sets `origin/<branch>` as upstream when needed. PR
-creation uses the serving `forge.provider` extension and returns an existing open PR instead of
+An empty message becomes `Update N files`. Push publishes `origin/<branch>` and sets it as upstream when
+needed, also when the current upstream is the base branch. The plan's `base` is a branch name on the
+remote, not a start point such as `origin/main`, a tag or a commit.
+PR creation uses the serving `forge.provider` extension and returns an existing open PR instead of
 duplicating it. Without a serving credentialed provider, the plan can still expose a browser compare
 URL but does not claim that CompozyOS can create the PR.
 
 Each action returns a durable `op_id` and continues after the request disconnects. Follow
 `GET /api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream` for replayable step events,
-including bounded redacted `worktree.exit_hook_output` chunks during commit. Cancel
-only the intended running operation with `compozy worktree exit-cancel <ref> --op <op_id>`; a stale or
+including bounded redacted `worktree.exit_hook_output` chunks during commit and push. Each Git command
+of a commit or push has 15 minutes, so do not repeat an action whose hooks still run. Other changes to
+worktrees of the same repository wait during that time.
+Cancel only the intended running operation with `compozy worktree exit-cancel <ref> --op <op_id>`; a stale or
 finished id is a no-op and cannot cancel a later action.
 
 HTTP and UDS expose the same exit contract at `GET .../exit`, `POST .../exit/actions`, and
@@ -132,8 +147,10 @@ native session owns caller identity.
 ## Cleanup
 
 Inspect the exit plan's cleanup evidence before removal. Local evidence proves whether commits exist
-elsewhere; fresh forge state can prove a PR merged. Removal preserves operator-owned branches and Git
-history. The narrow exception is an unchanged runtime-owned per-run branch: CompozyOS compare-deletes
+elsewhere; fresh forge state can prove a PR merged. `cleanup.blocker` gives the number of commits that
+are not pushed yet. A remote branch with the same name does not make them safe. New files that Git does
+not track block removal, also when `status.showUntrackedFiles` hides them from `git status`.
+Removal preserves operator-owned branches and Git history. The narrow exception is an unchanged runtime-owned per-run branch: CompozyOS compare-deletes
 it only while it still points at the recorded creation commit and emits `worktree.branch_reclaimed`.
 Removal excludes commits whose patches are already present in the comparison base, local default branch, or a local
 remote-tracking ref, including cherry-picked or rebased landings with different commit IDs.
@@ -155,9 +172,9 @@ Local branch deletion is an explicit opt-in: `compozy worktree remove <ref> --de
 missing record, `compozy worktree dismiss <ref> --delete-branch` (HTTP/UDS `delete_branch=true`;
 native `compozy__worktree_remove` input `delete_branch`). It runs only after the checkout removal or
 dismissal succeeds and uses Git's merged-only delete; `--force` also deletes unmerged commits. The
-root checkout's HEAD branch and the default branch (`origin/HEAD`, or `main` without a remote) are always kept.
-If a remote exists but its default branch is unknown, deletion is refused with `delete_failed`
-and diagnostic detail until `origin/HEAD` is available. The
+root checkout's HEAD branch and the default branch of the remote (`main` without a remote) are always kept.
+If a remote exists but its default branch is unknown, deletion is refused with `delete_failed`.
+Run `git remote set-head <remote> --auto`, then repeat the command. The
 receipt's `branch` object reports `deleted: true` or a kept `reason` (`root_checkout_branch`,
 `default_branch`, `not_fully_merged`, `checked_out_elsewhere`, `checkout_present`,
 `registration_present`, `branch_absent`, `no_branch`, `delete_failed`) — a kept branch is not a
@@ -188,7 +205,7 @@ refusal with a risk inventory. A detached HEAD counts commits that no branch, ta
 Retry with `--force` after review. Discovered removal never deletes a branch, so `--path` cannot be
 combined with a ref or `--delete-branch`. A path that a live record owns, in this or any other
 workspace on the same repository, is refused with `worktree_registered`: remove that record by its ref. The `worktree.pre_remove` gate runs with
-`discovered: true`, an empty `worktree_id` and no `origin`.
+`discovered: true`, an empty `worktree_id`, no `origin` and the `profile_id` of the profile that requested the removal.
 
 An orphaned checkout is a folder that still exists while its `.git` link is gone and Git still
 registers it (`prunable`), usually left by an interrupted removal. Git refuses to remove it even with

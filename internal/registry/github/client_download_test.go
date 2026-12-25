@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/compozy/compozy/internal/registry"
 )
@@ -44,6 +46,47 @@ func TestClientDownloadRevision(t *testing.T) {
 			t.Fatal("accepted an unpinned archive download")
 		}
 	})
+	t.Run("Should finish an archive that takes longer than an API call", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const archive, pause = "archive bytes", 5 * time.Second
+			client := NewClient("", WithToken(""), WithHTTPClient(&http.Client{
+				Timeout: 2 * pause,
+				Transport: stubRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
+					response := newHTTPResponse(http.StatusOK, "")
+					response.ContentLength = int64(len(archive))
+					response.Body = io.NopCloser(&slowArchive{
+						request: request, content: strings.NewReader(archive), pause: pause,
+					})
+					return response, nil
+				}),
+			}))
+			result, err := client.DownloadRevision(t.Context(), "acme/demo", strings.Repeat("b", 40), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, readErr := io.ReadAll(result.Reader)
+			if err := errors.Join(readErr, result.Reader.Close()); err != nil || string(raw) != archive {
+				t.Fatalf("slow download = %q, %v, want %q", raw, err, archive)
+			}
+		})
+	})
+}
+
+// slowArchive gives one byte after each pause. As a real connection, it stops with its request.
+type slowArchive struct {
+	request *http.Request
+	content io.Reader
+	pause   time.Duration
+}
+
+func (r *slowArchive) Read(destination []byte) (int, error) {
+	select {
+	case <-time.After(r.pause):
+		return r.content.Read(destination[:1])
+	case <-r.request.Context().Done():
+		return 0, r.request.Context().Err()
+	}
 }
 
 func TestClientDownloadResponseCloseFailure(t *testing.T) {

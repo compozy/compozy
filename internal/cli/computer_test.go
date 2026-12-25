@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/computers/sshsetup"
 )
 
 func TestComputerOutputLanguage(t *testing.T) {
@@ -32,6 +33,19 @@ func TestComputerOutputLanguage(t *testing.T) {
 			}
 		},
 	)
+	t.Run("Should explain in Portuguese why a password computer stays offline", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		const message = "This computer needs an SSH key or agent to reconnect. CompozyOS does not store SSH passwords. " +
+			"Load a key, or run compozy computer update to enter the password again."
+		const want = "precisa de uma chave SSH"
+		status := computerStatusText(contract.Computer{Name: "devbox", Status: "offline",
+			Diagnosis: &contract.ComputerDiagnosis{Code: sshsetup.CodeAuthFailed, Message: message}})
+		text, ok := renderComputerExecutionError(&daemonAPIError{statusCode: http.StatusServiceUnavailable,
+			payload: contract.ErrorPayload{Code: sshsetup.CodeAuthFailed, Error: message}})
+		if !ok || !strings.Contains(text, want) || !strings.Contains(status, want) {
+			t.Fatalf("status = %q, error = %q", status, text)
+		}
+	})
 }
 
 func TestComputerStatusShowsSessionMoveCapability(t *testing.T) {

@@ -11,7 +11,7 @@ subprocesses, and lets some extension providers use process-level overrides.
 | Source                        | Applies to                                  | Precedence                                                                                                                                |
 | ----------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Process environment           | All CompozyOS commands and daemon startup.  | Base environment.                                                                                                                         |
-| `<workspace>/.env`            | Config loads that include a workspace root. | Loaded before `$COMPOZY_HOME` is resolved. Does not override variables already set by the process loader.                                 |
+| `<workspace>/.env`            | Config loads that include a workspace root. | Does not override variables already set in the process. A `COMPOZY_HOME` in this file does not change the home of the daemon.             |
 | `config.toml`                 | Runtime config values.                      | Used for CompozyOS config. There is no `COMPOZY_CONFIG` or `COMPOZY_LOG_LEVEL` override today.                                            |
 | Managed session env injection | Agent subprocesses.                         | Starts from daemon environment, sets CompozyOS session variables, sets `COMPOZY_BIN`, and prepends the daemon binary directory to `PATH`. |
 | Hook subprocess env           | Hook subprocesses.                          | Starts from an allowlist of parent env vars, then applies hook `env` overrides.                                                           |
@@ -29,12 +29,12 @@ keeps the inherited desktop environment.
 
 ## Core Variables CompozyOS Reads
 
-| Variable                               | Type           | Default      | Valid values                                        | Description                                                                                                                                                               |
-| -------------------------------------- | -------------- | ------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `COMPOZY_HOME`                         | path           | `~/.compozy` | Non-empty path.                                     | Overrides the global CompozyOS home directory. If a workspace `.env` sets it, that value can affect config loading for that workspace before home paths are resolved.     |
-| `COMPOZY_DEV_VERIFY_BOUNDARIES`        | boolean string | unset        | `1`, `true`, or `yes` enable boundary verification. | Development-only daemon boundary import verification toggle.                                                                                                              |
-| `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL            | unset        | Absolute `http`, `https`, or local `file` URL.      | Runtime-only catalog source override. Development commands set it to the checkout catalog; it takes precedence over `config.toml` and is never written back to that file. |
-| `GITHUB_TOKEN`                         | token string   | unset        | Non-empty token.                                    | Used by the GitHub registry client for private repositories and higher rate limits.                                                                                       |
+| Variable                               | Type           | Default      | Valid values                                        | Description                                                                                                                                                                                                       |
+| -------------------------------------- | -------------- | ------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_HOME`                         | path           | `~/.compozy` | Non-empty path.                                     | Overrides the global CompozyOS home directory. Set it in the environment of the daemon and of the CLI. The daemon [ignores a value in a workspace `.env`](/docs/workspaces/config-overlays#env-and-compozy_home). |
+| `COMPOZY_DEV_VERIFY_BOUNDARIES`        | boolean string | unset        | `1`, `true`, or `yes` enable boundary verification. | Development-only daemon boundary import verification toggle.                                                                                                                                                      |
+| `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL            | unset        | Absolute `http`, `https`, or local `file` URL.      | Runtime-only catalog source override. Development commands set it to the checkout catalog; it takes precedence over `config.toml` and is never written back to that file.                                         |
+| `GITHUB_TOKEN`                         | token string   | unset        | Non-empty token.                                    | Used by the GitHub registry client for private repositories and higher rate limits.                                                                                                                               |
 
 ## Provider credential variables
 
@@ -99,7 +99,9 @@ export COMPOZY_DEPLOY_WEBHOOK_SECRET="replace-with-secret"
 
 Managed ACP agent subprocesses start from the provider's `env_policy`. `filtered` inherits the
 daemon environment after removing secret-shaped variables; `isolated` keeps only a fixed
-operational allowlist. CompozyOS then applies these changes:
+operational allowlist. A secret-shaped name contains a word such as `TOKEN`, `SECRET`, `PASSWORD`,
+`PASSPHRASE`, `CREDENTIAL`, `AUTH`, `COOKIE` or `SESSION`, or ends with `_KEY`, `_PAT` or `_PWD`.
+Declare a variable in `session_env` when an agent needs it. CompozyOS then applies these changes:
 
 | Variable                       | Type          | Default                                                              | Valid values                          | Description                                                                            |
 | ------------------------------ | ------------- | -------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |

@@ -249,6 +249,10 @@
     "daemon_errors_session_processes_unavailable": "Os processos da sessão estão indisponíveis.",
     "daemon_errors_session_side_loop_unsupported": "Inicie os Loops na sessão principal.",
     "daemon_errors_source_unreachable": "Não foi possível acessar a fonte.",
+    "daemon_errors_source_unreachable_detail_repository": "O servidor não tem este repositório. Confira o endereço.",
+    "daemon_errors_source_unreachable_detail_authentication": "Este repositório exige login ou não existe. Confira o endereço ou use um repositório público.",
+    "daemon_errors_source_unreachable_detail_ref": "O repositório não tem o branch, a tag ou o commit solicitado.",
+    "daemon_errors_source_unreachable_detail_host": "O servidor do repositório não responde. Tente novamente mais tarde.",
     "daemon_errors_timeline_branch_changed": "A ramificação da linha do tempo mudou. Recarregue a linha do tempo.",
     "daemon_errors_workspace_scope_field_forbidden": "Neste escopo, só é possível alterar os campos sources e custom_sources."
 }

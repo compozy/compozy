@@ -1470,6 +1470,92 @@ func TestInvokeToolWithOperatorVisibility(t *testing.T) {
 	}
 }
 
+// Invariant: only the operator mints a single-use approval; an agent session cannot approve its own call.
+// Owner: tool approval route. Suite: this file.
+func TestCreateToolApprovalBelongsToTheOperator(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		headers map[string]string
+		status  int
+		reason  toolspkg.ReasonCode
+		message string
+	}{
+		{name: "Should mint a token for a person", status: http.StatusCreated},
+		{
+			name:    "Should refuse the shell of an agent session",
+			headers: map[string]string{agentidentity.HeaderShellSession: "sess-1"},
+			status:  http.StatusForbidden, reason: toolspkg.ReasonApprovalSelfDenied,
+		},
+		{
+			name: "Should refuse agent credentials",
+			headers: map[string]string{
+				agentidentity.HeaderSessionID: "sess-1", agentidentity.HeaderAgent: "coder",
+			},
+			status: http.StatusForbidden, reason: toolspkg.ReasonApprovalSelfDenied,
+		},
+		{
+			name:    "Should explain an ended session to a person",
+			headers: map[string]string{agentidentity.HeaderShellSession: "sess-ended"},
+			status:  http.StatusUnauthorized, message: "clear COMPOZY_SESSION_ID and COMPOZY_AGENT",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			registry := newAPITestToolRegistry(t, false)
+			homePaths, cfg := testutil.NewHomeConfig(t)
+			handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+				TransportName: "api-core-test",
+				Sessions: &testutil.StubSessionManager{
+					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+						if id != "sess-1" {
+							return nil, session.ErrSessionNotFound
+						}
+						return &session.Info{
+							ID: "sess-1", AgentName: "coder", ProfileID: store.DefaultProfileID,
+							WorkspaceID: "ws-workspace", State: session.StateActive,
+							EffectivePermissions: string(toolspkg.PermissionModeApproveAll),
+						}, nil
+					},
+				},
+				Observer:      testutil.StubObserver{},
+				Workspaces:    defaultCoreWorkspaceService(testutil.StubWorkspaceService{}),
+				Tools:         registry,
+				Toolsets:      registry,
+				ToolApprovals: toolspkg.NewApprovalTokenStore(time.Minute),
+				HomePaths:     homePaths,
+				Config:        cfg,
+				Logger:        testutil.DiscardLogger(),
+				PollInterval:  time.Millisecond,
+				StreamDone:    make(chan struct{}),
+			})
+			response := testutil.PerformRequestWithHeaders(
+				t,
+				newToolCoreEngine(t, handlers),
+				http.MethodPost,
+				"/tools/"+toolspkg.ToolIDSkillView.String()+"/approvals",
+				[]byte(`{"session_id":"sess-1","workspace_id":"ws-1","input":{"name":"review"}}`),
+				tc.headers,
+			)
+			if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.message) {
+				t.Fatalf("approval = %d %s, want %d", response.Code, response.Body, tc.status)
+			}
+			if minted := strings.Contains(response.Body.String(), "approval_token"); minted != (tc.reason == "" &&
+				tc.message == "") {
+				t.Fatalf("approval body = %s", response.Body)
+			}
+			if tc.reason == "" {
+				return
+			}
+			var payload contract.ToolErrorResponse
+			decodeToolJSON(t, response.Body.Bytes(), &payload)
+			if payload.Error.Code != toolspkg.ErrorCodeDenied || !containsReason(payload.Error.ReasonCodes, tc.reason) {
+				t.Fatalf("approval denial = %#v", payload)
+			}
+		})
+	}
+}
+
 func TestSessionToolHandlersUseResolvedRouteScope(t *testing.T) {
 	t.Parallel()
 

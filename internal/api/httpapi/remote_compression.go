@@ -17,7 +17,7 @@ import (
 // minCompressedBody is the smallest JSON body that compression makes smaller in practice.
 const minCompressedBody = 1 << 10
 
-var mobileGzipPool = sync.Pool{New: func() any {
+var remoteGzipPool = sync.Pool{New: func() any {
 	encoder, err := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
 	if err != nil {
 		panic(fmt.Sprintf("invariant: gzip accepts its own fastest level: %v", err))
@@ -25,12 +25,13 @@ var mobileGzipPool = sync.Pool{New: func() any {
 	return encoder
 }}
 
-// mobileCompression compresses the JSON and event-stream responses of a phone that accepts gzip.
-// The tunnel carries end-to-end encrypted bytes, so no proxy on the route can compress them. An app
-// build that does not ask for gzip gets the same bytes as before.
-func mobileCompression(logger *slog.Logger) gin.HandlerFunc {
+// remoteCompression compresses the JSON and event-stream responses of a remote caller that accepts gzip:
+// a phone, a hosted browser, and the bridge of another computer, which forwards the request of its client.
+// The tunnel carries end-to-end encrypted bytes, so no proxy on the route can compress them. A caller
+// that does not ask for gzip gets the same bytes as before.
+func remoteCompression(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !core.MobileRequest(c.Request.Context()) || !core.AcceptsGzip(c.GetHeader("Accept-Encoding")) {
+		if !core.AcceptsGzip(c.GetHeader("Accept-Encoding")) {
 			c.Next()
 			return
 		}
@@ -39,9 +40,9 @@ func mobileCompression(logger *slog.Logger) gin.HandlerFunc {
 		c.Writer = writer
 		defer func() {
 			c.Writer = original
-			// A phone that left the stream early makes this write fail.
+			// A caller that left the stream early makes this write fail.
 			if err := writer.close(); err != nil && logger != nil {
-				logger.DebugContext(c.Request.Context(), "api: finish compressed phone response", "error", err)
+				logger.DebugContext(c.Request.Context(), "api: finish compressed remote response", "error", err)
 			}
 		}()
 		c.Next()
@@ -49,7 +50,7 @@ func mobileCompression(logger *slog.Logger) gin.HandlerFunc {
 }
 
 // gzipResponseWriter decides at the first byte or at the header write, when the content type and the
-// status are known. A flush ends the current block, so each stream frame reaches the phone at once.
+// status are known. A flush ends the current block, so each stream frame reaches the caller at once.
 type gzipResponseWriter struct {
 	gin.ResponseWriter
 	encoder *gzip.Writer
@@ -109,7 +110,7 @@ func (w *gzipResponseWriter) decide(size int) {
 	header.Set("Content-Encoding", "gzip")
 	header.Add("Vary", "Accept-Encoding")
 	header.Del("Content-Length")
-	encoder, ok := mobileGzipPool.Get().(*gzip.Writer)
+	encoder, ok := remoteGzipPool.Get().(*gzip.Writer)
 	if !ok {
 		panic("invariant: the gzip pool holds only gzip writers")
 	}
@@ -123,7 +124,7 @@ func (w *gzipResponseWriter) close() error {
 	}
 	err := w.encoder.Close()
 	w.encoder.Reset(io.Discard)
-	mobileGzipPool.Put(w.encoder)
+	remoteGzipPool.Put(w.encoder)
 	w.encoder = nil
 	if err != nil {
 		return fmt.Errorf("close compressed response: %w", err)
@@ -132,8 +133,9 @@ func (w *gzipResponseWriter) close() error {
 }
 
 func compressibleResponse(status int, header http.Header, size int) bool {
-	if status < http.StatusOK || status == http.StatusNoContent || status == http.StatusNotModified ||
-		header.Get("Content-Encoding") != "" {
+	// A byte range counts plain bytes, so a partial response keeps them.
+	if status < http.StatusOK || status == http.StatusNoContent || status == http.StatusPartialContent ||
+		status == http.StatusNotModified || header.Get("Content-Encoding") != "" {
 		return false
 	}
 	contentType, _, _ := strings.Cut(header.Get("Content-Type"), ";")

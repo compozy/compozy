@@ -4,15 +4,12 @@ import { ComputersApiError } from "../adapters/computers-api";
 import type {
   AccountUnaddedComputerFixture,
   ComputerAttentionReasonFixture,
-  ComputerDiagnosisFixture,
-  ComputerDiagnosisStepFixture,
   ComputerFixture,
   ComputerIconKind,
   ComputerPlatform,
   ComputerRouteFixture,
   ComputerRouteKind,
   ComputerStatus,
-  DiagnosisHop,
   HostedRouteState,
   LocalComputerFixture,
   RemoteScope,
@@ -27,6 +24,7 @@ import type {
   LocalComputerPayload,
   RemoteStatusPayload,
 } from "../types";
+import { buildDiagnosisView } from "./computer-diagnosis-view";
 import {
   normalizeLoadBalancingWeight,
   toHostLoadView,
@@ -62,33 +60,6 @@ const KNOWN_SCOPES: ReadonlySet<RemoteScope> = new Set([
   "settings:write",
   "remote:admin",
 ]);
-
-const DIAGNOSIS_HOPS = (locale: Locale): readonly { hop: DiagnosisHop; label: string }[] => [
-  {
-    hop: "cloud",
-    get label() {
-      return m.computers_compozy_cloud({}, { locale });
-    },
-  },
-  {
-    hop: "route",
-    get label() {
-      return m.computers_route({}, { locale });
-    },
-  },
-  {
-    hop: "computer",
-    get label() {
-      return m.computers_computer({}, { locale });
-    },
-  },
-  {
-    hop: "sign_in",
-    get label() {
-      return m.computers_sign_in({}, { locale });
-    },
-  },
-];
 
 export function isComputersCloudUnreachableError(error: unknown): boolean {
   if (error instanceof ComputersApiError) {
@@ -159,83 +130,6 @@ function formatRelativeLabel(
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return m.computers_hours_ago({ hours }, { locale });
   return m.computers_days_ago({ value: String(Math.floor(hours / 24)) }, { locale });
-}
-
-function buildDiagnosisView(
-  computer: ComputerPayload,
-  locale: Locale = getLocale()
-): ComputerDiagnosisFixture | null {
-  if (!computer.diagnosis) return null;
-  const failingStep: DiagnosisHop =
-    computer.diagnosis.step === "cloud" ||
-    computer.diagnosis.step === "route" ||
-    computer.diagnosis.step === "computer" ||
-    computer.diagnosis.step === "sign_in"
-      ? computer.diagnosis.step
-      : "route";
-  const failIdx = DIAGNOSIS_HOPS(locale).findIndex(item => item.hop === failingStep);
-  const relativeAt = formatRelativeLabel(computer.diagnosis.at, locale, "");
-
-  const steps: ComputerDiagnosisStepFixture[] = DIAGNOSIS_HOPS(locale).map((item, idx) => {
-    if (idx < failIdx) {
-      return {
-        step: item.hop,
-        label: item.label,
-        status: "done",
-        message:
-          item.hop === "cloud"
-            ? m.computers_account_verified({}, { locale })
-            : item.hop === "route"
-              ? (computer.route_in_use?.label ?? m.computers_route_reachable({}, { locale }))
-              : `CompozyOS ${computer.version || "connected"}`,
-        at: relativeAt || undefined,
-      };
-    }
-    if (idx === failIdx) {
-      return {
-        step: item.hop,
-        label: item.label,
-        status: "failed",
-        message: computer.diagnosis?.message,
-        at: relativeAt || undefined,
-      };
-    }
-    return {
-      step: item.hop,
-      label: item.label,
-      status: "skipped",
-      message: m.computers_not_checked({}, { locale }),
-    };
-  });
-
-  const whatToTry: string[] = [];
-  if (failingStep === "route") {
-    whatToTry.push(
-      m.computers_check_that_name_is_powered_on_and_reachable({ name: computer.name }, { locale })
-    );
-    whatToTry.push(m.computers_open_the_routes_tab_to_remove_stale_or({}, { locale }));
-  } else if (failingStep === "sign_in") {
-    whatToTry.push(
-      m.computers_open_compozyos_on_name_or_a_device_trusted({ name: computer.name }, { locale })
-    );
-  } else if (failingStep === "computer") {
-    whatToTry.push(
-      m.computers_check_that_compozyos_is_running_and_up_to({ name: computer.name }, { locale })
-    );
-  } else if (failingStep === "cloud") {
-    whatToTry.push(
-      m.computers_check_your_internet_connection_and_compozy_cloud_status({}, { locale })
-    );
-  }
-
-  return {
-    failingStep,
-    code: computer.diagnosis.code,
-    message: computer.diagnosis.message,
-    at: computer.diagnosis.at,
-    whatToTry,
-    steps,
-  };
 }
 
 function buildAttentionReason(
@@ -318,7 +212,11 @@ export function toComputerView(
     load: toHostLoadView(options.load, undefined, locale),
     loadBalancingWeight: normalizeLoadBalancingWeight(computer.load_balancing_weight),
     attentionReason: buildAttentionReason(computer, locale),
-    diagnosis: buildDiagnosisView(computer, locale),
+    diagnosis: buildDiagnosisView(
+      computer,
+      formatRelativeLabel(computer.diagnosis?.at, locale, ""),
+      locale
+    ),
     providers: [],
     projects: [],
     addedAt: computer.added_at,

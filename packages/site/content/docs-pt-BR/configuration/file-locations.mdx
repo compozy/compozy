@@ -220,11 +220,11 @@ O banco global armazena os registros das extensões. Não há um arquivo de conf
 
 ## Substituições de caminhos
 
-| Configuração                  | O que afeta                                     | Observações                                                                                                                                          |
-| ----------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `COMPOZY_HOME`                | Todos os caminhos do diretório global de dados. | O sistema resolve esse valor antes de carregar a configuração global. O arquivo `.env` do workspace pode defini-lo na leitura da configuração local. |
-| `[daemon].socket`             | Caminho do socket do daemon.                    | O daemon expande `~`. Na inicialização, resolve o caminho final do socket como caminho absoluto.                                                     |
-| `[http].host` e `[http].port` | Endereço de escuta do HTTP e do SSE.            | Essas opções determinam os endereços dos endpoints do navegador e da API. Elas não representam caminhos de arquivos.                                 |
+| Configuração                  | O que afeta                                     | Observações                                                                                                                                                                                           |
+| ----------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_HOME`                | Todos os caminhos do diretório global de dados. | O sistema lê esse valor do ambiente do processo antes de carregar a configuração global. O daemon ignora um valor no [`.env` de um workspace](/docs/workspaces/config-overlays#env-and-compozy_home). |
+| `[daemon].socket`             | Caminho do socket do daemon.                    | O daemon expande `~`. Na inicialização, resolve o caminho final do socket como caminho absoluto.                                                                                                      |
+| `[http].host` e `[http].port` | Endereço de escuta do HTTP e do SSE.            | Essas opções determinam os endereços dos endpoints do navegador e da API. Elas não representam caminhos de arquivos.                                                                                  |
 
 ## Casos especiais
 

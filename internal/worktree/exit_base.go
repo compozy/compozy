@@ -1,0 +1,136 @@
+package worktree
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/compozy/compozy/internal/diagnostics"
+)
+
+const originRefPrefix = "refs/remotes/origin/"
+
+// resolveExitBase names the branch that a pull request targets.
+func (s *Service) resolveExitBase(ctx context.Context, item Worktree, status *Status, forge *ForgeCapabilities) string {
+	stdout, _, err := s.runner.Run(ctx, item.Path, "config", "--get", "branch."+item.Branch+".gh-merge-base")
+	if err == nil {
+		if base := s.recordedBaseBranch(ctx, item.Path, string(stdout)); base != "" {
+			return base
+		}
+	}
+	if status.HasUpstream != nil && *status.HasUpstream {
+		stdout, _, err = s.runner.Run(ctx, item.Path, "rev-parse", "--abbrev-ref", "@{upstream}")
+		if err == nil {
+			upstream := strings.TrimSpace(string(stdout))
+			if _, branch, found := strings.Cut(upstream, "/"); found && branch != item.Branch {
+				return branch
+			}
+		}
+	}
+	if forge != nil && strings.TrimSpace(forge.DefaultBranch) != "" {
+		return strings.TrimSpace(forge.DefaultBranch)
+	}
+	if base := s.recordedBaseBranch(ctx, item.Path, item.BaseRef); base != "" {
+		return base
+	}
+	stdout, _, err = s.runner.Run(ctx, item.Path, "symbolic-ref", "--quiet", "--short", originRefPrefix+"HEAD")
+	if err == nil {
+		if base := strings.TrimPrefix(strings.TrimSpace(string(stdout)), "origin/"); base != "" {
+			return base
+		}
+	}
+	return defaultBaseBranch
+}
+
+// recordedBaseBranch keeps the recorded name when Git cannot read the refs.
+func (s *Service) recordedBaseBranch(ctx context.Context, path, recorded string) string {
+	base, err := s.baseBranchName(ctx, path, recorded)
+	if err != nil {
+		return strings.TrimPrefix(strings.TrimSpace(recorded), "origin/")
+	}
+	return base
+}
+
+// baseBranchName turns a recorded base into a branch name that a forge accepts. The base is also the start point
+// of the checkout, so it can be a remote-tracking branch, and it can be a commit, a tag or HEAD. Only a branch
+// has a name here.
+func (s *Service) baseBranchName(ctx context.Context, path, recorded string) (string, error) {
+	name := strings.TrimSpace(recorded)
+	if name == "" || name == removalHeadRef {
+		return "", nil
+	}
+	local, tracking, origin := "refs/heads/"+name, "refs/remotes/"+name, originRefPrefix+name
+	stdout, stderr, err := s.runner.Run(
+		ctx, path, "for-each-ref", "--format=%(refname) %(symref)", local, tracking, origin,
+	)
+	if err != nil {
+		return "", fmt.Errorf(
+			"worktree: read base branch: %s: %w", diagnostics.RedactAndBound(string(stderr), 2048), err,
+		)
+	}
+	// Git also lists the refs below each pattern, so only exact names count. A symbolic ref gives its target.
+	targets := make(map[string]string)
+	for line := range strings.Lines(string(stdout)) {
+		ref, target, symbolic := strings.Cut(strings.TrimSpace(line), " ")
+		if !symbolic {
+			target = ref
+		}
+		targets[ref] = target
+	}
+	if targets[local] != "" {
+		return name, nil
+	}
+	// The first part of a remote-tracking name is the remote.
+	target := strings.TrimPrefix(targets[tracking], "refs/remotes/")
+	if _, branch, found := strings.Cut(target, "/"); found {
+		return branch, nil
+	}
+	if targets[origin] != "" {
+		return name, nil
+	}
+	return "", nil
+}
+
+// baseRevision names the commit to compare a pull request with. The forge uses the branch of the remote, and the
+// local branch with the same name can be old. The start point stands in for a base that this repository never read.
+func (s *Service) baseRevision(ctx context.Context, item Worktree, base string) string {
+	for _, revision := range []string{originRefPrefix + base, base, item.BaseRef} {
+		if revision == "" {
+			continue
+		}
+		_, _, err := s.runner.Run(ctx, item.Path, "rev-parse", "--verify", "--quiet", revision+"^{commit}")
+		if err == nil {
+			return revision
+		}
+	}
+	return base
+}
+
+// deliveryBaseHead reads the commit of the base, which can exist only on the remote.
+func (s *Service) deliveryBaseHead(ctx context.Context, item Worktree, base string) (string, error) {
+	head, err := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", base+"^{commit}")
+	if err == nil {
+		return head, nil
+	}
+	remote := originRefPrefix + base
+	if head, remoteErr := s.deliveryGitValue(ctx, item, "rev-parse", "--verify", remote+"^{commit}"); remoteErr == nil {
+		return head, nil
+	}
+	return "", err
+}
+
+func (s *Service) countCommitsAhead(ctx context.Context, path, base string) int {
+	if strings.TrimSpace(base) == "" {
+		return 0
+	}
+	stdout, _, err := s.runner.Run(ctx, path, "rev-list", "--count", base+"..HEAD")
+	if err != nil {
+		return 0
+	}
+	count, err := strconv.Atoi(strings.TrimSpace(string(stdout)))
+	if err != nil || count < 0 {
+		return 0
+	}
+	return count
+}

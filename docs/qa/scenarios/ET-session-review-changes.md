@@ -182,3 +182,11 @@ At 360px with branch comparison, tab from the scope menu to About partial totals
 In a right-to-left transcript, expand changed files and verify the signed counts stay on the trailing edge with a gap before the path. Tab to a long tool diff, check its accessible name and scroll horizontally and vertically with the keyboard. Repeat with a formatted path and verify the region is named Changes.
 
 Tab past a short tool diff. Narrow the pane until a line overflows, then widen the pane and add enough lines to scroll vertically. Each scrolling diff should have one keyboard stop. A diff that fits should have none.
+
+2026-12-24 impact: Changes must show only the work of the branch. Start a worktree, add one commit, fetch
+new commits of the default branch and merge them into the branch. The Branch scope must list only the files
+of the first commit, with `origin/main` as the base. Repeat with a rebase. A branch on top of another branch
+must keep that branch as its base. Choose a base in the selector: that choice must stay. Open a project
+without a commit: Uncommitted must list each file as new, and Branch must not appear. In a folder that is
+not a repository, the panel must still say so. Make `.git` unreadable: the panel must offer Retry and must
+not say that the folder is not a repository.

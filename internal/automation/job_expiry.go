@@ -15,6 +15,9 @@ var ErrInvalidRequiredRead = modelpkg.ErrInvalidRequiredRead
 type JobReadStatus = modelpkg.JobReadStatus
 
 var ErrInvalidScheduleTimezone = modelpkg.ErrInvalidScheduleTimezone
+
+// ErrInvalidScheduleTime reports a new one-time schedule whose time is in the past.
+var ErrInvalidScheduleTime = modelpkg.ErrInvalidScheduleTime
 var ErrInvalidExpiresAt = modelpkg.ErrInvalidExpiresAt
 var ErrJobExpired = modelpkg.ErrJobExpired
 

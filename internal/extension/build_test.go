@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
@@ -558,6 +559,24 @@ expr = "not-a-cron"
 		if len(matches) != 0 {
 			t.Fatalf("partial manifests = %#v, want none", matches)
 		}
+	})
+
+	t.Run("Should end a build command that hangs", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		writeGoBuildFixture(t, dir)
+		synctest.Test(t, func(t *testing.T) {
+			runner := newBuildTestRunner(new(validDescribePayload()))
+			runner.blockBuild = true
+			_, err := buildBundle(t.Context(), BuildRequest{SourceDir: dir}, runner)
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "build timed out") {
+				t.Fatalf("buildBundle() error = %v, want build timeout", err)
+			}
+			if calls := runner.Commands(); len(calls) != 1 {
+				t.Fatalf("commands = %#v, want no describe after the timeout", calls)
+			}
+		})
 	})
 
 	t.Run("Should Reject Unknown Provide Before Manifest Write", func(t *testing.T) {
@@ -1303,6 +1322,7 @@ type buildTestRunner struct {
 	mu            sync.Mutex
 	commands      [][]string
 	payload       extensioncontract.DescribePayload
+	blockBuild    bool
 	blockDescribe bool
 }
 
@@ -1326,6 +1346,10 @@ func (r *buildTestRunner) Run(
 	r.commands = append(r.commands, slices.Clone(argv))
 	r.mu.Unlock()
 	if !slices.Contains(argv, "__describe") {
+		if r.blockBuild {
+			<-ctx.Done()
+			return buildCommandOutput{}, ctx.Err()
+		}
 		return buildCommandOutput{}, nil
 	}
 	if r.blockDescribe {

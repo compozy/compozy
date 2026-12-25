@@ -62,3 +62,9 @@ is discarded on removal; explicit delivery evidence remains separately readable.
 Primary quota exhaustion uses the later valid reset; a secondary limit with quota
 remaining and no Retry-After uses the one-minute fallback. Search/read RPC failures
 carry the same rate-limit cause and reset into the shared gate.
+
+QA impact 2026-12-24 (canceled checks): on a pull request with green CI, add a label that starts
+a second CI run and cancels the first one. While the second run works, the chip shows pending. After
+the second run is green, the chip shows no failure, the menu has no "Fix failing checks", and
+**Ready to merge** is available. Cancel the newest run by hand: the chip then shows the failure.
+Focused evidence: the GitHub forge provider suite. The walk is pending.

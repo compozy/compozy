@@ -204,6 +204,11 @@ with `--timeout`, and move the generation root with `--output-dir` (a custom out
 standalone packaging — only `<source>/dist` can back a dev link). Resource-only sources do not accept
 `--build-command` because their build never executes code.
 
+A build command that runs for more than 10 minutes ends with an error. A build that an agent starts
+with `compozy__extensions_build` runs in the daemon and gets no credential of the daemon. If the
+build needs one, for example a token for a private registry, run `compozy extension build` in your
+own shell.
+
 ```bash
 compozy extension validate ./dist/gen-cc1358…
 ```
@@ -783,9 +788,9 @@ Authored context also fires observation hooks — `agent.soul.snapshot.resolved`
 `agent.soul.mutation.after`, `agent.heartbeat.policy.resolved`, `agent.heartbeat.wake.before` (the
 only sync-eligible one; `cancel: true` vetoes `timer` and `instance_check` wakes,
 while legacy wake sources ignore cancellation), `agent.heartbeat.wake.after`, and
-`session.health.update.after`. Their payloads carry compact provenance — snapshot ids, digests,
-redacted actor and origin — and never raw `SOUL.md`/`HEARTBEAT.md` bodies, raw claim tokens, or full
-prompt transcripts.
+`session.health.update.after`. Their payloads carry compact provenance — the owner profile, snapshot ids,
+digests, redacted actor and origin — and never raw `SOUL.md`/`HEARTBEAT.md` bodies, raw claim tokens,
+or full prompt transcripts.
 
 For proactive wake cancellation, hooks may return `{"cancel":true,"reason":"maintenance_window"}`.
 The persisted wake event keeps `hook_cancelled` as its reason and records the supplied text in
@@ -807,7 +812,8 @@ Soul tool.
 Any extension may ship a static kit that the daemon publishes while the extension is enabled:
 skills, agent directories, automation TOML, layout JSON, loops, hooks, and MCP servers. Paths resolve
 inside the extension root and may not escape it; `{{config_dir}}` expands to that root and
-`{{env:NAME}}` reads the daemon process environment.
+`{{env:NAME}}` reads the daemon process environment. Bind a credential through `secret_env`: a
+template cannot read [the variables CompozyOS reserves](/docs/extensions/manifest#subprocess).
 
 Field-by-field reference: [Extension Manifest](/docs/extensions/manifest).
 

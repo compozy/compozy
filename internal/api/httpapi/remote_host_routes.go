@@ -62,7 +62,7 @@ func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
 			uploadRouteBodyLimits(handlers.Config.Session),
-		), mobileOperationGate(), mobileCompression(handlers.Logger))
+		), mobileOperationGate(), remoteCompression(handlers.Logger))
 		api := routes.router.Group("/api", handlers.WorkspaceReferenceGuard)
 		operator := operatorRouteGroups{router: api, remote: true}
 		registerOperatorRoutes(operator, handlers)

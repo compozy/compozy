@@ -20,9 +20,9 @@ CompozyOS archives them on load instead of failing; see
 [Archived retired settings](#archived-retired-settings).
 
 <OperatorNote>
-  Workspace `.env` files are loaded before CompozyOS resolves `$COMPOZY_HOME`. This means
-  `<workspace>/.env` can set `COMPOZY_HOME` for that workspace before the global config file path is
-  chosen.
+  The daemon takes `COMPOZY_HOME` from its own process environment and ignores a value in
+  `<workspace>/.env`. See [`.env` and
+  `COMPOZY_HOME`](/docs/workspaces/config-overlays#env-and-compozy_home).
 </OperatorNote>
 
 Before the first upgrade from global schema 255 to 256, [back up the complete home](/docs/operations/database#upgrade-from-global-schema-255-to-256).
@@ -3073,22 +3073,24 @@ those writes as active runtime truth until the daemon restarts.
 Config hooks merge by `name`; a later overlay replaces the whole hook declaration with the same
 name.
 
-| Field              | Type         | Default                                             | Valid values                                                          | Description                                                           |
-| ------------------ | ------------ | --------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `name`             | string       | required                                            | Non-empty.                                                            | Hook declaration name.                                                |
-| `event`            | string       | required                                            | Current dot-form hook event.                                          | Event that triggers the hook.                                         |
-| `mode`             | string       | `async`                                             | `sync` or `async`; `sync` only for sync-eligible events.              | Dispatch mode.                                                        |
-| `required`         | boolean      | `false`                                             | `true` or `false`; required hooks must be `sync`.                     | Whether a hook failure blocks the source operation.                   |
-| `priority`         | integer      | Config source default `500` when omitted.           | Integer.                                                              | Ordering priority.                                                    |
-| `timeout`          | duration     | `0s`; subprocess executor uses 5 seconds when zero. | Non-negative Go duration.                                             | Hook timeout.                                                         |
-| `matcher`          | object       | empty                                               | Supported matcher fields listed below.                                | Narrows hook eligibility.                                             |
-| `command`          | string       | empty                                               | Required for subprocess hooks unless nested executor fields are used. | Subprocess command.                                                   |
-| `args`             | string array | empty                                               | Strings.                                                              | Subprocess arguments.                                                 |
-| `env`              | string map   | empty                                               | String keys and values.                                               | Explicit hook environment values.                                     |
-| `executor.kind`    | string       | `subprocess` when a command is present.             | `subprocess` or `wasm` for user config. `native` is internal only.    | Executor kind.                                                        |
-| `executor.command` | string       | empty                                               | Same as `command`.                                                    | Nested command form. Cannot be mixed with top-level command/args/env. |
-| `executor.args`    | string array | empty                                               | Strings.                                                              | Nested args form.                                                     |
-| `executor.env`     | string map   | empty                                               | String keys and values.                                               | Nested env form.                                                      |
+| Field                 | Type         | Default                                             | Valid values                                                          | Description                                                           |
+| --------------------- | ------------ | --------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `name`                | string       | required                                            | Non-empty.                                                            | Hook declaration name.                                                |
+| `event`               | string       | required                                            | Current dot-form hook event.                                          | Event that triggers the hook.                                         |
+| `mode`                | string       | `async`                                             | `sync` or `async`; `sync` only for sync-eligible events.              | Dispatch mode.                                                        |
+| `required`            | boolean      | `false`                                             | `true` or `false`; required hooks must be `sync`.                     | Whether a hook failure blocks the source operation.                   |
+| `priority`            | integer      | Config source default `500` when omitted.           | Integer.                                                              | Ordering priority.                                                    |
+| `timeout`             | duration     | `0s`; subprocess executor uses 5 seconds when zero. | Non-negative Go duration.                                             | Hook timeout.                                                         |
+| `matcher`             | object       | empty                                               | Supported matcher fields listed below.                                | Narrows hook eligibility.                                             |
+| `command`             | string       | empty                                               | Required for subprocess hooks unless nested executor fields are used. | Subprocess command.                                                   |
+| `args`                | string array | empty                                               | Strings.                                                              | Subprocess arguments.                                                 |
+| `env`                 | string map   | empty                                               | String keys and values.                                               | Explicit hook environment values.                                     |
+| `secret_env`          | string map   | empty                                               | `env:NAME` or `vault:hooks/**` refs.                                  | Secret environment bindings. Values are resolved when the hook runs.  |
+| `executor.kind`       | string       | `subprocess` when a command is present.             | `subprocess` or `wasm` for user config. `native` is internal only.    | Executor kind.                                                        |
+| `executor.command`    | string       | empty                                               | Same as `command`.                                                    | Nested command form. Cannot be mixed with top-level command/args/env. |
+| `executor.args`       | string array | empty                                               | Strings.                                                              | Nested args form.                                                     |
+| `executor.env`        | string map   | empty                                               | String keys and values.                                               | Nested env form.                                                      |
+| `executor.secret_env` | string map   | empty                                               | `env:NAME` or `vault:hooks/**` refs.                                  | Nested secret_env form.                                               |
 
 Supported matcher fields are `agent_name`, `agent_type`, `workspace_id`, `workspace_root`,
 `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`,

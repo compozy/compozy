@@ -182,8 +182,8 @@ main and a nested child, call `compozy__tool_approvals_set` and
 `compozy__tool_approvals_revoke` with otherwise valid input. Both must be denied
 without changing the grant store. Repeat through the HTTP and UDS grant mutation
 routes with daemon-validated agent credentials; expect 403 and
-`tool_approval_grants_denied`. Operator and unrelated on-demand callers retain
-their existing grant behavior.
+`tool_approval_grants_denied`. Operators and unrelated on-demand callers at
+`approve-all` retain their existing grant behavior.
 
 QA verification 2026-11-03 (always-on hardening, soh/qa 583415ef5, isolated acpmock lab): Partial. From two always-on mains (`gatekeeper` at approve-edits, `gatekeeper2` at approve-all) native `compozy__tool_approvals_set` and `compozy__tool_approvals_revoke` with valid input both failed `tool_denied`/`policy_denied`. With the always-on main's agent credentials, HTTP and UDS `PUT /api/tool-approval-grants` and `DELETE /api/tool-approval-grants/:id` each returned 403 `tool_approval_grants_denied`; the grant list was byte-identical before and after. The operator still set and revoked a `compozy__notify` grant. Not walked: a nested child of an always-on main, and an unrelated on-demand caller. Evidence: `grants-agent-routes.txt`.
 
@@ -204,3 +204,8 @@ untrusted `ApprovalGranted` field as an approval decision. No production approva
 5. Approve a request manually. Trigger a rule denial and a timeout. Each decision remains visible outside the automatic approval audit.
 6. Reuse a call ID in another turn. Reload and switch between `en` and `pt-BR`.
    Confirm localized audit headings, the original counts and correct attribution in each turn.
+
+QA impact 2026-12-24: `compozy tool approvals set` and `revoke` from the shell of an agent session now follow the
+rule of the native tools. Below `approve-all` the daemon answers 403 `approval_self_denied`, the grant list does not
+change, and `compozy__tool_approvals_set` asks the operator. An `approve-all` session that is not always-on can still
+set and revoke. An always-on lineage still gets `tool_approval_grants_denied` at every level.

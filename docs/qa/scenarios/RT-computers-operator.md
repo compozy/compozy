@@ -59,6 +59,17 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
     Drop one bridged response stream while the tunnel stays open. Confirm `computer_request_failed` and a connected computer.
     Close the tunnel during a bridged request. Confirm `computer_offline`.
 
+21. Limit the network between the controller and the target to 1 Mbit/s. Through the controller, attach a file of 8 MB to a session.
+    Check that the upload continues after 30 seconds and that the target stores the complete file.
+    Stop the network during a second upload. Check that the request ends about 30 seconds after the last byte.
+22. Read a transcript of more than 1 MB through `/c/{computer_id}` with `Accept-Encoding: gzip`.
+    Check for `Content-Encoding: gzip` and the same JSON as on the target. Repeat without the header and check for plain JSON.
+    Check that session streams continue to show each event at once.
+23. On the target, open an attachment that contains HTML with a script. Open its `/c/{computer_id}` URL on the controller.
+    Check that the script does not run and that `Set-Cookie`, `Location` and `Access-Control-*` headers are absent.
+    Make a fixture target answer with a redirect. Check that the controller returns `computer_request_failed`.
+    Check that images, video, audio, PDF previews and extension panels of the target continue to load.
+
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.

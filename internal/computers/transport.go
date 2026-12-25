@@ -33,10 +33,24 @@ const (
 // tunnel adds the controller's transport policy to a shared remoteclient tunnel.
 type tunnel struct {
 	*remoteclient.Tunnel
+	// received counts the bytes of every stream, so a busy link is not mistaken for a dead one.
+	received      atomic.Int64
 	transport     *http.Transport
 	moveTransport *http.Transport
 	// patient serves the few routes whose reply waits on slow work; see WaitsForWork.
 	patient *http.Transport
+}
+
+// receivedConn adds the bytes that one stream reads to its tunnel.
+type receivedConn struct {
+	net.Conn
+	received *atomic.Int64
+}
+
+func (c receivedConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.received.Add(int64(n))
+	return n, err
 }
 
 type connection struct {
@@ -55,6 +69,19 @@ type connectionAuth struct {
 
 func noRedirects(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
 
+// routeClients shares one cloud client, so a probe, its tunnel, and the next probe reuse one TLS connection.
+// The connections close when ctx ends.
+func routeClients(ctx context.Context) func(remoteproto.RouteKind) *http.Client {
+	cloud := routeClient(remoteproto.RouteCloud)
+	context.AfterFunc(ctx, cloud.CloseIdleConnections)
+	return func(kind remoteproto.RouteKind) *http.Client {
+		if kind == remoteproto.RouteCloud {
+			return cloud
+		}
+		return routeClient(kind)
+	}
+}
+
 func routeClient(kind remoteproto.RouteKind) *http.Client {
 	transport := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: probeTimeout}).DialContext,
@@ -64,6 +91,8 @@ func routeClient(kind remoteproto.RouteKind) *http.Client {
 	}
 	if kind == remoteproto.RouteCloud {
 		transport.Proxy = http.ProxyFromEnvironment
+		// The idle time covers the longest reconnect delay.
+		transport.DisableKeepAlives, transport.IdleConnTimeout = false, 90*time.Second
 	}
 	return &http.Client{Transport: transport, CheckRedirect: noRedirects}
 }
@@ -85,11 +114,20 @@ func dialTunnel(
 	if err != nil {
 		return nil, err
 	}
-	transport, patient := tunnelTransports(shared.DialContext, headerTimeout, patientHeaderTimeout)
+	t := &tunnel{Tunnel: shared}
+	t.transport, t.patient = tunnelTransports(t.dialReceived, headerTimeout, patientHeaderTimeout)
 	// Move peers have a controller-owned deadline that includes the target setup allowance.
-	moveTransport := transport.Clone()
-	moveTransport.ResponseHeaderTimeout = 0
-	return &tunnel{Tunnel: shared, transport: transport, moveTransport: moveTransport, patient: patient}, nil
+	t.moveTransport = t.transport.Clone()
+	t.moveTransport.ResponseHeaderTimeout = 0
+	return t, nil
+}
+
+func (t *tunnel) dialReceived(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := t.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return receivedConn{Conn: conn, received: &t.received}, nil
 }
 
 // tunnelTransports returns the bridge transport and a twin that waits longer for response headers.
@@ -151,7 +189,9 @@ func (c *connection) authenticate(req *http.Request, now time.Time) error {
 	return remoteclient.Authorize(req, c.descriptor.ComputerID, auth.credential, auth.key, now)
 }
 
-func (c *connection) check(ctx context.Context, now time.Time) routeDrop {
+func (c *connection) check(ctx context.Context, now time.Time) (drop routeDrop) {
+	started := time.Now()
+	defer func() { drop.took = time.Since(started) }()
 	ctx, cancel := context.WithTimeout(ctx, healthInterval)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tunnelHTTPOrigin+remoteproto.SessionPath, http.NoBody)
@@ -161,12 +201,17 @@ func (c *connection) check(ctx context.Context, now time.Time) routeDrop {
 	if err := c.authenticate(req, now); err != nil {
 		return routeDrop{err: err, cause: "health_check_authentication_failed"}
 	}
+	received := c.received.Load()
 	response, err := c.transport.RoundTrip(req)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return routeDrop{err: ErrOffline, cause: "health_check_timeout"}
+		if c.received.Load() > received {
+			// A large transfer delays the answer, but its bytes prove that the link works.
+			return routeDrop{}
 		}
-		return routeDrop{err: ErrOffline, cause: "health_check_transport_failed"}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return routeDrop{err: ErrOffline, cause: "health_check_timeout", missed: true}
+		}
+		return routeDrop{err: ErrOffline, cause: "health_check_transport_failed", missed: true}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNoContent {

@@ -4,6 +4,8 @@
  */
 import type { Filter } from "@compozy/ui";
 
+import { stripAccents } from "@/lib/strip-accents";
+
 import type { SessionSearchPreviewRequest, SessionSearchQueryFilter } from "../types";
 import { caseFoldForSearch } from "./session-find-text";
 
@@ -111,11 +113,7 @@ export function searchFilterWords(text: string): SessionSearchFilterWord[] {
  * is `from:me`.
  */
 export function searchFilterKey(text: string): string {
-  const plain = text
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]|[\u1ab0-\u1aff]|[\u1dc0-\u1dff]/g, "");
-  return caseFoldForSearch(plain).folded.replaceAll("ς", "σ");
+  return caseFoldForSearch(stripAccents(text.trim())).folded.replaceAll("ς", "σ");
 }
 
 /** What a message quotes from a search: its words, or the whole text when it has only filters. */

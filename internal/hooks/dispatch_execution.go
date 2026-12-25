@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func (h *Hooks) executeDispatch[P any, R any](
+func (h *Hooks) executeDispatch[P profileOwnedHookPayload, R any](
 	ctx context.Context,
 	event HookEvent,
 	payload P,
@@ -88,7 +88,7 @@ func (h *Hooks) executeDispatch[P any, R any](
 	return result, dispatchErr
 }
 
-func (h *Hooks) matchingDispatchHooks[P any](
+func (h *Hooks) matchingDispatchHooks[P profileOwnedHookPayload](
 	event HookEvent,
 	payload P,
 	match matcherFunc[P],

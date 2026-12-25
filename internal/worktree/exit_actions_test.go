@@ -418,7 +418,7 @@ func TestExitActions(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch -z":
+			case "status --porcelain=v2 --branch --untracked-files=normal -z":
 				return gitResponse{stdout: []byte("# branch.oid deadbeef\x00# branch.head feature/refresh\x00" +
 					"# branch.upstream origin/feature/refresh\x00# branch.ab +0 -0\x00")}
 			case "remote get-url origin":
@@ -464,7 +464,9 @@ func TestExitActions(t *testing.T) {
 				"# branch.upstream origin/feature/exit\x00# branch.ab +0 -0\x00",
 		)}}}
 		service := NewService(newMemoryWorktreeStore(), runner)
-		step, err := service.runExitPush(t.Context(), Worktree{Path: "/repo", Branch: "feature/exit"}, false)
+		step, err := service.runExitPush(
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+		)
 		if err != nil || step.State != "skipped" || step.Reason != "already up to date" ||
 			containsCommandPrefix(invocationCommands(runner.invocations()), "push") {
 			t.Fatalf("runExitPush() = %#v, %v; calls=%#v", step, err, runner.invocations())
@@ -481,7 +483,7 @@ func TestExitActions(t *testing.T) {
 		}}
 		service := NewService(newMemoryWorktreeStore(), runner)
 		step, err := service.runExitPush(
-			t.Context(), Worktree{Path: "/repo", Branch: "feature/exit"}, false,
+			t.Context(), ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
 		)
 		if err != nil || step.Upstream != "fork/review" {
 			t.Fatalf("runExitPush() = %#v, %v, want configured upstream", step, err)
@@ -489,6 +491,127 @@ func TestExitActions(t *testing.T) {
 		if got := invocationCommands(runner.invocations()); countCommand(got, "push") != 1 ||
 			containsCommandPrefix(got, "push -u") {
 			t.Fatalf("push commands = %#v, want existing upstream without publish flags", got)
+		}
+	})
+
+	t.Run("Should publish the branch when its upstream is the recorded base", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00" +
+				"# branch.upstream origin/main\x00# branch.ab +1 -0\x00")},
+			{},
+			{stdout: []byte("abc123\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		step, err := service.runExitPush(
+			t.Context(), ExitOperation{}, ExitActionPush,
+			Worktree{Path: "/repo", Branch: "feature/exit", BaseRef: "origin/main"},
+		)
+		if err != nil || step.Upstream != "origin/feature/exit" {
+			t.Fatalf("runExitPush() = %#v, %v, want the published branch as upstream", step, err)
+		}
+		if got := invocationCommands(runner.invocations()); countCommand(got, "push -u origin feature/exit") != 1 {
+			t.Fatalf("push commands = %#v, want the branch published", got)
+		}
+	})
+
+	// Invariant: hooks and the network set the duration of a commit and a push, so the default limit never stops them.
+	// Owner: worktree exit execution; canonical exit sequencing suite.
+	t.Run("Should give each commit and push command the delivery limit", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
+			switch strings.Join(call.args, " ") {
+			case "status --porcelain=v2 --branch --untracked-files=normal -z":
+				return gitResponse{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00")}
+			case "diff --cached --name-only -z":
+				return gitResponse{stdout: []byte("new.txt\x00")}
+			default:
+				return gitResponse{stdout: []byte("abc123\n")}
+			}
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		steps, err := service.runExitSequence(
+			t.Context(), ExitOperation{ID: "op-budget"}, Worktree{Path: "/repo", Branch: "feature/exit"},
+			&ExitPlan{CommitScope: ExitCommitScope{ChangedFiles: 1}},
+			ExitActionRequest{Action: ExitActionCommitPush, Message: "Slow hooks"},
+		)
+		if err != nil || len(steps) != 2 {
+			t.Fatalf("runExitSequence() = %#v, %v, want commit and push", steps, err)
+		}
+		budgets := make(map[string]time.Duration)
+		for _, call := range runner.invocations() {
+			budgets[strings.Join(call.args, " ")] = call.timeout
+		}
+		for _, command := range []string{"add -A", "commit -m Slow hooks", "push -u origin feature/exit"} {
+			if budgets[command] != deliveryCommandTimeout {
+				t.Fatalf(
+					"%q budget = %s, want %s; calls=%#v",
+					command,
+					budgets[command],
+					deliveryCommandTimeout,
+					budgets,
+				)
+			}
+		}
+	})
+
+	t.Run("Should name the limit only when the command itself used it", func(t *testing.T) {
+		t.Parallel()
+		expired, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+		t.Cleanup(cancel)
+		for _, testCase := range []struct {
+			name  string
+			ctx   context.Context
+			named bool
+		}{
+			{name: "name the limit of the command", ctx: t.Context(), named: true},
+			{name: "keep a deadline of the caller", ctx: expired},
+		} {
+			t.Run("Should "+testCase.name, func(t *testing.T) {
+				t.Parallel()
+				runner := &recordingGitRunner{responses: []gitResponse{
+					{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00")},
+					{stderr: []byte("hook output\n"), err: context.DeadlineExceeded},
+				}}
+				service := NewService(newMemoryWorktreeStore(), runner)
+				step, err := service.runExitPush(
+					testCase.ctx, ExitOperation{}, ExitActionPush, Worktree{Path: "/repo", Branch: "feature/exit"},
+				)
+				if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(step.Output, "hook output") {
+					t.Fatalf("runExitPush() = %#v, %v, want the deadline and the hook output", step, err)
+				}
+				if strings.Contains(step.Output, "15 minutes") != testCase.named ||
+					strings.Contains(err.Error(), "15 minutes") != testCase.named {
+					t.Fatalf("limit named = %q / %v, want %t", step.Output, err, testCase.named)
+				}
+			})
+		}
+	})
+
+	t.Run("Should stream push hook output with its phase", func(t *testing.T) {
+		t.Parallel()
+		runner := &streamingRecordingGitRunner{
+			recordingGitRunner: &recordingGitRunner{responses: []gitResponse{
+				{stdout: []byte("# branch.oid abc123\x00# branch.head feature/exit\x00")},
+				{}, {stdout: []byte("abc123\n")},
+			}},
+			chunks: []GitOutput{{Stream: GitOutputStderr, Chunk: []byte("pre-push started\n")}},
+		}
+		events := &recordingEventSink{}
+		service := NewService(newMemoryWorktreeStore(), runner, WithEvents(events))
+		if _, err := service.runExitPush(
+			t.Context(), ExitOperation{ID: "op-push-output"}, ExitActionPush,
+			Worktree{Path: "/repo", Branch: "feature/exit"},
+		); err != nil {
+			t.Fatalf("runExitPush() error = %v", err)
+		}
+		payload := exitEventPayloadForStream(t, events, GitOutputStderr)
+		if payload.OperationID != "op-push-output" || payload.Action != ExitActionPush ||
+			payload.Phase != ExitPhasePush || payload.Chunk != "pre-push started\n" {
+			t.Fatalf("push hook output payload = %#v", payload)
+		}
+		if calls := runner.invocations(); len(calls) != 3 || calls[1].timeout != deliveryCommandTimeout {
+			t.Fatalf("push calls = %#v, want the streamed push under the delivery limit", calls)
 		}
 	})
 
@@ -700,13 +823,14 @@ type streamingRecordingGitRunner struct {
 	chunks []GitOutput
 }
 
-func (r *streamingRecordingGitRunner) RunStreaming(
+func (r *streamingRecordingGitRunner) RunStreamingWithTimeout(
 	ctx context.Context,
 	dir string,
+	timeout time.Duration,
 	onOutput GitOutputHandler,
 	args ...string,
 ) ([]byte, []byte, error) {
-	stdout, stderr, err := r.Run(ctx, dir, args...)
+	stdout, stderr, err := r.RunWithTimeout(ctx, dir, timeout, args...)
 	for _, chunk := range r.chunks {
 		onOutput(chunk)
 	}
@@ -783,7 +907,7 @@ func (r *scriptedExitRunner) Run(ctx context.Context, _ string, args ...string) 
 	committed, pushed := r.committed, r.pushed
 	r.mu.Unlock()
 	switch {
-	case command == "status --porcelain=v2 --branch -z":
+	case command == "status --porcelain=v2 --branch --untracked-files=normal -z":
 		if !committed {
 			return []byte("# branch.oid old\x00# branch.head feature/exit\x00? new.txt\x00"), nil, nil
 		}
@@ -807,11 +931,6 @@ func (r *scriptedExitRunner) Run(ctx context.Context, _ string, args ...string) 
 		return []byte("? new.txt\x00! ignored.env\x00"), nil, nil
 	case strings.HasPrefix(command, "rev-list --count HEAD --not"):
 		return []byte("1\n"), nil, nil
-	case command == "branch -r --list */feature/exit":
-		if pushed {
-			return []byte("origin/feature/exit\n"), nil, nil
-		}
-		return nil, nil, nil
 	case command == "rev-parse --path-format=absolute --git-common-dir":
 		return []byte(r.commonDir + "\n"), nil, nil
 	case command == "add -A":
