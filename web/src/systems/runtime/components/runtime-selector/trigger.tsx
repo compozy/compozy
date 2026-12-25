@@ -6,7 +6,7 @@ import { useId, type ComponentProps } from "react";
 import { type RuntimeSpeed } from "@/lib/api-contract";
 import { cn, IntensityMeter, KindIcon, Pill, providerKindIconRegistry } from "@compozy/ui";
 
-import { runtimeTriggerView } from "./trigger-model";
+import { runtimeTriggerView, type RuntimeTriggerView } from "./trigger-model";
 import {
   type RuntimeModelOption,
   type RuntimeProviderOption,
@@ -130,6 +130,41 @@ function TriggerDisabledMark({ show }: { show: boolean }) {
   );
 }
 
+function TriggerValue({
+  view,
+  variant,
+  inert,
+}: {
+  view: RuntimeTriggerView;
+  variant: RuntimeSelectorVariant;
+  inert: boolean;
+}) {
+  return (
+    <>
+      <KindIcon
+        kind={view.providerKind}
+        registry={providerKindIconRegistry}
+        size="sm"
+        tone="default"
+        className="shrink-0"
+      />
+      {view.compact ? null : (
+        <TriggerModelName name={view.modelName} variant={variant} inert={inert} />
+      )}
+      {view.meter ? (
+        <IntensityMeter
+          position={view.meter.position}
+          hollow={view.meter.hollow}
+          className="shrink-0"
+        />
+      ) : null}
+      <TriggerDisabledMark show={view.showDisabledMark} />
+      {view.showFast ? <TriggerFastMark /> : null}
+      {view.warningLabel ? <TriggerWarningMark label={view.warningLabel} /> : null}
+    </>
+  );
+}
+
 /**
  * One click surface: the whole closed selector is a single button that opens
  * (or closes) the popup — no per-segment deep links, no divider chrome. It
@@ -174,6 +209,14 @@ export function RuntimeSelectorTrigger({
   // (label-then-value, like a native select); standalone, the summary is the
   // whole name.
   const valueSummaryId = useId();
+  const accessibleName = ariaLabelledby
+    ? { "aria-labelledby": `${ariaLabelledby} ${valueSummaryId}` }
+    : {
+        "aria-label": m.web_core_runtime_value_summary(
+          { value_summary: view.valueSummary },
+          { locale }
+        ),
+      };
 
   return (
     <button
@@ -184,12 +227,7 @@ export function RuntimeSelectorTrigger({
       aria-haspopup="dialog"
       aria-expanded={open}
       aria-controls={open ? popupId : undefined}
-      aria-labelledby={ariaLabelledby ? `${ariaLabelledby} ${valueSummaryId}` : undefined}
-      aria-label={
-        ariaLabelledby
-          ? undefined
-          : m.web_core_runtime_value_summary({ value_summary: view.valueSummary }, { locale })
-      }
+      {...accessibleName}
       data-open={open ? "true" : "false"}
       data-variant={variant}
       className={cn(
@@ -205,26 +243,7 @@ export function RuntimeSelectorTrigger({
       <span id={valueSummaryId} className="sr-only">
         {view.valueSummary}
       </span>
-      <KindIcon
-        kind={view.providerKind}
-        registry={providerKindIconRegistry}
-        size="sm"
-        tone="default"
-        className="shrink-0"
-      />
-      {view.compact ? null : (
-        <TriggerModelName name={view.modelName} variant={variant} inert={inert} />
-      )}
-      {view.meter ? (
-        <IntensityMeter
-          position={view.meter.position}
-          hollow={view.meter.hollow}
-          className="shrink-0"
-        />
-      ) : null}
-      <TriggerDisabledMark show={view.showDisabledMark} />
-      {view.showFast ? <TriggerFastMark /> : null}
-      {view.warningLabel ? <TriggerWarningMark label={view.warningLabel} /> : null}
+      <TriggerValue view={view} variant={variant} inert={inert} />
       <ChevronDown
         aria-hidden="true"
         data-slot="runtime-selector-chevron"

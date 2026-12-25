@@ -70,15 +70,7 @@ export function FilesChatSessionDialog({ reference, ...props }: FilesChatSession
   );
 }
 
-function FilesChatSessions({
-  reference,
-  computerId,
-  onChoose,
-  onCreated,
-  onClose,
-}: FilesChatSessionDialogProps & { reference: FileReference }) {
-  const locale = useLocale();
-  const { root } = reference;
+function useFilesChatCatalog(root: FileReference["root"], computerId: ComputerId) {
   const worktreeId = root.kind === "workspace" ? root.worktreeId : undefined;
   const catalog = useSessionCatalog(
     { kind: "project", workspaceId: root.workspaceId },
@@ -86,7 +78,6 @@ function FilesChatSessions({
     true,
     { computerId, facets: false }
   );
-  const { openForAgent, openForWorktree } = useSessionCreateActions();
   // The daemon filters by a worktree, but not by "none": the checkout keeps its own sessions here.
   const sessions = catalog.sessions.filter(
     session => canPromptSession(session) && (worktreeId || !session.worktree_id)
@@ -101,6 +92,23 @@ function FilesChatSessions({
   }, [readOn, loadMore]);
   const loading =
     catalog.loading || (empty && !failed && (catalog.placeholder || paging || hasMore));
+  return { sessions, worktreeId, empty, failed, loading, retry: catalog.retry };
+}
+
+function FilesChatSessions({
+  reference,
+  computerId,
+  onChoose,
+  onCreated,
+  onClose,
+}: FilesChatSessionDialogProps & { reference: FileReference }) {
+  const locale = useLocale();
+  const { root } = reference;
+  const { sessions, worktreeId, empty, failed, loading, retry } = useFilesChatCatalog(
+    root,
+    computerId
+  );
+  const { openForAgent, openForWorktree } = useSessionCreateActions();
   const startSession = () => {
     const created = (session: SessionPayload, sessionComputer: ComputerId) =>
       onCreated(reference, session, sessionComputer);
@@ -135,7 +143,7 @@ function FilesChatSessions({
             <p className="min-w-0 grow text-small-body text-muted-foreground">
               {m.shell_apps_couldnt_load_sessions({}, { locale })}
             </p>
-            <Button type="button" variant="outline" size="xs" onClick={() => catalog.retry()}>
+            <Button type="button" variant="outline" size="xs" onClick={() => retry()}>
               {m.shell_apps_try_again({}, { locale })}
             </Button>
           </div>
@@ -146,7 +154,7 @@ function FilesChatSessions({
               : m.shell_apps_no_matching_sessions({}, { locale })}
           </CommandEmpty>
         )}
-        {sessions.length > 0 ? (
+        {!empty ? (
           <CommandGroup
             className={paletteGroupClass}
             heading={m.shell_apps_recent_sessions({}, { locale })}
