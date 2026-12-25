@@ -50,7 +50,16 @@ A [referência da API do Marketplace](/docs/api/marketplace) documenta as mesmas
 
 Cada fonte inclui `stability: experimental` e um array `diagnostics`. Uma fonte com estado `degraded` mantém a última lista obtida com sucesso. O daemon não consulta fontes desativadas nem as mostra no catálogo. Uma fonte que ainda não passou por leitura informa `never`. O comando `compozy marketplace refresh` informa o estado de todas as fontes. Ele retorna o código 1 apenas se todas as tentativas falharem.
 
-Ao obter uma fonte do GitHub, o daemon fixa o documento e o arquivo compactado do repositório no mesmo commit. Por isso, uma fonte pode falhar mesmo com o JSON do marketplace acessível. O campo seguro `error_class` distingue o status HTTP de origem (como `http_415`), `rate_limited`, `dns_failed`, `tls_failed` e `network_blocked`. Falhas desconhecidas mantêm `fetch_failed`. A resposta omite o texto enviado pela origem e as credenciais. Novas tentativas usam a mesma fonte, a mesma política de rede e apenas a credencial do daemon descrita acima. O daemon nunca reutiliza credenciais de instâncias de extensões.
+Ao obter uma fonte do GitHub, o daemon fixa o documento e o arquivo compactado do repositório no mesmo commit. Por isso, uma fonte pode falhar mesmo com o JSON do marketplace acessível. O campo seguro `error_class` distingue o status HTTP de origem (como `http_415`), `rate_limited`, `dns_failed`, `tls_failed` e `network_blocked`. Falhas desconhecidas mantêm `fetch_failed`. Um repositório Git também informa:
+
+| `error_class`             | Significado                                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `repository_not_found`    | O servidor não tem o repositório. Confira o endereço.                                                 |
+| `authentication_required` | O repositório exige login. Muitos servidores dão a mesma resposta para um repositório que não existe. |
+| `ref_not_found`           | O repositório não tem o branch, a tag ou o commit solicitado.                                         |
+| `host_unreachable`        | O servidor recusa a conexão, ou uma fonte que você adiciona não envia dados por 30 segundos.          |
+
+O download lento de um repositório continua enquanto recebe dados, dentro do limite de 10 minutos de cada atualização de fonte. Um download sem dados por 30 segundos para, e a atualização informa `timeout`. A resposta omite o texto enviado pela origem e as credenciais. Novas tentativas usam a mesma fonte, a mesma política de rede e apenas a credencial do daemon descrita acima. O daemon nunca reutiliza credenciais de instâncias de extensões.
 
 Um conflito de nome retorna `marketplace_source_exists` com `suggested_name`. Um nome reservado por uma extensão instalada retorna `marketplace_source_name_retained` com `retained_by`. Escolha outro nome ou use a referência original da fonte. Os nomes `compozy` e `compozy-catalog` são reservados. Um documento recusado retorna `marketplace_not_a_marketplace` com os dois caminhos em `checked` ou `marketplace_document_too_large` se ultrapassar 2 MiB. Corrija a fonte e consulte a prévia de novo.
 

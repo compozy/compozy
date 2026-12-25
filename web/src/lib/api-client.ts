@@ -233,6 +233,7 @@ const detailVariants: Partial<Record<keyof DaemonCatalog, readonly string[]>> = 
     "cursor",
     "filters",
   ],
+  daemon_errors_source_unreachable: ["repository", "authentication", "ref", "host"],
 };
 
 function localizedDaemonMessage(

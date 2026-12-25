@@ -327,6 +327,8 @@ retain that same pin. Plugins remain unverified regardless of layout or cache in
 package installs without contacting its source; missing/corrupt bytes are acquired again only if the
 live package has the same digest. `extension_source_changed` (409) requires a new listing and approval;
 `source_unreachable` (503) means the cache is unavailable and the source could not supply the package.
+For a Git repository, the error text and the `error_class` of the source name the cause:
+`repository_not_found`, `authentication_required`, `ref_not_found` or `host_unreachable`.
 Updates resolve `(source_ref, entry_id)` from installed provenance, so source renames keep identity.
 Changed bytes count as an update even when the declared version stays the same. Publication and
 rollback use the existing extension lifecycle; shared credentials and other attachments stay intact.

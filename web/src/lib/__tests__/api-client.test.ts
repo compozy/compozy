@@ -269,6 +269,15 @@ describe("api client helpers", () => {
       ).toBe("Não foi possível acessar a fonte. github.com: ECONNRESET");
       expect(
         apiErrorMessage({
+          code: "source_unreachable",
+          error:
+            "source_unreachable: authentication_required: the repository requires a sign-in or does not exist",
+        })
+      ).toBe(
+        "Este repositório exige login ou não existe. Confira o endereço ou use um repositório público."
+      );
+      expect(
+        apiErrorMessage({
           error: { code: "extension_unavailable", message: "session panel service is unavailable" },
         })
       ).toBe("O serviço de painéis da sessão está indisponível.");

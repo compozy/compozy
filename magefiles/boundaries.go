@@ -321,8 +321,11 @@ func Boundaries(ctx context.Context) error {
 		{
 			importer: "internal/registry/gitsrc",
 			allowed: map[string]struct{}{
+				"github.com/compozy/compozy/internal/diagnostics":    {},
+				"github.com/compozy/compozy/internal/download":       {},
 				"github.com/compozy/compozy/internal/fileutil":       {},
 				"github.com/compozy/compozy/internal/outboundpolicy": {},
+				"github.com/compozy/compozy/internal/procutil":       {},
 				"github.com/compozy/compozy/internal/registry":       {},
 			},
 		},

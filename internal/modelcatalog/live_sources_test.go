@@ -3077,6 +3077,29 @@ func TestLiveDiscoverySupportTypes(t *testing.T) {
 			t.Fatalf("captured %d bytes, want %d, exit %d", len(result.Stdout), len(want), result.ExitCode)
 		}
 	})
+
+	t.Run("Should end a helper that holds the error pipe after the deadline", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		started := time.Now()
+		_, err := (ExecDiscoveryCommandExecutor{}).RunDiscoveryCommand(ctx, DiscoveryCommandRequest{
+			Command: "/bin/sh", Args: []string{"-c", "sleep 60 & wait"}, Dir: t.TempDir(),
+		})
+		if elapsed := time.Since(started); !errors.Is(err, context.DeadlineExceeded) || elapsed > 30*time.Second {
+			t.Fatalf("RunDiscoveryCommand() = %v after %s, want its deadline", err, elapsed)
+		}
+	})
+
+	t.Run("Should keep the output of a command that leaves a helper", func(t *testing.T) {
+		t.Parallel()
+		result, err := (ExecDiscoveryCommandExecutor{}).RunDiscoveryCommand(t.Context(), DiscoveryCommandRequest{
+			Command: "/bin/sh", Args: []string{"-c", "printf catalog; sleep 5 &"}, Dir: t.TempDir(),
+		})
+		if err != nil || result.Stdout != "catalog" || result.ExitCode != 0 {
+			t.Fatalf("RunDiscoveryCommand() = %+v, %v, want the complete output", result, err)
+		}
+	})
 }
 
 func TestLiveDiscoveryHelperProcess(t *testing.T) {

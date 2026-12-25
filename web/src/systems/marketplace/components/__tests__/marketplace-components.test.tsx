@@ -3097,6 +3097,38 @@ describe("Marketplace source settings", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("Should name the cause of a source failure that the user can correct", async () => {
+    server.use(
+      http.get("*/api/marketplace/sources", () =>
+        HttpResponse.json({
+          sources: [
+            {
+              name: "team",
+              source: "git+https://git.example/acme/team",
+              kind: "custom",
+              enabled: true,
+              state: "degraded",
+              plugins: 0,
+              installable: 0,
+              stability: "experimental",
+              error: "source_unreachable: authentication_required",
+              error_class: "authentication_required",
+              diagnostics: [],
+            },
+          ],
+        })
+      )
+    );
+    setup(<SettingsMarketplaceSourcesSection onAdd={() => {}} />);
+    const row = await screen.findByTestId("settings-page-marketplace-source-team");
+    await userEvent.click(
+      within(row).getByTestId("settings-page-marketplace-source-team-disclosure")
+    );
+    expect(
+      within(row).getByTestId("settings-page-marketplace-source-team-sentence")
+    ).toHaveTextContent("This repository requires a sign-in or does not exist.");
+  });
+
   it("Should show cached counts and diagnostics, then remove only after explicit confirmation", async () => {
     let sources = [
       {

@@ -249,6 +249,10 @@
     "daemon_errors_session_processes_unavailable": "Session processes are unavailable.",
     "daemon_errors_session_side_loop_unsupported": "Start Loops from the main session.",
     "daemon_errors_source_unreachable": "Could not reach the source.",
+    "daemon_errors_source_unreachable_detail_repository": "source_unreachable: repository_not_found: the host does not have this repository",
+    "daemon_errors_source_unreachable_detail_authentication": "source_unreachable: authentication_required: the repository requires a sign-in or does not exist",
+    "daemon_errors_source_unreachable_detail_ref": "source_unreachable: ref_not_found: the repository does not have the requested branch, tag or commit",
+    "daemon_errors_source_unreachable_detail_host": "source_unreachable: host_unreachable: the repository host does not answer",
     "daemon_errors_timeline_branch_changed": "The timeline branch changed. Reload the timeline.",
     "daemon_errors_workspace_scope_field_forbidden": "only sources and custom_sources may be written at this scope"
 }
