@@ -376,7 +376,7 @@ test("E2E-022: menubar traverses five menus and operates workspaces, sessions, D
   await appPage.keyboard.press("Escape");
 
   await openMenu(appPage, "Go");
-  await appPage.getByRole("menuitem", { name: /^Workspace picker/ }).click();
+  await appPage.getByRole("menuitem", { name: /^Project picker/ }).click();
   const workspaces = appPage.getByTestId("os-workspaces-overview");
   await expect(workspaces).toBeVisible();
   // Command-Tab strip: tiles are listbox options; current carries the check.

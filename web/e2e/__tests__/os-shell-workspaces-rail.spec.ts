@@ -705,7 +705,7 @@ test("operator sees one nested worktree tree across all three workspace-listing 
     // Surface 3 — the overview's vertical worktree menu, always visible for
     // the focused git-backed workspace: same content and same order.
     await appPage.locator('[data-slot="os-menubar-workspace"]').click();
-    await appPage.getByRole("menuitem", { name: /^Workspace picker/ }).click();
+    await appPage.getByRole("menuitem", { name: /^Project picker/ }).click();
     await expect(appPage.getByTestId("os-workspaces-overview")).toBeVisible();
     await expect(appPage.getByTestId("os-workspaces-worktree-menu")).toBeVisible();
     const overviewRows = await appPage

@@ -118,3 +118,7 @@ QA impact 2026-12-24: this section is new and is not walked.
    as **Search all projects** or Ask agent, shows.
 
 QA impact 2026-12-25: this section is new and is not walked.
+
+In English and Brazilian Portuguese, search for each Settings page with the command palette.
+Confirm all 22 names match the sidebar. Open each page and verify the destination.
+Find Project picker by name. Confirm the existing shortcut still opens it.

@@ -7,6 +7,7 @@
 // Boundary OUT: predicate semantics (availability suite), hydration, dispatch.
 import { describe, expect, it } from "vitest";
 
+import { SETTINGS_SECTIONS, findSettingsSection } from "@/systems/settings/lib/sections";
 import { commandMatchesQuery } from "../cmd-palette-sections";
 import { buildPaletteRegistry, EMPTY_PALETTE_REGISTRY } from "../cmd-palette-registry";
 import type { CmdPaletteStructuralCatalog } from "../cmd-palette-types";
@@ -76,6 +77,24 @@ describe("cmd-palette registry projection", () => {
     const en = buildPaletteRegistry({ ...base, catalog: raw, locale: "en" });
     expect(en.byId.get("window.close")?.title).toBe("Close window");
     expect(en.byId.get("profile.delete")?.arguments[0]?.placeholder).toBe("Profile name");
+  });
+
+  it("Should use every translated Settings page name and retain English search terms", () => {
+    const english = SETTINGS_SECTIONS;
+    const raw = catalog(
+      english.map(({ slug, label }) => ({
+        id: `settings.${slug}`,
+        title: `Settings → ${label}`,
+        section: "Settings",
+      }))
+    );
+    const registry = buildPaletteRegistry({ ...base, catalog: raw, locale: "pt-BR" });
+    for (const { slug, label: englishLabel } of english) {
+      const label = findSettingsSection(slug, "pt-BR")?.label;
+      const command = registry.byId.get(`settings.${slug}`);
+      expect(command?.title).toBe(`Configurações → ${label}`);
+      expect(command?.keywords).toContain(`Settings → ${englishLabel}`);
+    }
   });
 
   it("Should format every chord from the daemon keymap", () => {

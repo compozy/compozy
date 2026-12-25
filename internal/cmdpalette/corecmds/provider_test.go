@@ -342,22 +342,28 @@ func TestProviderAbsorption(t *testing.T) {
 			actual = append(actual, fmt.Sprintf("%s=%s", command.ID, pathname))
 		}
 		expected := []string{
+			"settings.account=/settings/account",
 			"settings.appearance=/settings/appearance",
 			"settings.attention=/settings/attention",
 			"settings.automation=/settings/automation",
+			"settings.browser=/settings/browser",
 			"settings.computers=/settings/computers",
 			"settings.extensions=/settings/extensions",
 			"settings.general=/settings/general",
 			"settings.hooks=/settings/hooks",
 			"settings.labels=/settings/labels",
 			"settings.layouts=/settings/layouts",
+			"settings.marketplace=/settings/marketplace",
+			"settings.mcp=/settings/mcp",
 			"settings.observability=/settings/observability",
 			"settings.palette=/settings/palette",
 			"settings.profiles=/settings/profiles",
+			"settings.provider-usage=/settings/provider-usage",
 			"settings.providers=/settings/providers",
 			"settings.roles=/settings/roles",
 			"settings.shortcuts=/settings/shortcuts",
 			"settings.skills=/settings/skills",
+			"settings.terminal=/settings/terminal",
 		}
 		slices.Sort(actual)
 		if !slices.Equal(actual, expected) {

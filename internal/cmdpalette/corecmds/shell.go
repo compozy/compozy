@@ -121,7 +121,7 @@ var fixedShellCommands = []shellCommandDefinition{
 	{id: "desktop.switch.next", title: "Next desktop", section: coreSectionDesktops, icon: coreIconChevronRight},
 	{id: "desktop.create", title: "Create desktop", section: coreSectionDesktops, icon: coreIconPlus},
 	{id: "desktop.overview", title: "All desktops", section: coreSectionDesktops, icon: coreIconMonitor},
-	{id: "workspace.picker", title: "Workspace picker", section: coreSectionWorkspaces, icon: "folder"},
+	{id: "workspace.picker", title: "Project picker", section: coreSectionWorkspaces, icon: "folder"},
 	{
 		id:      "workspace.cycle.previous",
 		title:   "Previous workspace",
