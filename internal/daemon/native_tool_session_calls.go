@@ -319,16 +319,16 @@ func (n *daemonNativeTools) sessionHistory(
 	history, page, err := readNativeSessionHistoryPage(
 		ctx,
 		n.deps.Sessions,
-		input.SessionID,
+		info,
+		n.deps.Config.Tools.DefaultMaxResultBytes,
 		withNativeSessionLimit(query, nativeSessionHistoryDefaultLimit),
 	)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := n.sessionHistoryPayload(ctx, history, info)
 	return structuredResult(
-		map[string]any{nativeToolsHistoryKey: payload, nativeToolsPageKey: page},
-		fmt.Sprintf("%d turns", len(payload)),
+		map[string]any{nativeToolsHistoryKey: history, nativeToolsPageKey: page},
+		fmt.Sprintf("%d turns", len(history)),
 	)
 }
 
@@ -375,7 +375,8 @@ func (n *daemonNativeTools) sessionDescribe(
 	history, historyPage, err := readNativeSessionHistoryPage(
 		ctx,
 		n.deps.Sessions,
-		input.SessionID,
+		info,
+		n.deps.Config.Tools.DefaultMaxResultBytes,
 		withNativeSessionLimit(query, nativeSessionHistoryDefaultLimit),
 	)
 	if err != nil {
@@ -398,6 +399,6 @@ func (n *daemonNativeTools) sessionDescribe(
 	return sessionDescribeViews.result(req.View, sessionDescribeResult{
 		ToolGrants: grants,
 		Session:    payload, Events: eventPayload, EventsPage: eventsPage,
-		History: n.sessionHistoryPayload(ctx, history, info), HistoryPage: historyPage,
+		History: history, HistoryPage: historyPage,
 	})
 }

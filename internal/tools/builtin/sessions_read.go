@@ -122,7 +122,11 @@ const sessionReadPageSchema = `{
 		"next_after_sequence":{"type":"integer","minimum":1,
 			"description":"Pass as after_sequence to read the next forward page."},
 		"next_before_sequence":{"type":"integer","minimum":1,
-			"description":"Pass as before_sequence to read the next older page."}
+			"description":"Pass as before_sequence to read the next older page."},
+		"partial_turn":{"type":"object","required":["turn_id","after_sequence"],
+			"description":"Pass both fields to session_events with the same filters for the remaining events.",
+			"properties":{"turn_id":{"type":"string"},"after_sequence":{"type":"integer","minimum":0}},
+			"additionalProperties":false}
 	},
 	"additionalProperties":false
 }`

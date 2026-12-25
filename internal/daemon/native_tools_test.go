@@ -8070,6 +8070,59 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve separate turn and event cursors at the history byte limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		info := &session.Info{ID: "sess-large"}
+		db, err := sessiondb.OpenSessionDB(ctx, store.SessionDBOwner{SessionID: info.ID, WorkspaceID: "ws-large"}, filepath.Join(t.TempDir(), "events.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		for _, id := range []string{"first", "second", "second", "third"} {
+			if err := db.Record(ctx, store.SessionEvent{TurnID: id, Type: "agent_message", AgentName: "reader", Content: `{"text":"` + strings.Repeat("a", 6000) + `"}`}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reader := &nativeSessionPageHealthManager{EventsFn: func(ctx context.Context, _ string, q store.EventQuery) ([]store.SessionEvent, error) {
+			return db.Query(ctx, q)
+		}}
+		for _, forward := range []bool{true, false} {
+			q := store.EventQuery{Forward: forward, Limit: 10}
+			rows, page, err := readNativeSessionHistoryPage(ctx, reader, info, 16384, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || len(rows[0].Events) != 1 || page.PartialTurn != nil || !page.HasMore ||
+				(forward && page.NextAfterSequence != 1) || (!forward && page.NextBeforeSequence != 4) {
+				t.Fatalf("first page with forward %v = %+v, %d rows", forward, page, len(rows))
+			}
+			q.AfterSequence, q.BeforeSequence = page.NextAfterSequence, page.NextBeforeSequence
+			rows, page, err = readNativeSessionHistoryPage(ctx, reader, info, 16384, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || len(rows[0].Events) != 1 || page.PartialTurn == nil || page.PartialTurn.TurnID != "second" ||
+				page.PartialTurn.AfterSequence != 2 || (forward && page.NextAfterSequence != 2) || (!forward && page.NextBeforeSequence != 2) {
+				t.Fatalf("large turn with forward %v = %+v, %d rows", forward, page, len(rows))
+			}
+			rest, _, err := readNativeSessionEventPage(ctx, reader, info.ID, store.EventQuery{
+				TurnID: page.PartialTurn.TurnID, AfterSequence: page.PartialTurn.AfterSequence, Forward: true, Limit: 1,
+			})
+			if err != nil || len(rest) != 1 || rest[0].Sequence != 3 {
+				t.Fatalf("remaining events = %d, err = %v", len(rest), err)
+			}
+		}
+		rows, page, err := readNativeSessionHistoryPage(ctx, reader, info, 1024, store.EventQuery{Limit: 1})
+		if err != nil || len(rows) != 1 || len(rows[0].Events) != 0 || page.PartialTurn == nil ||
+			page.PartialTurn.AfterSequence != 0 || page.PartialTurn.TurnID != "third" || page.NextBeforeSequence != 4 {
+			t.Fatalf("oversized event page = %+v, err = %v", page, err)
+		}
+	})
 	t.Run("Should page overlapping turns without scanning unrelated history", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -8103,7 +8156,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				return db.Query(ctx, query)
 			},
 		}
-		first, page, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
+		first, page, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{
 			Forward: true, Limit: 1,
 		})
 		if err != nil {
@@ -8113,7 +8166,7 @@ func TestDaemonNativeTools(t *testing.T) {
 			first[0].Events[1].Sequence != 300 || !page.HasMore || page.NextAfterSequence != 1 {
 			t.Fatalf("first page = %#v, %#v; want complete interleaved turn and its start cursor", first, page)
 		}
-		next, _, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
+		next, _, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{
 			Forward: true, AfterSequence: page.NextAfterSequence, Limit: 1,
 		})
 		if err != nil {
@@ -8122,7 +8175,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		if len(next) != 1 || next[0].TurnID != "turn-1" {
 			t.Fatalf("next page = %#v; want the overlapping turn", next)
 		}
-		tail, lastPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
+		tail, lastPage, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{
 			Forward: true, AfterSequence: 298, Limit: 1,
 		})
 		if err != nil {
@@ -8131,14 +8184,14 @@ func TestDaemonNativeTools(t *testing.T) {
 		if len(tail) != 1 || tail[0].TurnID != "turn-298" || lastPage.HasMore {
 			t.Fatalf("tail = %#v, %#v; want to exclude the old turn's late event", tail, lastPage)
 		}
-		newest, newestPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{Limit: 1})
+		newest, newestPage, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{Limit: 1})
 		if err != nil {
 			t.Fatalf("read newest: %v", err)
 		}
 		if len(newest) != 1 || newest[0].TurnID != "turn-298" || newestPage.NextBeforeSequence != 299 {
 			t.Fatalf("newest = %#v, %#v; want the newest turn by its true start", newest, newestPage)
 		}
-		backward, backwardPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
+		backward, backwardPage, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{
 			BeforeSequence: 3, Limit: 1,
 		})
 		if err != nil {
@@ -8147,7 +8200,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		if len(backward) != 1 || backward[0].TurnID != "turn-1" || backwardPage.NextBeforeSequence != 2 {
 			t.Fatalf("backward = %#v, %#v; want the newer overlapping turn", backward, backwardPage)
 		}
-		oldest, oldestPage, err := readNativeSessionHistoryPage(ctx, read, "sess-forward", store.EventQuery{
+		oldest, oldestPage, err := readNativeSessionHistoryPage(ctx, read, &session.Info{ID: "sess-forward"}, 0, store.EventQuery{
 			BeforeSequence: backwardPage.NextBeforeSequence, Limit: 1,
 		})
 		if err != nil {

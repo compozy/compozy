@@ -118,7 +118,8 @@ HTTP/UDS `prompt`) sends the child's first prompt from the parent with `notify_o
 the parent holds an open reply watch on the child, the bare `completed` spawn wake is suppressed
 with `suppression_reason=reply_watch_covers` (a debug log line), and the reply wake delivers the child's final answer
 instead. Needs-you, failure, and stop wakes are unchanged. A completed wake without a watch now
-points at `compozy__session_history`. Walk: spawn with `prompt`, let the child finish, and confirm
+points at `compozy__session_history`. For a large turn, pass `page.partial_turn` to `compozy__session_events` with the same filters.
+Confirm that the combined pages contain each event once. Walk: spawn with `prompt`, let the child finish, and confirm
 exactly one parent wake that contains the answer text. Owning automated evidence: the
 reply-watch suppression case in `internal/session/spawn_wake_test.go`.
 

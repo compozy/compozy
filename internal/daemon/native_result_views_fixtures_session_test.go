@@ -370,8 +370,8 @@ func nativeSessionDescribeViewFixtures(t *testing.T, payload *contract.SessionPa
 	}
 	page := nativeSessionPage{Limit: 1, HasMore: true, NextBeforeSequence: 12, NextAfterSequence: 13}
 	populated := sessionDescribeResult{Session: annotated, Events: []any{event}, EventsPage: page,
-		History: []any{map[string]any{"turn_id": "turn-view", "events": []any{event}}}, HistoryPage: page}
-	empty := sessionDescribeResult{Session: *payload, Events: []any{}, History: []any{},
+		History: []nativeHistoryTurn{{TurnID: "turn-view", Events: []contract.SessionEventPayload{event}}}, HistoryPage: page}
+	empty := sessionDescribeResult{Session: *payload, Events: []any{}, History: []nativeHistoryTurn{},
 		EventsPage: nativeSessionPage{Limit: 1}, HistoryPage: nativeSessionPage{Limit: 1}}
 	return []nativeResultViewFixture{
 		{

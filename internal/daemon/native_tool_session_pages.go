@@ -3,12 +3,16 @@ package daemon
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"fmt"
 	"math"
 	"slices"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 const (
@@ -24,15 +28,21 @@ const (
 
 // nativeSessionPage reports whether a bounded session read left more rows and how to continue.
 type nativeSessionPage struct {
-	Limit              int   `json:"limit"`
-	HasMore            bool  `json:"has_more"`
-	NextAfterSequence  int64 `json:"next_after_sequence,omitzero"`
-	NextBeforeSequence int64 `json:"next_before_sequence,omitzero"`
+	PartialTurn        *nativeHistoryCursor `json:"partial_turn,omitempty"`
+	Limit              int                  `json:"limit"`
+	HasMore            bool                 `json:"has_more"`
+	NextAfterSequence  int64                `json:"next_after_sequence,omitzero"`
+	NextBeforeSequence int64                `json:"next_before_sequence,omitzero"`
 }
 
 type nativeSessionPageReader interface {
 	Events(ctx context.Context, id string, query store.EventQuery) ([]store.SessionEvent, error)
 	History(ctx context.Context, id string, query store.EventQuery) ([]store.TurnHistory, error)
+}
+
+type nativeSessionHistoryReader interface {
+	nativeSessionPageReader
+	TranscriptPage(context.Context, string, transcript.PageQuery) (transcript.Page, error)
 }
 
 func withNativeSessionLimit(query store.EventQuery, defaultLimit int) store.EventQuery {
@@ -77,16 +87,76 @@ func readNativeSessionEventPage(
 	return events, page, nil
 }
 
-// readNativeSessionHistoryPage returns the oldest turns starting after after_sequence when that
-// cursor is set, otherwise the newest turns of one bounded window; older turns continue through
-// before_sequence.
+type nativeHistoryCursor struct {
+	TurnID        string `json:"turn_id"`
+	AfterSequence int64  `json:"after_sequence"`
+}
+
+type nativeHistoryTurn struct {
+	TurnID string                         `json:"turn_id"`
+	Events []contract.SessionEventPayload `json:"events"`
+}
+
+type nativeTurnStart struct {
+	id       string
+	sequence int64
+}
+
+// Select turns by their first matching sequence, including when later events interleave.
+// Reserve half the result budget for the envelope, metadata and transport encoding.
 func readNativeSessionHistoryPage(
-	ctx context.Context,
-	reader nativeSessionPageReader,
-	sessionID string,
-	query store.EventQuery,
-) ([]store.TurnHistory, nativeSessionPage, error) {
-	if query.AfterSequence > 0 || query.Forward {
+	ctx context.Context, reader nativeSessionHistoryReader, info *session.Info, maxBytes int64, query store.EventQuery,
+) ([]nativeHistoryTurn, nativeSessionPage, error) {
+	remaining := int64(96 << 10)
+	if maxBytes > 0 {
+		remaining = min(remaining, maxBytes/2)
+	}
+	forward := query.AfterSequence > 0 || query.Forward
+	starts, page, err := readNativeTurnStarts(ctx, reader, info.ID, query, forward)
+	if err != nil {
+		return nil, nativeSessionPage{}, err
+	}
+	if !forward {
+		slices.Reverse(starts)
+	}
+	turns := make([]nativeHistoryTurn, 0, len(starts))
+	for _, start := range starts {
+		turnQuery := query
+		turnQuery.Forward, turnQuery.AfterSequence, turnQuery.BeforeSequence = true, 0, 0
+		turnQuery.TurnID, turnQuery.Limit = start.id, nativeSessionEventsDefaultLimit
+		turn, partial, err := readNativeSessionTurnEvents(ctx, reader, info, turnQuery, &remaining)
+		if err != nil {
+			return nil, nativeSessionPage{}, err
+		}
+		if partial != nil {
+			// A turn that fits on a fresh page must stay whole. Split only the first one.
+			if len(turns) == 0 {
+				turns = append(turns, turn)
+				page.PartialTurn = partial
+			}
+			page.HasMore = page.HasMore || len(turns) < len(starts)
+			break
+		}
+		turns = append(turns, turn)
+	}
+	if page.HasMore && len(turns) > 0 {
+		cursor := starts[len(turns)-1].sequence
+		if forward {
+			page.NextAfterSequence = cursor
+		} else {
+			page.NextBeforeSequence = cursor
+		}
+	}
+	if !forward {
+		slices.Reverse(turns)
+	}
+	return turns, page, nil
+}
+
+func readNativeTurnStarts(
+	ctx context.Context, reader nativeSessionPageReader, sessionID string, query store.EventQuery, forward bool,
+) ([]nativeTurnStart, nativeSessionPage, error) {
+	if forward {
 		return readNativeSessionHistoryForwardPage(ctx, reader, sessionID, query)
 	}
 	return readNativeSessionHistoryBackwardPage(ctx, reader, sessionID, query)
@@ -97,8 +167,8 @@ func readNativeSessionHistoryBackwardPage(
 	reader nativeSessionPageReader,
 	sessionID string,
 	query store.EventQuery,
-) ([]store.TurnHistory, nativeSessionPage, error) {
-	turns := make([]store.TurnHistory, 0)
+) ([]nativeTurnStart, nativeSessionPage, error) {
+	turns := make([]nativeTurnStart, 0)
 	seen := make(map[string]bool)
 	scan := query
 	scan.Limit = nativeSessionEventsDefaultLimit
@@ -120,14 +190,14 @@ func readNativeSessionHistoryBackwardPage(
 				return nil, nativeSessionPage{}, err
 			}
 			if len(first) != 0 {
-				turns = append(turns, store.TurnHistory{TurnID: event.TurnID, Events: first})
+				turns = append(turns, nativeTurnStart{id: event.TurnID, sequence: first[0].Sequence})
 			}
 		}
-		slices.SortFunc(turns, func(left, right store.TurnHistory) int {
-			return cmp.Compare(left.Events[0].Sequence, right.Events[0].Sequence)
+		slices.SortFunc(turns, func(left, right nativeTurnStart) int {
+			return cmp.Compare(left.sequence, right.sequence)
 		})
 		if len(chunk) < scan.Limit || (len(turns) > query.Limit &&
-			chunk[0].Sequence <= turns[len(turns)-query.Limit].Events[0].Sequence) {
+			chunk[0].Sequence <= turns[len(turns)-query.Limit].sequence) {
 			break
 		}
 		scan.BeforeSequence = chunk[0].Sequence
@@ -136,17 +206,6 @@ func readNativeSessionHistoryBackwardPage(
 	if len(turns) > query.Limit {
 		turns = turns[len(turns)-query.Limit:]
 		page.HasMore = true
-		page.NextBeforeSequence = nativeTurnFirstSequence(turns[0])
-	}
-	for index := range turns {
-		turnQuery := query
-		turnQuery.Forward, turnQuery.BeforeSequence = true, 0
-		turnQuery.TurnID, turnQuery.Limit = turns[index].TurnID, nativeSessionEventsDefaultLimit
-		events, err := readNativeSessionTurnEvents(ctx, reader, sessionID, turnQuery)
-		if err != nil {
-			return nil, nativeSessionPage{}, err
-		}
-		turns[index].Events = events
 	}
 	return turns, page, nil
 }
@@ -157,9 +216,9 @@ func readNativeSessionHistoryForwardPage(
 	reader nativeSessionPageReader,
 	sessionID string,
 	query store.EventQuery,
-) ([]store.TurnHistory, nativeSessionPage, error) {
+) ([]nativeTurnStart, nativeSessionPage, error) {
 	page := nativeSessionPage{Limit: query.Limit}
-	turns := make([]store.TurnHistory, 0)
+	turns := make([]nativeTurnStart, 0)
 	seen := make(map[string]bool)
 	scan := query
 	scan.Forward = true
@@ -185,16 +244,9 @@ func readNativeSessionHistoryForwardPage(
 			}
 			if len(turns) == query.Limit {
 				page.HasMore = true
-				page.NextAfterSequence = nativeTurnFirstSequence(turns[len(turns)-1])
 				return turns, page, nil
 			}
-			turnQuery := scan
-			turnQuery.TurnID, turnQuery.AfterSequence = event.TurnID, 0
-			turnEvents, err := readNativeSessionTurnEvents(ctx, reader, sessionID, turnQuery)
-			if err != nil {
-				return nil, nativeSessionPage{}, err
-			}
-			turns = append(turns, store.TurnHistory{TurnID: event.TurnID, Events: turnEvents})
+			turns = append(turns, nativeTurnStart{id: event.TurnID, sequence: first[0].Sequence})
 		}
 		if len(events) < scan.Limit {
 			return turns, page, nil
@@ -205,33 +257,39 @@ func readNativeSessionHistoryForwardPage(
 
 func readNativeSessionTurnEvents(
 	ctx context.Context,
-	reader nativeSessionPageReader,
-	sessionID string,
+	reader nativeSessionHistoryReader,
+	info *session.Info,
 	query store.EventQuery,
-) ([]store.SessionEvent, error) {
-	events := make([]store.SessionEvent, 0)
+	remaining *int64,
+) (nativeHistoryTurn, *nativeHistoryCursor, error) {
+	turn := nativeHistoryTurn{TurnID: query.TurnID, Events: []contract.SessionEventPayload{}}
+	header, err := json.Marshal(turn)
+	if err != nil {
+		return turn, nil, fmt.Errorf("encode history turn: %w", err)
+	}
+	*remaining -= int64(len(header) + 1)
 	for {
-		chunk, err := reader.Events(ctx, sessionID, query)
+		chunk, err := reader.Events(ctx, info.ID, query)
 		if err != nil {
-			return nil, err
+			return turn, nil, err
 		}
-		events = append(events, chunk...)
+		for _, event := range core.EnrichDisplayEventPage(ctx, reader, info.ID, chunk) {
+			payload := core.SessionEventPayloadFromEvent(event, info)
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				return turn, nil, fmt.Errorf("encode history event: %w", err)
+			}
+			*remaining -= int64(len(raw) + 1)
+			if *remaining < 0 {
+				return turn, &nativeHistoryCursor{TurnID: query.TurnID, AfterSequence: query.AfterSequence}, nil
+			}
+			turn.Events = append(turn.Events, payload)
+			query.AfterSequence = event.Sequence
+		}
 		if len(chunk) < query.Limit {
-			return events, nil
+			return turn, nil, nil
 		}
-		query.AfterSequence = chunk[len(chunk)-1].Sequence
 	}
-}
-
-func nativeTurnFirstSequence(turn store.TurnHistory) int64 {
-	if len(turn.Events) == 0 {
-		return 0
-	}
-	first := turn.Events[0].Sequence
-	for _, event := range turn.Events[1:] {
-		first = min(first, event.Sequence)
-	}
-	return first
 }
 
 func (n *daemonNativeTools) sessionEventsPayload(

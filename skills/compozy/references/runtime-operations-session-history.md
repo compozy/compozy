@@ -2,6 +2,14 @@
 
 Read `references/runtime-operations.md` first. It has the safety rules and the list of families.
 
+## Native history pages
+
+`compozy__session_history` limits both matching turns and encoded bytes. Keep filters unchanged between requests.
+Use `page.next_before_sequence` for older turns and `page.next_after_sequence` for newer turns.
+For `page.partial_turn`, pass its `turn_id` and `after_sequence` to `compozy__session_events` with the same filters.
+Use that cursor even when `has_more` is false or `after_sequence` is zero.
+This cursor continues the current turn. The other cursors continue with separate turns.
+
 ## Session event store ownership
 
 Each `events.db` is bound to one exact session and workspace. Session reads and writes through CLI,
