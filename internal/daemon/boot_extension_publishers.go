@@ -4,13 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/httpapi"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 
+	"github.com/compozy/compozy/internal/retention"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/support"
+)
+
+const (
+	supportCrashBundleLimit     = 20
+	diagnosticFileSweepInterval = time.Hour
 )
 
 func extensionRuntimeHasRegisteredEntries(
@@ -94,7 +102,7 @@ func (d *Daemon) bootServers(ctx context.Context, state *bootState, cleanup *boo
 	return nil
 }
 
-func (d *Daemon) bootSupportBundles(state *bootState, cleanup *bootCleanup) error {
+func (d *Daemon) bootSupportBundles(ctx context.Context, state *bootState, cleanup *bootCleanup) error {
 	if state == nil {
 		return errors.New("daemon: boot support bundles state is required")
 	}
@@ -126,18 +134,49 @@ func (d *Daemon) bootSupportBundles(state *bootState, cleanup *bootCleanup) erro
 				return snapshots.ProviderListSnapshot(ctx)
 			},
 			ConfigApplyRecords: func(ctx context.Context) (any, error) {
-				return snapshots.ConfigApplyRecordsSnapshot(ctx)
+				records, err := snapshots.ConfigApplyRecordsSnapshot(ctx)
+				return support.NewRowSnapshot("entries", len(records.Entries), records.Entries), err
 			},
 			EventSummaries: func(ctx context.Context) (any, error) {
-				return snapshots.EventSummariesSnapshot(ctx)
+				summaries, err := snapshots.EventSummariesSnapshot(ctx)
+				return support.NewRowSnapshot("events", len(summaries.Events), summaries.Events), err
 			},
 			Sessions: func(ctx context.Context) (any, error) {
-				return snapshots.SessionsSnapshot(ctx)
+				sessions, err := snapshots.SessionsSnapshot(ctx)
+				return support.NewRowSnapshot("sessions", len(sessions.Sessions), sessions.Sessions), err
+			},
+			CrashBundles: func(ctx context.Context) (any, error) {
+				bundles, total, err := session.RecentCrashBundles(ctx, d.homePaths.LogsDir, supportCrashBundleLimit)
+				return support.NewRowSnapshot("crash_bundles", total, bundles), err
 			},
 		},
 	})
 	state.supportBundles = service
 	state.deps.SupportBundles = service
 	cleanup.add(service.Shutdown)
+	return d.bootDiagnosticFileRetention(ctx, state, service, cleanup)
+}
+
+func (d *Daemon) bootDiagnosticFileRetention(
+	ctx context.Context,
+	state *bootState,
+	archives *support.Service,
+	cleanup *bootCleanup,
+) error {
+	worker := retention.NewPeriodicWorker("diagnostic file retention", func(ctx context.Context) error {
+		return errors.Join(
+			session.SweepCrashBundles(ctx, d.homePaths.LogsDir, d.currentTime()),
+			archives.SweepArchives(ctx),
+		)
+	}, diagnosticFileSweepInterval, func(err error) {
+		if !errors.Is(err, context.Canceled) {
+			state.logger.Warn("daemon: diagnostic file retention failed", "error", err)
+		}
+	})
+	if err := worker.Start(ctx); err != nil {
+		return fmt.Errorf("daemon: start diagnostic file retention: %w", err)
+	}
+	cleanup.add(worker.Shutdown)
+	state.runtimeWorkers.diagnosticFiles = worker
 	return nil
 }
