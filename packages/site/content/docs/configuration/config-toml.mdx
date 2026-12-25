@@ -3106,6 +3106,8 @@ changes how long the CLI waits; it does not change what the daemon does.
 sources reject a value outside the 5s–30m range; neither clamps it.
 
 The budget applies to unary requests only: log and terminal streams keep their own untimed client.
+Commands that install or update an extension, or that add, enable or refresh a marketplace source, also
+wait without this budget, because the daemon limits their downloads.
 Profiles and workspace config reject `client.*`, because the CLI resolves the budget before it selects
 a profile for the command.
 

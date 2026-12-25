@@ -2358,7 +2358,7 @@ Limita a duração de uma requisição individual da CLI ao daemon. Essa opção
 
 `COMPOZY_CLIENT_TIMEOUT` substitui a chave em uma única execução e tem prioridade sobre o arquivo. Ambas as fontes rejeitam valores fora do intervalo de 5 s a 30 min. Nenhuma ajusta o valor automaticamente.
 
-O limite se aplica apenas a requisições individuais. Fluxos de logs e terminais mantêm o próprio cliente sem tempo limite. Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
+O limite se aplica apenas a requisições individuais. Fluxos de logs e terminais mantêm o próprio cliente sem tempo limite. Os comandos que instalam ou atualizam uma extensão, ou que adicionam, ativam ou atualizam uma fonte do marketplace, também esperam sem esse limite, pois o daemon controla a duração desses downloads. Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 
 ## `[computers]`
 
