@@ -151,7 +151,9 @@ export default {
     const url = new URL(request.url);
     const refusal = await refuseRequest(request, url, env);
     if (refusal) return secure(refusal);
-    const cache = publicRead(request, url) ? caches.default : undefined;
+    const cache = publicRead(request, url)
+      ? await caches.open("compozy-public-v1").catch(() => undefined)
+      : undefined;
     if (cache) {
       const cached = await cache.match(request).catch(() => undefined);
       if (cached) return secure(cached);

@@ -247,6 +247,7 @@ describe("UT-128 cloud edge Worker", () => {
   it("keeps public traffic out of maintenance and meters requests by network", async () => {
     expect(await cloud0.checkPolicy("drain", "smoke", false)).toBe(503);
     expect(await cloud0.checkPolicy("hold", "wrong", false)).toBe(503);
+    expect(await cloud0.checkPolicy("hold", "shorter-token", false)).toBe(503);
     expect(await cloud0.checkPolicy("hold", "smoke", false)).toBe(200);
     expect(await cloud0.checkPolicy("", "", true)).toBe(429);
     expect(addressKey("2001:db8::a")).toBe(addressKey("2001:0db8:0:0:1::1"));

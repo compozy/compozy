@@ -59,6 +59,13 @@ export function unavailable(request: Request, delay = 5): Response {
   });
 }
 
+// Some Web Crypto implementations omit the Workers extension. Keep access closed there.
+function supportsSafeComparison(
+  subtle: SubtleCrypto
+): subtle is SubtleCrypto & { timingSafeEqual(left: Uint8Array, right: Uint8Array): boolean } {
+  return "timingSafeEqual" in subtle && typeof subtle.timingSafeEqual === "function";
+}
+
 function allowMaintenance(request: Request, env: EdgePolicy): boolean {
   if (!env.EDGE_MAINTENANCE) return true;
   if (env.EDGE_MAINTENANCE !== "hold" || !env.EDGE_MAINTENANCE_TOKEN) return false;
@@ -68,7 +75,9 @@ function allowMaintenance(request: Request, env: EdgePolicy): boolean {
   const supplied = encoder.encode(token);
   const expected = encoder.encode(env.EDGE_MAINTENANCE_TOKEN);
   return (
-    supplied.byteLength === expected.byteLength && crypto.subtle.timingSafeEqual(supplied, expected)
+    supplied.byteLength === expected.byteLength &&
+    supportsSafeComparison(crypto.subtle) &&
+    crypto.subtle.timingSafeEqual(supplied, expected)
   );
 }
 
