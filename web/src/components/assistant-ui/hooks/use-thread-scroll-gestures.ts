@@ -140,7 +140,8 @@ export function useThreadScrollGestures(
     const handlePointerRelease = () => {
       heldPointerScrollTop = null;
     };
-    // Any press ends an autoscroll. Captured, so it runs before the viewport's own press.
+    // Any press ends an autoscroll. Captured, so it runs before the viewport's own press. A
+    // `pointercancel` does not: the browser sends one as a finger starts to scroll.
     const endExpectedMove = () => {
       expected = null;
     };
@@ -200,7 +201,6 @@ export function useThreadScrollGestures(
     page.addEventListener("pointerup", handlePointerRelease, { passive: true });
     page.addEventListener("pointercancel", handlePointerRelease, { passive: true });
     page.addEventListener("pointerdown", endExpectedMove, PAGE_CAPTURE);
-    page.addEventListener("pointercancel", endExpectedMove, PAGE_CAPTURE);
     page.defaultView?.addEventListener("blur", endExpectedMove);
     page.addEventListener("keydown", handleAnyKeyDown, PAGE_CAPTURE);
     viewport.addEventListener("focusin", handleFocusIn);
@@ -214,7 +214,6 @@ export function useThreadScrollGestures(
       page.removeEventListener("pointerup", handlePointerRelease);
       page.removeEventListener("pointercancel", handlePointerRelease);
       page.removeEventListener("pointerdown", endExpectedMove, PAGE_CAPTURE);
-      page.removeEventListener("pointercancel", endExpectedMove, PAGE_CAPTURE);
       page.defaultView?.removeEventListener("blur", endExpectedMove);
       page.removeEventListener("keydown", handleAnyKeyDown, PAGE_CAPTURE);
       viewport.removeEventListener("focusin", handleFocusIn);

@@ -130,6 +130,8 @@ import {
 } from "@/systems/session/components/stories/sessions-stability-steer-fixtures";
 import { sessionOriginView } from "@/systems/session/lib/session-origin";
 import { sessionInheritedView } from "@/systems/session/lib/session-inherited-transcript";
+import { TranscriptDisclosuresProvider } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { SessionLiveToolRowView } from "../session-live-tool-row";
 import { SessionThread } from "../session-thread";
 import { readCursorSnapshot } from "../session-composer-cursor-snapshot";
 import { formatDataPreview } from "../session-message-parts.logic";
@@ -6381,21 +6383,40 @@ describe("SessionThread transcript states", () => {
     }
   );
 
-  it("Should hand the viewport over when the scroll of a tool output reaches the transcript", async () => {
-    renderThreadState({ status: "success", messages: settlingTranscript("chained-scroll") });
-    expect(await screen.findByText("Message 0")).toBeInTheDocument();
-    const viewport = screen.getByTestId("chat-view");
-    const output = appendScrollingOutput(viewport);
-    primeViewportAtEnd(viewport);
-    fireEvent.scroll(viewport);
+  // The output is at its top, so the browser gives the scroll to the transcript.
+  it.each<[string, (output: HTMLElement) => void]>([
+    [
+      "a wheel",
+      output => {
+        fireEvent.wheel(output, { deltaY: -120 });
+      },
+    ],
+    [
+      // The browser cancels the pointer as the finger starts to scroll.
+      "a finger",
+      output => {
+        fireEvent.touchStart(output, oneFinger(10, 10));
+        fireEvent.touchMove(output, oneFinger(10, 60));
+        fireEvent.pointerCancel(output, { pointerType: "touch" });
+      },
+    ],
+  ])(
+    "Should hand the viewport over when %s inside a tool output moves it",
+    async (_input, scroll) => {
+      renderThreadState({ status: "success", messages: settlingTranscript("chained-scroll") });
+      expect(await screen.findByText("Message 0")).toBeInTheDocument();
+      const viewport = screen.getByTestId("chat-view");
+      const output = appendScrollingOutput(viewport);
+      primeViewportAtEnd(viewport);
+      fireEvent.scroll(viewport);
 
-    // The output is at its top, so the browser gives the rest of the wheel to the transcript.
-    fireEvent.wheel(output, { deltaY: -120 });
-    scrollViewportTo(viewport, 1_200);
+      scroll(output);
+      scrollViewportTo(viewport, 1_200);
 
-    expect(viewport.scrollTop).toBe(1_200);
-    expect(screen.getByTestId("scroll-to-bottom-pill")).toHaveAttribute("data-visible", "true");
-  });
+      expect(viewport.scrollTop).toBe(1_200);
+      expect(screen.getByTestId("scroll-to-bottom-pill")).toHaveAttribute("data-visible", "true");
+    }
+  );
 
   // Invariant: a reader near the end learns that the answer went on below. Growth sends no scroll
   // event, so only the size of the content can say it.
@@ -6686,6 +6707,57 @@ describe("SessionThread transcript states", () => {
     renderThreadState({ status: "success", messages });
     expect(await group()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryAllByTestId("tool-call-row")).toHaveLength(0);
+  });
+
+  // Invariant: what the reader opened belongs to one call. The live line stays mounted while the
+  // calls change under it.
+  it("Should not open the details of a running call because the last call had them open", () => {
+    const queryClient = createQueryClient();
+    const liveRow = (toolCallId: string) => (
+      <QueryClientProvider client={queryClient}>
+        <TranscriptDisclosuresProvider sessionId={primarySessionFixture.id}>
+          <SessionLiveToolRowView
+            reducedMotion
+            onToggle={() => {}}
+            reveal={{
+              key: 1,
+              messageId: "live-message",
+              turnId: "live-turn",
+              partIndex: 0,
+              field: null,
+              toolCallId,
+              opensBody: true,
+            }}
+            row={{
+              kind: "live-tool",
+              id: "live-row",
+              expanded: false,
+              entries: [
+                {
+                  kind: "tool",
+                  id: toolCallId,
+                  toolCallId,
+                  toolName: "Bash",
+                  args: { command: `echo ${toolCallId}`, cwd: "/repo" },
+                  partIndex: 0,
+                  status: "running",
+                },
+              ],
+            }}
+          />
+        </TranscriptDisclosuresProvider>
+      </QueryClientProvider>
+    );
+    const raw = () => screen.getByTestId("tool-call-raw-toggle");
+    const { rerender } = render(liveRow("first-call"));
+    fireEvent.click(raw());
+    expect(raw()).toHaveAttribute("aria-expanded", "true");
+
+    rerender(liveRow("next-call"));
+    expect(raw()).toHaveAttribute("aria-expanded", "false");
+
+    rerender(liveRow("first-call"));
+    expect(raw()).toHaveAttribute("aria-expanded", "true");
   });
 
   it.each([false, true])(

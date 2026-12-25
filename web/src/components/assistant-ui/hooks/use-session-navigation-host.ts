@@ -2,7 +2,14 @@ import { flattenTranscriptEntries, nextTranscriptPageParam } from "@compozy/clie
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   type SessionFindModel,
@@ -300,7 +307,8 @@ export function useSessionNavigationHost({
 
   // Keep one persistent ResizeObserver and scroll listener per viewport so growing
   // `messageCount` does not tear down and recreate observers on every new message.
-  useEffect(() => {
+  // The first width is read before paint: a transcript from the cache opens with its trail.
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return undefined;
     let frame = 0;
@@ -314,12 +322,16 @@ export function useSessionNavigationHost({
     const schedule = () => {
       if (frame === 0) frame = requestAnimationFrame(sample);
     };
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       setPane(previous =>
         previous.height === viewport.clientHeight && previous.width === viewport.clientWidth
           ? previous
           : { height: viewport.clientHeight, width: viewport.clientWidth }
       );
+    };
+    measure();
+    const observer = new ResizeObserver(() => {
+      measure();
       schedule();
     });
     observer.observe(viewport);

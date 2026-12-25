@@ -11,6 +11,7 @@ import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
 import { toolVisualKind } from "../../lib/session-tool-visual-state";
 import { payloadOverflows } from "../../lib/session-payload-truncation";
+import { DisclosureOwner } from "../../contexts/transcript-disclosures-provider";
 import { DetailPayload } from "./detail-payload";
 import { TranscriptToolIcon } from "./tool-icon";
 
@@ -289,11 +290,14 @@ export function StructuredToolContent({ message }: { message: UIMessage }) {
       {model.steps ? <ResultList items={model.steps} steps /> : null}
       {model.searchTools ? <ResultList items={model.searchTools} steps={false} /> : null}
       {model.showOutput ? (
-        <StructuredOutputPanel
-          value={model.value}
-          localize={model.localize}
-          downloadName={`${message.toolName ?? "tool"}-output.txt`}
-        />
+        // A result field can have the name of a parameter.
+        <DisclosureOwner id="result">
+          <StructuredOutputPanel
+            value={model.value}
+            localize={model.localize}
+            downloadName={`${message.toolName ?? "tool"}-output.txt`}
+          />
+        </DisclosureOwner>
       ) : null}
     </>
   );
