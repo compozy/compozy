@@ -327,6 +327,7 @@ type Session struct {
 	metaPath                   string
 	dbPath                     string
 	recorder                   EventRecorder
+	contextHistory             *contextHistory // belongs to recorder
 	process                    *AgentProcess
 	worktreeForkReserved       bool
 	worktreeBindingReserved    bool

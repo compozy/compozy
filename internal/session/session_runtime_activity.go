@@ -120,5 +120,5 @@ func (s *Session) setRecorder(recorder EventRecorder) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recorder = recorder
+	s.recorder, s.contextHistory = recorder, nil
 }
