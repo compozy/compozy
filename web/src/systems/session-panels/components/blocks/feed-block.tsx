@@ -3,6 +3,8 @@ import { useLocale } from "@compozy/i18n/react";
 import { Button, Empty, Separator, Spinner, VirtualList } from "@compozy/ui";
 import { ArrowDown, ChevronUp, MessageSquare, RotateCcw, SearchX, X } from "@compozy/ui/icons";
 
+import { isSingular } from "@/lib/plural";
+
 import { usePanelFeed, type PanelFeed } from "../../hooks/use-panel-feed";
 import type { FeedRow } from "../../lib/panel-feed";
 import type { PanelBlock } from "../../types";
@@ -224,10 +226,9 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
               <Button
                 aria-label={
                   block.label ||
-                  m.panels_go_to_newest_new_below_count_new(
-                    { new_below_count: list.newBelowCount },
-                    { locale }
-                  )
+                  (isSingular(list.newBelowCount, locale)
+                    ? m.panels_go_to_newest_new_one({ count: list.newBelowCount }, { locale })
+                    : m.panels_go_to_newest_new_other({ count: list.newBelowCount }, { locale }))
                 }
                 className="pointer-events-auto rounded-pill shadow-pop"
                 data-testid="panel-feed-go-newest"
@@ -239,10 +240,9 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
                 <ArrowDown aria-hidden="true" className="size-3.5" />
                 <span className="tabular-nums">
                   {block.label ||
-                    m.panels_new_below_count_new(
-                      { new_below_count: list.newBelowCount },
-                      { locale }
-                    )}
+                    (isSingular(list.newBelowCount, locale)
+                      ? m.panels_new_below_one({ count: list.newBelowCount }, { locale })
+                      : m.panels_new_below_other({ count: list.newBelowCount }, { locale }))}
                 </span>
               </Button>
             </div>

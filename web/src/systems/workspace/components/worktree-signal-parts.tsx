@@ -4,6 +4,8 @@ import { GitMerge, TriangleAlert } from "@compozy/ui/icons";
 
 import { cn, Eyebrow, Icon, StateGlyph } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 /**
  * Row signals. Every part returns `null` when its fact is unknown — an absent
  * signal means "we do not know", and rendering `+0 −0` or "clean" for a NULL
@@ -47,8 +49,10 @@ export function WorktreeDirtySignal({
       )}
       {typeof changedFiles === "number" ? (
         <span className="text-subtle">
-          · {changedFiles}
-          {m.workspace_files({}, { locale })}
+          ·{" "}
+          {isSingular(changedFiles, locale)
+            ? m.workspace_dirty_files_count_one({ count: changedFiles }, { locale })
+            : m.workspace_dirty_files_count_other({ count: changedFiles }, { locale })}
         </span>
       ) : null}
     </span>

@@ -90,7 +90,7 @@ describe("MCPComposerControl", () => {
       onOpenChange,
     });
 
-    const trigger = screen.getByRole("button", { name: "MCP servers: 3 ready, 1 need you" });
+    const trigger = screen.getByRole("button", { name: "MCP servers: 3 ready, 1 needs you" });
     // Icon-only: the counts live in the name, and the attention dot stands in for the old warning tint.
     expect(trigger.textContent).toBe("");
     expect(screen.getByTestId("composer-mcp-attention")).toBeInTheDocument();
@@ -213,7 +213,7 @@ describe("MCPComposerControl", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "MCP servers: 3 ready, 1 need you, changes apply on your next message",
+        name: "MCP servers: 3 ready, 1 needs you, changes apply on your next message",
       })
     ).toBeInTheDocument();
     expect(screen.getByTestId("composer-mcp-attention")).toBeInTheDocument();

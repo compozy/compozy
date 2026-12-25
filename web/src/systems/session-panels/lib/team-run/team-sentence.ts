@@ -3,6 +3,8 @@ import type { Locale } from "@compozy/i18n";
 import * as overview from "@compozy/i18n/messages/swarm_overview";
 import * as m from "@compozy/i18n/messages/swarm_team";
 
+import { isSingular } from "@/lib/plural";
+
 import { teamCauseText } from "./cause";
 import { formatTeamDuration, formatTeamList } from "./format";
 import { runLength } from "./run-facts";
@@ -27,9 +29,15 @@ function countTexts(
   });
 }
 
+function mostAtOnce(count: number, locale: Locale): string {
+  return isSingular(count, locale)
+    ? m.swarm_team_most_at_once_one({ count }, { locale })
+    : m.swarm_team_most_at_once_other({ count }, { locale });
+}
+
 /** The line under the number of members at work. `most` is the highest number at one time. */
 export function teamSentence(run: TeamRun, most: number, now: number, locale: Locale): string {
-  const together = most > 0 ? m.swarm_team_most_at_once({ count: most }, { locale }) : "";
+  const together = most > 0 ? mostAtOnce(most, locale) : "";
   if (run.state === "finished") {
     const length = runLength(run, now);
     const worked =

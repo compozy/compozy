@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -216,6 +217,89 @@ describe("S8 LoopQuarantineResultsSheet", () => {
     expect(retryChanged).toHaveTextContent("Retry the 3 changed…");
     fireEvent.click(retryChanged);
     expect(onRetryAfterAmend).toHaveBeenCalledWith(report);
+  });
+});
+
+describe("S8 counts of the steps left and changed", () => {
+  it.each([
+    [
+      "en",
+      1,
+      "Change the 1 left",
+      "Retry the 1 changed…",
+      "The 1 updated step runs again. The 1 still waiting for a change stays here.",
+    ],
+    [
+      "en",
+      2,
+      "Change the 2 left",
+      "Retry the 2 changed…",
+      "The 2 updated steps run again. The 2 still waiting for a change stay here.",
+    ],
+    [
+      "pt-BR",
+      1,
+      "Alterar a 1 restante",
+      "Repetir a 1 alterada…",
+      "1 etapa atualizada será executada novamente. 1 etapa ainda precisa de alteração e continua aqui.",
+    ],
+    [
+      "pt-BR",
+      2,
+      "Alterar as 2 restantes",
+      "Repetir as 2 alteradas…",
+      "2 etapas atualizadas serão executadas novamente. 2 etapas ainda precisam de alteração e continuam aqui.",
+    ],
+  ] as const)("Should count in %s groups of %d", (locale, count, repeat, retry, description) => {
+    const reason = "retired_watch_event";
+    const report = projectBulkQuarantineReport(
+      {
+        action: "amend",
+        reason,
+        succeeded: count,
+        skipped: 0,
+        failed: count,
+        results: [{ node_id: "s1", item_index: 0, outcome: "failed", code: "node_busy" }],
+      },
+      "amend",
+      reason,
+      [],
+      [{ kind: "loop.execution.completed" }]
+    );
+    const sheet = render(
+      <LocaleProvider locale={locale}>
+        <LoopQuarantineResultsSheet
+          onOpenChange={vi.fn()}
+          onRepeatFailed={vi.fn()}
+          onRetryAfterAmend={vi.fn()}
+          remainingUnchanged={count}
+          report={report}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByTestId("loop-quarantine-results-repeat-left")).toHaveTextContent(repeat);
+    expect(screen.getByTestId("loop-quarantine-results-retry-changed")).toHaveTextContent(retry);
+    sheet.unmount();
+
+    const nodes = Array.from({ length: count * 2 }, (_, index) =>
+      upgradeNode(`watch_${index}`, reason, index < count)
+    );
+    render(
+      <LocaleProvider locale={locale}>
+        <LoopQuarantineBulkDialog
+          onConfirmBulkAmend={vi.fn()}
+          onConfirmBulkReason={vi.fn()}
+          onConfirmSingleAmend={vi.fn()}
+          onOpenChange={vi.fn()}
+          request={{
+            kind: "bulk",
+            action: "requeue",
+            group: partitionQuarantinedNodes(nodes).groups[0]!,
+          }}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText(description)).toBeInTheDocument();
   });
 });
 

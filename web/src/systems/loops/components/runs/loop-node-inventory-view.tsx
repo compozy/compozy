@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
@@ -17,6 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@compozy/ui";
+
+import { isSingular } from "@/lib/plural";
 
 import {
   buildInventoryRow,
@@ -263,6 +266,18 @@ function InventoryResults({
   return <InventoryRows rows={rows} {...page} />;
 }
 
+function inventoryCountLabel(count: number, hasMore: boolean, locale: Locale): string {
+  const singular = isSingular(count, locale);
+  if (hasMore) {
+    return singular
+      ? m.loops_showing_loaded_steps_one({ count }, { locale })
+      : m.loops_showing_loaded_steps_other({ count }, { locale });
+  }
+  return singular
+    ? m.loops_showing_all_steps_one({ count }, { locale })
+    : m.loops_showing_all_steps_other({ count }, { locale });
+}
+
 function InventoryFoot({
   hasMore,
   isFetchingNextPage = false,
@@ -282,9 +297,7 @@ function InventoryFoot({
         className="font-mono text-pill-group-badge text-faint"
         data-testid="loop-node-inventory-foot"
       >
-        {hasMore
-          ? m.loops_showing_loadedcount_loaded_more_available({ loadedCount }, { locale })
-          : m.loops_showing_all_loadedcount({ loadedCount }, { locale })}
+        {inventoryCountLabel(loadedCount, hasMore, locale)}
       </span>
       {hasMore ? (
         <Button

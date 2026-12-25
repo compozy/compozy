@@ -20,6 +20,7 @@ import {
 
 import type { LoopNodeVerb } from "../../../lib/loop-node-controls";
 import type { LoopNodeLifecycle } from "../../../lib/loop-node-lifecycle";
+import { openChangeLeftLabel, openRetryChangedLabel } from "../../../lib/loop-quarantine-copy";
 import { quarantineEntryNeedsWatchAmend } from "../../../lib/loop-quarantine-entry";
 import {
   quarantineReasonCopy,
@@ -201,12 +202,12 @@ function resolveGroupFooterFlags(group: QuarantineCauseGroup, locale = getLocale
     ),
     showAmendAll: group.isWatchReason && group.leftCount > 0,
     amendAllLabel: partialChanged
-      ? m.loops_change_the_leftcount_left({ leftCount: group.leftCount }, { locale })
+      ? openChangeLeftLabel(group.leftCount, locale)
       : m.loops_change_all({}, { locale }),
     amendAllVariant: (partialChanged ? "secondary" : "primary") as "secondary" | "primary",
     showRetryAll: !group.isWatchReason || group.changedCount > 0,
     retryAllLabel: partialChanged
-      ? m.loops_retry_the_changedcount_changed({ changedCount: group.changedCount }, { locale })
+      ? openRetryChangedLabel(group.changedCount, locale)
       : m.loops_retry_all({}, { locale }),
   };
 }

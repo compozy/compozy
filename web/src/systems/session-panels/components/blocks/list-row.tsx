@@ -8,6 +8,7 @@ import { useState } from "react";
 // would close a cycle.
 import { SUBAGENT_ROSTER_ROW_FRAME } from "@/systems/session/components/subagents/subagent-roster-frame";
 
+import { isSingular } from "@/lib/plural";
 import { usePanelBoundSession } from "../../hooks/use-panel-bound-session";
 import type { PanelBoundSession } from "../../lib/panel-bound-session";
 import { panelRowActionSlots } from "../../lib/panel-list-row";
@@ -236,17 +237,15 @@ function HelpersToggle({
 
   if (count === 0) return null;
   const Chevron = folded ? ChevronRight : ChevronDown;
+  const action = folded ? m.panels_show({}, { locale }) : m.panels_hide({}, { locale });
   return (
     <Button
       aria-expanded={!folded}
-      aria-label={m.panels_action_count_helpers_for_title(
-        {
-          action: folded ? m.panels_show({}, { locale }) : m.panels_hide({}, { locale }),
-          count,
-          title,
-        },
-        { locale }
-      )}
+      aria-label={
+        isSingular(count, locale)
+          ? m.panels_action_helpers_for_title_one({ action, count, title }, { locale })
+          : m.panels_action_helpers_for_title_other({ action, count, title }, { locale })
+      }
       onClick={onToggle}
       size="xs"
       type="button"

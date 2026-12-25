@@ -12,6 +12,7 @@ import { use } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
+import { isSingular } from "@/lib/plural";
 import {
   ReportToolCalls,
   checkInSourceRefTitle,
@@ -349,16 +350,9 @@ export function ActivityReport({
       agent={agent}
       body={
         maybe > 0
-          ? m.session_background_possible_changes(
-              {
-                count: maybe,
-                unit:
-                  maybe === 1
-                    ? m.session_background_call({}, { locale })
-                    : m.session_background_calls({}, { locale }),
-              },
-              { locale }
-            )
+          ? isSingular(maybe, locale)
+            ? m.session_background_possible_changes_one({ count: maybe }, { locale })
+            : m.session_background_possible_changes_other({ count: maybe }, { locale })
           : m.session_background_heres_what_it_did({}, { locale })
       }
       detail={

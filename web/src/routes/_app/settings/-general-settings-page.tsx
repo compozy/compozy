@@ -2,6 +2,8 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
+import { inlineMessage } from "@/lib/inline-message";
+import { isSingular } from "@/lib/plural";
 import { WorkspaceManagement } from "@/systems/workspace";
 import { agentPermissionLevels } from "@/systems/agent";
 
@@ -109,10 +111,15 @@ function generalSettingsMeta(runtime: GeneralRuntime, locale: Locale) {
       key: "sessions",
       content: (
         <span>
-          <span className="font-medium text-muted-foreground">
-            {runtime.active_sessions.toLocaleString(locale)}
-          </span>{" "}
-          {m.web_routes_active_sessions({}, { locale })}
+          {inlineMessage(
+            count =>
+              isSingular(runtime.active_sessions, locale)
+                ? m.web_routes_active_sessions_one({ count }, { locale })
+                : m.web_routes_active_sessions_other({ count }, { locale }),
+            <span className="font-medium text-muted-foreground">
+              {runtime.active_sessions.toLocaleString(locale)}
+            </span>
+          )}
         </span>
       ),
     },
@@ -120,10 +127,15 @@ function generalSettingsMeta(runtime: GeneralRuntime, locale: Locale) {
       key: "agents",
       content: (
         <span>
-          <span className="font-medium text-muted-foreground">
-            {runtime.active_agents.toLocaleString(locale)}
-          </span>
-          {m.web_routes_agents_working({}, { locale })}
+          {inlineMessage(
+            count =>
+              isSingular(runtime.active_agents, locale)
+                ? m.web_routes_agents_working_one({ count }, { locale })
+                : m.web_routes_agents_working_other({ count }, { locale }),
+            <span className="font-medium text-muted-foreground">
+              {runtime.active_agents.toLocaleString(locale)}
+            </span>
+          )}
         </span>
       ),
     },

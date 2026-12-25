@@ -344,8 +344,8 @@ describe("UT-068: the card's computer list", () => {
 
 describe("Release and move block", () => {
   it.each([
-    [1, "Mais 1 item ignorado será excluído junto com ele."],
-    [3, "Mais 3 itens ignorados serão excluídos junto com ele."],
+    [1, "Mais 1 item ignorado será excluído junto com ela."],
+    [3, "Mais 3 itens ignorados serão excluídos junto com ela."],
   ])("Should count %d ignored items in one Portuguese sentence", (ignoredCount, sentence) => {
     withUI(
       <LocaleProvider locale="pt-BR">

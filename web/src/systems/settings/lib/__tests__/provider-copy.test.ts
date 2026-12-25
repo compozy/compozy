@@ -1,9 +1,29 @@
 import { describe, expect, it } from "vitest";
 
 import { settingsProviderFixtures } from "../../mocks/fixtures";
-import { providerAuthSummary } from "../provider-copy";
+import { providerAuthSummary, providerStatusCopy } from "../provider-copy";
+import type { ProviderStateView } from "../provider-state";
 
 const envProvider = settingsProviderFixtures[2]!;
+
+describe("providerStatusCopy", () => {
+  const installed: ProviderStateView = {
+    label: "installed",
+    display: "Ready",
+    tone: "success",
+    hint: null,
+    cta: { label: "Edit settings", intent: "edit" },
+  };
+
+  it.each([
+    ["en", 1, "Ready · 1 model"],
+    ["en", 2, "Ready · 2 models"],
+    ["pt-BR", 1, "Disponível · 1 modelo"],
+    ["pt-BR", 2, "Disponível · 2 modelos"],
+  ] as const)("counts in %s %d models", (locale, count, label) => {
+    expect(providerStatusCopy(installed, count, locale).label).toBe(label);
+  });
+});
 
 describe("providerAuthSummary", () => {
   it("names an environment-backed bound secret without claiming Vault storage", () => {
