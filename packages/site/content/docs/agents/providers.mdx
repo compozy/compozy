@@ -811,10 +811,10 @@ with them: `blackbox-ai`, `blackboxai`, `cline-cli`, `goose-cli`, `hermes-agent`
 `open-hands`, `openhands-cli`, `openclaw-cli`, `qoder-cli`, `minimax-ai`, `minimax-cn`, `mistralai`,
 and `mistral-ai`.
 
-Until v0.5.0, a reference to one of these IDs or aliases keeps resolving with the former built-in
+A reference to one of these IDs or aliases still resolves with the former built-in
 definition. That covers `defaults.provider`, a partial `[providers.<id>]` override, an agent's
 `provider:`, Loop and automation runtime defaults, and persisted sessions. The daemon logs one
-`provider.retired_builtin` warning per ID with `removed_in=v0.5.0` and a `replacement` field that
+`provider.retired_builtin` warning per ID with a `replacement` field that
 holds the former `[providers.<id>]` entry. The warning never echoes values you wrote. Its `action`
 field says to add the entry, or, when `config.toml` already has `[providers.<id>]` tables, to merge
 it into them: add each missing key or table and keep every value you already set. When your table
@@ -831,7 +831,7 @@ grep provider.retired_builtin "$COMPOZY_HOME/logs/compozy.log"
 
 Declaring `[providers.<id>]` with its own `command` makes the ID a plain custom provider and
 silences the warning. The Pi-backed IDs (`mistral`, `groq`, `minimax`) also need
-`harness = "pi_acp"`. In v0.5.0 the fallback is removed, and an undeclared reference fails like any
+`harness = "pi_acp"`. A later release removes the fallback. An undeclared reference then fails like any
 unknown provider (provider unavailable). Sessions and transcripts recorded with a retired provider
 stay readable either way.
 

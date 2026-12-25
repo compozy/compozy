@@ -88,13 +88,12 @@ my-repo/
 | `<workspace>/.compozy/skills/<group>/.../<name>/SKILL.md` | Resolver + skills registry | Makes a skill leaf visible; optional groups do not change its frontmatter identity.          |
 | `<workspace>/.compozy/skills/<group>/.../<name>/mcp.json` | Skills registry            | Replaces same-name MCP servers declared at that skill leaf.                                  |
 | `<workspace>/.compozy/workspace.toml`                     | Workspace identity         | Stable workspace ULID.                                                                       |
-| `<workspace>/.compozy/compozy.db`                         | Workspace catalog DB       | Per-workspace catalog.                                                                       |
+| `$COMPOZY_HOME/workspaces/<workspace-id>/compozy.db`      | Workspace catalog DB       | Per-workspace catalog.                                                                       |
 | `<workspace>/.env`                                        | Config loader              | Optional. Loaded before `COMPOZY_HOME` is resolved when config is loaded for this workspace. |
 
 The resolver directly snapshots config, MCP sidecars, agent definitions, and skill definitions.
-Settings whose compatibility window ended in v0.6.1 fail validation without rewriting the workspace
-`config.toml`. Previously archived comments remain inactive. Run v0.6.0 first if the file still needs
-the lossless archive migration, then resolve any deferred writes before upgrading. See
+When a workspace `config.toml` still has settings of a removed feature, the loader moves them to inactive
+comments in the same file, and the file loads. See
 [Archived retired settings](/docs/configuration/config-toml#archived-retired-settings).
 
 ## Resolution Inputs

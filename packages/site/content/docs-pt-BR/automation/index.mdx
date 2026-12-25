@@ -182,7 +182,7 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 
 - **Desktops salvos** reabrem com uma janela de Automações no lugar de cada janela de Jobs ou Triggers, no caminho correspondente e na mesma posição. Nada que estava aberto é fechado. A migração é permanente.
 - Na **paleta de comandos**, os itens fixados, os recentes e os dados de uso de “Abrir Jobs” e “Abrir Triggers” passam para “Abrir Automações”.
-- **Links antigos da web** redirecionam para o novo local até a v0.5.0.
+- **Links antigos da web** redirecionam para o novo local.
 
 | Link antigo                         | Destino                                               |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -193,9 +193,9 @@ A v0.4.0 reuniu as janelas **Jobs** e **Triggers** em uma única janela **Automa
 | `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
 | `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
-Os IDs de app `jobs` e `triggers` passaram a ser `automations`. Na v0.4.0, os IDs antigos ainda funcionam e geram um aviso. **A v0.5.0 remove esses IDs**. A partir daí, eles falham como qualquer ID desconhecido.
+Os IDs de app `jobs` e `triggers` passaram a ser `automations`. Os IDs antigos ainda funcionam e geram um aviso. Uma versão futura remove esses IDs. A partir daí, eles falham como qualquer ID desconhecido.
 
-| Entrada antiga                                                                 | Substituição               | Aviso na v0.4.0                                                                        |
+| Entrada antiga                                                                 | Substituição               | Aviso                                                                                  |
 | ------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------------------------- |
 | `compozy window open --app jobs` ou `--app triggers`                           | `--app automations`        | Em stderr, `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
 | `app: "jobs"` ou `"triggers"` em comandos de janela e recursos `window_layout` | `app: "automations"`       | Registro `windowmanager.app_id_deprecated` no log                                      |

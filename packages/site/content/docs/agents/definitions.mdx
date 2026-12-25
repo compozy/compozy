@@ -495,10 +495,10 @@ Watch issues and propose the next step.
 
 `kind` defaults to `on_demand` and is fixed at creation. Duplicate an agent to choose another kind.
 Declaring `always_on` in an extension does not start a session or create an instance.
-The release after v0.5.2 rejects `stays_on` with `agent_kind_invalid`:
+A request with the old value `stays_on` fails with `agent_kind_invalid`:
 "agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)".
-Persisted definitions using `stays_on` are rejected in v0.6.1 without rewriting their files.
-Run v0.6.0 to migrate older definitions, then use `always_on` in every discovery root.
+A saved `AGENT.md` with `kind: stays_on` still loads as `always_on`. CompozyOS changes the value in the
+file when it can, and logs a warning when it cannot. Use `always_on` in every discovery root.
 Display names allow 80 characters after trimming; descriptions allow 280. Blank display names use
 the humanized slug. Appearance supports `generated` (seed and generation), `icon` (a Lucide slug),
 or `emoji` (one emoji), with a `#rrggbb` color. An icon or emoji sits on a tinted plate unless

@@ -29,7 +29,7 @@ Quando o agente confirma o direcionamento em tempo real, o sistema salva uma ún
 
 A resposta de uma sessão ocupada contém `disposition`, `steer_delivery`, `turn_id`, `entry_id`, `message_id`, `idempotency_key`, `queue_position` e `replayed`. Respostas sem direcionamento omitem `steer_delivery`. HTTP e UDS retornam esse objeto em `prompt`. A saída JSON da CLI e as ferramentas nativas usam a mesma estrutura. Os campos antigos `status` e `delivery` e os campos da fila continuam disponíveis durante o período de compatibilidade. Consulte `steer_delivery` para saber o resultado da injeção. O campo antigo `delivery` descreve a programação do envio.
 
-Se você omitir `expected_turn_id`, o daemon registra o turno atual ao aceitar a solicitação. Se você informar um ID, a correspondência é obrigatória. Um ID desatualizado retorna `409 active_turn_mismatch` com `current_turn_id` antes de qualquer alteração na fila ou cancelamento. Na CLI, use `--expected-turn` para exigir essa correspondência. A flag antiga `--expected-turn-id` continua disponível com um aviso de descontinuação até a versão 0.5.0.
+Se você omitir `expected_turn_id`, o daemon registra o turno atual ao aceitar a solicitação. Se você informar um ID, a correspondência é obrigatória. Um ID desatualizado retorna `409 active_turn_mismatch` com `current_turn_id` antes de qualquer alteração na fila ou cancelamento. Na CLI, use `--expected-turn` para exigir essa correspondência. A flag antiga `--expected-turn-id` ainda funciona com um aviso de descontinuação. Uma versão futura a remove.
 
 Se não souber se o envio foi aceito, preserve os dois identificadores retornados ao tentar novamente.
 

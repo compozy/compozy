@@ -53,7 +53,7 @@ Incognito tabs reject screenshot saves and Journal exports.
 
 Use `--workspace` and `--computer` to select the target. Use `-o json` for structured output.
 
-Profile and Vault policy commands ignore `--workspace` and warn until v0.8.15.
+Profile and Vault policy commands ignore `--workspace` and print a warning.
 Use `/api/browser-profiles` and `/api/browser-vault-policies`. Legacy routes also change the entire profile.
 Omit `workspace_id` from `browser/profiles/list`. Project-specific `browser.pre_navigate` hooks do not apply to `@user` tabs.
 
@@ -91,7 +91,7 @@ A new navigation replaces an unfinished request. The previous command returns th
 An HTTP 204 response or a download keeps the current page.
 
 Stream clients can send `page_info` in `display.features` after the server offers `client_features`.
-In v0.8.17, older clients receive `navigation` for page changes. This fallback ends in v0.8.18.
+Older clients receive `navigation` for page changes. A later release removes this fallback.
 
 Persistent tabs keep up to 50 history entries and 64 KiB around the current entry.
 A tab saves its scroll position before sleep or a clean shutdown. After a crash, the page can start at the top.

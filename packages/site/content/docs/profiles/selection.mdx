@@ -35,8 +35,8 @@ remembered choice; reading the fallback does not overwrite it.
 ### Choices remembered per workspace
 
 Earlier releases remembered one choice per workspace. Upgrading keeps them and seeds the shared choice
-from the one you set most recently, so you keep landing where you left off. Until v0.5.0, a CLI command
-run inside a workspace that still has its own remembered choice uses it and prints a warning:
+from the one you set most recently, so you keep landing where you left off. A CLI command run
+inside a workspace that still has its own remembered choice uses it and prints a warning:
 
 ```text
 warning: profile "marketing" is remembered only for workspace "my-saas"; per-workspace profile choices are deprecated and stop applying in v0.5.0. Run "compozy profile use <name>" to set the choice for every workspace
@@ -44,7 +44,8 @@ warning: profile "marketing" is remembered only for workspace "my-saas"; per-wor
 
 Choosing a profile with `compozy profile use`, `compozy profile create`, or the Web switcher sets the
 shared choice and clears the per-workspace ones. Scripts that call `PUT /api/profiles/selection` with
-`scope: "workspace"` receive a `Warning` header; send `scope: "global"` before v0.5.0.
+`scope: "workspace"` receive a `Warning` header. Send `scope: "global"`, because a later release
+removes the per-workspace choices.
 
 ## Web selection
 

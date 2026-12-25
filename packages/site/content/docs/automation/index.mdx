@@ -241,7 +241,7 @@ automations, their runs, and every `config.toml` key are unchanged. What moved:
   matching path and in the same place. Nothing you had open is closed, and the migration is permanent.
 - **Command palette** pins, recents, and usage for "Open Jobs" and "Open Triggers" merge into
   "Open Automations".
-- **Old web links** redirect to the new location until v0.5.0:
+- **Old web links** redirect to the new location:
 
 | Old link                            | Opens                                                 |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -252,10 +252,10 @@ automations, their runs, and every `config.toml` key are unchanged. What moved:
 | `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
 | `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
-The app ids `jobs` and `triggers` became `automations`. During v0.4.0 the old ids still work and
-warn; **v0.5.0 removes them**, after which they fail like any unknown id:
+The app ids `jobs` and `triggers` became `automations`. The old ids still work and warn.
+A later release removes them. They then fail like any unknown id:
 
-| Old input                                                                      | Replacement                | Warning in v0.4.0                                                                   |
+| Old input                                                                      | Replacement                | Warning                                                                             |
 | ------------------------------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------------- |
 | `compozy window open --app jobs` or `--app triggers`                           | `--app automations`        | stderr: `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
 | `app: "jobs"` or `"triggers"` in window commands and `window_layout` resources | `app: "automations"`       | log `windowmanager.app_id_deprecated`                                               |
