@@ -17,7 +17,11 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 )
 
-const launchLabel = "com.compozy.daemon"
+const (
+	launchLabel = "com.compozy.daemon"
+	// launchdInProgress is EINPROGRESS, which launchctl returns as its exit code.
+	launchdInProgress = 36
+)
 
 func (m *Manager) plistPath() string {
 	return filepath.Join(m.operatorHome, "Library", "LaunchAgents", launchLabel+".plist")
@@ -63,18 +67,29 @@ func (m *Manager) restartMac(ctx context.Context, domain string) error {
 }
 
 func (m *Manager) stopMac(ctx context.Context, domain string) error {
-	output, loaded, err := m.launchdJob(ctx, domain)
-	if err != nil || !loaded {
-		return err
-	}
-	pid, err := launchdMainPID(output)
+	pid, err := m.unloadMac(ctx, domain)
 	if err != nil {
 		return err
 	}
-	if _, err := m.command(ctx, "launchctl", "bootout", domain+"/"+launchLabel); err != nil {
-		return err
-	}
 	return waitForLaunchdExit(ctx, pid)
+}
+
+// unloadMac removes the job from launchd and returns the PID that launchd asked to stop.
+func (m *Manager) unloadMac(ctx context.Context, domain string) (int, error) {
+	output, loaded, err := m.launchdJob(ctx, domain)
+	if err != nil || !loaded {
+		return 0, err
+	}
+	pid, err := launchdMainPID(output)
+	if err != nil {
+		return 0, err
+	}
+	_, err = m.command(ctx, "launchctl", "bootout", domain+"/"+launchLabel)
+	// launchd reports a removal in progress while the daemon still shuts down.
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == launchdInProgress {
+		err = nil
+	}
+	return pid, err
 }
 
 func (m *Manager) plist() ([]byte, error) {
@@ -186,7 +201,7 @@ func (m *Manager) registrationMac(ctx context.Context) (Registration, error) {
 		return Registration{}, err
 	}
 	if launchdDisabled(output) {
-		return Registration{}, nil
+		return Registration{OwnsHome: true}, nil
 	}
 	program := plist.Settings.field("Program").Text
 	if program == "" {
@@ -195,7 +210,7 @@ func (m *Manager) registrationMac(ctx context.Context) (Registration, error) {
 			program = args[0].Text
 		}
 	}
-	return Registration{Enabled: true, UsesBinary: m.usesLaunchPath(program)}, nil
+	return Registration{OwnsHome: true, Enabled: true, UsesBinary: m.usesLaunchPath(program)}, nil
 }
 
 func launchdDisabled(output string) bool {

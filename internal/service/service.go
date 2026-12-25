@@ -42,6 +42,8 @@ type Result struct {
 }
 
 type Registration struct {
+	// OwnsHome reports a service definition for this home, although the manager can have it disabled.
+	OwnsHome   bool
 	Enabled    bool
 	UsesBinary bool
 }
@@ -136,6 +138,26 @@ func (m *Manager) Start(ctx context.Context) error {
 		return err
 	case darwinPlatform:
 		return m.startMac(ctx)
+	default:
+		return errors.New("service: no supported user service manager")
+	}
+}
+
+// Stop asks the manager to stop the daemon and keep it stopped until the next login or Start. A signal
+// alone does not: launchd starts its job again on each exit. The caller waits for the process to exit.
+func (m *Manager) Stop(ctx context.Context) error {
+	switch m.platform {
+	case linuxPlatform:
+		// A blocking stop outlasts the command timeout when the daemon drains active turns.
+		_, err := m.systemctl(ctx, "--no-block", "stop", unitName)
+		return err
+	case darwinPlatform:
+		domain, err := launchDomain()
+		if err != nil {
+			return err
+		}
+		_, err = m.unloadMac(ctx, domain)
+		return err
 	default:
 		return errors.New("service: no supported user service manager")
 	}
