@@ -766,9 +766,18 @@ test("an updated app replaces its stale app-owned runtime without deleting home 
 
   const updated = await launchDesktop({ home: first.home });
   await updated.product();
-  const after = await jsonCommand(updated, ["status", "-o", "json"]);
-  const afterDaemon = after.daemon as Record<string, unknown>;
-  expect(afterDaemon.status).toBe("running");
+  // The window opens when the replacement serves, which is before its daemon is ready.
+  let afterDaemon: Record<string, unknown> = {};
+  await expect
+    .poll(
+      async () => {
+        const after = await jsonCommand(updated, ["status", "-o", "json"]);
+        afterDaemon = after.daemon as Record<string, unknown>;
+        return afterDaemon.status;
+      },
+      { timeout: 30_000 }
+    )
+    .toBe("running");
   expect(afterDaemon.pid).not.toBe(beforeDaemon.pid);
   expect(afterDaemon.version).not.toBe(beforeDaemon.version);
   expect(await readFile(sentinel, "utf8")).toBe("preserve me\n");
