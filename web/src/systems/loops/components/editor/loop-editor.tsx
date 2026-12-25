@@ -7,12 +7,12 @@ import { useUnsavedGuard, type UseUnsavedGuardOptions } from "@/systems/agent";
 
 import { cn, Empty, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 
-import { useWorktrees, type WorktreePayload } from "@/systems/workspace";
+import type { WorktreePayload } from "@/systems/workspace";
 
 import { useLoopEditor, type UseLoopEditorResult } from "../../hooks/use-loop-editor";
 import { useLoopEditorReadyActions } from "../../hooks/use-loop-editor-ready-actions";
 import { useLoopFork } from "../../hooks/use-loop-fork";
-import { useLoopConfig } from "../../hooks/use-loops";
+import { useLoopEditorEnvironment } from "../../hooks/use-loop-editor-environment";
 import type { LoopDefinition, LoopDetail, LoopEnvironmentSpec } from "../../types";
 import { LoopEditorCanvas } from "./loop-editor-canvas";
 import { LoopEditorConnectionPicker } from "./loop-editor-connection-picker";
@@ -46,13 +46,6 @@ type ReadyEditor = UseLoopEditorResult & {
 
 function LoopEditorGuard(options: UseUnsavedGuardOptions) {
   return useUnsavedGuard(options).confirmDialog;
-}
-
-function useLoopEditorEnvironment(workspaceId: string, name: string, liveDataEnabled: boolean) {
-  const enabled = Boolean(workspaceId) && liveDataEnabled;
-  const config = useLoopConfig(workspaceId, name, enabled);
-  const worktrees = useWorktrees(workspaceId, { enabled });
-  return { config, worktrees };
 }
 
 export function LoopEditor({

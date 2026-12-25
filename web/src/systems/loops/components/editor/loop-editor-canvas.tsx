@@ -1,16 +1,14 @@
 import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
-import { useMemo, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import { useMemo, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import {
   Background,
   BackgroundVariant,
-  NodeChangeset,
   ReactFlow,
   type Connection,
   type EdgeChange,
   type EdgeTypes,
   type IsValidConnection,
-  type NodeChange,
   type NodeTypes,
   type OnConnectEnd,
 } from "@xyflow/react";
@@ -19,6 +17,7 @@ import "@xyflow/react/style.css";
 
 import { useThemePreference } from "@/systems/theme";
 
+import { useCanvasNodes, type CanvasNodesOptions } from "../../hooks/use-canvas-nodes";
 import { useLoopEditorViewport } from "../../hooks/use-loop-editor-viewport";
 import type { EditorEdge, EditorNode } from "../../lib/codec";
 import {
@@ -27,7 +26,7 @@ import {
 } from "../../lib/loop-editor-layout";
 import { buildDisplayEdges, LOOP_EDITOR_EDGE_TYPE } from "../../lib/loop-editor-route-edges";
 import type { LoopEditorConnectionDrop } from "../../lib/loop-editor-types";
-import type { LoopEnvironmentSpec } from "../../types";
+
 import { LoopEditorEdge } from "./loop-editor-edge";
 import { LoopEditorNode } from "./loop-editor-node";
 
@@ -47,15 +46,10 @@ const FLOW_TOKEN_STYLE = {
   "--xy-handle-border-color-default": "var(--color-line)",
 } as CSSProperties;
 
-interface LoopEditorCanvasProps {
-  nodes: EditorNode[];
+interface LoopEditorCanvasProps extends CanvasNodesOptions {
   edges: EditorEdge[];
-  /** The view-model's selected node — the single source of truth for the accent ring, so
-   *  reveal-from-dock and palette-add show the ring, not just a direct canvas click. */
-  selectedNodeId: string | null;
   /** Bumped only by Reveal node so the canvas can pan without storing a flow handle. */
   revealSeq: number;
-  onNodesChange: (changes: NodeChange<EditorNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<EditorEdge>[]) => void;
   onConnect: (connection: Connection) => void;
   onSelectNode: (id: string | null) => void;
@@ -65,13 +59,6 @@ interface LoopEditorCanvasProps {
   onConnectDropped?: (drop: LoopEditorConnectionDrop) => void;
 
   onQuickAdd?: (position: { x: number; y: number }) => void;
-  /**
-   * A non-workspace definition is immutable: no new edges, no reconnects, no delete key.
-   * Selection, panning, zoom and dragging stay on — reading the graph is not a mutation, and
-   * positions live in the annotations sidecar the daemon accepts for any source.
-   */
-  readOnly: boolean;
-  loopDefaultEnvironment?: LoopEnvironmentSpec;
 }
 
 function releasePoint(event: MouseEvent | TouchEvent): { x: number; y: number } | null {
@@ -80,46 +67,6 @@ function releasePoint(event: MouseEvent | TouchEvent): { x: number; y: number } 
     return touch ? { x: touch.clientX, y: touch.clientY } : null;
   }
   return { x: event.clientX, y: event.clientY };
-}
-
-function useCanvasNodes({
-  nodes,
-  selectedNodeId,
-  readOnly,
-  loopDefaultEnvironment,
-  onNodesChange,
-}: Pick<
-  LoopEditorCanvasProps,
-  "nodes" | "selectedNodeId" | "readOnly" | "loopDefaultEnvironment" | "onNodesChange"
->) {
-  // Pointer frames belong to the canvas. Only the final positions change the editable draft.
-  const [drag, setDrag] = useState<NodeChange<EditorNode>[]>([]);
-  const decorated = useMemo(
-    () =>
-      nodes.map(node => ({
-        ...node,
-        data: {
-          ...node.data,
-          loopDefaultEnvironment,
-          readOnly,
-          focused: node.id === selectedNodeId,
-        },
-      })),
-    [nodes, loopDefaultEnvironment, readOnly, selectedNodeId]
-  );
-  const displayNodes = drag.length
-    ? new NodeChangeset<EditorNode>(drag).applyTo(decorated)
-    : decorated;
-  const changeNodes = (changes: NodeChange<EditorNode>[]) => {
-    const moving = changes.filter(change => change.type === "position" && change.dragging);
-    if (moving.length > 0) setDrag(moving);
-    else if (changes.some(change => change.type === "position" || change.type === "remove"))
-      setDrag([]);
-    const committed = changes.filter(change => change.type !== "position" || !change.dragging);
-    if (committed.length > 0) onNodesChange(committed);
-  };
-
-  return { displayNodes, changeNodes };
 }
 
 export function LoopEditorCanvas({
