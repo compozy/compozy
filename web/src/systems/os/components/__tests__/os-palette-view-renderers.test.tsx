@@ -6,7 +6,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Blocks } from "@compozy/ui/icons";
 
 import { Command, CommandList, UIProvider } from "@compozy/ui";
@@ -157,6 +157,31 @@ describe("command palette view renderers", () => {
       </UIProvider>
     );
     expect(screen.getByRole("listbox")).toHaveAttribute("data-virtualized", "true");
+  });
+
+  it("Should scroll a long list to the keyboard selection and stay still under the pointer", async () => {
+    const user = userEvent.setup();
+    withUI(
+      <OsPaletteViewShell
+        breadcrumb={{ truncated: false, visible: ["Notes"] }}
+        content={shellContent("list", listRows(PALETTE_VIEW_VIRTUAL_THRESHOLD + 1))}
+        definition={viewDefinitionFixture("notes", "Notes", "Search notes…", "Notes")}
+        query=""
+        onPop={vi.fn()}
+        onQueryChange={vi.fn()}
+      />
+    );
+    await user.click(screen.getByPlaceholderText("Search notes…"));
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+
+    await user.hover(screen.getByTestId("row-2"));
+    expect(screen.getByTestId("row-2")).toHaveAttribute("aria-selected", "true");
+    expect(scroll).not.toHaveBeenCalled();
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("row-3")).toHaveAttribute("aria-selected", "true");
+    expect(scroll.mock.contexts.at(-1)).toBe(screen.getByTestId("row-3"));
   });
 
   it("Should name an unavailable extension and retain the pop path [UT-131]", async () => {
