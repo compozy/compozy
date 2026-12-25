@@ -2765,6 +2765,18 @@ it("asks the desktop app for a file that waits in the app", async () => {
   expect(daemon).not.toHaveBeenCalled();
 });
 
+it("offers to stop a file only when the desktop app can do it", async () => {
+  const current: BrowserTab = { ...tab, runtime: "desktop" };
+  const row = { id: "large", name: "disk.iso", received: 10, status: "progress" as const };
+  const cancelDownload = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
+  expect(renderPageInbox(current).result.current.downloads.onCancel).toBeUndefined();
+  vi.stubGlobal("compozyShell", { browser: { on: () => () => {}, cancelDownload } });
+  const { result } = renderPageInbox(current);
+  act(() => result.current.downloads.onCancel?.(row));
+  expect(cancelDownload).toHaveBeenCalledExactlyOnceWith("large");
+});
+
 it("lists the newest download first, before and after a save", async () => {
   Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});

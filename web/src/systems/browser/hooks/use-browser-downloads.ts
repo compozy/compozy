@@ -36,6 +36,13 @@ function showFile({ id }: BrowserDownloadRow) {
     .catch(() => toast.error(m.browser_could_not_show_the_file({}, { locale: getLocale() })));
 }
 
+/** The app removes the row. A file that ends at this moment keeps its row, which has the result. */
+function cancelFile({ id }: BrowserDownloadRow) {
+  void browserDesktopBridge()
+    ?.cancelDownload?.(id)
+    .catch(() => undefined);
+}
+
 /** A file that the app keeps, because the operator did not cause its download. */
 async function saveAppFile({ id, name }: BrowserDownloadRow) {
   try {
@@ -143,13 +150,15 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
       if (supported) refresh();
     },
   });
-  const native = tab.runtime === "desktop" && Boolean(browserDesktopBridge());
+  const bridge = tab.runtime === "desktop" ? browserDesktopBridge() : undefined;
+  const native = Boolean(bridge);
   return {
     receive,
     view: {
       items: blocked ? noRows : [...own, ...waiting],
       onSave: (file: BrowserDownloadRow) =>
         void (native && file.status === "kept" ? saveAppFile(file) : save(file)),
+      onCancel: bridge?.cancelDownload ? cancelFile : undefined,
       // The app of the operator saves these files, and it cannot start one again.
       onRetry: native ? undefined : (file: BrowserDownloadRow) => void save(file),
       onShow: native ? showFile : undefined,

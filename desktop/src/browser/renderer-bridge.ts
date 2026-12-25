@@ -96,7 +96,8 @@ function validEvent(
         (value.state === "progressing" ||
           value.state === "completed" ||
           value.state === "kept" ||
-          value.state === "failed") &&
+          value.state === "failed" ||
+          value.state === "cancelled") &&
         Number.isSafeInteger(value.received) &&
         Number(value.received) >= 0 &&
         Number.isSafeInteger(value.total) &&
@@ -196,6 +197,11 @@ export function createBrowserBridge(ipc: Pick<IpcRenderer, "invoke" | "on" | "re
     async saveDownload(id: string): Promise<void> {
       if (!validBrowserID(id)) throw new TypeError("Invalid download.");
       await ipc.invoke("browser:save-download", id);
+    },
+    /** Stops a file with the state `progressing`. Its last event has the state `cancelled`. */
+    async cancelDownload(id: string): Promise<void> {
+      if (!validBrowserID(id)) throw new TypeError("Invalid download.");
+      await ipc.invoke("browser:cancel-download", id);
     },
     async toggleDevTools(tab: string): Promise<void> {
       if (!validBrowserID(tab)) throw new TypeError("Invalid browser tab.");

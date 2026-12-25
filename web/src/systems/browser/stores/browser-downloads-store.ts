@@ -27,6 +27,12 @@ export const browserDownloadsStore = createStore({
         },
       };
     },
+    fileRemoved: (context, { key, id }: { key: string; id: string }) => ({
+      rows: {
+        ...context.rows,
+        [key]: (context.rows[key] ?? []).filter(item => item.id !== id),
+      },
+    }),
     /** A file in progress stays in the list. */
     filesCleared: (context, { key }: { key: string }) => ({
       rows: {
