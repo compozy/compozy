@@ -632,6 +632,12 @@ it("routes address, find and close shortcuts only to the focused visible window"
   fireEvent.keyDown(search, { key: "Escape" });
   expect(search).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "More" })).toHaveFocus();
+  const page = await screen.findByLabelText("Page");
+  page.focus();
+  fireEvent.keyDown(page, { key: "f", ctrlKey: true });
+  const fromPage = await screen.findByLabelText("Find on page");
+  fireEvent.keyDown(fromPage, { key: "Escape" });
+  expect(page).toHaveFocus();
   command("w");
   expect(onClose).toHaveBeenCalledOnce();
 });

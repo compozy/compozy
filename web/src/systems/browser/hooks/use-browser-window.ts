@@ -342,6 +342,7 @@ export function useBrowserShortcuts(
   view: BrowserWindowState
 ) {
   const addressRef = useRef<HTMLInputElement>(null);
+  const findOrigin = useRef<HTMLElement | null>(null);
   const panel = view.find
     ? "find"
     : view.editor.session
@@ -354,15 +355,18 @@ export function useBrowserShortcuts(
   useEffect(() => {
     if (!panel || app.focused === false) return;
     const pane = addressRef.current?.closest("[data-window-id]");
+    const origin = panel === "find" ? findOrigin.current : null;
     const opener =
       pane?.querySelector<HTMLElement>('[data-browser-action="' + panel + '"]') ??
       pane?.querySelector<HTMLElement>('[data-browser-action="more"]');
     return () => {
+      findOrigin.current = null;
+      const target = origin?.isConnected ? origin : opener;
       if (
-        opener?.isConnected &&
+        target?.isConnected &&
         (document.activeElement === document.body || pane?.contains(document.activeElement))
       )
-        opener.focus({ preventScroll: true });
+        target.focus({ preventScroll: true });
     };
   }, [panel, app.focused]);
   const { match } = useContext(BrowserShellContext);
@@ -406,7 +410,13 @@ export function useBrowserShortcuts(
         addressRef.current?.select();
       } else if (key === "w") app.onClose?.();
       else if (!view.locked || view.passive.active) {
-        if (key === "f" && !tab.vault_tainted) view.setFind(true);
+        if (key === "f" && !tab.vault_tainted && !view.find) {
+          const active = document.activeElement;
+          const pane = addressRef.current?.closest("[data-window-id]");
+          findOrigin.current =
+            active instanceof HTMLElement && pane?.contains(active) ? active : null;
+          view.setFind(true);
+        }
         if (!view.locked) {
           if (key === "r" && !chrome.loading) chrome.reload();
           if (key === "[") chrome.back?.();

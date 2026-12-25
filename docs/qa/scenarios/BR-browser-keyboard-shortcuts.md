@@ -75,3 +75,9 @@ Verify that such a key does nothing new.
 16. In Settings › Shortcuts, change **Command palette** to Command+J. Do not reload. Click the page of step 7.
 17. Press Command+J and verify the palette. Press Command+K and verify that only the page receives it.
 18. Restore the default shortcut.
+
+## Return to the page after Find
+
+- Focus a text field on a page. Open Find with Command+F or Control+F and press Escape.
+- Type a character. Verify that it appears in the original text field.
+- Open Find from the toolbar. Close it and verify that focus returns to the toolbar.

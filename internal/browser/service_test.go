@@ -5694,7 +5694,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 					if method != "Page.navigate" {
 						return nil
 					}
-					if err := guard(ctx, address, resourceDocument, true); err != nil {
+					if err := guard(ctx, address, resourceDocument, true, false); err != nil {
 						return err
 					}
 					if tc.fingerprint != "" {
@@ -5722,7 +5722,7 @@ func TestBrowserCertificateEvents(t *testing.T) {
 					t.Fatal("The failed certificate retry reported a grant.")
 				}
 			}
-			requireOK(t, guard(ctx, address, resourceDocument, true))
+			requireOK(t, guard(ctx, address, resourceDocument, true, false))
 			if !slices.Equal(actors, []Actor{operator, creator}) || tab.control.Observe().Owner != Unclaimed {
 				t.Fatalf("Native guard actors = %+v", actors)
 			}

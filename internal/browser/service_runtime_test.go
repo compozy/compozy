@@ -2222,7 +2222,7 @@ func TestServiceRuntime(t *testing.T) {
 		desktop.onAttach = func(_ context.Context, tab DesktopTab) { guest = tab }
 		_, err := m.Open(ctx, owner, OpenRequest{Reveal: true, Runtime: RuntimeDesktop})
 		requireOK(t, err)
-		request := func() error { return guest.Guard(ctx, "https://example.test/page", resourceDocument, true) }
+		request := func() error { return guest.Guard(ctx, "https://example.test/page", resourceDocument, true, false) }
 		requireOK(t, request())
 		disabled.Store(true)
 		requireCode(t, request(), ErrorCodeDisabled)

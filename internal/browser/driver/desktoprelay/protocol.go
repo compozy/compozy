@@ -106,6 +106,7 @@ type Envelope struct {
 	URL             string                          `json:"url,omitempty"`
 	ResourceType    string                          `json:"resource_type,omitempty"`
 	TopLevel        bool                            `json:"top_level,omitempty"`
+	IsRedirect      bool                            `json:"is_redirect,omitempty"`
 	PolicyVersion   uint64                          `json:"policy_version,omitempty"`
 	Required        *bool                           `json:"has_required_pre_navigate_hook,omitempty"`
 	TimeoutMS       int64                           `json:"chain_timeout_ms,omitempty"`

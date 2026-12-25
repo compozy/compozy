@@ -219,7 +219,7 @@ export class CdpRelay {
           window,
           guard: this.#guard,
           workspace: () => this.#workspaces.get(tab_id),
-          check: async (url, resource_type, top_level, policy) => {
+          check: async (url, resource_type, top_level, policy, is_redirect) => {
             const reply = await this.#requests.send(
               {
                 type: "nav_guard_req",
@@ -227,6 +227,7 @@ export class CdpRelay {
                 url,
                 resource_type,
                 top_level,
+                is_redirect,
                 policy_version: policy.policy_version,
               },
               policy.chain_timeout_ms

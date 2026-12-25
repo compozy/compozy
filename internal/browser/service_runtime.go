@@ -52,7 +52,7 @@ type DesktopTab struct {
 	OpeningBlocked                        func(string)
 	CapturedDocument                      func(string) bool
 	ProfileID, WorkspaceID, ID, Partition string
-	Guard                                 func(context.Context, string, string, bool) error
+	Guard                                 func(context.Context, string, string, bool, bool) error
 	Notify                                func(context.Context, string, bool, uint64, string) error
 }
 
