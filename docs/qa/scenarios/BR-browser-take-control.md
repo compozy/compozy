@@ -66,6 +66,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 1. Open a scrollable streamed page with `apple banana apple`. Select **More**, then **Find on page**.
 2. Enter `apple`. Check that the first match has a visible highlight at **1/2**.
 3. Press Enter. Verify that only the second match has a highlight at **2/2**.
+   Press Command+G, then Command+Shift+G (Control off macOS). Verify **1/2**, then **2/2**.
+   Verify that the browser that shows CompozyOS does not open its own find bar.
 4. Scroll, zoom and resize the pane. Verify that the highlight stays on the same word after each change.
 5. Change the query to `banana`. Verify that the previous highlight disappears immediately.
 6. Close Find. Check that the highlight disappears. Repeat the search and navigate to another document.

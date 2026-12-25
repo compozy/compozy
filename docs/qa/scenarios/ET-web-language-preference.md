@@ -38,3 +38,22 @@ overlaps: ET-web-theme-toggle-persists; ET-web-session-composer-text-entry; ET-s
 
 The Playwright suite in `web/e2e/__tests__/language.spec.ts` captures the menu and Appearance in both languages, themes, and widths.
 It also captures an active draft and a pending approval. Inspect the CI images before recording a verdict.
+
+## Search, compose and change the time zone
+
+QA impact 2026-12-25 (every keyboard and language): not walked.
+
+1. Name a session label, an agent, an automation and a project with accents, such as `Gestão` and `Revisão`. Search each
+   one without accents in its list, its picker and the command palette. Then give one a name without accents and search
+   it with accents. Each search finds the item. The mention list of the composer also marks the letters that match.
+2. Create the labels `Revisão` and `Revisao`. In the label picker, type one name completely and press Enter. The picker
+   selects the exact name, not the first row.
+3. Open the menu of projects and type `ges`. The highlight moves to `Gestão`.
+4. Use a Japanese or Chinese input method in Chrome and in Safari. Accept a word with Enter in the composer, a queued
+   message, an agent name, a tools field, a session rename, a questionnaire answer and a kit filter. The Enter only
+   accepts the word. The Escape that cancels a word keeps the text and the field.
+5. In a session, press Cmd+F, type a word with several matches, then press Cmd+G and Cmd+Shift+G. The transcript moves to
+   the next and the previous match, and the browser does not open its own find bar.
+6. Keep CompozyOS open with the full date of a session row and of a transcript message on screen. Change the time zone of
+   the computer. Within a minute, or when you return to the window, the hover text shows the new local time without a
+   reload. New rows, the next run of an automation and the return time of a session in Later agree with it.
