@@ -1991,7 +1991,14 @@ metadata:
 body
 `)
 
-		e2etest.ApproveProjectFiles(t, homePaths, workspaceRoot, ".compozy/config.toml", ".compozy/agents/coder/AGENT.md", ".compozy/skills/local-hook/SKILL.md")
+		e2etest.ApproveProjectFiles(
+			t,
+			homePaths,
+			workspaceRoot,
+			".compozy/config.toml",
+			".compozy/agents/coder/AGENT.md",
+			".compozy/skills/local-hook/SKILL.md",
+		)
 		resolvedWorkspace := seedDaemonWorkspace(t, homePaths, workspaceRoot)
 		if resolvedWorkspace.ID == resolvedWorkspace.WorkspaceID {
 			t.Fatal("fixture must distinguish registered and durable workspace identities")

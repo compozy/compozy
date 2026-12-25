@@ -278,7 +278,12 @@ func extensionListState(item *ExtensionRecord) string {
 func extensionRuntimeSummary(item *ExtensionRecord, format OutputFormat) string {
 	localized := format == OutputHuman && usePortuguese()
 	if !item.Enabled && item.FailureCode == "restart_limit_reached" && format == OutputHuman {
-		return fmt.Sprintf(humanLabel("Disabled after %s failures. %s. Run compozy extension enable %s."), humanNumber(int64(item.ConsecutiveFailures)), item.LastError, item.Name)
+		return fmt.Sprintf(
+			humanLabel("Disabled after %s failures. %s. Run compozy extension enable %s."),
+			humanNumber(int64(item.ConsecutiveFailures)),
+			item.LastError,
+			item.Name,
+		)
 	}
 	if item.ConsecutiveFailures > 0 {
 		wait := format.extensionBackoff(item.RestartBackoffMS)

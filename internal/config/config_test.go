@@ -874,7 +874,9 @@ command = "sample-hook"
 			t.Fatal(err)
 		}
 		if cfg.Providers["claude"].Command != command || cfg.Permissions.Mode != mode ||
-			len(cfg.Hooks.Declarations) != hooks || cfg.Extensions.Trust.AllowUnverified || len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
+			len(
+				cfg.Hooks.Declarations,
+			) != hooks || cfg.Extensions.Trust.AllowUnverified || len(cfg.Skills.AllowedMarketplaceHooks) != 0 {
 			t.Fatalf("effective command = %q, mode = %q, hooks = %d, trust = %v, allowed hooks = %v",
 				cfg.Providers["claude"].Command, cfg.Permissions.Mode, len(cfg.Hooks.Declarations),
 				cfg.Extensions.Trust.AllowUnverified, cfg.Skills.AllowedMarketplaceHooks)
@@ -891,7 +893,11 @@ command = "sample-hook"
 	writeFile(t, filepath.Join(first, file), "[permissions]\nmode = 'deny-all'\n")
 	assertEffective(first, "user-provider", PermissionModeDenyAll, 0)
 	writeFile(t, filepath.Join(first, file), "[[project_approvals]]\nroot = 'ignored'\n")
-	if _, err := LoadForHome(home, WithWorkspaceRoot(first)); err == nil || !strings.Contains(err.Error(), "project_approvals") {
+	if _, err := LoadForHome(
+		home,
+		WithWorkspaceRoot(first),
+	); err == nil ||
+		!strings.Contains(err.Error(), "project_approvals") {
 		t.Fatalf("project approval write = %v, want user-only error", err)
 	}
 }

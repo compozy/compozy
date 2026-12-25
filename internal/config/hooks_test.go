@@ -379,7 +379,8 @@ command = "/bin/workspace-shared"
 `)
 
 	unapproved, err := Load(WithWorkspaceRoot(workspaceRoot))
-	if err != nil || len(unapproved.Hooks.Declarations) != 2 || unapproved.Hooks.Declarations[1].Command != "/bin/global-shared" {
+	if err != nil || len(unapproved.Hooks.Declarations) != 2 ||
+		unapproved.Hooks.Declarations[1].Command != "/bin/global-shared" {
 		t.Fatalf("unapproved overlay replaced user hooks: %#v, %v", unapproved.Hooks.Declarations, err)
 	}
 	approveConfigFixture(t, homePaths, workspaceRoot, ".compozy/config.toml")
@@ -588,7 +589,13 @@ func approveConfigFixture(t *testing.T, home HomePaths, root, file string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = fmt.Fprintf(f, "\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n", root, file, ProjectFileDigest(data))
+	_, err = fmt.Fprintf(
+		f,
+		"\n[[project_approvals]]\nroot = %q\nfile = %q\nsha256 = %q\n",
+		root,
+		file,
+		ProjectFileDigest(data),
+	)
 	if err := errors.Join(err, f.Close()); err != nil {
 		t.Fatal(err)
 	}

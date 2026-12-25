@@ -81,7 +81,7 @@ type Config struct {
 	Log              LogConfig                 `toml:"log"`
 	Redact           RedactConfig              `toml:"redact"`
 	Roles            RolesConfig               `toml:"roles"`
-	RoleSources      RoleFieldSources          `toml:"-"                     json:"-"`
+	RoleSources      RoleFieldSources          `toml:"-"                           json:"-"`
 	Skills           SkillsConfig              `toml:"skills"`
 	Extensions       ExtensionsConfig          `toml:"extensions"`
 	Tools            ToolsConfig               `toml:"tools"`

@@ -89,10 +89,16 @@ func TestExtensionHookDispatch(t *testing.T) {
 	t.Parallel()
 	t.Run("Should run a single hook without initialization", func(t *testing.T) {
 		t.Parallel()
-		extension := NewExtension(ExtensionDefinition{Name: "sample", Version: "1.0.0", Subprocess: DescribeSubprocess{Command: "./bin"}})
-		err := extension.Hook("prompt.post_assemble", HookOptions{Profile: "finance"}, func(_ context.Context, input json.RawMessage) (any, error) {
-			return map[string]json.RawMessage{"patch": input}, nil
-		})
+		extension := NewExtension(
+			ExtensionDefinition{Name: "sample", Version: "1.0.0", Subprocess: DescribeSubprocess{Command: "./bin"}},
+		)
+		err := extension.Hook(
+			"prompt.post_assemble",
+			HookOptions{Profile: "finance"},
+			func(_ context.Context, input json.RawMessage) (any, error) {
+				return map[string]json.RawMessage{"patch": input}, nil
+			},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,17 +106,28 @@ func TestExtensionHookDispatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(description.HookEvents) != 1 || !description.HookEvents[0].Handler || description.HookEvents[0].Profile != "finance" {
+		if len(description.HookEvents) != 1 || !description.HookEvents[0].Handler ||
+			description.HookEvents[0].Profile != "finance" {
 			t.Fatalf("hook descriptions = %#v", description.HookEvents)
 		}
 		var output bytes.Buffer
-		if err := extension.runHook(t.Context(), "prompt.post_assemble", strings.NewReader(`{"prompt":"hello"}`), &output); err != nil {
+		if err := extension.runHook(
+			t.Context(),
+			"prompt.post_assemble",
+			strings.NewReader(`{"prompt":"hello"}`),
+			&output,
+		); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.TrimSpace(output.String()); got != `{"patch":{"prompt":"hello"}}` {
 			t.Fatalf("hook output = %s", got)
 		}
-		if err := extension.runHook(t.Context(), "prompt.post_assemble", strings.NewReader(`{}{}`), &output); err == nil {
+		if err := extension.runHook(
+			t.Context(),
+			"prompt.post_assemble",
+			strings.NewReader(`{}{}`),
+			&output,
+		); err == nil {
 			t.Fatal("expected trailing input rejection")
 		}
 	})

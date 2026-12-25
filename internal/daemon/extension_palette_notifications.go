@@ -233,9 +233,19 @@ func (s extensionPaletteLifecycleEventSink) RecordExtensionLifecycleEvent(
 			return errors.Join(result, err)
 		}
 		err = s.outbox.EnqueueOperatorNotice(ctx, notifications.OperatorNotice{
-			NotificationID: id, ProfileID: profileID, WorkspaceID: event.WorkspaceID, Kind: "extension_disabled",
-			Action: "restart_limit_reached", Resource: event.ExtensionName, Title: "Extension disabled",
-			Body: fmt.Sprintf("%s failed %d times. Review its logs and enable it in Marketplace.", event.ExtensionName, event.ConsecutiveFailures), At: time.Now().UTC(),
+			NotificationID: id,
+			ProfileID:      profileID,
+			WorkspaceID:    event.WorkspaceID,
+			Kind:           "extension_disabled",
+			Action:         "restart_limit_reached",
+			Resource:       event.ExtensionName,
+			Title:          "Extension disabled",
+			Body: fmt.Sprintf(
+				"%s failed %d times. Review its logs and enable it in Marketplace.",
+				event.ExtensionName,
+				event.ConsecutiveFailures,
+			),
+			At: time.Now().UTC(),
 		})
 		result = errors.Join(result, err)
 	}

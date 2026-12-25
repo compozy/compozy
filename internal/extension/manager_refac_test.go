@@ -621,8 +621,15 @@ func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 			if len(events) != 1 || events[0].Type != eventspkg.ExtensionDisabled || events[0].ConsecutiveFailures != 1 {
 				t.Fatalf("supervisor events = %#v", events)
 			}
-			projected, on, err := restarted.ProjectForProfile(ctx, key, ProfileLens{ID: store.DefaultProfileID, Name: "default"})
-			if err != nil || on || projected.Status.FailureCode != supervisorFailureCode || projected.Status.ConsecutiveFailures != 1 || !strings.Contains(projected.Status.LastError, "candidate crashed") || projected.Status.LastExitedAt.IsZero() {
+			projected, on, err := restarted.ProjectForProfile(
+				ctx,
+				key,
+				ProfileLens{ID: store.DefaultProfileID, Name: "default"},
+			)
+			if err != nil || on || projected.Status.FailureCode != supervisorFailureCode ||
+				projected.Status.ConsecutiveFailures != 1 ||
+				!strings.Contains(projected.Status.LastError, "candidate crashed") ||
+				projected.Status.LastExitedAt.IsZero() {
 				t.Fatalf("projected disable = %+v, enabled = %v, error = %v", projected, on, err)
 			}
 			logs, err := restarted.Logs(key, ExtensionLogCursor{})

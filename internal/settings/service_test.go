@@ -834,7 +834,10 @@ func TestGeneralHTTPListenerSettings(t *testing.T) {
 	general.HTTP.Enabled = new(false)
 	update := func() {
 		t.Helper()
-		result, err := service.UpdateSection(t.Context(), SectionUpdateRequest{Section: SectionGeneral, General: &general})
+		result, err := service.UpdateSection(
+			t.Context(),
+			SectionUpdateRequest{Section: SectionGeneral, General: &general},
+		)
 		if err != nil || !result.RestartRequired {
 			t.Fatalf("general save = %+v, %v, want restart", result, err)
 		}

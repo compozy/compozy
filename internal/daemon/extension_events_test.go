@@ -216,8 +216,15 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 		t.Parallel()
 		outbox := &extensionNoticeRecorder{}
 		recorder := &extensionEventRecorder{}
-		sink := extensionPaletteLifecycleEventSink{primary: extensionLifecycleEventStoreSink{writer: recorder}, outbox: outbox}
-		event := extensionpkg.LifecycleEvent{Type: eventspkg.ExtensionCrashLoopBackoff, ExtensionName: "notes", ProfileID: "work"}
+		sink := extensionPaletteLifecycleEventSink{
+			primary: extensionLifecycleEventStoreSink{writer: recorder},
+			outbox:  outbox,
+		}
+		event := extensionpkg.LifecycleEvent{
+			Type:          eventspkg.ExtensionCrashLoopBackoff,
+			ExtensionName: "notes",
+			ProfileID:     "work",
+		}
 		if err := sink.RecordExtensionLifecycleEvent(t.Context(), event); err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +235,8 @@ func TestExtensionEventCallSitesUseCanonicalSafePayloads(t *testing.T) {
 			t.Fatal(err)
 		}
 		events := recorder.snapshot()
-		if len(events) != 2 || events[1].ActorID != "supervisor" || events[1].ProfileID != "work" || events[1].Type != eventspkg.ExtensionDisabled {
+		if len(events) != 2 || events[1].ActorID != "supervisor" || events[1].ProfileID != "work" ||
+			events[1].Type != eventspkg.ExtensionDisabled {
 			t.Fatalf("events = %#v", events)
 		}
 		if len(outbox.notices) != 1 || outbox.notices[0].ProfileID != "work" || outbox.notices[0].Resource != "notes" {

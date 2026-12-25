@@ -428,13 +428,17 @@ Review this work.`
 	assertPending := func() {
 		t.Helper()
 		agent := read()
-		if agent.Command != "" || agent.Permissions != "" || len(agent.Hooks) != 0 || agent.Prompt != "Review this work." {
+		if agent.Command != "" || agent.Permissions != "" || len(agent.Hooks) != 0 ||
+			agent.Prompt != "Review this work." {
 			t.Fatalf("unexpected pending agent %#v", agent)
 		}
 	}
 	assertPending()
-	cfg.ProjectApprovals = []compozyconfig.ProjectApproval{{Root: root, File: file, SHA256: compozyconfig.ProjectFileDigest([]byte(body))}}
-	if agent := read(); agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 1 {
+	cfg.ProjectApprovals = []compozyconfig.ProjectApproval{
+		{Root: root, File: file, SHA256: compozyconfig.ProjectFileDigest([]byte(body))},
+	}
+	if agent := read(); agent.Command != "project-provider" || agent.Permissions != "approve-all" ||
+		len(agent.Hooks) != 1 {
 		t.Fatal("approved agent did not receive its reviewed settings")
 	}
 	writeFile(t, path, strings.Replace(body, "sample-hook", "changed-hook", 1))

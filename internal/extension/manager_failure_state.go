@@ -238,17 +238,34 @@ func (m *Manager) disableOwnedInstance(identity managedInstanceIdentity, reason 
 
 	if identity.key.IsGlobal() && m.registry != nil {
 		ctx := m.lifecycleContext()
-		failure := supervisorFailure{Reason: safeReason, Failures: failures, At: m.now().UTC(), Logs: supervisorLogs(ring)}
+		failure := supervisorFailure{
+			Reason:   safeReason,
+			Failures: failures,
+			At:       m.now().UTC(),
+			Logs:     supervisorLogs(ring),
+		}
 		data, err := failure.encode()
 		disabled := false
 		if err == nil {
-			disabled, err = m.registry.disableProfileIfLifecycleToken(ctx, identity.key.Name, identity.key.ProfileID, lifecycleToken, data)
+			disabled, err = m.registry.disableProfileIfLifecycleToken(
+				ctx,
+				identity.key.Name,
+				identity.key.ProfileID,
+				lifecycleToken,
+				data,
+			)
 		}
 		if disabled && err == nil {
 			event := LifecycleEvent{Type: eventspkg.ExtensionDisabled, ExtensionName: identity.key.Name,
 				ProfileID: identity.key.ProfileID, ConsecutiveFailures: failures, Reason: supervisorFailureCode}
 			if eventErr := recordExtensionLifecycleEvent(ctx, m.lifecycleEventSink, event); eventErr != nil {
-				m.logger.Error("extension: record automatic disable", managerExtensionKey, identity.key.Name, "error", eventErr)
+				m.logger.Error(
+					"extension: record automatic disable",
+					managerExtensionKey,
+					identity.key.Name,
+					"error",
+					eventErr,
+				)
 			}
 		}
 		if err != nil {

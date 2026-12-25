@@ -65,7 +65,10 @@ func (m *Manager) ProjectForProfile(
 	extension.Info.Enabled = enabled
 	extension.Status.Enabled = enabled
 	if !enabled && m.registry != nil && extension.DevLink == nil {
-		failure, err := m.registry.supervisorFailure(ctx, InstanceKey{Name: key.Name, ProfileID: profile.ID, WorkspaceID: extension.Status.WorkspaceID})
+		failure, err := m.registry.supervisorFailure(
+			ctx,
+			InstanceKey{Name: key.Name, ProfileID: profile.ID, WorkspaceID: extension.Status.WorkspaceID},
+		)
 		if err != nil {
 			return nil, false, err
 		}

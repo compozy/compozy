@@ -35,7 +35,7 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[daemon]`                                                   | UDS socket, process-memory reports, and Loop execution escalation from subprocess health. | `socket = "$COMPOZY_HOME/daemon.sock"`, memory reports every `5m`, escalation after `3` failed checks |
 | `[daemon.reload_timeouts]`                                   | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
 | `[daemon.load]`                                              | Agent CPU priority and load-aware admission for background work.                          | niceness `10`, threshold `1.5`, max wait `2m`                                                         |
-| `[http]`                                                     | HTTP and SSE bind address.                                                                | `enabled = true`, `host = "localhost"`, `port = 2123`                                                                   |
+| `[http]`                                                     | HTTP and SSE bind address.                                                                | `enabled = true`, `host = "localhost"`, `port = 2123`                                                 |
 | `[app]`                                                      | Desktop app update-check policy.                                                          | checks enabled every 15 minutes                                                                       |
 | `[desktop]`                                                  | Editor command behind the desktop app's Configured editor Open in target.                 | `editor_command = ""` (the system text editor)                                                        |
 | `[attention]`                                                | Live operator notification delivery and per-workspace mute policy.                        | toasts and sound on, system notifications off, no muted workspaces                                    |
@@ -937,11 +937,11 @@ See [Approve a project file](/docs/workspaces/config-overlays).
 
 ## `[http]`
 
-| Field  | Type    | Default     | Valid values                    | Description                                                                           |
-| ------ | ------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------- |
-| `enabled` | boolean | `true` | `true`, `false` | Controls the TCP listener. The private socket remains available. |
-| `host` | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. On a host that is not loopback, the operator API answers `403`. |
-| `port` | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port.                                                                 |
+| Field     | Type    | Default     | Valid values                    | Description                                                                           |
+| --------- | ------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| `enabled` | boolean | `true`      | `true`, `false`                 | Controls the TCP listener. The private socket remains available.                      |
+| `host`    | string  | `localhost` | Non-empty host or bind address. | HTTP/SSE server host. On a host that is not loopback, the operator API answers `403`. |
+| `port`    | integer | `2123`      | `1` through `65535`             | HTTP/SSE server port.                                                                 |
 
 Each change requires a restart. Set `enabled = false` in the user config to close the TCP port.
 Local web and desktop clients need this port. The CLI still uses the private socket.

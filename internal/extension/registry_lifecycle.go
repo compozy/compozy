@@ -236,7 +236,10 @@ func (r *Registry) DisableProfileIfLifecycleToken(
 	return r.disableProfileIfLifecycleToken(ctx, name, profileID, expectedToken, "")
 }
 
-func (r *Registry) disableProfileIfLifecycleToken(ctx context.Context, name, profileID, expectedToken, failure string) (bool, error) {
+func (r *Registry) disableProfileIfLifecycleToken(
+	ctx context.Context,
+	name, profileID, expectedToken, failure string,
+) (bool, error) {
 	if !usesProfileLifecycleToken(strings.TrimSpace(profileID)) {
 		return r.disableIfLifecycleToken(ctx, name, expectedToken, failure)
 	}

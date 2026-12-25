@@ -117,8 +117,14 @@ func configPathIsTrustRoot(path []string) bool {
 		return true
 	}
 	switch path[0] {
-	case projectApprovalsKey, "daemon", string(MCPServerTransportHTTP), toolSurfacePermissionsKey, "observability", "log",
-		toolSurfaceMCPServersKey, "autonomy":
+	case projectApprovalsKey,
+		"daemon",
+		string(MCPServerTransportHTTP),
+		toolSurfacePermissionsKey,
+		"observability",
+		"log",
+		toolSurfaceMCPServersKey,
+		"autonomy":
 		return true
 	case browserConfigKey:
 		return browserGlobalPath(path)

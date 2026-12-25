@@ -143,7 +143,10 @@ func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 		pending = true
 	}
 	rules := len(agent.PermissionRules)
-	agent.PermissionRules = slices.DeleteFunc(agent.PermissionRules, func(r PermissionRule) bool { return r.Decision == "allow" })
+	agent.PermissionRules = slices.DeleteFunc(
+		agent.PermissionRules,
+		func(r PermissionRule) bool { return r.Decision == "allow" },
+	)
 	options := slices.Clone(agent.ACPOptionsValue())
 	allowed := slices.DeleteFunc(options, func(o ACPOptionSelection) bool { return IsPermissionACPOption(o.ID) })
 	if len(allowed) != len(options) {
@@ -151,6 +154,10 @@ func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 		pending = true
 	}
 	if pending || len(agent.PermissionRules) != rules {
-		slog.Warn("config: project agent settings await operator approval in project_approvals", "path", agent.SourcePath)
+		slog.Warn(
+			"config: project agent settings await operator approval in project_approvals",
+			"path",
+			agent.SourcePath,
+		)
 	}
 }
