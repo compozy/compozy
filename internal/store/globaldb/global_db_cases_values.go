@@ -9,6 +9,7 @@ const (
 	caseDelegatedPrefix          = "delegated_"
 	caseEvidenceDerived          = "derived"
 	caseEvidenceRecorded         = "recorded"
+	caseExplicitKeyKind          = "explicit"
 	caseFactIDPrefix             = "fact"
 	caseFactWriteMissing         = "write_missing"
 	caseFactWriteRepaired        = "write_repaired"
