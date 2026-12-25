@@ -37,6 +37,11 @@ QA impact 2026-12-23 (Files app UX): Command or Control click still opens the la
 Configured editor. The new terminals and Default app never become that target. The steps do not change.
 Not walked.
 
+QA impact 2026-12-24 (inherited conversation): a path in the earlier conversation of a continued or
+forked session now opens in the directory of the session that wrote it. Use a session whose source
+ran in another worktree. Expand the earlier conversation, then use a plain click and a Command or
+Control click on a path. Both open the file of the source worktree. Not walked.
+
 Introduced for issue #1167 (spec `open-paths-in-editor`, US-001–US-007). Walk it once on the
 integrated branch with a real packaged desktop app and a real editor (for example VS Code with
 `code -g {path}:{line}:{col}`, or `zed {path}:{line}`).
