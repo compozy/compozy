@@ -32,6 +32,7 @@ export type { LoopEditorStatus } from "../lib/loop-editor-view-model";
 export type { LoopEditorSidebarTab, LoopEditorView } from "./use-loop-editor-state";
 
 export interface UseLoopEditorResult {
+  guard: ReturnType<typeof useLoopEditorState>["guard"];
   status: LoopEditorStatus;
   loop: LoopDetail | undefined;
   definition: LoopDefinition | undefined;
@@ -116,6 +117,7 @@ export function useLoopEditor(
     deleteNodes,
     pasteNodes,
     baseDefinition,
+    guard,
     busy,
     saving,
     edges,
@@ -286,6 +288,7 @@ export function useLoopEditor(
   );
 
   return {
+    guard,
     status: viewModel.status,
     loop: loopQuery.data,
     definition: viewModel.definition,

@@ -2,6 +2,8 @@ import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 import { ReactFlowProvider } from "@xyflow/react";
+import { useRouter } from "@tanstack/react-router";
+import { useUnsavedGuard, type UseUnsavedGuardOptions } from "@/systems/agent";
 
 import { cn, Empty, useTopbarSlot, type TopbarSlotValue } from "@compozy/ui";
 
@@ -42,6 +44,10 @@ type ReadyEditor = UseLoopEditorResult & {
   definition: LoopDefinition;
 };
 
+function LoopEditorGuard(options: UseUnsavedGuardOptions) {
+  return useUnsavedGuard(options).confirmDialog;
+}
+
 export function LoopEditor({
   workspaceId,
   name,
@@ -51,6 +57,7 @@ export function LoopEditor({
 }: LoopEditorProps) {
   const locale = useLocale();
 
+  const router = useRouter({ warn: false });
   const editor = useLoopEditor(workspaceId, name, onPublished, liveDataEnabled);
   const config = useLoopConfig(workspaceId, name, Boolean(workspaceId) && liveDataEnabled);
   const forkState = useLoopFork(workspaceId, name);
@@ -111,6 +118,7 @@ export function LoopEditor({
 
   return (
     <ReactFlowProvider>
+      {router && <LoopEditorGuard {...editor.guard} entityName={name} />}
       <LoopEditorReady
         editor={readyEditor}
         fork={forkState}

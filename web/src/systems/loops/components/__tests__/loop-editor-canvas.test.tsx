@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { ReactFlowProvider, useReactFlowStoreApi } from "@xyflow/react";
+import { NodeChangeset, ReactFlowProvider, useReactFlowStoreApi } from "@xyflow/react";
 import { MotionConfig } from "motion/react";
 import type { MouseEventHandler, ReactElement, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,9 @@ const getZoom = vi.fn(() => 1);
 const screenToFlowPosition = vi.fn((point: { x: number; y: number }) => point);
 
 interface CapturedReactFlowProps {
+  nodes?: EditorNode[];
+  edges?: readonly unknown[];
+  onNodesChange?: (changes: NodeChangeset<EditorNode>) => void;
   children?: ReactNode;
   deleteKeyCode?: string | string[] | null;
   onDoubleClickCapture?: MouseEventHandler<HTMLDivElement>;
@@ -81,6 +84,43 @@ function renderViewport(nodes: EditorNode[], selectedNodeId: string | null) {
 describe("LoopEditorCanvas reveal", () => {
   beforeEach(() => {
     setCenter.mockClear();
+  });
+
+  it("Should keep other cards and edges stable until the drag commits", () => {
+    const nodes = [editorNode("a"), editorNode("b")];
+    const onNodesChange = vi.fn();
+    renderCanvas(
+      <LoopEditorCanvas
+        edges={[]}
+        nodes={nodes}
+        onConnect={noop}
+        onEdgesChange={noop}
+        onNodesChange={onNodesChange}
+        onSelectNode={noop}
+        readOnly={false}
+        revealSeq={0}
+        selectedNodeId={null}
+      />
+    );
+    const stationary = capturedReactFlowProps.nodes?.[1];
+    const edges = capturedReactFlowProps.edges;
+    const move = (x: number, dragging: boolean) =>
+      act(() => {
+        capturedReactFlowProps.onNodesChange?.(
+          new NodeChangeset<EditorNode>([
+            { id: "a", type: "position", position: { x, y: 80 }, dragging },
+          ])
+        );
+      });
+    move(75, true);
+    expect(capturedReactFlowProps.nodes?.[0].position.x).toBe(75);
+    expect(capturedReactFlowProps.nodes?.[1]).toBe(stationary);
+    expect(capturedReactFlowProps.edges).toBe(edges);
+    expect(onNodesChange).not.toHaveBeenCalled();
+    move(90, false);
+    expect(onNodesChange).toHaveBeenCalledExactlyOnceWith([
+      { id: "a", type: "position", position: { x: 90, y: 80 }, dragging: false },
+    ]);
   });
 
   it("Should not re-center when node data changes after a reveal", () => {

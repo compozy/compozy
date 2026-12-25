@@ -1,9 +1,10 @@
 import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
+import { useMemo, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import {
   Background,
   BackgroundVariant,
+  NodeChangeset,
   ReactFlow,
   type Connection,
   type EdgeChange,
@@ -100,19 +101,45 @@ export function LoopEditorCanvas({
 
   const { centeredPosition } = useLoopEditorViewport(nodes, selectedNodeId, revealSeq);
   const { resolvedTheme } = useThemePreference();
-  const displayNodes = nodes.map(node => ({
-    ...node,
-    data: { ...node.data, loopDefaultEnvironment, readOnly, focused: node.id === selectedNodeId },
-  }));
+  // Pointer frames belong to the canvas. Only the final positions change the editable draft.
+  const [drag, setDrag] = useState<NodeChange<EditorNode>[]>([]);
+  const decorated = useMemo(
+    () =>
+      nodes.map(node => ({
+        ...node,
+        data: {
+          ...node.data,
+          loopDefaultEnvironment,
+          readOnly,
+          focused: node.id === selectedNodeId,
+        },
+      })),
+    [nodes, loopDefaultEnvironment, readOnly, selectedNodeId]
+  );
+  const displayNodes = drag.length
+    ? new NodeChangeset<EditorNode>(drag).applyTo(decorated)
+    : decorated;
+  const changeNodes = (changes: NodeChange<EditorNode>[]) => {
+    const moving = changes.filter(change => change.type === "position" && change.dragging);
+    if (moving.length > 0) setDrag(moving);
+    else if (changes.some(change => change.type === "position" || change.type === "remove"))
+      setDrag([]);
+    const committed = changes.filter(change => change.type !== "position" || !change.dragging);
+    if (committed.length > 0) onNodesChange(committed);
+  };
 
-  const displayEdges = buildDisplayEdges(
-    edges,
-    nodes,
-    {
-      readOnly,
-      onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
-    },
-    locale
+  const displayEdges = useMemo(
+    () =>
+      buildDisplayEdges(
+        edges,
+        nodes,
+        {
+          readOnly,
+          onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
+        },
+        locale
+      ),
+    [edges, nodes, readOnly, onEdgesChange, locale]
   );
 
   const handleConnectEnd: OnConnectEnd = (event, connectionState) => {
@@ -141,7 +168,7 @@ export function LoopEditorCanvas({
       edges={displayEdges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      onNodesChange={changes => onNodesChange(changes.toArray())}
+      onNodesChange={changes => changeNodes(changes.toArray())}
       onEdgesChange={changes => onEdgesChange(changes.toArray())}
       onNodesDelete={onNodesDelete}
       onConnect={onConnect}
