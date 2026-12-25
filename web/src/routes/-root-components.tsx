@@ -14,6 +14,7 @@ import { AlertTriangle, Compass, RefreshCw } from "@compozy/ui/icons";
 import { Button, Empty, buttonVariants } from "@compozy/ui";
 
 import { useReleaseActivationFocus } from "@/hooks/use-release-activation-focus";
+import { isChunkLoadError } from "@/lib/chunk-reload-guard";
 import { useAccountGateWatcher } from "@/systems/account";
 import { HostedBrowserAccessBoundary } from "@/systems/computers";
 import { FontAppearanceSync, TypeAppearanceSync } from "@/systems/theme";
@@ -51,8 +52,11 @@ export function RootRouteErrorBoundary({ error }: ErrorComponentProps) {
   const locale = useLocale();
 
   const router = useRouter();
+  // A part of the app that did not load stays failed until the page loads again.
+  const needsReload = isChunkLoadError(error);
   const handleRetry = () => {
-    void router.invalidate();
+    if (needsReload) window.location.reload();
+    else void router.invalidate();
   };
 
   return (
@@ -73,7 +77,9 @@ export function RootRouteErrorBoundary({ error }: ErrorComponentProps) {
             <>
               <Button onClick={handleRetry} size="sm" type="button" variant="secondary">
                 <RefreshCw className="size-3" />
-                {m.web_routes_retry({}, { locale })}
+                {needsReload
+                  ? m.web_routes_reload({}, { locale })
+                  : m.web_routes_retry({}, { locale })}
               </Button>
               <Link className={buttonVariants({ variant: "secondary", size: "sm" })} to="/">
                 <Compass className="size-3" />

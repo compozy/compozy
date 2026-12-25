@@ -49,7 +49,7 @@
     "shell_and_more": "{title} e mais {detail}",
     "shell_go_to": "Ir para {label}",
     "shell_loading_compozy_os": "Carregando CompozyOS",
-    "shell_worktree_dialog": "Janela de worktree",
+    "shell_this_dialog_couldnt_open": "Não foi possível abrir esta janela",
     "shell_the_worktree_dialog_couldnt_open": "Não foi possível abrir a janela de worktree",
     "shell_reload_compozy_os_to_try_again": "Recarregue o CompozyOS para tentar novamente.",
     "shell_close_2": "Fechar",

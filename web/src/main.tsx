@@ -6,6 +6,8 @@ import { getLocale, installLocaleRuntime, subscribeLocale } from "@compozy/i18n"
 import * as m from "@compozy/i18n/messages/runtime_language";
 import { TooltipProvider, UIProvider } from "@compozy/ui";
 
+import { installChunkReloadGuard } from "@/lib/chunk-reload-guard";
+import { installPageTranslationGuard } from "@/lib/page-translation-guard";
 import { restoreScrollOutsideShell } from "@/lib/router-scroll-restoration";
 import { installDesktopRoutes } from "@/systems/os";
 import { ThemeToaster, installThemeRuntime } from "@/systems/theme";
@@ -50,6 +52,8 @@ declare module "@tanstack/react-router" {
 
 // Keeps <html> painted with the resolved theme (the boot script set it pre-paint).
 installThemeRuntime();
+const disposeChunkReloadGuard = installChunkReloadGuard();
+const disposePageTranslationGuard = installPageTranslationGuard();
 const disposeDesktopRoutes = installDesktopRoutes(router.history);
 const disposeLocale = installLocaleRuntime(window.compozyShell?.locale);
 function updateDescription() {
@@ -64,6 +68,8 @@ if (import.meta.hot)
     disposeDescription();
     disposeLocale();
     disposeDesktopRoutes();
+    disposePageTranslationGuard();
+    disposeChunkReloadGuard();
   });
 
 const rootElement = document.getElementById("app");
