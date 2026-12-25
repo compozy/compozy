@@ -4,20 +4,30 @@ import { app, Menu, type MenuItemConstructorOptions } from "electron";
 
 import type { ProductWindow } from "./product-window";
 
-export function installApplicationMenu(
-  product: () => ProductWindow | null,
-  installCommandLineTool?: () => void
-): void {
+/**
+ * The native menus. No item closes a window: the page binds Command+W to the CompozyOS window, and
+ * a Close item would close the app when the page does not take the key.
+ */
+export function applicationMenu(
+  product: () => Pick<ProductWindow, "adjustZoom" | "navigate" | "toggleDevTools"> | null,
+  installCommandLineTool: (() => void) | undefined,
+  platform: NodeJS.Platform
+): MenuItemConstructorOptions[] {
   const locale = getLocale();
   const template: MenuItemConstructorOptions[] = [];
-  if (process.platform === "darwin") {
+  if (platform === "darwin") {
     template.push({
       label: app.name,
       submenu: [
         { role: "about", label: m.desktop_menu_about({ app: app.name }, { locale }) },
+        { type: "separator" },
+        {
+          label: m.desktop_menu_settings({}, { locale }),
+          accelerator: "CommandOrControl+,",
+          click: () => product()?.navigate("/settings"),
+        },
         ...(installCommandLineTool
           ? [
-              { type: "separator" } as const,
               {
                 label: m.desktop_menu_install({}, { locale }),
                 click: installCommandLineTool,
@@ -25,7 +35,12 @@ export function installApplicationMenu(
             ]
           : []),
         { type: "separator" },
+        { role: "services", label: m.desktop_menu_services({}, { locale }) },
+        { type: "separator" },
         { role: "hide", label: m.desktop_menu_hide({ app: app.name }, { locale }) },
+        { role: "hideOthers", label: m.desktop_menu_hide_others({}, { locale }) },
+        { role: "unhide", label: m.desktop_menu_show_all({}, { locale }) },
+        { type: "separator" },
         { role: "quit", label: m.desktop_menu_quit({ app: app.name }, { locale }) },
       ],
     });
@@ -40,7 +55,7 @@ export function installApplicationMenu(
       { role: "cut", label: m.desktop_menu_cut({}, { locale }) },
       { role: "copy", label: m.desktop_menu_copy({}, { locale }) },
       { role: "paste", label: m.desktop_menu_paste({}, { locale }) },
-      ...(process.platform === "darwin"
+      ...(platform === "darwin"
         ? [
             {
               role: "pasteAndMatchStyle" as const,
@@ -50,7 +65,7 @@ export function installApplicationMenu(
         : []),
       { role: "delete", label: m.desktop_menu_delete({}, { locale }) },
       { role: "selectAll", label: m.desktop_menu_select_all({}, { locale }) },
-      ...(process.platform === "darwin"
+      ...(platform === "darwin"
         ? [
             { type: "separator" as const },
             {
@@ -88,6 +103,15 @@ export function installApplicationMenu(
         accelerator: "CommandOrControl+0",
         click: () => product()?.adjustZoom("reset"),
       },
+      ...(platform === "darwin"
+        ? [
+            { type: "separator" as const },
+            {
+              role: "togglefullscreen" as const,
+              label: m.desktop_menu_full_screen({}, { locale }),
+            },
+          ]
+        : []),
       { type: "separator" },
       { role: "reload", label: m.desktop_menu_reload({}, { locale }) },
       { type: "separator" },
@@ -98,5 +122,26 @@ export function installApplicationMenu(
       },
     ],
   });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  if (platform === "darwin") {
+    template.push({
+      role: "windowMenu",
+      label: m.desktop_menu_window({}, { locale }),
+      submenu: [
+        { role: "minimize", label: m.desktop_menu_minimize({}, { locale }) },
+        { role: "zoom", label: m.desktop_menu_zoom({}, { locale }) },
+        { type: "separator" },
+        { role: "front", label: m.desktop_menu_front({}, { locale }) },
+      ],
+    });
+  }
+  return template;
+}
+
+export function installApplicationMenu(
+  product: () => ProductWindow | null,
+  installCommandLineTool?: () => void
+): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(applicationMenu(product, installCommandLineTool, process.platform))
+  );
 }
