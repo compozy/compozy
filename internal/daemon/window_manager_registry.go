@@ -38,13 +38,14 @@ type windowManagerProfileRuntime struct {
 // set separate by construction — two profiles share the underlying store and
 // nothing else, so neither can ever observe the other's arrangement.
 type windowManagerRegistry struct {
-	browserHomes browserLayoutSource
-	engine       clientstate.Service
-	authorizer   windowmanager.WorkspaceResolver
-	layouts      windowmanager.LayoutResourceRegistry
-	workspaces   windowManagerWorkspaceLister
-	options      []windowmanager.Option
-	logger       *slog.Logger
+	browserHomes  browserLayoutSource
+	eventObserver func(profileID string) windowmanager.EventObserver
+	engine        clientstate.Service
+	authorizer    windowmanager.WorkspaceResolver
+	layouts       windowmanager.LayoutResourceRegistry
+	workspaces    windowManagerWorkspaceLister
+	options       []windowmanager.Option
+	logger        *slog.Logger
 
 	mu       sync.Mutex
 	closed   bool
@@ -135,12 +136,16 @@ func (r *windowManagerRegistry) buildLocked(profileID string) (*windowManagerPro
 		return nil, err
 	}
 	repository.browserHomes = r.browserHomes
+	options := r.options
+	if r.eventObserver != nil {
+		options = append(slices.Clone(options), windowmanager.WithEventObserver(r.eventObserver(profileID)))
+	}
 	manager, err := windowmanager.NewService(
 		repository,
 		r.authorizer,
 		r.layouts,
 		r.defaults,
-		r.options...,
+		options...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("daemon: create window manager for profile %q: %w", profileID, err)

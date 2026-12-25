@@ -80,7 +80,6 @@ func (d *Daemon) bootWindowManager(
 		windowmanager.WithDeprecationObserver(
 			windowManagerSurfaceDeprecationLogger(state.logger, nil),
 		),
-		windowmanager.WithEventObserver(newWindowManagerHookObserver(state)),
 		windowmanager.WithClientUnregisteredObserver(closeCmdPaletteClientViews(state)),
 		windowmanager.WithGlobalShortcutFailureObserver(notifyGlobalHotkeyRegistrationFailure(state)),
 		windowmanager.WithWorkspaceConfigResolver(
@@ -89,6 +88,9 @@ func (d *Daemon) bootWindowManager(
 	)
 	if err != nil {
 		return fmt.Errorf("daemon: create window managers: %w", err)
+	}
+	registry.eventObserver = func(profileID string) windowmanager.EventObserver {
+		return newWindowManagerHookObserver(state, profileID)
 	}
 	cleanup.add(func(context.Context) error { return registry.Close() })
 	if err := registry.expireMigrationBackups(ctx, version.Current().Version); err != nil {

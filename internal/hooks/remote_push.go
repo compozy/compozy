@@ -1,6 +1,9 @@
 package hooks
 
-import "context"
+import (
+	"context"
+	"strings"
+)
 
 const (
 	HookRemotePushSent   HookEvent = "remote.push.sent"
@@ -32,11 +35,15 @@ type RemotePushPayload struct {
 	PayloadBase
 	EventID     string `json:"event_id"`
 	Kind        string `json:"kind"`
+	ProfileID   string `json:"profile_id,omitempty"`
 	SessionID   string `json:"session_id"`
 	DeviceCount int    `json:"device_count"`
 	State       string `json:"state"`
 	Reason      string `json:"reason,omitempty"`
 }
+
+// HookProfileID returns the owner of the session used to isolate profile-scoped declarations.
+func (p RemotePushPayload) HookProfileID() string { return strings.TrimSpace(p.ProfileID) }
 
 type RemotePushObservationPatch struct{}
 

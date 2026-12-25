@@ -200,7 +200,7 @@ refusal with a risk inventory. A detached HEAD counts commits that no branch, ta
 Retry with `--force` after review. Discovered removal never deletes a branch, so `--path` cannot be
 combined with a ref or `--delete-branch`. A path that a live record owns, in this or any other
 workspace on the same repository, is refused with `worktree_registered`: remove that record by its ref. The `worktree.pre_remove` gate runs with
-`discovered: true`, an empty `worktree_id` and no `origin`.
+`discovered: true`, an empty `worktree_id`, no `origin` and the `profile_id` of the profile that requested the removal.
 
 An orphaned checkout is a folder that still exists while its `.git` link is gone and Git still
 registers it (`prunable`), usually left by an interrupted removal. Git refuses to remove it even with

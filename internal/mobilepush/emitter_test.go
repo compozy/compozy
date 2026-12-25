@@ -463,7 +463,7 @@ func TestEmitterRecovery(t *testing.T) {
 			}
 			reported := f.observed.all()
 			if len(reported) != 1 || reported[0].State != mobilepush.ObservationFailed ||
-				reported[0].Reason != "cloud_unreachable" {
+				reported[0].ProfileID != store.DefaultProfileID || reported[0].Reason != "cloud_unreachable" {
 				t.Fatalf("observations = %+v, want one failure", reported)
 			}
 		})

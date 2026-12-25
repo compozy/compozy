@@ -96,6 +96,7 @@ func (s hookedSoulAuthoringService) dispatchSoulSnapshotResolved(
 	payload := hookspkg.AgentSoulSnapshotResolvedPayload{
 		Event:            hookspkg.HookAgentSoulSnapshotResolved,
 		Timestamp:        s.hooks.timestamp(),
+		ProfileID:        strings.TrimSpace(target.ProfileID),
 		WorkspaceID:      strings.TrimSpace(target.WorkspaceID),
 		AgentName:        strings.TrimSpace(target.AgentName),
 		SourcePath:       strings.TrimSpace(result.Soul.SourcePath),
@@ -119,6 +120,7 @@ func (s hookedSoulAuthoringService) dispatchSoulMutationAfter(ctx context.Contex
 	payload := hookspkg.AgentSoulMutationAfterPayload{
 		Event:            hookspkg.HookAgentSoulMutationAfter,
 		Timestamp:        s.hooks.timestamp(),
+		ProfileID:        strings.TrimSpace(revision.ProfileID),
 		WorkspaceID:      strings.TrimSpace(revision.WorkspaceID),
 		AgentName:        strings.TrimSpace(revision.AgentName),
 		SourcePath:       strings.TrimSpace(revision.SourcePath),

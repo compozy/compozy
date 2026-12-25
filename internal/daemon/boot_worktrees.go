@@ -142,6 +142,7 @@ func (d daemonWorktreeHookDispatcher) DispatchWorktreeHook(
 				Deletions: payload.Risk.Deletions, UnpushedCommits: payload.Risk.UnpushedCommits,
 				ExistsOnRemote: payload.Risk.ExistsOnRemote,
 			},
+			Discovered: payload.Discovered,
 		})
 	case worktree.EventCreated, worktree.EventAdopted, worktree.EventRemoved:
 		item, ok := request.Payload.(worktree.HookWorktree)

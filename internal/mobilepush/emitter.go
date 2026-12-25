@@ -376,7 +376,8 @@ func (e *Emitter) expire(ctx context.Context, item *delivery) {
 
 func (e *Emitter) reportFailure(ctx context.Context, event Event, reason string) {
 	e.report(ctx, Observation{
-		EventID: event.EventID, Kind: event.Kind, SessionID: event.SessionID, State: ObservationFailed, Reason: reason,
+		EventID: event.EventID, Kind: event.Kind, ProfileID: event.ProfileID, SessionID: event.SessionID,
+		State: ObservationFailed, Reason: reason,
 	})
 }
 
@@ -401,8 +402,8 @@ func (e *Emitter) recordSent(event Event, result remoteproto.PushRelayResult) (O
 		}
 	}
 	return Observation{
-		EventID: event.EventID, Kind: event.Kind, SessionID: event.SessionID, DeviceCount: stored,
-		State: ObservationSent,
+		EventID: event.EventID, Kind: event.Kind, ProfileID: event.ProfileID, SessionID: event.SessionID,
+		DeviceCount: stored, State: ObservationSent,
 	}, true
 }
 

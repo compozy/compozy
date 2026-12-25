@@ -2179,10 +2179,23 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if _, err := os.Stat(lostPath); err != nil {
 			t.Fatalf("refused removal touched the checkout: %v", err)
 		}
+		var gated []HookPreRemovePayload
+		previousHooks := f.service.hooks
+		f.service.hooks = removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+			if payload, ok := request.Payload.(HookPreRemovePayload); ok {
+				gated = append(gated, payload)
+			}
+			return HookVerdict{}, nil
+		}}
 		if refusalResult, err = f.service.RemoveDiscovered(
-			t.Context(), f.workspace.ID, liveListed, RemoveDiscoveredOptions{Force: true},
+			t.Context(), f.workspace.ID, liveListed,
+			RemoveDiscoveredOptions{ProfileID: testWorktreeProfileID, Force: true},
 		); err != nil || refusalResult != nil {
 			t.Fatalf("RemoveDiscovered(force) = (%#v, %v), want success", refusalResult, err)
+		}
+		f.service.hooks = previousHooks
+		if len(gated) != 1 || !gated[0].Discovered || gated[0].Worktree.ProfileID != testWorktreeProfileID {
+			t.Fatalf("pre-remove payloads = %#v, want one discovered checkout of the requesting profile", gated)
 		}
 		if _, err := os.Stat(livePath); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("Stat(live after force) error = %v, want not-exist", err)
