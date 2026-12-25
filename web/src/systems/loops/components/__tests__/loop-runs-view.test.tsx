@@ -1,3 +1,4 @@
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { aggregateListingScopeFixture, scopedListingScopeFixture } from "@/systems/profiles/mocks";
@@ -316,6 +317,25 @@ describe("LoopRunsView", () => {
     // `default` is the create target, never a description of what is shown.
     expect(screen.getByText("No runs in any profile yet")).toBeInTheDocument();
     expect(screen.queryByText(/in default yet/)).not.toBeInTheDocument();
+  });
+
+  it("Should name the empty roster in the language of the interface", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const { unmount } = render(
+        <LoopRunsView
+          nowMs={NOW}
+          outcome="all"
+          profileScope={scopedListingScopeFixture}
+          runs={[]}
+        />
+      );
+      expect(screen.getByText("Ainda não há execuções em default")).toBeInTheDocument();
+      unmount();
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should label aggregate run rows with their profile owner", () => {

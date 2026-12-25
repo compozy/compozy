@@ -5,6 +5,7 @@
 //   tells first run, filtered empty, loading and load error apart.
 // Boundary IN: AutomationView (board story fixtures) and row controls.
 // Boundary OUT: data loading (use-automations-page suite) and routing.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -358,6 +359,20 @@ describe("AutomationCatalogShell", () => {
       <AutomationCatalogShell {...base} itemCount={0} profileScope={aggregateListingScopeFixture} />
     );
     expect(screen.getByTestId("automations-list-empty")).toHaveTextContent("in any profile yet");
+  });
+
+  it("Should name the empty catalog in the language of the interface", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const { unmount } = render(<AutomationCatalogShell {...base} itemCount={0} />);
+      expect(screen.getByTestId("automations-list-empty")).toHaveTextContent(
+        "Ainda não há automações em default"
+      );
+      unmount();
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should offer Clear filters when filters empty the list", async () => {

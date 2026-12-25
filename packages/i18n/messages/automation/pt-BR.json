@@ -81,6 +81,7 @@
     "automation_automation_trigger_not_found_id": "Gatilho de automação não encontrado: {id}",
     "automation_automation_unavailable": "Automação indisponível",
     "automation_automations": "Automações",
+    "automation_automations_noun": "automações",
     "automation_back_to_automations": "Voltar para Automações",
     "automation_back_to_form": "Voltar ao formulário",
     "automation_base_delay": "Espera base",

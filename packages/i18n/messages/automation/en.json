@@ -81,6 +81,7 @@
     "automation_automation_trigger_not_found_id": "Automation trigger not found: {id}",
     "automation_automation_unavailable": "Automation unavailable",
     "automation_automations": "Automations",
+    "automation_automations_noun": "automations",
     "automation_back_to_automations": "Back to Automations",
     "automation_back_to_form": "Back to form",
     "automation_base_delay": "Base delay",
