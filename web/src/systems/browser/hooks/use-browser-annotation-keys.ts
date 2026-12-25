@@ -1,3 +1,4 @@
+import { isImeKey } from "@compozy/ui";
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { BrowserAnnotationEditor } from "./use-browser-annotations";
 import type { BrowserAnnotationTool } from "../lib/browser-annotations";
@@ -13,7 +14,7 @@ export function useBrowserAnnotationKeys(editor: BrowserAnnotationEditor, idle: 
   const handle = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target;
     if (
-      event.isComposing ||
+      isImeKey(event) ||
       event.defaultPrevented ||
       !idle ||
       editor.busy ||

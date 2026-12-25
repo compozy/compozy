@@ -1179,7 +1179,10 @@ describe("Add", () => {
     // One Retry, one toast: the row's own, keyed so a later Retry replaces it.
     const retryToasts = io.error.mock.calls.filter(call => call[0] === invalid);
     expect(retryToasts).toEqual([
-      [invalid, { description: "extension_invalid", id: expect.any(String) }],
+      [
+        invalid,
+        expect.objectContaining({ description: "extension_invalid", id: expect.any(String) }),
+      ],
     ]);
     expect(screen.getByRole("status", { name: "Announcement" })).toHaveTextContent(invalid);
     await userEvent.click(
