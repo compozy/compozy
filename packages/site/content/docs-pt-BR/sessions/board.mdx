@@ -170,18 +170,18 @@ Lista e Kanban compartilham a ordenação, o agrupamento, a disposição e o esc
 
 Cada cartão mostra um status. Em **Requer atenção**, ele indica por que a sessão precisa de você. Nas demais colunas, indica a situação do pull request que mais exige atenção.
 
-| Status                 | Significado                                                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Aprovação              | O agente aguarda sua aprovação para chamar uma ferramenta.                                                                           |
-| Entrada                | O agente fez uma pergunta.                                                                                                           |
-| Autenticação           | O provider precisa que você entre na conta.                                                                                          |
-| Falha                  | A sessão falhou.                                                                                                                     |
-| Verificações com falha | Pelo menos uma verificação de CI falhou no commit atual do PR.                                                                       |
-| Alterações solicitadas | Um revisor solicitou alterações.                                                                                                     |
-| Conflitos              | O PR tem conflitos com a branch de base.                                                                                             |
-| Pronto para merge      | O PR está aberto, fora de rascunho e permite merge. As verificações passaram ou não existem. O PR tem aprovação ou dispensa revisão. |
-| Rascunho               | O PR é um rascunho.                                                                                                                  |
-| Mesclado · Fechado     | O PR já terminou.                                                                                                                    |
+| Status                 | Significado                                                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aprovação              | O agente aguarda sua aprovação para chamar uma ferramenta.                                                                                                 |
+| Entrada                | O agente fez uma pergunta.                                                                                                                                 |
+| Autenticação           | O provider precisa que você entre na conta.                                                                                                                |
+| Falha                  | A sessão falhou.                                                                                                                                           |
+| Verificações com falha | Pelo menos uma verificação de CI falhou no commit atual do PR. Uma verificação cancelada não conta quando uma execução mais nova do workflow a substituiu. |
+| Alterações solicitadas | Um revisor solicitou alterações.                                                                                                                           |
+| Conflitos              | O PR tem conflitos com a branch de base.                                                                                                                   |
+| Pronto para merge      | O PR está aberto, fora de rascunho e permite merge. As verificações passaram ou não existem. O PR tem aprovação ou dispensa revisão.                       |
+| Rascunho               | O PR é um rascunho.                                                                                                                                        |
+| Mesclado · Fechado     | O PR já terminou.                                                                                                                                          |
 
 “Pronto para merge” só aparece quando todos esses dados estão disponíveis e atualizados. Se o GitHub ainda não respondeu ou a última consulta falhou, o cartão fica sem status.
 

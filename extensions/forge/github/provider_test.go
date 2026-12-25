@@ -1526,6 +1526,89 @@ func TestProviderGraphQL(t *testing.T) {
 			t.Fatalf("checks = %+v err = %v calls = %d", got.Checks, err, checkCalls.Load())
 		}
 	})
+	t.Run("Should leave out canceled checks only when a newer workflow run replaced them", func(t *testing.T) {
+		t.Parallel()
+		check := func(name, conclusion, event string, run int) string {
+			return fmt.Sprintf(`{"name":%q,"conclusion":%q,"status":"COMPLETED","checkSuite":{"workflowRun":`+
+				`{"event":%q,"runNumber":%d,"workflow":{"id":"ci"}}}}`, name, conclusion, event, run)
+		}
+		canceled := check("test", graphCheckCancelled, "pull_request", 1)
+		for _, testCase := range []struct {
+			name, conclusions string
+			nodes             []string
+			total             int
+			detail            string
+			want              extensioncontract.ForgeChecks
+		}{
+			{
+				name:        "replaced run",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
+				want: extensioncontract.ForgeChecks{State: "passing", Passed: 1},
+			},
+			{
+				name:        "failure in the newest run",
+				conclusions: "FAILURE", nodes: []string{canceled, check("lint", "FAILURE", "pull_request", 2)},
+				want: extensioncontract.ForgeChecks{State: "failing", Failed: 1, FailedNames: []string{"lint"}},
+			},
+			{
+				name:        "canceled newest run",
+				conclusions: "SUCCESS", nodes: []string{check("test", "SUCCESS", "pull_request", 0), canceled},
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
+				name:        "run of another event",
+				conclusions: "SUCCESS",
+				nodes: []string{
+					check("test", graphCheckCancelled, "push", 1), check("test", "SUCCESS", "push", 2),
+				},
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
+				name:        "more checks than the page limit",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)}, total: 600,
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 599, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+			{
+				name:        "token without access to workflow runs",
+				conclusions: "SUCCESS", nodes: []string{canceled, check("test", "SUCCESS", "pull_request", 2)},
+				detail: `{"data":{"repository":null},"errors":[{"type":"FORBIDDEN"}]}`,
+				want: extensioncontract.ForgeChecks{
+					State: "failing", Passed: 1, Failed: 1, FailedNames: []string{"test"},
+				},
+			},
+		} {
+			provider, closeServer := graphServer(t, func(query string, _ map[string]any) string {
+				if !strings.Contains(query, "$oid") {
+					return `{"data":{"repository":{"pullRequest":{}}}}`
+				}
+				if testCase.detail != "" && strings.Contains(query, "workflowRun") {
+					return testCase.detail
+				}
+				total := max(testCase.total, len(testCase.nodes))
+				return fmt.Sprintf(`{"data":{"repository":{"object":{"oid":"head-a","statusCheckRollup":{"contexts":{`+
+					`"totalCount":%d,"checkRunCountsByState":[{"state":%q,"count":%d},{"state":%q,"count":1}],`+
+					`"statusContextCountsByState":[],"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"more"}}}}}}}`,
+					total, testCase.conclusions, total-1, graphCheckCancelled,
+					strings.Join(testCase.nodes, ","), total > len(testCase.nodes))
+			})
+			got, err := provider.Status(t.Context(), graphTopicRequest())
+			closeServer()
+			if err != nil || got.Checks == nil {
+				t.Fatalf("%s: checks = %+v err = %v", testCase.name, got.Checks, err)
+			}
+			if got.Checks.State != testCase.want.State || got.Checks.Passed != testCase.want.Passed ||
+				got.Checks.Failed != testCase.want.Failed || got.Checks.Pending != 0 ||
+				!slices.Equal(got.Checks.FailedNames, testCase.want.FailedNames) {
+				t.Fatalf("%s: checks = %+v, want %+v", testCase.name, *got.Checks, testCase.want)
+			}
+		}
+	})
 	t.Run("Should map submitted reviews and unresolved threads", func(t *testing.T) {
 		t.Parallel()
 		provider, closeServer := graphServer(t, func(query string, variables map[string]any) string {
