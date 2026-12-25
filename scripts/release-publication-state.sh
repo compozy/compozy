@@ -42,6 +42,7 @@ write_decision() {
     printf 'cli_state=%s\n' "$3"
     printf 'extension_sdk_state=%s\n' "$4"
     printf 'client_sdk_state=%s\n' "$8"
+    printf 'react_sdk_state=%s\n' "$9"
     printf 'stage_release=%s\n' "$5"
     printf 'desktop_required=%s\n' "$6"
     printf 'release_id=%s\n' "$7"
@@ -107,6 +108,10 @@ work_dir="$(mktemp -d "${RUNNER_TEMP}/release-publication-state.XXXXXX")"
 cli_state="$(package_state "@compozy/cli" "cli")"
 extension_sdk_state="$(package_state "@compozy/extension-sdk" "extension-sdk")"
 client_sdk_state="$(package_state "@compozy/client" "client-sdk")"
+react_sdk_state="$(package_state "@compozy/extension-react" "react-sdk")"
+if [[ "$react_sdk_state" == "published" && "$extension_sdk_state" != "published" ]]; then
+  fail "@compozy/extension-react is published while @compozy/extension-sdk is missing"
+fi
 if [[ "$extension_sdk_state" == "published" && "$cli_state" != "published" ]]; then
   fail "@compozy/extension-sdk is published while @compozy/cli is missing"
 fi
@@ -180,6 +185,6 @@ fi
 state="${release_state}_${cli_state}_${extension_sdk_state}_${client_sdk_state}"
 write_decision \
   "$state" "$release_state" "$cli_state" "$extension_sdk_state" \
-  "$stage_release" "$desktop_required" "$release_id" "$client_sdk_state"
+  "$stage_release" "$desktop_required" "$release_id" "$client_sdk_state" "$react_sdk_state"
 printf 'Publication state: %s (stage release: %s; desktop required: %s)\n' \
   "$state" "$stage_release" "$desktop_required"

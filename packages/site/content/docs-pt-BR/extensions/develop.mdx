@@ -48,12 +48,14 @@ compozy extension init my-ext --template tool-provider-go
 | `tool-provider-ts`     | TypeScript | Uma ferramenta com handler tipado. É o modelo padrão.                                                              |
 | `tool-provider-go`     | Go         | A mesma ferramenta com tipos genéricos do Go.                                                                      |
 | `view-provider-ts`     | TypeScript | Uma visualização programável da paleta de comandos com React.                                                      |
+| `transcript-component-ts` | TypeScript | Um componente para resultados de ferramentas na transcrição. |
+| `transcript-component-go` | Go | O mesmo componente em Go. |
 | `loop-watch-source-go` | Go         | A interface `loop.watch_source`.                                                                                   |
 | `heartbeat-source-go`  | Go         | Consultas periódicas a uma fonte de check-in com itens identificados por chave, limites de tamanho e estado opaco. |
 
 Os modelos incluem apenas `package.json` ou `go.mod` e um arquivo de código-fonte. Não incluem manifesto.
 
-Os SDKs publicados são [`@compozy/extension-sdk`](https://www.npmjs.com/package/@compozy/extension-sdk) no npm e `github.com/compozy/compozy/sdk/go` como módulo Go. Ambos seguem o versionamento do daemon. O comando `build` registra a versão mínima compatível com o SDK usado na compilação.
+Os SDKs publicados são [`@compozy/extension-sdk`](https://www.npmjs.com/package/@compozy/extension-sdk) no npm e `github.com/compozy/compozy/sdk/go` como módulo Go. Os pacotes seguem as versões do daemon. O campo `sdk_version` do handshake identifica a implementação do protocolo. O SDK define `min_compozy_version` de acordo com os recursos declarados pela extensão.
 
 ## Declare tudo uma vez no código
 
@@ -99,8 +101,10 @@ const extension = new Extension({
       binding: { type: "env", name: "ACME_TOKEN" },
     },
   ],
-  subprocess: { command: "node", args: ["dist/index.js"] },
+  subprocess: { command: "node", args: ["index.js"] },
 });
+
+await extension.start();
 ```
 
 ```go

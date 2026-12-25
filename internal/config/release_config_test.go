@@ -512,6 +512,10 @@ func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 		"git push --atomic origin \"refs/tags/${RELEASE_TAG}\" \"refs/tags/${sdk_go_tag}\"",
 		"scripts/publish-sdk-package.sh sdk/typescript \"${RELEASE_VERSION}\" \"${NPM_TAG}\"",
 		"scripts/publish-sdk-package.sh sdk/client \"${RELEASE_VERSION}\" \"${NPM_TAG}\"",
+		"scripts/publish-sdk-package.sh --dry-run sdk/react 0.0.0-beta.0 beta",
+		`scripts/publish-sdk-package.sh sdk/react "${RELEASE_VERSION}" "${NPM_TAG}"`,
+		"react_sdk_state: ${{ steps.publication.outputs.react_sdk_state }}",
+		"if: needs.release.outputs.react_sdk_state == 'missing'",
 		"scripts/publish-sdk-package.sh --dry-run sdk/client 0.0.0-beta.0 beta",
 		"client_sdk_state: ${{ steps.publication.outputs.client_sdk_state }}",
 		"if: needs.release.outputs.client_sdk_state == 'missing'",
@@ -664,6 +668,10 @@ case "$2" in
     ;;
   @compozy/extension-sdk)
     printf '%s\n' '["0.3.0-beta.13","0.3.0-beta.15"]'
+    ;;
+  @compozy/extension-react)
+    echo 'npm error E404 404 Not Found' >&2
+    exit 1
     ;;
   @compozy/client)
     if [ "${FAKE_CLIENT_REGISTRY_STATE}" = missing ]; then
@@ -1778,6 +1786,7 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 		cliState       string
 		extensionState string
 		clientSDKState string
+		reactSDKState  string
 		releases       string
 		wantState      string
 		wantStage      string
@@ -1794,6 +1803,11 @@ func TestReleasePublicationStateKeepsImmutableRegistryVersionsRecoverable(t *tes
 			wantState:      "missing_published_published_published",
 			wantStage:      "true",
 			wantDesktop:    "false",
+		},
+		{
+			name:     "Should refuse an orphan React SDK release",
+			cliState: "published", extensionState: "missing", clientSDKState: "missing", reactSDKState: "published", releases: `[]`,
+			wantError: "@compozy/extension-react is published while @compozy/extension-sdk is missing",
 		},
 		{
 			name:     "Should reject app SDK publication without its CLI release",
@@ -1883,6 +1897,7 @@ package="$2"
 state="${CLI_STATE}"
 if [[ "${package}" == @compozy/extension-sdk@* ]]; then state="${EXTENSION_STATE}"; fi
 if [[ "${package}" == @compozy/client@* ]]; then state="${CLIENT_SDK_STATE}"; fi
+if [[ "${package}" == @compozy/extension-react@* ]]; then state="${REACT_SDK_STATE}"; fi
 if [[ "${state}" == "published" ]]; then printf '%s\n' "${RELEASE_VERSION}"; exit 0; fi
 echo 'npm error E404 404 Not Found' >&2
 exit 1
@@ -1924,6 +1939,7 @@ printf 200
 				"CLI_STATE="+tt.cliState,
 				"EXTENSION_STATE="+tt.extensionState,
 				"CLIENT_SDK_STATE="+tt.clientSDKState,
+				"REACT_SDK_STATE="+tt.reactSDKState,
 				"GH_RELEASES="+tt.releases,
 				"GH_TOKEN=fixture",
 				"RELEASE_CHANNEL=beta",
@@ -1952,6 +1968,7 @@ printf 200
 				t.Fatalf("os.ReadFile(GITHUB_OUTPUT) error = %v", err)
 			}
 			assertContainsText(t, "publication state", string(decision), "publication_state="+tt.wantState)
+			assertContainsText(t, "React SDK publication state", string(decision), "react_sdk_state=missing")
 			assertContainsText(t, "app SDK publication state", string(decision), "client_sdk_state="+tt.clientSDKState)
 			assertContainsText(t, "stage decision", string(decision), "stage_release="+tt.wantStage)
 			assertContainsText(t, "desktop decision", string(decision), "desktop_required="+tt.wantDesktop)
@@ -2192,7 +2209,7 @@ func TestSDKPublisher(t *testing.T) {
 		}
 	})
 
-	for _, packageName := range []string{"@compozy/extension-sdk", "@compozy/client"} {
+	for _, packageName := range []string{"@compozy/extension-sdk", "@compozy/client", "@compozy/extension-react"} {
 		t.Run("Should stage the release version and provenance for "+packageName, func(t *testing.T) {
 			t.Parallel()
 			cmd, source, published, argsPath := newSDKPublisherFixture(t, packageName, "missing", false)
@@ -2203,6 +2220,10 @@ func TestSDKPublisher(t *testing.T) {
 			manifest := readYAMLMap(t, published, "package.json")
 			assertEqualString(t, "published name", stringAt(t, manifest, "name"), packageName)
 			assertEqualString(t, "published version", stringAt(t, manifest, "version"), "0.4.0-beta.7")
+			if packageName == "@compozy/extension-react" {
+				deps := mapAt(t, manifest, "dependencies")
+				assertEqualString(t, "published SDK dependency", stringAt(t, deps, "@compozy/extension-sdk"), "0.4.0-beta.7")
+			}
 			original := readYAMLMap(t, source, "package.json")
 			assertEqualString(t, "source version", stringAt(t, original, "version"), "0.0.0")
 			assertEqualString(
@@ -2345,6 +2366,9 @@ case "$1" in
 esac
 `,
 	}
+	if packageName == "@compozy/extension-react" {
+		files["sdk/package.json"] = `{"name":"@compozy/extension-react","private":false,"version":"0.0.0","license":"MIT","dependencies":{"@compozy/extension-sdk":"workspace:*"}}`
+	}
 	if packageName == "@compozy/client" {
 		files["sdk/src/version.ts"] = "export const CLIENT_VERSION = \"0.0.0-dev\";\n"
 		files["sdk/dist/esm/package.json"] = `{"type":"module"}`
@@ -2425,6 +2449,7 @@ printf '{"latest":"0.2.15","beta":"0.3.0-beta.6"}\n'
 			"beta",
 			"@compozy/cli",
 			"@compozy/extension-sdk",
+			"@compozy/extension-react",
 			"@compozy/client",
 		)
 		cmd.Env = append(

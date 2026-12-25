@@ -380,15 +380,18 @@
       "version": "0.1.0",
       "dependencies": {
         "@compozy/extension-sdk": "workspace:*",
-        "react": "19.3.1",
         "react-reconciler": "0.34.0",
       },
       "devDependencies": {
         "@types/node": "26.6.11",
         "@types/react": "19.3.3",
         "@types/react-reconciler": "0.34.1",
+        "react": "19.3.1",
         "typescript": "7.0.2",
         "vitest": "5.1.2",
+      },
+      "peerDependencies": {
+        "react": "^19.3.0",
       },
     },
     "sdk/typescript": {

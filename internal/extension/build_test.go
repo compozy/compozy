@@ -28,6 +28,18 @@ import (
 func TestBuildBundle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should Reject Node Entry Outside The Generated Bundle", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writePackageBuildFixture(t, dir)
+		payload := validDescribePayload()
+		payload.Subprocess = extensioncontract.DescribeSubprocess{Command: "node", Args: []string{"dist/index.js"}}
+		_, err := buildBundle(t.Context(), BuildRequest{SourceDir: dir}, newBuildTestRunner(&payload))
+		if err == nil || !strings.Contains(err.Error(), "dist/index.js") {
+			t.Fatalf("buildBundle() error = %v, want missing Node entry dist/index.js", err)
+		}
+	})
+
 	t.Run("Should Detect Package Go And Override Toolchains", func(t *testing.T) {
 		t.Parallel()
 
@@ -1174,7 +1186,7 @@ func TestScaffoldExtension(t *testing.T) {
 		t.Fatalf("resolveScaffoldSDKReferences(release) error = %v", err)
 	}
 	if releaseReferences.goVersion != "v0.3.0-beta.7" || releaseReferences.goReplace != "" ||
-		releaseReferences.typescript != "0.3.0-beta.7" {
+		releaseReferences.typescript != "0.3.0-beta.7" || releaseReferences.react != releaseReferences.typescript {
 		t.Fatalf("release SDK references = %#v, want release-aligned versions", releaseReferences)
 	}
 	// Development stamps that `semver.IsValid` accepts must still resolve the
@@ -1188,7 +1200,7 @@ func TestScaffoldExtension(t *testing.T) {
 				t.Fatalf("resolveScaffoldSDKReferences(%q) error = %v", buildVersion, err)
 			}
 			if developmentReferences.goVersion != "v0.0.0" || developmentReferences.goReplace == "" ||
-				!strings.HasPrefix(developmentReferences.typescript, "file:") {
+				!strings.HasPrefix(developmentReferences.typescript, "file:") || !strings.HasSuffix(developmentReferences.react, "/sdk/react") {
 				t.Fatalf(
 					"SDK references for %q = %#v, want development checkout references",
 					buildVersion,
@@ -1259,11 +1271,24 @@ func TestScaffoldExtension(t *testing.T) {
 					"__COMPOZY_GO_SDK_VERSION__",
 					"__COMPOZY_GO_SDK_REPLACE__",
 					"__COMPOZY_TS_SDK_REFERENCE__",
+					"__COMPOZY_REACT_SDK_REFERENCE__",
 					"min_compozy_version",
 					`"private": true`,
 				} {
 					if strings.Contains(content, forbidden) {
 						t.Fatalf("template %q file %q contains forbidden %q", template, relative, forbidden)
+					}
+				}
+				if relative == "package.json" && template == ScaffoldTemplateViewProviderTS {
+					var pkg struct {
+						Dependencies map[string]string `json:"dependencies"`
+					}
+					if err := json.Unmarshal(data, &pkg); err != nil {
+						t.Fatal(err)
+					}
+					react := pkg.Dependencies["@compozy/extension-react"]
+					if react == "" || (strings.HasPrefix(react, "file:") && !strings.HasSuffix(react, "/sdk/react")) {
+						t.Fatalf("React SDK reference = %q", react)
 					}
 				}
 				if relative == "go.mod" {

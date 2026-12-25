@@ -32,7 +32,7 @@ done < <(git tag --list "v${base}-beta.*")
 
 registry_error="$(mktemp)"
 trap 'rm -f "$registry_error"' EXIT
-for package_name in @compozy/cli @compozy/extension-sdk @compozy/client; do
+for package_name in @compozy/cli @compozy/extension-sdk @compozy/extension-react @compozy/client; do
   if ! registry_versions="$(
     npm view "${package_name}" versions --json --registry=https://registry.npmjs.org 2>"$registry_error"
   )"; then

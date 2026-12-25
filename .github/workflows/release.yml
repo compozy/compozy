@@ -353,7 +353,19 @@ jobs:
       - name: Validate TypeScript SDK packages
         run: |
           scripts/publish-sdk-package.sh --dry-run sdk/typescript 0.0.0-beta.0 beta
+          scripts/publish-sdk-package.sh --dry-run sdk/react 0.0.0-beta.0 beta
           scripts/publish-sdk-package.sh --dry-run sdk/client 0.0.0-beta.0 beta
+
+      - name: Build standalone Go extension examples
+        env:
+          GOWORK: "off"
+        run: |
+          for example in clarify-tool notes-commands; do
+            target="$(mktemp -d)"
+            cp "sdk/examples/$example/"{go.mod,*.go} "$target/"
+            go -C "$target" mod edit -dropreplace=github.com/compozy/compozy/sdk/go
+            go -C "$target" build -mod=mod .
+          done
 
       - name: Validate prospective release body
         id: prospective
@@ -1151,6 +1163,7 @@ jobs:
       release_state: ${{ steps.publication.outputs.release_state }}
       cli_state: ${{ steps.publication.outputs.cli_state }}
       extension_sdk_state: ${{ steps.publication.outputs.extension_sdk_state }}
+      react_sdk_state: ${{ steps.publication.outputs.react_sdk_state }}
       client_sdk_state: ${{ steps.publication.outputs.client_sdk_state }}
       stage_release: ${{ steps.publication.outputs.stage_release }}
       desktop_required: ${{ steps.publication.outputs.desktop_required }}
@@ -1289,6 +1302,10 @@ jobs:
           fi
           go run ./cmd/compozy-manifest-check --version "${{ needs.release-plan.outputs.release_version }}"
           scripts/publish-sdk-package.sh --dry-run sdk/typescript "${{ needs.release-plan.outputs.release_version }}" "${{ needs.release-plan.outputs.npm_tag }}"
+
+      - name: Validate React SDK release assets
+        if: steps.publication.outputs.react_sdk_state == 'missing'
+        run: scripts/publish-sdk-package.sh --dry-run sdk/react "${{ needs.release-plan.outputs.release_version }}" "${{ needs.release-plan.outputs.npm_tag }}"
 
       - name: Validate app SDK release assets
         if: steps.publication.outputs.client_sdk_state == 'missing'
@@ -2209,6 +2226,13 @@ jobs:
           NPM_TAG: ${{ needs.release-plan.outputs.npm_tag }}
         run: scripts/publish-sdk-package.sh sdk/typescript "${RELEASE_VERSION}" "${NPM_TAG}"
 
+      - name: Publish React extension SDK
+        if: needs.release.outputs.react_sdk_state == 'missing'
+        env:
+          RELEASE_VERSION: ${{ needs.release-plan.outputs.release_version }}
+          NPM_TAG: ${{ needs.release-plan.outputs.npm_tag }}
+        run: scripts/publish-sdk-package.sh sdk/react "${RELEASE_VERSION}" "${NPM_TAG}"
+
       - name: Publish TypeScript app SDK
         if: needs.release.outputs.client_sdk_state == 'missing'
         env:
@@ -2279,6 +2303,7 @@ jobs:
             "${NPM_TAG}" \
             @compozy/cli \
             @compozy/extension-sdk \
+            @compozy/extension-react \
             @compozy/client
 
   homebrew-smoke:

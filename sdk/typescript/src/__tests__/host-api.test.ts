@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   CapabilityDeniedError,
@@ -10,7 +10,19 @@ import {
 import { HostAPI } from "../host-api.js";
 import { createMockTransportPair } from "../testing/mock-transport.js";
 
+import type {
+  HostAPIMethod,
+  HostAPIMethodMap,
+  DescribeHookEvent,
+  HeartbeatSourceRequest,
+} from "../index.js";
+
 describe("HostAPI", () => {
+  it("exports the method map and extension contracts from the package", () => {
+    expectTypeOf<HostAPIMethod>().toEqualTypeOf<keyof HostAPIMethodMap>();
+    expectTypeOf<DescribeHookEvent>().toHaveProperty("event");
+    expectTypeOf<HeartbeatSourceRequest>().toBeObject();
+  });
   it("sessions.create sends correct JSON-RPC request", async () => {
     const pair = createMockTransportPair();
     const host = new HostAPI(pair.extension, { isReady: () => true });
