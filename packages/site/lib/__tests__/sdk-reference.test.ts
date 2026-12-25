@@ -230,9 +230,9 @@ describe("SDK options per client", () => {
     expect(names("listLoopExecutions", "go")).toContain("Status");
   });
 
-  it("names prompt options from PromptInput and drops what neither client takes", () => {
-    expect(names("sendSessionPrompt", "ts")).toEqual(["workspaceId", "sessionId"]);
-    expect(names("sendSessionPrompt", "go")).toEqual(["WorkspaceID", "SessionID"]);
+  it("names the prompt path and profile query options from PromptInput", () => {
+    expect(names("sendSessionPrompt", "ts")).toEqual(["workspaceId", "sessionId", "profile"]);
+    expect(names("sendSessionPrompt", "go")).toEqual(["WorkspaceID", "SessionID", "Profile"]);
   });
 
   it("keeps a WebSocket route's parameters under their HTTP names", () => {
