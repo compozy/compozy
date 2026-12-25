@@ -37,6 +37,10 @@ QA impact 2026-12-23 (Files app UX): Command or Control click still opens the la
 Configured editor. The new terminals and Default app never become that target. The steps do not change.
 Not walked.
 
+QA impact (settings read, 2026-12-24): a daemon that is too slow to answer the settings read does not
+take the Configured editor away. The app uses the last command that it read from the same daemon. Step 9
+is new. Not walked.
+
 Introduced for issue #1167 (spec `open-paths-in-editor`, US-001–US-007). Walk it once on the
 integrated branch with a real packaged desktop app and a real editor (for example VS Code with
 `code -g {path}:{line}:{col}`, or `zed {path}:{line}`).
@@ -67,6 +71,10 @@ Walk:
    lands on Settings › General. Restore the working command and click again without restarting.
 8. Open the same session in a browser tab on the same daemon: a plain click opens the Files app tab,
    its viewer has no Open in control, and Command or Control click also opens the Files app tab.
+9. After one successful Command or Control click, suspend the lab daemon process (`kill -STOP <pid>`) and
+   click the same path again: the Configured editor opens the file after about two seconds and no toast
+   appears. Resume the process (`kill -CONT <pid>`), change the editor command, and click again: the app
+   uses the new command.
 
 Owning automated coverage: web `file-path-links.test.ts` (UT-030/UT-031), `message-markdown.test.tsx`
 (UT-040–UT-046, UT-048), `session-messages.test.tsx` (UT-044 reply card), Settings

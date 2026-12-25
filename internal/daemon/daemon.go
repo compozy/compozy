@@ -74,6 +74,7 @@ type SessionManager = core.SessionManager
 type Observer interface {
 	core.Observer
 	session.Notifier
+	RuntimeSummary(ctx context.Context) (observe.RuntimeSummary, error)
 	Reconcile(ctx context.Context) (store.ReconcileResult, error)
 }
 

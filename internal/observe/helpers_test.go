@@ -203,12 +203,17 @@ func TestSessionDBSizeHelpers(t *testing.T) {
 		t.Fatalf("databaseSize() = %d", gotDB)
 	}
 
-	gotTotal, err := totalSessionDBSize(dir)
+	gotTotal, err := totalSessionDBSize(testutil.Context(t), dir)
 	if err != nil {
 		t.Fatalf("totalSessionDBSize() error = %v", err)
 	}
 	if gotTotal != gotDB {
 		t.Fatalf("totalSessionDBSize() = %d, want %d", gotTotal, gotDB)
+	}
+	canceled, cancel := context.WithCancel(testutil.Context(t))
+	cancel()
+	if _, err := totalSessionDBSize(canceled, dir); !errors.Is(err, context.Canceled) {
+		t.Fatalf("totalSessionDBSize(canceled) error = %v, want a stop when the reader leaves", err)
 	}
 
 	empty, err := databaseSize("")
@@ -337,7 +342,7 @@ func TestMissingPathHelpers(t *testing.T) {
 	t.Parallel()
 
 	missingDir := filepath.Join(t.TempDir(), "missing")
-	size, err := totalSessionDBSize(missingDir)
+	size, err := totalSessionDBSize(testutil.Context(t), missingDir)
 	if err != nil {
 		t.Fatalf("totalSessionDBSize(missing) error = %v", err)
 	}

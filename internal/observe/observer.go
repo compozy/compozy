@@ -133,8 +133,7 @@ type Observer struct {
 	borrowUsageLedger     UsageLedgerLender
 	eventMetrics          EventMetrics
 	toolCalls             toolCallDedup
-	sessionDBSizeMu       sync.Mutex
-	sessionDBSizeCache    sessionDBSizeCacheEntry
+	sessionDBSize         sessionDBSizeCache
 }
 
 var _ session.Notifier = (*Observer)(nil)

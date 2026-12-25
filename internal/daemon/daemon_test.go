@@ -9766,6 +9766,10 @@ func (f *fakeObserver) Health(context.Context) (observe.Health, error) {
 	return observe.Health{Status: "ok"}, nil
 }
 
+func (f *fakeObserver) RuntimeSummary(context.Context) (observe.RuntimeSummary, error) {
+	return observe.RuntimeSummary{}, nil
+}
+
 func (f *fakeObserver) Reconcile(context.Context) (store.ReconcileResult, error) {
 	if f.onReconcile != nil {
 		f.onReconcile()

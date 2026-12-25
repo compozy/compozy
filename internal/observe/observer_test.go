@@ -1254,6 +1254,14 @@ func TestHealthReturnsCorrectActiveCounts(t *testing.T) {
 	if health.Version != "1.2.3" {
 		t.Fatalf("Health().Version = %q, want 1.2.3", health.Version)
 	}
+	summary, err := h.observer.RuntimeSummary(testutil.Context(t))
+	if err != nil {
+		t.Fatalf("RuntimeSummary() error = %v", err)
+	}
+	wantSummary := RuntimeSummary{UptimeSeconds: 3600, ActiveSessions: 2, ActiveAgents: 1, Version: "1.2.3"}
+	if summary != wantSummary {
+		t.Fatalf("RuntimeSummary() = %+v, want %+v", summary, wantSummary)
+	}
 	if health.Persistence.Status != "ok" ||
 		health.Persistence.GlobalDBSizeBytes != health.GlobalDBSizeBytes ||
 		health.Persistence.SessionDBSizeBytes != health.SessionDBSizeBytes {
@@ -1304,9 +1312,16 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 				t.Fatalf("first.SessionDBSizeBytes = %d, want 10", first.SessionDBSizeBytes)
 			}
 
-			// The next status poll, 10 seconds later, reuses the measurement of an unchanged directory.
+			// The next status poll, 10 seconds later, reuses the measurement. A session that started after it
+			// changes the directory, which does not start another walk of all session folders.
 			clock = clock.Add(11 * time.Second)
 			if err := os.WriteFile(db1Path, []byte("12345678901234567890"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(h.observer.homePaths.SessionsDir, "sess-cache-2"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(h.observer.homePaths.SessionsDir, clock, clock); err != nil {
 				t.Fatal(err)
 			}
 			cached, err := h.observer.Health(ctx)
@@ -1327,7 +1342,7 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 				t.Fatalf("refreshed.SessionDBSizeBytes = %d, want 20 after TTL", refreshed.SessionDBSizeBytes)
 			}
 
-			// Explicit invalidation (e.g. session create/stop/sweep) also forces refresh within TTL.
+			// Explicit invalidation (a retention sweep) also forces refresh within TTL.
 			if err := os.WriteFile(db1Path, []byte("1234567890123456789012345"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -1341,6 +1356,55 @@ func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should serve the last measurement while another reader measures", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		ctx := testutil.Context(t)
+		clock := h.now
+		h.observer.now = func() time.Time { return clock }
+		started, release := make(chan struct{}), make(chan struct{})
+		var measurements atomic.Int32
+		h.observer.sessionDBSize.measure = func(context.Context, string) (int64, error) {
+			switch measurements.Add(1) {
+			case 1:
+				return 10, nil
+			case 2:
+				close(started)
+				<-release
+			}
+			return 20, nil
+		}
+		if first, err := h.observer.Health(ctx); err != nil || first.SessionDBSizeBytes != 10 {
+			t.Fatalf("Health(first) = %d, %v; want 10", first.SessionDBSizeBytes, err)
+		}
+
+		clock = clock.Add(sessionDBSizeCacheTTL + time.Second)
+		type reading struct {
+			health Health
+			err    error
+		}
+		refreshed := make(chan reading, 1)
+		go func() {
+			health, err := h.observer.Health(ctx)
+			refreshed <- reading{health: health, err: err}
+		}()
+		<-started
+		during, duringErr := h.observer.Health(ctx)
+		close(release)
+		after := <-refreshed
+
+		if duringErr != nil || during.SessionDBSizeBytes != 10 {
+			t.Fatalf("Health(during) = %d, %v; want the last known 10", during.SessionDBSizeBytes, duringErr)
+		}
+		if after.err != nil || after.health.SessionDBSizeBytes != 20 {
+			t.Fatalf("Health(refreshed) = %d, %v; want 20", after.health.SessionDBSizeBytes, after.err)
+		}
+		if got := measurements.Load(); got != 2 {
+			t.Fatalf("measurements = %d, want 2", got)
+		}
+	})
 }
 
 func TestHealthIncludesLifecycleFailuresAndAgentProbes(t *testing.T) {
