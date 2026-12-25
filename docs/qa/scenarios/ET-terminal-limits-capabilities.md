@@ -43,3 +43,8 @@ toast shows), a window waiting for a slot reopens the same project-cap dialog in
 dialog shows the "No terminals yet" empty state. A Close the daemon accepts behaves as before. Walk
 the refused branch at the cap with the next pass; covered meanwhile by the terminal window
 component suite.
+
+QA impact 2026-12-25 (visual polish): each row of the project-cap dialog shows the name that the
+window head shows and the last folder of the terminal, and no longer the raw terminal ID. The full
+path is in the tooltip of the folder. The dialog has a visible Cancel, with the same result as Esc.
+Walk both with the next pass at the cap; covered meanwhile by the terminal window component suite.
