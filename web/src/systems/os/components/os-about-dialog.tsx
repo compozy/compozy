@@ -114,7 +114,13 @@ export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
           ) : null}
           <Button
             nativeButton={false}
-            render={<a href="/THIRD_PARTY_NOTICES.md" download="THIRD_PARTY_NOTICES.md" />}
+            render={
+              <a
+                href="/THIRD_PARTY_NOTICES.md"
+                download="THIRD_PARTY_NOTICES.md"
+                aria-label={m.shell_download_licenses({}, { locale })}
+              />
+            }
             className="mt-2 px-0"
             size="sm"
             variant="link"
