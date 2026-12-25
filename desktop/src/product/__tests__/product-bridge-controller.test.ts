@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { describe, expect, it, vi } from "vitest";
-import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import type { BrowserWindow, IpcMainInvokeEvent, NativeImage } from "electron";
 
 import { AttentionBadge } from "../attention-badge";
 import type { FileOpener } from "../file-opener";
@@ -35,20 +36,35 @@ function frame(origin: string) {
   return { origin, url: `${origin}/sessions` };
 }
 
-function harness(platform: NodeJS.Platform = "darwin") {
-  let handler: Handler | null = null;
+function productWindow() {
   const mainFrame = frame(ORIGIN);
   const productContents = Object.assign(new EventEmitter(), { mainFrame });
-  const window = {
+  const events = new EventEmitter();
+  const setOverlayIcon = vi.fn();
+  const isDestroyed = vi.fn<() => boolean>(() => false);
+  const window = Object.assign(events, {
     webContents: productContents,
-    isDestroyed: () => false,
-  } as unknown as BrowserWindow;
+    isDestroyed,
+    setOverlayIcon,
+  }) as unknown as BrowserWindow;
+  const productEvent = { sender: productContents, senderFrame: mainFrame } as never;
+  return { window, events, setOverlayIcon, isDestroyed, productContents, mainFrame, productEvent };
+}
+
+function harness(platform: NodeJS.Platform = "darwin") {
+  let handler: Handler | null = null;
+  const first = productWindow();
+  const { window } = first;
   let target: ProductTarget | null = { window, origin: ORIGIN };
   const open = vi.fn<FileOpener["open"]>(async () => ({ status: "opened" }));
   const listOpenTargets = vi.fn(async () => []);
   const openWith = vi.fn(async () => ({ status: "opened" as const }));
   const setBadgeCount = vi.fn((_count?: number) => true);
-  const badge = new AttentionBadge({ setBadgeCount }, platform);
+  const createFromBitmap = vi.fn(
+    (pixels: Buffer, size: { width: number; height: number }) =>
+      ({ pixels, size }) as unknown as NativeImage
+  );
+  const badge = new AttentionBadge({ setBadgeCount }, platform, { createFromBitmap });
   const locale = { preference: "system" as const, set: vi.fn() };
   const controller = new ProductBridgeController({
     ipcMain: {
@@ -85,10 +101,14 @@ function harness(platform: NodeJS.Platform = "darwin") {
     listOpenTargets,
     openWith,
     open,
-    window,
-    productEvent: { sender: productContents, senderFrame: mainFrame } as never,
-    productContents,
-    mainFrame,
+    createFromBitmap,
+    ...first,
+    /** Shows a new window, as the recovery of a page that stopped does. */
+    replaceWindow: () => {
+      const next = productWindow();
+      target = { window: next.window, origin: ORIGIN };
+      return next;
+    },
     detach: () => {
       target = null;
     },
@@ -248,13 +268,64 @@ describe("product bridge controller", () => {
     expect(run.setBadgeCount).not.toHaveBeenCalled();
   });
 
-  it("Should leave the app icon alone where Electron has no counter badge", async () => {
+  it("Should show the count on the Windows taskbar button with a text for screen readers", async () => {
+    const run = harness("win32");
+    const saved = getLocalePreference();
+    const setBadge = async (count: number) =>
+      await run.invoke(run.productEvent, { count }, "attention.set_badge");
+    const icon = () => run.createFromBitmap.mock.lastCall?.[0];
+    try {
+      setLocalePreference("en");
+      run.badge.follow("product");
+      expect(await setBadge(1)).toEqual({ count: 1 });
+      expect(run.setOverlayIcon).toHaveBeenLastCalledWith(
+        run.createFromBitmap.mock.results[0]?.value,
+        "1 item needs you"
+      );
+      const [pixels, { width, height }] = run.createFromBitmap.mock.lastCall!;
+      expect(pixels).toHaveLength(width * height * 4);
+
+      await setBadge(1200);
+      expect(run.setOverlayIcon).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "1,200 items need you"
+      );
+      expect(icon()?.equals(pixels)).toBe(false);
+
+      // Windows drops an overlay that comes before the taskbar button. Leaving the window repeats it.
+      setLocalePreference("pt-BR");
+      run.events.emit("blur");
+      expect(run.setOverlayIcon).toHaveBeenCalledTimes(3);
+      expect(run.setOverlayIcon).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "1.200 itens precisam de você"
+      );
+
+      run.badge.follow("disconnected");
+      expect(run.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
+      run.events.emit("blur");
+      expect(run.setOverlayIcon).toHaveBeenCalledTimes(4);
+      run.controller.unregister();
+      expect(run.events.listenerCount("blur")).toBe(0);
+      expect(run.setBadgeCount).not.toHaveBeenCalled();
+    } finally {
+      setLocalePreference(saved);
+    }
+  });
+
+  it("Should move the Windows overlay to a window that replaces the first one", async () => {
     const run = harness("win32");
     run.badge.follow("product");
-    expect(await run.invoke(run.productEvent, { count: 4 }, "attention.set_badge")).toEqual({
-      count: 4,
-    });
-    run.controller.unregister();
-    expect(run.setBadgeCount).not.toHaveBeenCalled();
+    await run.invoke(run.productEvent, { count: 2 }, "attention.set_badge");
+    const next = run.replaceWindow();
+    // The count is equal, but the button of the new window has no overlay.
+    await run.invoke(next.productEvent, { count: 2 }, "attention.set_badge");
+    expect(run.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
+    expect(next.setOverlayIcon).toHaveBeenLastCalledWith(expect.anything(), expect.any(String));
+    expect(next.setOverlayIcon).toHaveBeenCalledOnce();
+
+    next.isDestroyed.mockReturnValue(true);
+    next.productContents.emit("destroyed");
+    expect(next.setOverlayIcon).toHaveBeenCalledOnce();
   });
 });

@@ -105,7 +105,7 @@ export class ProductBridgeController {
       }
       if (method === "attention.set_badge") {
         const { count } = params as AttentionBadgeParams;
-        this.#badge.report(count, event.sender);
+        this.#badge.report(count, target.window);
         return { count };
       }
       if (method === "files.list_open_targets") {

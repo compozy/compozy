@@ -33,5 +33,7 @@
     "desktop_menu_delete": "Delete",
     "desktop_menu_speech": "Speech",
     "desktop_menu_start_speaking": "Start Speaking",
-    "desktop_menu_stop_speaking": "Stop Speaking"
+    "desktop_menu_stop_speaking": "Stop Speaking",
+    "desktop_menu_attention_one": "1 item needs you",
+    "desktop_menu_attention_count": "{count} items need you"
 }

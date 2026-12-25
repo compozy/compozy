@@ -33,5 +33,7 @@
     "desktop_menu_delete": "Excluir",
     "desktop_menu_speech": "Fala",
     "desktop_menu_start_speaking": "Iniciar leitura",
-    "desktop_menu_stop_speaking": "Parar leitura"
+    "desktop_menu_stop_speaking": "Parar leitura",
+    "desktop_menu_attention_one": "1 item precisa de você",
+    "desktop_menu_attention_count": "{count} itens precisam de você"
 }

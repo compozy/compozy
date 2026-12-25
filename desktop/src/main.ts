@@ -10,6 +10,7 @@ import {
   app,
   globalShortcut,
   ipcMain,
+  nativeImage,
   nativeTheme,
   session,
   shell,
@@ -225,7 +226,7 @@ async function start(): Promise<void> {
       product?.send("shell:summon", { command_id: commandID });
     },
   });
-  const attentionBadge = new AttentionBadge(app, process.platform);
+  const attentionBadge = new AttentionBadge(app, process.platform, nativeImage);
   productBridge = new ProductBridgeController({
     ipcMain,
     shortcuts: shortcutPolicy,
