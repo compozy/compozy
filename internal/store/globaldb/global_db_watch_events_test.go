@@ -1849,6 +1849,11 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 		if got, want := runs[0].LoopRunID, string(recoveryLoop.ID); got != want {
 			t.Fatalf("gap wake loop_run_id = %q, want %q", got, want)
 		}
+		if _, err := globalDB.ReconcileLoopCoordinatorsOnBoot(
+			ctx, coordinatorActorContextForTest().Origin, now.Add(4*time.Minute),
+		); err != nil {
+			t.Fatalf("ReconcileLoopCoordinatorsOnBoot() error = %v, want the daemon start to continue", err)
+		}
 	})
 
 	t.Run("Should enqueue idempotent gap wakes without claiming coordinator runs", func(t *testing.T) {

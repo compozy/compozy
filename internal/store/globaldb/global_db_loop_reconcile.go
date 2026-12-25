@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -53,8 +54,12 @@ func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	}
 	watchEventsExecs, err := g.EnqueueWatchEventsGapWakes(ctx, normalizedOrigin, now)
 	enqueued = append(enqueued, watchEventsExecs...)
-	if err != nil {
+	if err != nil && ctx.Err() != nil {
 		return enqueued, err
+	}
+	if err != nil {
+		// The Loop maintenance repeats this scan, so one broken subscription must not stop the daemon start.
+		slog.WarnContext(ctx, "globaldb: watch-events gap scan failed on boot", "error", err)
 	}
 	return enqueued, nil
 }

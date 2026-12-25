@@ -16,7 +16,7 @@ last_report: docs/qa/reports/2026-09-01-issue-506-filtered-fanout.md
 overlaps:
 ---
 
-acceptance-walk: Validate and run a Loop whose fan-out uses bind_as and index_as in a filter, has batch_size 2, and would exceed max_fan_out before filtering. Confirm validation succeeds, excluded source elements create no worker lanes, matching elements retain order in the batch, and an invalid predicate follows the authored on_eval_error policy. Repeat with a source that is not a list and with more elements than max_fan_out. Confirm that the fan-out node fails, the run detail names that node and the cause, and the run ends or follows on_error.
+acceptance-walk: Validate and run a Loop whose fan-out uses bind_as and index_as in a filter, has batch_size 2, and would exceed max_fan_out before filtering. Confirm validation succeeds, excluded source elements create no worker lanes, matching elements retain order in the batch, and an invalid predicate follows the authored on_eval_error policy. Repeat with a source value that is `null` or text. Confirm that the fan-out node fails, that the run detail names the node and the cause, and that the run ends or follows on_error.
 
 QA impact 2026-09-01: reset after sparse fan-out roster projection changed. The re-walk must prove
 filtered source gaps create no phantom pending rows and every public read reports the same denominator.
