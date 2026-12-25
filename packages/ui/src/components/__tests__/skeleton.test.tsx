@@ -103,6 +103,17 @@ describe("ListingRowSkeleton", () => {
     rerender(<ListingRowSkeleton count={2} trail="none" />);
     expect(slots(container, "listing-row-trail")).toHaveLength(0);
   });
+
+  it("Should give each trailing control its own place beside the value", () => {
+    const { container, rerender } = render(
+      <ListingRowSkeleton actions={2} count={1} trail="stat" />
+    );
+    expect(slots(container, "listing-row-trail")[0].children).toHaveLength(3);
+
+    rerender(<ListingRowSkeleton actions={1} count={1} trail="none" />);
+    expect(slots(container, "listing-row-trail")[0].children).toHaveLength(1);
+    expect(container.querySelector("a, button")).toBeNull();
+  });
 });
 
 describe("ItemSkeleton", () => {

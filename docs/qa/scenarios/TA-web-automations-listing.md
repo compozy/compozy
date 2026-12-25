@@ -40,3 +40,8 @@ Copy link moved behind Copy ▸ and now copies the published public address (the
 address), offered only while the public link is live; a webhook whose link is off shows Copy
 automation id alone. Walk the overflow on a schedule, an event, a live webhook, a webhook with its
 public link off and a config row. Status stays `untested`.
+
+QA impact 2026-12-24: not walked. At 390px the toolbar scrolls to the side, and it fades at each end
+that hides a control. Change the start view and a filter: the fade goes away when all controls fit.
+Compare the loading rows with the loaded rows at 390px: they have the same height. The banner for a
+failed load starts at the same left edge as the list.

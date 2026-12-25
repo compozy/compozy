@@ -84,7 +84,7 @@ export function VaultSecretsList({
           </div>
         ) : (
           <div className={VAULT_ROWS_CLASS}>
-            <ListingRowSkeleton count={5} trail="pill" />
+            <ListingRowSkeleton actions={1} count={5} trail="pill" />
           </div>
         )}
       </DataSurface.Loading>

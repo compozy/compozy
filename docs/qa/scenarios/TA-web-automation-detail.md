@@ -49,3 +49,7 @@ Compare a narrow window and a maximized one for an event that starts a Loop. Use
 mapped paths and fixed inputs. Check that each input retains its source, value and label, and
 that the Loop link and CLI text are readable. Open a run with reduced motion. In a webhook
 automation, compare the full displayed POST path with the copied path.
+
+QA impact 2026-12-24: not walked. At 390px and in Portuguese, the facts under the sentence can wrap.
+No line starts or ends with a dot. The Runs count is a plain number beside its title, as in the other
+sections. The loading sections point their chevron down, because the loaded sections open.

@@ -46,6 +46,11 @@ export interface ListingRowSkeletonProps extends Omit<React.ComponentProps<"div"
   meta?: boolean;
   /** The trailing column: a status pill, a value and label stat, or nothing. Defaults to "stat". */
   trail?: ListingRowSkeletonTrail;
+  /**
+   * Controls the real row shows after the value: a switch, a menu, an icon button. In a narrow row
+   * the value and its controls take their own line, so without them the list grows when it loads.
+   */
+  actions?: number;
 }
 
 /**
@@ -59,6 +64,7 @@ function ListingRowSkeleton({
   description = false,
   meta = true,
   trail = "stat",
+  actions = 0,
   className,
   ...props
 }: ListingRowSkeletonProps) {
@@ -94,11 +100,10 @@ function ListingRowSkeleton({
               </ListingRow.Meta>
             ) : null}
           </ListingRow.Main>
-          {trail === "none" ? null : (
+          {trail === "none" && actions === 0 ? null : (
             <ListingRow.Trail>
-              {trail === "pill" ? (
-                <Skeleton className="h-pill-sm w-16 rounded-pill" />
-              ) : (
+              {trail === "pill" ? <Skeleton className="h-pill-sm w-16 rounded-pill" /> : null}
+              {trail === "stat" ? (
                 <ListingRow.Stat>
                   <ListingRow.Stat.Value>
                     <SkeletonText className="w-8" />
@@ -107,7 +112,10 @@ function ListingRowSkeleton({
                     <SkeletonText className="w-14" />
                   </ListingRow.Stat.Label>
                 </ListingRow.Stat>
-              )}
+              ) : null}
+              {skeletonSlots("listing-row-action", actions).map(action => (
+                <Skeleton key={action.id} className="size-button-icon-sm rounded-pill" />
+              ))}
             </ListingRow.Trail>
           )}
         </ListingRow>
