@@ -2594,6 +2594,22 @@ func (p *previewCheckProbe) CompleteCheckPreview(_ context.Context, req *FinishR
 
 func TestCheckServicePreviewCancellation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop waiting for a stuck check when the shutdown limit ends", func(t *testing.T) {
+		t.Parallel()
+		release := make(chan struct{})
+		service := &CheckService{cancel: func() {}}
+		service.wg.Go(func() { <-release })
+		limited, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := service.Shutdown(limited)
+		close(release)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("limited shutdown error=%v", err)
+		}
+		if err := service.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run(
 		"Should bind before the turn, reject a concurrent wake and cancel without a live settlement [UT-009]",
 		func(t *testing.T) {

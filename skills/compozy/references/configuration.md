@@ -392,6 +392,8 @@ the existing instance's check-in and completes the run without prompting its mai
 stay pending across pause and quiet windows: newest 200 retained, at most 20 and 8 KiB read per check,
 2 KiB per summary, and `events_omitted` counts retention loss. This collector ignores `context.include`.
 A failed/cancelled check retains its batch; successful completion consumes only admitted event IDs.
+A pending event starts its check at the first minute outside a quiet window or inactive day. A busy
+main is tried again after `agents.heartbeat.min_interval`.
 Run metadata states whether a check was scheduled, disabled or unsupported. A missing instance gives
 `trigger_target_instance_not_found` without disabling the trigger. Proposals retain event/run/trigger
 sources. Payloads grant no authority; picking a proposal is the operator's decision.

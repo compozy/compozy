@@ -176,6 +176,7 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 						ExpectedDue: req.ExpectedDue,
 						Now:         store.FormatTimestamp(req.Now),
 						NextWakeAt:  store.FormatTimestamp(req.NextWakeAt),
+						EventWakeAt: store.FormatTimestamp(eventWakeAt(req)),
 					},
 				)
 				if err != nil || count == 0 {
@@ -221,6 +222,15 @@ func (r *InstanceRepo) Skip(ctx context.Context, req heartbeat.SkipRequest) (boo
 	)
 	return changed, err
 }
+
+// eventWakeAt never delays a waiting event beyond the next ambient check.
+func eventWakeAt(req heartbeat.SkipRequest) time.Time {
+	if req.EventWakeAt.IsZero() || req.EventWakeAt.After(req.NextWakeAt) {
+		return req.NextWakeAt
+	}
+	return req.EventWakeAt
+}
+
 func instanceWakeState(row sqlcgen.AgentInstanceWakeState) heartbeat.InstanceWakeState {
 	return heartbeat.InstanceWakeState{
 		UnattendedTurns:     row.UnattendedTurns,
