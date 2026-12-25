@@ -265,6 +265,26 @@ describe("NeedsYouStore", () => {
     });
   });
 
+  it("Should keep the requests when the first read after the return to the app fails", async () => {
+    // The data source forgot its answers in the background, so it lists no request.
+    const unread = { ...needsYouComputer(fixtureStudio), stale: true };
+    const list = jest
+      .fn<Promise<NeedsYouComputer[]>, []>()
+      .mockResolvedValueOnce(twoRequests)
+      .mockResolvedValueOnce([unread])
+      .mockResolvedValueOnce([needsYouComputer(fixtureStudio)]);
+    const { store } = await loadedStore(twoRequests, { list });
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({
+      count: 2,
+      unreadComputers: [{ id: fixtureStudio.id, name: fixtureStudio.name }],
+    });
+
+    // A read that works decides again.
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ count: 0, entries: [], unreadComputers: [] });
+  });
+
   it("Should not say that nothing waits before the first connection", async () => {
     const connecting = {
       computer: { ...fixtureStudio, status: CONNECTING_COMPUTER_STATUS },

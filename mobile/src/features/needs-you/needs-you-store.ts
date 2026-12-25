@@ -3,7 +3,6 @@ import {
   interactionAnswerState,
   interactionReadState,
   needsYouItemKey,
-  parseTimestamp,
   permissionCardModel,
   permissionDecisionBody,
   questionAnswerBody,
@@ -21,6 +20,7 @@ import { isSuspended, toComputerApiError } from "@/data/api-error";
 import { CONNECTING_COMPUTER_STATUS, type NeedsYouApi, type RequestTarget } from "@/data/needs-you";
 
 import { problemOf, refusedState, type AnswerProblem } from "./answer-refusal";
+import { byAge, withLastKnown } from "./request-queue";
 
 /** `watch` reports each change. This slow poll covers a change that it missed. */
 export const NEEDS_YOU_POLL_MS = 30_000;
@@ -121,13 +121,6 @@ export function findEntry(snapshot: NeedsYouSnapshot, target: RequestTarget): Ne
     (interaction.provider_request_id === target.requestId ||
       interaction.interaction_id === target.requestId);
   return snapshot.entries.find(matches) ?? snapshot.touched.find(matches) ?? null;
-}
-
-function byAge(left: NeedsYouEntry, right: NeedsYouEntry): number {
-  const age =
-    parseTimestamp(left.item.interaction.created_at) -
-    parseTimestamp(right.item.interaction.created_at);
-  return age !== 0 ? age : left.item.key.localeCompare(right.item.key);
 }
 
 export interface NeedsYouStoreDeps {
@@ -388,7 +381,7 @@ export class NeedsYouStore {
       const permissions = new Map(
         computers.map(({ computer, permissions: requests }) => [computer.id, requests])
       );
-      this.queue = queue.items.map(item => ({
+      const listed = queue.items.map(item => ({
         item,
         permission: permissions.get(item.computerId)?.get(item.key) ?? null,
         phase: IDLE,
@@ -398,6 +391,7 @@ export class NeedsYouStore {
       this.unreadComputers = computers.flatMap(({ computer: { id, name }, stale }) =>
         stale ? [{ id, name }] : []
       );
+      this.queue = withLastKnown(listed, this.queue, this.unreadComputers);
       this.dropGoneProblems();
       // At launch the connections still open. "Nothing needs you" is not known before they do.
       const connecting =

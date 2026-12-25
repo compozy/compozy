@@ -35,7 +35,8 @@ Walk (security spot-check on the release candidate; IT-030 and IT-032 own the fu
 2. Send a prompt with `runtime`: 403 `field_not_allowed_for_device_kind` with field `runtime`.
    Create a session with `workspace_path`: the same error with that field.
    Create a session two times with the same `idempotency_key`: both answers name the same session, and
-   the computer has one new session. Send the key with another prompt: the computer refuses it.
+   the computer has one new session. Send the key with another agent: 409
+   `idempotency_conflict`.
    Select a runtime with `runtime.acp_options`: the same error with that field. In a Claude session
    that has the option `mode=plan`, select another provider: 403
    `runtime_change_widens_permissions`, and the runtime of the session does not change. Select

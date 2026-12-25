@@ -304,6 +304,11 @@ func (e *Emitter) attempt(ctx context.Context, item *delivery) {
 	expired := item.attempts > 0 && !e.now().Before(item.event.deadline())
 	preview := e.config.Preview
 	if item.held {
+		if item.canceled {
+			// The answer came after the item was due. No phone gets the resolution of a held alert.
+			e.mu.Unlock()
+			return
+		}
 		// The sound depends on the alerts that phones got, so a held alert reads them at its first send.
 		item.held = false
 		e.stampSilentLocked(&item.event, e.now())
