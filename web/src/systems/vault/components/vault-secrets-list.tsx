@@ -19,6 +19,9 @@ import { VaultSecretsRow } from "./vault-secrets-row";
 // The loading skeleton sits in the same containers as the loaded list.
 const VAULT_CARDS_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3";
 const VAULT_ROWS_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";
+// A narrow loaded row gives the location and the date a line each, so its placeholder does too.
+const VAULT_ROW_SKELETON_CLASS =
+  "@max-md/listing-row:[&_[data-slot=listing-row-meta]]:flex-col @max-md/listing-row:[&_[data-slot=listing-row-meta]]:items-start";
 
 function defaultEmptyTitle(namespace: VaultNamespaceFilter | undefined, locale: Locale): string {
   return namespace === "browser"
@@ -84,7 +87,12 @@ export function VaultSecretsList({
           </div>
         ) : (
           <div className={VAULT_ROWS_CLASS}>
-            <ListingRowSkeleton actions={1} count={5} trail="pill" />
+            <ListingRowSkeleton
+              actions={1}
+              className={VAULT_ROW_SKELETON_CLASS}
+              count={5}
+              trail="pill"
+            />
           </div>
         )}
       </DataSurface.Loading>
