@@ -22,6 +22,7 @@ func MigrationStream() store.MigrationStream {
 		// Session databases reached boot carrying migration 11's column without its
 		// version (issue #1614); the reconciliation completes that exact state.
 		Reconciliation: usageCostMigrationReconciliation(),
+		ManyDatabases:  true,
 		Bootstrap: &store.MigrationBootstrap{
 			FS:           sessionschema.Files,
 			MigrationDir: "migrations",

@@ -32,6 +32,9 @@ type MigrationStream struct {
 	// Reconciliation optionally completes one published migration whose schema
 	// change already exists without its recorded version.
 	Reconciliation *MigrationReconciliation
+	// ManyDatabases marks a stream that owns one file for each session or workspace. An open that
+	// applies no migration is then logged at DEBUG, because a daemon opens thousands of them.
+	ManyDatabases bool
 }
 
 // StreamStatus describes the applied state of one migration stream.
@@ -76,8 +79,11 @@ func applyMigrationStream(
 		if _, err := prepareMigrationPlan(inspection.directory); err != nil {
 			return fmt.Errorf("store: prepare migration stream %q: %w", stream.Name, err)
 		}
-		// Every open of a current database takes this path, so it is routine.
-		logMigrationStreamStatus(ctx, slog.LevelDebug, inspection.status, startedAt)
+		level := slog.LevelInfo
+		if stream.ManyDatabases {
+			level = slog.LevelDebug
+		}
+		logMigrationStreamStatus(ctx, level, inspection.status, startedAt)
 		return nil
 	}
 	bootstrapped, err := tryBootstrapMigrationStream(ctx, db, stream, inspection)
