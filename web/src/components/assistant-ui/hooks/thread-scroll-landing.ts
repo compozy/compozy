@@ -8,6 +8,8 @@
  * owner's keyboard-gesture detection.
  */
 
+import { scrollsVertically } from "@/lib/scroll-owner";
+
 import type { NavigationKeyTarget } from "../timeline-scroll-anchoring";
 
 /** Frames a landing waits for the row to mount and settle before giving up. */
@@ -78,13 +80,6 @@ function targetRect(row: HTMLElement, target: Range | null): DOMRect {
 /** Room kept between the located content and a nested scroller's edge. */
 export const NESTED_REVEAL_MARGIN_PX = 24;
 
-/** A box that scrolls its own overflow (a tool payload's bounded body, a detail rail). */
-export function isNestedScroller(element: Element): boolean {
-  if (element.scrollHeight <= element.clientHeight + 1) return false;
-  const overflowY = getComputedStyle(element).overflowY;
-  return overflowY === "auto" || overflowY === "scroll";
-}
-
 /**
  * Scrolls every scrolling box between the located content and the viewport so
  * the content sits inside each one (innermost first, since scrolling an inner
@@ -96,7 +91,7 @@ export function revealTargetInNestedScrollers(
   viewport: HTMLElement,
   row: HTMLElement,
   target: Range,
-  isScroller: (element: Element) => boolean = isNestedScroller
+  isScroller: (element: Element) => boolean = scrollsVertically
 ): boolean {
   let moved = false;
   for (

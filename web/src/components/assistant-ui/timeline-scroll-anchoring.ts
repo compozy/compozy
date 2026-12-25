@@ -210,6 +210,23 @@ export function resolveTimelineIsAtEnd(
   return geometry.contentLength - geometry.scroll - geometry.scrollLength <= bandPx;
 }
 
+/**
+ * The direction a wheel event scrolls the transcript, or `null` when it does not: a pinch (the
+ * browser reports it as a wheel with Ctrl), a Shift wheel or a sideways swipe, and an event a
+ * widget in the transcript consumed.
+ */
+export function wheelDirection(event: {
+  readonly ctrlKey: boolean;
+  readonly defaultPrevented: boolean;
+  readonly deltaX: number;
+  readonly deltaY: number;
+  readonly shiftKey: boolean;
+}): "up" | "down" | null {
+  if (event.defaultPrevented || event.ctrlKey || event.shiftKey) return null;
+  if (event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return null;
+  return event.deltaY < 0 ? "up" : "down";
+}
+
 const NAVIGATION_KEYS_UP = new Set(["ArrowUp", "PageUp", "Home"]);
 const NAVIGATION_KEYS_DOWN = new Set(["ArrowDown", "PageDown", "End"]);
 const PAGE_KEYS = new Set(["PageUp", "PageDown"]);

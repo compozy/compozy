@@ -22,6 +22,7 @@ import {
   threadScrollMode,
   type ThreadScrollMessage,
 } from "./thread-scroll-store";
+import { useThreadEndMaintenance } from "./use-thread-end-maintenance";
 import { pinToEnd, useThreadScrollGestures } from "./use-thread-scroll-gestures";
 import { observeRenderedElementOffset, useThreadScrollResume } from "./use-thread-scroll-resume";
 
@@ -377,23 +378,7 @@ export function useThreadScrollController(
     return () => cancelAnimationFrame(animationFrame);
   }, [historyAnchor, leadingItemCount, messageCount, messages, store, viewportRef, virtualizer]);
 
-  // End-maintenance: streaming growth (content) and composer growth (viewport
-  // shrink) keep the pin while following, and only then; a disclosure holds it
-  // for two frames so opening a fold never yanks (ADR-007).
-  useEffect(() => {
-    const viewport = viewportRef.current;
-    const content = contentRef.current;
-    if (!viewport || !content) return undefined;
-    const maintain = () => {
-      if (!isRenderedElement(viewport)) return;
-      if (!shouldMaintainEnd(store.getSnapshot().context.ownership)) return;
-      pinToEnd(viewport, store);
-    };
-    const observer = new ResizeObserver(maintain);
-    observer.observe(content);
-    observer.observe(viewport);
-    return () => observer.disconnect();
-  }, [contentRef, store, viewportRef]);
+  useThreadEndMaintenance(viewportRef, contentRef, store);
 
   // The composer's overlap with the scroller, measured from rects every time
   // either box changes; the new-turn anchor subtracts it.

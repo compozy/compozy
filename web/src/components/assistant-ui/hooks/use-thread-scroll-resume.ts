@@ -171,7 +171,12 @@ export function useThreadScrollResume(
         fraction,
         layout: textLayoutOf(viewport),
         top,
-        text: textAnchorAt(viewport),
+        // Following resumes at the end, so the hit test (a forced layout) is left out while every
+        // streamed line scrolls the viewport.
+        text:
+          threadScrollMode(store.getSnapshot().context) === "following-end"
+            ? null
+            : textAnchorAt(viewport),
       };
     };
     const read = () => {
