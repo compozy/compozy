@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -74,7 +75,26 @@ func npmEnvironment(env []string, key string) string {
 	return ""
 }
 
-// npmFileSettings reads the user file and then the project file, which wins in npm.
+func npmGlobalConfig(env []string, cwd string) string {
+	if file := npmEnvironment(env, "globalconfig"); file != "" {
+		return file
+	}
+	prefix := npmEnvironment(env, "prefix")
+	if prefix == "" {
+		if node, err := subprocess.ResolveExecutable("node", env, cwd); err == nil {
+			prefix = filepath.Dir(node)
+			if runtime.GOOS != "windows" {
+				prefix = filepath.Dir(prefix)
+			}
+		}
+	}
+	if !filepath.IsAbs(prefix) {
+		return ""
+	}
+	return filepath.Join(prefix, "etc", "npmrc")
+}
+
+// npmFileSettings reads the global, user and project files in npm precedence order.
 func npmFileSettings(env []string, cwd string) map[string]string {
 	user := npmEnvironment(env, "userconfig")
 	if user == "" {
@@ -87,7 +107,7 @@ func npmFileSettings(env []string, cwd string) map[string]string {
 		}
 	}
 	found := make(map[string]string)
-	for _, file := range []string{user, filepath.Join(cwd, ".npmrc")} {
+	for _, file := range []string{npmGlobalConfig(env, cwd), user, filepath.Join(cwd, ".npmrc")} {
 		if !filepath.IsAbs(file) {
 			continue
 		}

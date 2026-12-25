@@ -897,7 +897,9 @@ then starts the installed version directly, without npm.
 
 - **Install.** The first start installs the version that your CompozyOS release was tested with. If
   this install fails, the session starts with `npx`. Installs are in `$COMPOZY_HOME/tools/acp`.
-- **Update.** The daemon checks npm about every six hours. It installs a release that is at least 24
+- **Update.** The daemon checks npm about every six hours for adapters that enabled providers use.
+  If your npm release age policy excludes a version, the daemon tries an older candidate.
+  It considers up to five candidates per check. It keeps inactive adapters on disk. It installs a release that is at least 24
   hours old and never a version above the npm `latest` tag. The version becomes active only after
   the adapter completes the ACP `initialize` handshake. If the author moves `latest` back, the next
   check follows it.

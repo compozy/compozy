@@ -25,6 +25,17 @@ const (
 	npmOutputLimit    = 8 << 20
 )
 
+// npm also reports ETARGET for missing packages. Only its date restriction
+// permits an older candidate without treating the attempt as a failure.
+func isReleaseAgeRefusal(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	return (strings.Contains(message, "etarget") || strings.Contains(message, "notarget")) &&
+		(strings.Contains(message, "with a date before") || strings.Contains(message, "min-release-age"))
+}
+
 // npmClient is the network boundary of the package.
 type npmClient interface {
 	// install fills node_modules of dir. A locked install follows the lockfile exactly.

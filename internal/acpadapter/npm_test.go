@@ -213,6 +213,36 @@ func TestLaunchEnvironment(t *testing.T) {
 		}
 	})
 
+	t.Run("Should honor the global proxy before user and project overrides", func(t *testing.T) {
+		t.Parallel()
+		global := filepath.Join(t.TempDir(), "npmrc")
+		if err := os.WriteFile(
+			global,
+			[]byte("proxy=http://global.example\nhttps-proxy=http://global.example\n"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		env := append(slices.Clone(base), "npm_config_globalconfig="+global)
+		if got, _ := subprocess.LookupEnv(
+			LaunchEnvironment([]string{"npm_config_globalconfig=" + global}, t.TempDir()),
+			"npm_config_https_proxy",
+		); got != "http://global.example" {
+			t.Fatalf("global https proxy=%q", got)
+		}
+		if got, _ := subprocess.LookupEnv(
+			LaunchEnvironment(env, cwd),
+			"npm_config_https_proxy",
+		); got != "http://project.example" {
+			t.Fatalf("project https proxy=%q", got)
+		}
+		if got, _ := subprocess.LookupEnv(
+			LaunchEnvironment(env, cwd),
+			"npm_config_proxy",
+		); got != "http://user:pa$$word@proxy.example" {
+			t.Fatalf("user proxy=%q", got)
+		}
+	})
 	t.Run("Should keep a proxy setting of the caller", func(t *testing.T) {
 		t.Parallel()
 		env := LaunchEnvironment(append(slices.Clone(base), "npm_config_proxy=http://caller.example"), cwd)

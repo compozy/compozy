@@ -71,3 +71,9 @@ QA impact 2026-12-21 (#2408): a built-in provider no longer reaches this path wh
 is installed. Use a custom `npx` command for these steps. `RT-managed-acp-adapters` owns the installed adapter.
 
 Send a nine MiB tool result with duplicate output. Verify that the tool completes and the next message arrives. Confirm file reads refuse large files and directories.
+
+## Adapter update policy
+
+1. Configure a minimum release age in npm. Publish two test versions on opposite sides of the cutoff.
+2. Trigger an update and confirm that the older eligible release starts without an adapter error.
+3. Replace the provider command. Check that the next automatic pass skips the unused adapter and retains its files.

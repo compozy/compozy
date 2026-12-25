@@ -552,7 +552,9 @@ Hermes e OpenClaw também perdem o tratamento específico. O CompozyOS deixou de
 Claude, Codex, Qwen Code e os providers que usam o harness do Pi precisam de um adaptador ACP do npm. O CompozyOS instala esse adaptador quando o provider mantém o comando `npx` integrado. A sessão inicia a versão instalada diretamente, sem o npm.
 
 - **Instalação.** A primeira inicialização instala a versão testada com a sua versão do CompozyOS. Se a instalação falhar, a sessão inicia com `npx`. As instalações ficam em `$COMPOZY_HOME/tools/acp`.
-- **Atualização.** O daemon consulta o npm a cada seis horas, aproximadamente. Ele instala versões publicadas há pelo menos 24 horas e nunca passa da tag `latest` do npm. A versão só fica ativa depois que o adaptador conclui o handshake `initialize` do ACP. Se o autor voltar a tag `latest`, a próxima verificação acompanha a mudança.
+- **Atualização.** O daemon consulta o npm aproximadamente a cada seis horas para adaptadores usados por provedores ativos.
+  Se a política de idade mínima do npm excluir uma versão, o daemon tenta uma versão anterior.
+  Ele considera até cinco versões por consulta e preserva os adaptadores inativos no disco. Ele instala versões publicadas há pelo menos 24 horas e nunca passa da tag `latest` do npm. A versão só fica ativa depois que o adaptador conclui o handshake `initialize` do ACP. Se o autor voltar a tag `latest`, a próxima verificação acompanha a mudança.
 - **Sessões em execução.** A sessão mantém sua versão até terminar. Só as novas sessões usam a versão alterada.
 - **Recuperação.** Se a versão ativa não iniciar, o CompozyOS inicia a anterior.
 
