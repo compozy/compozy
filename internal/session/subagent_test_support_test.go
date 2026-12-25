@@ -30,6 +30,8 @@ type memorySubagents struct {
 	committedAdmission   bool
 	finalizeFailures     int
 	markFailures         int
+	readWakeErrs         []error
+	rewriteErrs          []error
 	finalizeCalls        int
 	finalizeErrIDs       map[string]error
 	worktreeFactsErrIDs  map[string]error
@@ -209,6 +211,11 @@ func (d *memorySubagents) ReconcileStoppedChildActivity(context.Context) ([]stor
 func (d *memorySubagents) RewriteSubagentWakeInput(_ context.Context, id, text string, _ json.RawMessage) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if len(d.rewriteErrs) > 0 {
+		err := d.rewriteErrs[0]
+		d.rewriteErrs = d.rewriteErrs[1:]
+		return err
+	}
 	d.rewrites[id] = text
 	return nil
 }
@@ -324,6 +331,11 @@ func (d *memorySubagents) GetWake(
 ) (store.SessionSubagentWake, []store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if len(d.readWakeErrs) > 0 {
+		err := d.readWakeErrs[0]
+		d.readWakeErrs = d.readWakeErrs[1:]
+		return store.SessionSubagentWake{}, nil, err
+	}
 	wake, ok := d.wakes[id]
 	if !ok {
 		return wake, nil, store.ErrSubagentWakeNotFound
@@ -401,7 +413,7 @@ func (d *memorySubagents) SetPending(_ context.Context, ids []string) error {
 	defer d.mu.Unlock()
 	for _, id := range ids {
 		row := d.rows[id]
-		if !store.IsSubagentDeliveryFinal(row.Delivery) {
+		if row.Delivery != store.SubagentDeliveryClaimed && !store.IsSubagentDeliveryFinal(row.Delivery) {
 			row.Delivery = store.SubagentDeliveryPending
 			d.rows[id] = row
 		}
