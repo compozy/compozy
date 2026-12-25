@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/worktree"
@@ -865,7 +866,7 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			{name: "time from the future", changed: fine, age: -time.Hour},
 			{name: "no change time", age: time.Hour},
 		} {
-			if got := settledBefore(tt.changed, tt.changed.Add(tt.age)); got != tt.settled {
+			if got := fileutil.SettledBefore(tt.changed, tt.changed.Add(tt.age)); got != tt.settled {
 				t.Errorf("%s: settled = %t, want %t", tt.name, got, tt.settled)
 			}
 		}
