@@ -154,26 +154,6 @@ func mergePermissionRequestPatch(
 	return payload
 }
 
-func applyCoordinatorSpawnPatch(
-	payload CoordinatorPreSpawnPayload,
-	patch CoordinatorSpawnPatch,
-) CoordinatorPreSpawnPayload {
-	if patch.Deny {
-		payload.Denied = true
-		payload.DenyReason = patch.DenyReason
-	}
-	if patch.AgentName != nil {
-		payload.AgentName = strings.TrimSpace(*patch.AgentName)
-	}
-	if patch.Provider != nil {
-		payload.Provider = strings.TrimSpace(*patch.Provider)
-	}
-	if patch.Model != nil {
-		payload.Model = strings.TrimSpace(*patch.Model)
-	}
-	return payload
-}
-
 func applyLoopGenerationPrePatch(
 	payload LoopGenerationPrePayload,
 	patch LoopGenerationPrePatch,

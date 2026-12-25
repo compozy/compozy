@@ -225,7 +225,8 @@ func mcpSourceConsent(
 }
 
 // mcpSourceAdmission serves policy and projection reads, which use only the verdict.
-// Its DefinitionDigest can be empty. A call still passes requireMCPSourceConsent.
+// Its DefinitionDigest can be empty. The MCP provider asks for this verdict when it resolves a tool
+// (WithMCPConsent), so a source without approval has no tool to call.
 func mcpSourceAdmission(
 	ctx context.Context,
 	state *bootState,
