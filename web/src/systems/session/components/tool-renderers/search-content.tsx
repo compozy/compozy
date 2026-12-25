@@ -47,7 +47,7 @@ export function SearchContent({ message }: { message: UIMessage }) {
           ) : null}
         </div>
       ) : null}
-      {hasResult ? (
+      {hasResult && lines.length > 0 ? (
         <span className="text-transcript-meta text-subtle">
           {(message.toolName === "Glob"
             ? lines.length === 1

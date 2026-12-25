@@ -63,8 +63,8 @@ export interface SessionToolCallRowProps {
   onRail?: boolean;
 }
 
-/** Tools whose opened body is a diff card that brings its own frame. */
-const DIFF_BODY_TOOLS = new Set(["Edit", "Write"]);
+/** These renderers provide their own frame and scrollable output. */
+const FRAMED_BODY_TOOLS = new Set(["Edit", "Write", "Bash"]);
 
 /** Tools with specialized expanded renderers own input+output — no card-level JSON. */
 const SPECIALIZED_TOOLS = new Set(["Bash", "Read", "Write", "Edit", "Grep", "Glob", "TodoWrite"]);
@@ -238,8 +238,14 @@ function toolCallPresentation({
   const isSpecialized = SPECIALIZED_TOOLS.has(registryTool);
   const showArtifactResult = message.toolResult?.truncated === true;
   const bodyVariant: "card" | "plain" =
-    DIFF_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
-  const errorMessage = failed ? (messaging?.failure ?? failureText(message, locale)) : undefined;
+    FRAMED_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
+  const showsCommandError =
+    registryTool === "Bash" &&
+    !showArtifactResult &&
+    !messaging &&
+    (message.toolResult?.error?.trim() || message.toolResult?.stderr?.trim());
+  const errorMessage =
+    failed && !showsCommandError ? (messaging?.failure ?? failureText(message, locale)) : undefined;
   // The word that carries a state the glyph does not: "failed" beside the
   // subtle × of an absorbed failure, "stopped" on the call the operator cut.
   const stateWord =

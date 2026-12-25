@@ -1,10 +1,10 @@
-import type { PermissionRequest } from "@compozy/client-core";
+import { splitLines, type PermissionRequest } from "@compozy/client-core";
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_needs_you";
 
 import { pluralForm } from "@/lib/plural";
 
-import { diffLines, replacedLines, splitLines, type DiffLine } from "./line-diff";
+import { diffLines, replacedLines, type DiffLine } from "./line-diff";
 import { commandLine, isTerminalExec, isTerminalOpen } from "./terminal-request";
 
 /** What the tool will do, in the form that the card shows (US-018.AC-1). */

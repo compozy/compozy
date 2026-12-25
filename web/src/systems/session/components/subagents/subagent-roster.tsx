@@ -129,7 +129,11 @@ function RosterRowStop({ pending, onStop }: { pending: boolean; onStop: () => vo
           "hidden pointer-coarse:inline-flex group-hover/roster-row:inline-flex group-has-focus-visible/roster-row:inline-flex"
       )}
     >
-      {pending ? <StateGlyph size="sm" state="running" /> : <Square aria-hidden="true" />}
+      {pending ? (
+        <StateGlyph size="sm" state="running" />
+      ) : (
+        <Square aria-hidden="true" className="size-3 fill-current" />
+      )}
     </Button>
   );
 }

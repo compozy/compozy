@@ -119,3 +119,5 @@ Automated evidence: `session-thread.test.tsx` "inherited conversation".
 
 qa-impact: 2026-12-24 the divider is a named group, not a separator. A screen reader reads its name
 and reaches the link to the source by role button. The move and subagent dividers do the same.
+
+Use a narrow window. Focus the fork button under a saved message. Read its tooltip and accessible name before activation.

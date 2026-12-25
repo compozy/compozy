@@ -32,8 +32,9 @@ function stringArg(args: Record<string, unknown>, key: string): string {
 // Splits into lines without inventing a trailing empty line for a final newline
 // artifact — an empty string is zero lines, "a\nb" is two.
 export function splitLines(text: string): string[] {
-  if (text.length === 0) return [];
-  return text.split(/\r?\n/);
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
 }
 
 // Bound the O(m·n) LCS: real Edit snippets are small, so this only guards against

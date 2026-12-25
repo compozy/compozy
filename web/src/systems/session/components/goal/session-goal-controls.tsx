@@ -178,7 +178,7 @@ export function SessionGoalControls(props: SessionGoalControlsProps) {
           {props.pendingAction === "stop" ? (
             <Spinner className="size-3" />
           ) : (
-            <Square aria-hidden="true" className="size-3" />
+            <Square aria-hidden="true" className="size-3 fill-current" />
           )}
           {props.pendingAction === "stop"
             ? m.session_inspector_stopping({}, { locale })

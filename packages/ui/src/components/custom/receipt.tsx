@@ -45,7 +45,7 @@ function Receipt({
       data-tone={tone}
       data-wrap={wrap || undefined}
       className={cn(
-        "flex min-h-transcript-row min-w-0 gap-transcript-inline-gap px-1 py-0.5",
+        "flex min-h-transcript-row min-w-0 gap-2 px-1 py-0.5",
         wrap ? "items-start" : "items-center",
         "text-transcript-body text-subtle",
         className
@@ -57,8 +57,8 @@ function Receipt({
           aria-hidden="true"
           data-slot="receipt-icon"
           className={cn(
-            "shrink-0 *:[svg]:size-3",
-            wrap && "flex h-lh items-center",
+            "flex w-5 shrink-0 items-center justify-center *:[svg]:size-3",
+            wrap && "h-lh",
             TONE_ICON[tone]
           )}
         >

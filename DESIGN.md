@@ -372,9 +372,9 @@ tokens:
       size-button-icon-lg: "32px"
       height-transcript-row: "22px"
       height-transcript-line: "24px"
-      size-transcript-icon-well: "18px"
+      size-transcript-icon-well: "20px"
       spacing-transcript-inline-gap: "7px"
-      spacing-transcript-detail-indent: "25px"
+      spacing-transcript-detail-indent: "32px"
       spacing-transcript-detail-gutter: "11px"
       spacing-transcript-message-y: "7px"
       spacing-transcript-turn-gap: "18px"
@@ -1047,7 +1047,7 @@ widths come from `--site-*` tokens.
 | `--height-button-lg`                       | `34px`   | `--height-button-cta`               | `36px`                           | `--height-button-cta-lg`                | `44px`                                                      |
 | `--size-button-icon-xs`                    | `22px`   | `--size-button-icon-sm`             | `26px`                           | `--size-button-icon-default`            | `28px`                                                      |
 | `--size-button-icon-lg`                    | `32px`   | `--height-transcript-row`           | `22px`                           | `--height-transcript-line`              | `24px`                                                      |
-| `--size-transcript-icon-well`              | `18px`   | `--spacing-transcript-inline-gap`   | `7px`                            | `--spacing-transcript-detail-indent`    | `25px`                                                      |
+| `--size-transcript-icon-well`              | `20px`   | `--spacing-transcript-inline-gap`   | `7px`                            | `--spacing-transcript-detail-indent`    | `32px`                                                      |
 | `--spacing-transcript-detail-gutter`       | `11px`   | `--spacing-transcript-message-y`    | `7px`                            | `--spacing-transcript-turn-gap`         | `18px`                                                      |
 | `--spacing-transcript-meta-gap`            | `3px`    | `--height-input`                    | `30px`                           | `--height-control-compact`              | `26px`                                                      |
 | `--height-search`                          | `26px`   | `--width-symbol-picker-color-input` | `7.5rem`                         | `--size-symbol-picker-cell`             | `1.75rem`                                                   |

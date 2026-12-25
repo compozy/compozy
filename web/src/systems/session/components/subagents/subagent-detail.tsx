@@ -125,7 +125,11 @@ export function SubagentDetail({
         <span className="flex-1" />
         {stoppable ? (
           <Button disabled={pending} onClick={stop} size="xs" type="button" variant="ghost">
-            {pending ? <StateGlyph size="sm" state="running" /> : <Square aria-hidden="true" />}
+            {pending ? (
+              <StateGlyph size="sm" state="running" />
+            ) : (
+              <Square aria-hidden="true" className="size-3 fill-current" />
+            )}
             {pending
               ? m.session_subagents_stopping({}, { locale })
               : m.session_subagents_stop({}, { locale })}

@@ -200,8 +200,7 @@ html[data-reduce-motion="true"] .session-shimmer-band {
   animation: session-rail-open var(--duration-slow) var(--ease-out) both;
 }
 
-/* The spine sits under the center of the header's 18px glyph well (4px pad +
-   9px), so it reads as dropping out of the group's glyph. */
+/* Center the spine below the header glyph, which has a 4px inset and a 20px well. */
 .session-rail-step {
   position: relative;
   padding-left: 24px;
@@ -211,7 +210,7 @@ html[data-reduce-motion="true"] .session-shimmer-band {
 .session-rail-step::after {
   content: "";
   position: absolute;
-  left: 12px;
+  left: 13px;
   pointer-events: none;
 }
 
@@ -243,7 +242,7 @@ html[data-reduce-motion="true"] .session-shimmer-band {
 }
 
 /* An opened turn fold: its rows sit beside one spine that drops from the fold's
-   glyph (same 12px axis as the work-group rail). */
+   glyph (same 13px axis as the work-group rail). */
 .session-fold-body {
   position: relative;
   padding-left: 24px;
@@ -254,7 +253,7 @@ html[data-reduce-motion="true"] .session-shimmer-band {
   position: absolute;
   top: 2px;
   bottom: 6px;
-  left: 12px;
+  left: 13px;
   width: 1px;
   background: var(--session-rail-color);
   pointer-events: none;

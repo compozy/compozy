@@ -353,3 +353,15 @@ Verification 2026-12-20, Storybook + component suite only: verified via `Session
 4. Repeat in light and dark themes, in a reasoning panel and in a Markdown file in Files.
 
 QA impact 2026-12-24: this section is new and is not walked.
+
+## Expanded and settled turns
+
+1. Expand parallel calls during a run. Compare the rail and the labels after the calls settle.
+2. Align the first text in tool, thought, status, receipt and marker rows. Repeat with reduced motion.
+3. Stop a turn and force another to fail. Check the first line of each long status and the spacing below it.
+4. Open a command with long output. Scroll the output. Keep Show all and Download visible.
+5. Open a failed command. Read its diagnostic once. Check that the raw view still contains both original streams.
+6. Expand an empty search. Check that one message describes the result.
+7. Read and then write a two-line file with a final newline. Compare the contents, line count and changed file total.
+8. Check that separators distinguish the duration from the runtime activity detail.
+9. Compare waiting banners with one and two subagents. Check the icon alignment and the filled Stop control.

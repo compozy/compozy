@@ -90,3 +90,5 @@ added **More choices**. On 2026-12-22 the card changed to show the complete inpu
 3. Use **Back** to review the saved answers. Send once. Confirm one ordered answer on the computer.
 4. Repeat with a group of one and a separate multiple-choice request in the session dock.
 5. Connect an older computer without `mobile_answers.v1`. Check that the card directs you to that computer.
+
+Compare the file preview with the desktop transcript. A final newline ends the last line. A second newline adds a blank line.

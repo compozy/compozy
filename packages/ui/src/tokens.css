@@ -526,9 +526,9 @@
   /* Calm transcript geometry. */
   --height-transcript-row: 22px;
   --height-transcript-line: 24px;
-  --size-transcript-icon-well: 18px;
+  --size-transcript-icon-well: 20px;
   --spacing-transcript-inline-gap: 7px;
-  --spacing-transcript-detail-indent: 25px;
+  --spacing-transcript-detail-indent: 32px;
   --spacing-transcript-detail-gutter: 11px;
   --spacing-transcript-message-y: 7px;
   --spacing-transcript-turn-gap: 18px;
