@@ -425,6 +425,8 @@ func TestAppTokenAuthenticationFailureWindows(t *testing.T) {
 			request("", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
 		}
 		request("", "cpz_app_invalid", http.StatusTooManyRequests, "app_token_rate_limited")
+		// Another local process has no origin either. A bad token must not block its valid one.
+		request("", "cpz_app_valid", http.StatusOK, "")
 		now = now.Add(time.Minute)
 		request("http://a.test", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")
 		request("", "cpz_app_invalid", http.StatusUnauthorized, "app_token_unauthenticated")

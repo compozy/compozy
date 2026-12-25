@@ -2,7 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -27,6 +30,9 @@ const resolvedOwnOriginKey = "compozy.resolved_own_origin"
 // #nosec G101 -- this is a Gin request-context key, not credential material.
 const appTokenIDKey = "compozy.app_token_id"
 
+// localAppSource names each caller that sends no Origin header in the log.
+const localAppSource = "no-origin"
+
 // AppAccessPolicy resolves a physical route to its canonical operation decisions.
 type AppAccessPolicy func(method, route string) bool
 
@@ -50,8 +56,9 @@ func WithAppTokenAuthLimiter(limiter *remotehost.AuthFailureLimiter) Option {
 func (s *Server) appTokenAuthMiddleware() gin.HandlerFunc {
 	limiter := s.appTokenLimiter
 	if limiter == nil {
-		limiter = remotehost.NewAuthFailureLimiter(
+		limiter = remotehost.NewParallelAuthFailureLimiter(
 			apptoken.AuthFailureLimit,
+			apptoken.AuthParallelLimit,
 			apptoken.AuthFailureWindow,
 			s.now,
 		)
@@ -86,7 +93,7 @@ func (s *Server) admitAppTokenRequest(c *gin.Context, limiter *remotehost.AuthFa
 	}
 	source := normalized
 	if origin == "" {
-		source = "no-origin"
+		source = localAppSource
 	} else if normalizeErr != nil {
 		source = "invalid-origin"
 	}
@@ -130,7 +137,11 @@ func (s *Server) admitAppTokenOrigin(
 func (s *Server) authenticateAppToken(
 	c *gin.Context, limiter *remotehost.AuthFailureLimiter, source, secret string, foreign bool,
 ) (apptoken.Token, bool) {
-	if !limiter.Allow(source, false) {
+	limited := source
+	if source == localAppSource {
+		limited = localAppLimitKey(secret)
+	}
+	if !limiter.Allow(limited, false) {
 		s.warnAppTokenAccess(c, "app_token.rate_limited", source, "")
 		c.Header("Retry-After", "60")
 		core.RespondAppTokenError(c, apptoken.ErrRateLimited, true)
@@ -139,9 +150,9 @@ func (s *Server) authenticateAppToken(
 	failed := false
 	defer func() {
 		if failed {
-			limiter.Failure(source, false)
+			limiter.Failure(limited, false)
 		} else {
-			limiter.Complete(source)
+			limiter.Complete(limited)
 		}
 	}()
 	if secret == "" {
@@ -231,6 +242,14 @@ func (s *Server) serveAppTokenRequest(c *gin.Context, token apptoken.Token, fore
 	c.Set(appTokenIDKey, token.ID)
 	c.Request = c.Request.WithContext(ctx)
 	c.Next()
+}
+
+// localAppLimitKey separates the processes that send no Origin header, so a revoked token blocks only its
+// own retries. The 1,024 keys stay below the number of sources that the limiter tracks. The key derives from
+// the secret, so do not log it.
+func localAppLimitKey(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return fmt.Sprintf("%s:%03x", localAppSource, binary.BigEndian.Uint16(sum[:2])>>6)
 }
 
 func appTokenBearer(request *http.Request) string {

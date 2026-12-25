@@ -129,13 +129,13 @@ five-second stream closure does not imply that the browser iterator ends within 
 Create a new token allowing the origin to restore access; a revoked token cannot be updated.
 The status codes below describe daemon responses when the client can read them.
 
-| Response                        | Meaning and next step                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| `403 app_origin_not_allowed`    | Add the exact origin to the intended token's allowlist.                               |
-| `401 app_token_required`        | Supply the token in the `Authorization` header.                                       |
-| `401 app_token_unauthenticated` | Replace an unknown or malformed secret.                                               |
-| `401 app_token_revoked`         | Ask the operator for a new token.                                                     |
-| `403 app_token_route_forbidden` | Use the local management surface for that operation.                                  |
-| `429 app_token_rate_limited`    | Ten failed attempts occurred for this origin within 60 seconds; wait before retrying. |
+| Response                        | Meaning and next step                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `403 app_origin_not_allowed`    | Add the exact origin to the intended token's allowlist.                                                                                                                                                                              |
+| `401 app_token_required`        | Supply the token in the `Authorization` header.                                                                                                                                                                                      |
+| `401 app_token_unauthenticated` | Replace an unknown or malformed secret.                                                                                                                                                                                              |
+| `401 app_token_revoked`         | Ask the operator for a new token.                                                                                                                                                                                                    |
+| `403 app_token_route_forbidden` | Use the local management surface for that operation.                                                                                                                                                                                 |
+| `429 app_token_rate_limited`    | Ten failed attempts occurred within 60 seconds; wait before retrying. CompozyOS counts them for each origin. It counts a caller without an origin, such as a script, by its token, so a revoked token does not block another script. |
 
 See [Manage app tokens](/docs/apps/app-tokens) to replace an origin set without minting a new secret.

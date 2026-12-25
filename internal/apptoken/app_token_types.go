@@ -13,6 +13,7 @@ const (
 	nameLimit         = 64
 	AuthFailureLimit  = 10
 	AuthFailureWindow = time.Minute
+	AuthParallelLimit = 256
 	// #nosec G101 -- this is a public protocol prefix, not credential material.
 	appTokenPrefix = "cpz_app_"
 )

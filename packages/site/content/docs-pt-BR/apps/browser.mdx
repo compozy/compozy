@@ -94,13 +94,13 @@ O navegador só consegue ler esse 401 enquanto outro token ativo ainda permite a
 
 Crie um token que permita a origem para recuperar o acesso. Um token revogado não pode ser atualizado. Os códigos a seguir descrevem as respostas do daemon quando o cliente consegue lê-las.
 
-| Resposta                        | Significado e próxima ação                                                                           |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `403 app_origin_not_allowed`    | Adicione a origem exata à lista de origens permitidas do token desejado.                             |
-| `401 app_token_required`        | Envie o token no cabeçalho `Authorization`.                                                          |
-| `401 app_token_unauthenticated` | Substitua o segredo desconhecido ou malformado.                                                      |
-| `401 app_token_revoked`         | Peça um novo token ao operador.                                                                      |
-| `403 app_token_route_forbidden` | Use a interface de gerenciamento local para essa operação.                                           |
-| `429 app_token_rate_limited`    | Houve dez tentativas sem sucesso para esta origem em 60 segundos. Aguarde antes de tentar novamente. |
+| Resposta                        | Significado e próxima ação                                                                                                                                                                                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `403 app_origin_not_allowed`    | Adicione a origem exata à lista de origens permitidas do token desejado.                                                                                                                                                                                   |
+| `401 app_token_required`        | Envie o token no cabeçalho `Authorization`.                                                                                                                                                                                                                |
+| `401 app_token_unauthenticated` | Substitua o segredo desconhecido ou malformado.                                                                                                                                                                                                            |
+| `401 app_token_revoked`         | Peça um novo token ao operador.                                                                                                                                                                                                                            |
+| `403 app_token_route_forbidden` | Use a interface de gerenciamento local para essa operação.                                                                                                                                                                                                 |
+| `429 app_token_rate_limited`    | Houve dez tentativas sem sucesso em 60 segundos. Aguarde antes de tentar novamente. O CompozyOS conta as tentativas por origem. Para uma chamada sem origem, como a de um script, ele conta por token. Assim, um token revogado não bloqueia outro script. |
 
 Consulte [Gerencie tokens de app](/docs/apps/app-tokens) para substituir o conjunto de origens sem emitir um novo segredo.

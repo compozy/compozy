@@ -40,3 +40,7 @@ start. Type the address in the browser: the answer is 200. Then check the caller
 Web app, an attachment image, a voice model download, an HTML preview with its own style and script, a
 component panel with an image, the desktop shell, a remote computer at `/c/<id>`, the terminal and
 browser WebSocket streams, the return of an MCP sign-in, and an app that sends its token.
+
+QA impact 2026-12-24 (rate limit): run one script that sends a revoked token each second without an
+Origin header, and a second script with a valid token. The first gets 401 ten times and then 429 with
+`app_token_rate_limited`. The second always gets 200. No log line contains a token or a part of its hash.
