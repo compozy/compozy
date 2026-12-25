@@ -4008,6 +4008,76 @@ func TestApproveSessionHandlerValidatesAndRoutes(t *testing.T) {
 		}
 	})
 
+	// Invariant: the shell of an agent session cannot answer the request of that session, and a stale shell
+	// marker tells a person how to continue. Owner: session approval route. Suite: this file.
+	for _, tc := range []struct {
+		name    string
+		marker  string
+		status  int
+		code    string
+		message string
+	}{
+		{name: "Should approve for a person", status: http.StatusOK},
+		{name: "Should approve from the shell of another session", marker: "sess-2", status: http.StatusOK},
+		{
+			name: "Should refuse the shell of the session that asks", marker: "sess-1", status: http.StatusForbidden,
+			code: "session_approve_outside_lineage", message: "cannot answer its own request",
+		},
+		{
+			name: "Should explain an ended session to a person", marker: "sess-ended",
+			status: http.StatusUnauthorized, message: "clear COMPOZY_SESSION_ID and COMPOZY_AGENT",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var approved atomic.Bool
+			engine := newTestRouter(t, newTestHandlers(t, &stubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					info := &session.Info{
+						ID: id, AgentName: "coder", ProfileID: store.DefaultProfileID,
+						WorkspaceID: "ws-workspace", State: session.StateActive,
+					}
+					if id == "sess-ended" {
+						info.State = session.StateStopped
+					}
+					return info, nil
+				},
+				ApproveFn: func(context.Context, string, acp.ApproveRequest) (session.ApprovalResult, error) {
+					approved.Store(true)
+					return session.ApprovalResult{Outcome: "applied", RequestID: "req-1"}, nil
+				},
+			}, stubObserver{}, homePaths))
+			headers := map[string]string{}
+			if tc.marker != "" {
+				headers[agentidentity.HeaderShellSession] = tc.marker
+			}
+			recorder := performRequestWithHeaders(
+				t,
+				engine,
+				http.MethodPost,
+				"/api/workspaces/ws-workspace/sessions/sess-1/approve",
+				[]byte(`{"request_id":"req-1","decision":"allow-once"}`),
+				headers,
+			)
+			if recorder.Code != tc.status || approved.Load() != (tc.status == http.StatusOK) {
+				t.Fatalf("approval = %d %s, approved = %v", recorder.Code, recorder.Body, approved.Load())
+			}
+			if tc.status == http.StatusOK {
+				var response contract.SessionApprovalResponse
+				decodeJSONResponse(t, recorder, &response)
+				if tc.marker != "" && response.ResolvedBy != "agent_session:"+tc.marker {
+					t.Fatalf("resolved_by = %q, want the session of the shell", response.ResolvedBy)
+				}
+				return
+			}
+			var payload contract.ErrorPayload
+			decodeJSONResponse(t, recorder, &payload)
+			if (tc.code != "" && payload.Code != tc.code) || !strings.Contains(payload.Error, tc.message) {
+				t.Fatalf("approval refusal = %#v", payload)
+			}
+		})
+	}
+
 	t.Run("Should valid request", func(t *testing.T) {
 		var (
 			gotID  string

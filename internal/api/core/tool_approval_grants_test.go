@@ -55,6 +55,69 @@ func TestToolApprovalGrantHandlers(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct {
+		name        string
+		session     string
+		permissions toolspkg.PermissionMode
+		status      int
+		code        string
+	}{
+		{
+			name: "Should send a session that must ask to the native tools", session: "asks",
+			permissions: toolspkg.PermissionModeApproveReads, status: http.StatusForbidden,
+			code: string(toolspkg.ReasonApprovalSelfDenied),
+		},
+		{
+			name: "Should refuse the shell of an always-on session", session: "main",
+			permissions: toolspkg.PermissionModeApproveAll, status: http.StatusForbidden,
+			code: "tool_approval_grants_denied",
+		},
+		{
+			name: "Should revoke from the shell of an approve-all session", session: "free",
+			permissions: toolspkg.PermissionModeApproveAll, status: http.StatusNoContent,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sessions := sessionManagerStub{status: func(_ context.Context, id string) (*session.Info, error) {
+				info := &session.Info{
+					ID: id, AgentName: "coder", State: session.StateActive, WorkspaceID: "registry-ws",
+					ProfileID: store.DefaultProfileID, EffectivePermissions: string(tc.permissions),
+				}
+				if id == "main" {
+					info.InstanceID = "instance"
+				}
+				return info, nil
+			}}
+			revoked := false
+			engine := newToolApprovalGrantHandlerFixture(&stubToolApprovalGrantService{
+				revokeFn: func(context.Context, string, string, string) error {
+					revoked = true
+					return nil
+				},
+			}, sessions)
+			request := httptest.NewRequestWithContext(
+				t.Context(), http.MethodDelete, "/tool-approval-grants/grant-1?workspace_id=alpha", http.NoBody,
+			)
+			request.Header.Set(agentidentity.HeaderShellSession, tc.session)
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != tc.status || revoked != (tc.status == http.StatusNoContent) {
+				t.Fatalf("revoke = %d %s, revoked = %v", response.Code, response.Body, revoked)
+			}
+			if tc.code == "" {
+				return
+			}
+			var payload contract.ErrorPayload
+			if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+				t.Fatalf("decode refusal: %v", err)
+			}
+			if payload.Code != tc.code {
+				t.Fatalf("refusal = %#v, want %s", payload, tc.code)
+			}
+		})
+	}
+
 	t.Run("Should set an agent-wide grant in the resolved workspace", func(t *testing.T) {
 		t.Parallel()
 

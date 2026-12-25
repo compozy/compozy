@@ -698,6 +698,64 @@ func TestToolCallsMarkTheShellOfAnAgent(t *testing.T) {
 	}
 }
 
+// Invariant: an approval command from the shell of an agent says so, and the daemon can then refuse a session that
+// answers its own request. Owner: CLI approval commands. Suite: this file.
+func TestApprovalCommandsMarkTheShellOfAnAgent(t *testing.T) {
+	t.Parallel()
+	agent := func(key string) string {
+		if key == profileEnvName {
+			return configDefaultKey
+		}
+		return agentCommandEnv(key)
+	}
+	for _, command := range [][]string{
+		{"session", "approve", "sess-1", "--request-id", "req-1", "--decision", "allow-once"},
+		{"session", "clarify", "answer", "sess-1", "req-1", "--text", "Use staging"},
+		{"approvals", "resolve", "approval-1", "--decision", "approved"},
+	} {
+		for _, tc := range []struct {
+			caller string
+			env    func(string) string
+			want   any
+		}{
+			{caller: "an agent", env: agent, want: "sess-agent"},
+			{caller: "a person", env: func(string) string { return "" }},
+		} {
+			t.Run("Should send "+strings.Join(command[:2], " ")+" as "+tc.caller, func(t *testing.T) {
+				t.Parallel()
+				var shell any
+				stub := &stubClient{
+					approveSessionFn: func(
+						ctx context.Context, _ string, request SessionApprovalRequest,
+					) (SessionApprovalRecord, error) {
+						shell = ctx.Value(clientAgentShellContextKey{})
+						return SessionApprovalRecord{Outcome: "applied", RequestID: request.RequestID}, nil
+					},
+					answerSessionClarificationFn: func(
+						ctx context.Context, _, requestID string, _ ClarificationAnswerRequest,
+					) (ClarificationAnswerRecord, error) {
+						shell = ctx.Value(clientAgentShellContextKey{})
+						return ClarificationAnswerRecord{Outcome: "applied", RequestID: requestID}, nil
+					},
+				}
+				client := &cmdPaletteTestClient{DaemonClient: withWorkspaceResolution(stub)}
+				deps := newTestDeps(t, client)
+				deps.getenv = tc.env
+				args := append(slices.Clone(command), "-o", "json")
+				if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+					t.Fatalf("%v error = %v", command, err)
+				}
+				if client.approvalShell != nil {
+					shell = client.approvalShell
+				}
+				if shell != tc.want {
+					t.Fatalf("shell marker = %v, want %v", shell, tc.want)
+				}
+			})
+		}
+	}
+}
+
 func TestToolsetsCommandsRenderJSON(t *testing.T) {
 	t.Parallel()
 

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -11,7 +12,11 @@ import (
 
 var ErrApprovalOutsideLineage = errors.New("session_approve_outside_lineage")
 
-// AuthorizeSessionApproval checks a trusted actor against the target's ancestry.
+// ErrApprovalSelf reports a session that answers its own request, which only the operator or a parent may answer.
+var ErrApprovalSelf = fmt.Errorf("%w: a session cannot answer its own request", ErrApprovalOutsideLineage)
+
+// AuthorizeSessionApproval checks a trusted actor against the target's ancestry. No session answers its own
+// request, always-on or not.
 func AuthorizeSessionApproval(
 	ctx context.Context,
 	actorID, targetID string,
@@ -20,6 +25,9 @@ func AuthorizeSessionApproval(
 ) error {
 	if actorID == "" {
 		return nil
+	}
+	if actorID == targetID {
+		return ErrApprovalSelf
 	}
 	actor, err := lookup(ctx, actorID)
 	if err != nil {
@@ -31,9 +39,6 @@ func AuthorizeSessionApproval(
 	}
 	if !alwaysOn {
 		return nil
-	}
-	if actorID == targetID {
-		return ErrApprovalOutsideLineage
 	}
 	target, err := lookup(ctx, targetID)
 	if err != nil {

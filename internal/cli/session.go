@@ -301,7 +301,7 @@ func newSessionApproveCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			result, err := client.ApproveSession(cmd.Context(), args[0], request)
+			result, err := client.ApproveSession(withClientAgentShell(cmd.Context(), deps), args[0], request)
 			if err != nil {
 				return err
 			}

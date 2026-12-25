@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/windowmanager"
@@ -613,6 +615,40 @@ func TestBaseHandlersCmdPalette(t *testing.T) {
 			if response.Code != http.StatusOK || status.ApprovalStatus != decision ||
 				coordinator.resolvedID != "apr_test" || coordinator.resolveProfile != store.DefaultProfileID {
 				t.Fatalf("resolve = status %d body %s coordinator %#v", response.Code, response.Body, coordinator)
+			}
+		})
+	}
+	for _, testCase := range []struct {
+		decision toolspkg.ApprovalOutcome
+		status   int
+	}{
+		{decision: toolspkg.ApprovalApproved, status: http.StatusForbidden},
+		{decision: toolspkg.ApprovalDenied, status: http.StatusOK},
+	} {
+		t.Run("Should limit the shell of an agent that answers "+string(testCase.decision), func(t *testing.T) {
+			t.Parallel()
+			coordinator := &approvalCoordinatorStub{status: toolspkg.ApprovalStatus{
+				ApprovalID: "apr_test", ApprovalStatus: toolspkg.ApprovalPending,
+			}}
+			handlers := newCmdPaletteHandlers(nil, coordinator)
+			handlers.Sessions = &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return &session.Info{
+						ID: id, AgentName: "coder", ProfileID: store.DefaultProfileID, State: session.StateActive,
+					}, nil
+				},
+			}
+			engine := gin.New()
+			engine.POST("/api/tools/approvals/:id/resolve", handlers.ResolvePendingToolApproval)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/api/tools/approvals/apr_test/resolve?profile=default",
+				strings.NewReader(`{"decision":"`+string(testCase.decision)+`"}`))
+			request.Header.Set(agentidentity.HeaderShellSession, "sess-agent")
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			if response.Code != testCase.status ||
+				(coordinator.resolvedID != "") != (testCase.status == http.StatusOK) {
+				t.Fatalf("resolve = %d %s, resolved = %q", response.Code, response.Body, coordinator.resolvedID)
 			}
 		})
 	}
