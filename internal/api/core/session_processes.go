@@ -30,6 +30,11 @@ type SessionProcessService interface {
 		sessionprocess.Scope,
 		func(sessionprocess.Owner) bool,
 	) ([]sessionprocess.Result, error)
+	TerminateSessions(
+		context.Context,
+		[]string,
+		func(sessionprocess.Owner) bool,
+	) ([]sessionprocess.Result, error)
 	AfterStop(string, func(context.Context) error)
 }
 

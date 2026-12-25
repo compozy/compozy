@@ -16599,6 +16599,13 @@ func (*nativeProcessPolicyService) Acquire() func() { return func() {} }
 func (s *nativeProcessPolicyService) AfterStop(_ string, await func(context.Context) error) {
 	s.afterStop = await
 }
+func (*nativeProcessPolicyService) TerminateSessions(
+	context.Context,
+	[]string,
+	func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	return nil, errors.New("unexpected cleanup of several sessions")
+}
 func (s *nativeProcessPolicyService) Terminate(
 	ctx context.Context,
 	id string,

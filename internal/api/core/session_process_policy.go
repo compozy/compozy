@@ -62,20 +62,14 @@ func (h *BaseHandlers) finishProcessPolicy(
 	return h.finishTreeProcessPolicy(c, []*session.Info{info}, policy)
 }
 
-// finishTreeProcessPolicy attempts every member, whose session may be gone and
-// beyond any retry, then reports the first failure.
+// finishTreeProcessPolicy settles the policy of every member in one operation,
+// because a member's session may be gone and beyond any retry.
 func (h *BaseHandlers) finishTreeProcessPolicy(
 	c *gin.Context,
 	members []*session.Info,
 	policy contract.SessionProcessPolicy,
 ) bool {
-	var failure *processPolicyFailure
-	for _, member := range members {
-		if current := h.settleProcessPolicy(c.Request.Context(), member, policy); failure == nil {
-			failure = current
-		}
-	}
-	if failure != nil {
+	if failure := h.settleProcessPolicy(c.Request.Context(), members, policy); failure != nil {
 		h.respondError(c, failure.status, failure.err)
 		return false
 	}
@@ -91,23 +85,24 @@ func (f *processPolicyFailure) Error() string { return f.err.Error() }
 
 func (h *BaseHandlers) settleProcessPolicy(
 	ctx context.Context,
-	info *session.Info,
+	members []*session.Info,
 	policy contract.SessionProcessPolicy,
 ) *processPolicyFailure {
-	if policy != contract.SessionProcessesTerminate {
+	if policy != contract.SessionProcessesTerminate || len(members) == 0 {
 		return nil
+	}
+	ids := make([]string, 0, len(members))
+	owners := make(map[string]*session.Info, len(members))
+	for _, member := range members {
+		ids = append(ids, member.ID)
+		owners[member.ID] = member
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
 	defer cancel()
-	results, err := h.SessionProcesses.Terminate(
-		ctx,
-		info.ID,
-		nil,
-		sessionprocess.AllIncludingTools,
-		func(o sessionprocess.Owner) bool {
-			return o.ProfileID == info.ProfileID && o.WorkspaceID == info.WorkspaceID
-		},
-	)
+	results, err := h.SessionProcesses.TerminateSessions(ctx, ids, func(o sessionprocess.Owner) bool {
+		member, ok := owners[o.SessionID]
+		return ok && o.ProfileID == member.ProfileID && o.WorkspaceID == member.WorkspaceID
+	})
 	if err != nil {
 		return &processPolicyFailure{status: http.StatusInternalServerError, err: err}
 	}

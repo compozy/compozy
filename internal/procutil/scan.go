@@ -23,6 +23,14 @@ type ScannedProcess struct {
 	KernelThread                        bool
 }
 
+// ScannedTermination selects one process to stop.
+type ScannedTermination struct {
+	Process ScannedProcess
+	// Lineage marks a durable lineage identity that the session process service verified. Lineage
+	// authority permits only an individual PID signal, never an inferred group signal.
+	Lineage bool
+}
+
 type ProcessSnapshot struct {
 	Supported bool
 	// Complete is true only when missing rows can be treated as absent processes.

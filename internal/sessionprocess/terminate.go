@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
@@ -24,6 +25,11 @@ const (
 	Captured
 )
 
+// terminationGrace is the time that the processes of one stop share to exit after SIGTERM.
+const terminationGrace = 3 * time.Second
+
+var errSessionRequired = errors.New("all requires a session")
+
 // Terminate resolves targets only inside the caller's authorized ownership set and stops each
 // target's whole tree. An empty session ID is reserved for the operator aggregate boundary.
 func (s *Service) Terminate(
@@ -33,20 +39,53 @@ func (s *Service) Terminate(
 	scope Scope,
 	allowed func(Owner) bool,
 ) ([]Result, error) {
+	if (scope == AllLeftRunning || scope == AllIncludingTools) && sessionID == "" {
+		return nil, errSessionRequired
+	}
+	return s.terminate(ctx, targets, scope, func(o Owner) bool {
+		return (sessionID == "" || o.SessionID == sessionID) && allowed(o)
+	})
+}
+
+// TerminateSessions stops every tree of several sessions, tool calls included, as one operation:
+// the sessions share the machine scans and one grace period.
+func (s *Service) TerminateSessions(
+	ctx context.Context,
+	sessionIDs []string,
+	allowed func(Owner) bool,
+) ([]Result, error) {
+	selected := make(map[string]bool, len(sessionIDs))
+	for _, id := range sessionIDs {
+		if id == "" {
+			return nil, errSessionRequired
+		}
+		selected[id] = true
+	}
+	return s.terminate(ctx, nil, AllIncludingTools, func(o Owner) bool {
+		return selected[o.SessionID] && allowed(o)
+	})
+}
+
+func (s *Service) terminate(
+	ctx context.Context,
+	targets []Identity,
+	scope Scope,
+	allowed func(Owner) bool,
+) ([]Result, error) {
 	snap, err := s.Refresh(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if (scope == AllLeftRunning || scope == AllIncludingTools) && sessionID == "" {
-		return nil, errors.New("all requires a session")
-	}
 	indexed := make(map[Identity]Process)
 	for _, p := range snap.Processes {
-		if (sessionID == "" || p.Owner.SessionID == sessionID) && allowed(p.Owner) {
+		if allowed(p.Owner) {
 			indexed[identity(p.ScannedProcess)] = p
 		}
 	}
 	targets = expandTrees(snap.Processes, indexed, targets, scope)
+	if len(targets) == 0 {
+		return []Result{}, nil
+	}
 	// Serialize signaling and the durable audit against periodic observation publication.
 	if err := s.lockScan(ctx); err != nil {
 		return nil, err
@@ -57,14 +96,21 @@ func (s *Service) Terminate(
 	return results, errors.Join(err, refreshErr)
 }
 
+// ownedTermination is an authorized process to stop, with the index of its result.
+type ownedTermination struct {
+	process *Process
+	result  int
+}
+
+// terminateTargets returns one result for each distinct target, in order.
 func (s *Service) terminateTargets(
 	ctx context.Context,
 	targets []Identity,
 	indexed map[Identity]Process,
 ) ([]Result, error) {
 	results := make([]Result, 0, len(targets))
-	seen := make(map[Identity]bool)
-	var auditErrors []error
+	owned := make([]ownedTermination, 0, len(targets))
+	seen := make(map[Identity]bool, len(targets))
 	for _, id := range targets {
 		if seen[id] {
 			continue
@@ -75,16 +121,76 @@ func (s *Service) terminateTargets(
 			results = append(results, unavailableTarget(id))
 			continue
 		}
-		result := s.terminateProcess(ctx, p)
-		results = append(results, result)
-		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		err := s.source.RecordTermination(auditCtx, p, result)
-		cancel()
-		if err != nil {
-			auditErrors = append(auditErrors, fmt.Errorf("record process %d termination: %w", id.PID, err))
+		owned = append(owned, ownedTermination{process: &p, result: len(results)})
+		results = append(results, Result{Identity: id})
+	}
+	s.closeTerminals(ctx, owned, results)
+	stopProcesses(ctx, owned, results)
+	return results, s.recordTerminations(ctx, owned, results)
+}
+
+// closeTerminals closes the Terminals side by side, because each of them can use its whole grace period.
+func (s *Service) closeTerminals(ctx context.Context, owned []ownedTermination, results []Result) {
+	var closing sync.WaitGroup
+	for _, target := range owned {
+		if target.process.TerminalID == "" {
+			continue
+		}
+		closing.Go(func() {
+			result := &results[target.result]
+			result.Outcome, result.Error = s.closeTerminal(ctx, target.process)
+		})
+	}
+	closing.Wait()
+}
+
+func (s *Service) closeTerminal(ctx context.Context, p *Process) (outcome, failure string) {
+	if err := s.source.CloseTerminal(ctx, *p); err != nil {
+		return "failed", err.Error()
+	}
+	current, err := procutil.InspectProcess(p.PID)
+	gone := errors.Is(err, procutil.ErrProcessIdentityGone)
+	if gone || (err == nil && (current.Zombie || !current.StartedAt.Equal(p.StartedAt))) {
+		return "terminated", ""
+	}
+	return "unproven", ""
+}
+
+// stopProcesses signals the processes that are not Terminals. They share one scan and one grace period.
+func stopProcesses(ctx context.Context, owned []ownedTermination, results []Result) {
+	batch := make([]procutil.ScannedTermination, 0, len(owned))
+	indexes := make([]int, 0, len(owned))
+	for _, target := range owned {
+		if target.process.TerminalID != "" {
+			continue
+		}
+		batch = append(batch, procutil.ScannedTermination{
+			Process: target.process.ScannedProcess,
+			Lineage: target.process.Attribution == attributionLineage,
+		})
+		indexes = append(indexes, target.result)
+	}
+	for i, termination := range procutil.TerminateScannedProcesses(ctx, batch, terminationGrace) {
+		result := &results[indexes[i]]
+		result.Outcome = termination.Outcome
+		if termination.Err != nil {
+			result.Error = termination.Err.Error()
 		}
 	}
-	return results, errors.Join(auditErrors...)
+}
+
+// recordTerminations writes one audit row for each process, also after the caller left.
+func (s *Service) recordTerminations(ctx context.Context, owned []ownedTermination, results []Result) error {
+	var failures []error
+	for _, target := range owned {
+		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		err := s.source.RecordTermination(auditCtx, *target.process, results[target.result])
+		cancel()
+		if err != nil {
+			failures = append(failures, fmt.Errorf("record process %d termination: %w", target.process.PID, err))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // expandTrees replaces each target with every authorized member of its tree, root first, and adds
@@ -129,35 +235,6 @@ func expandTrees(rows []Process, indexed map[Identity]Process, targets []Identit
 
 func unavailableTarget(id Identity) Result {
 	return Result{Identity: id, Outcome: "unproven", Error: "process ownership could not be verified"}
-}
-
-func (s *Service) terminateProcess(ctx context.Context, p Process) Result {
-	result := Result{Identity: identity(p.ScannedProcess)}
-	if p.TerminalID != "" {
-		if err := s.source.CloseTerminal(ctx, p); err != nil {
-			result.Outcome, result.Error = "failed", err.Error()
-			return result
-		}
-		current, err := procutil.InspectProcess(p.PID)
-		gone := errors.Is(err, procutil.ErrProcessIdentityGone)
-		if gone || (err == nil && (current.Zombie || !current.StartedAt.Equal(p.StartedAt))) {
-			result.Outcome = "terminated"
-		} else {
-			result.Outcome = "unproven"
-		}
-		return result
-	}
-	var outcome procutil.ProcessTermination
-	if p.Attribution == attributionLineage {
-		outcome = procutil.TerminateObservedProcess(ctx, p.ScannedProcess, 3*time.Second)
-	} else {
-		outcome = procutil.TerminateScannedProcess(ctx, p.ScannedProcess, 3*time.Second)
-	}
-	result.Outcome = outcome.Outcome
-	if outcome.Err != nil {
-		result.Error = outcome.Err.Error()
-	}
-	return result
 }
 
 // AfterStop owns and joins cleanup after an accepted stop outlives its caller.

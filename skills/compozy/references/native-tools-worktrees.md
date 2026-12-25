@@ -41,8 +41,9 @@ the detailed list. Catalog changes invalidate it.
 
 `compozy__session_processes_terminate` accepts either `all: true` or a nonempty `targets` array of
 `{pid, started_at}` copied from the list. Never terminate by PID alone. Each target stops every
-verified member of its tree, root first, and returns one result per member. `all: true` stops every
-Background and Terminal tree and leaves tool calls still running in the turn; add
+verified member of its tree, root first, and returns one result per member. One call closes its
+Terminals first. Its other processes share one period of three seconds to exit before a forced stop.
+`all: true` stops every Background and Terminal tree and leaves tool calls still running in the turn; add
 `include_tools: true` to stop those too. Stop, archive, and delete cleanup include tools. It is a destructive tool,
 subject to the current permission/approval policy and session workspace/profile boundaries. Agent
 leaders and the daemon remain protected. Verified group members are signaled individually to

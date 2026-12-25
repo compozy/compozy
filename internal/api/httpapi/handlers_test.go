@@ -5381,6 +5381,18 @@ func (s *handlerProcessService) Terminate(
 	_, s.terminateHasDeadline = ctx.Deadline()
 	return s.results, nil
 }
+
+func (s *handlerProcessService) TerminateSessions(
+	ctx context.Context,
+	ids []string,
+	allowed func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	if len(ids) != 1 {
+		return nil, fmt.Errorf("process mutation sessions = %v, want one", ids)
+	}
+	return s.Terminate(ctx, ids[0], nil, sessionprocess.AllIncludingTools, allowed)
+}
+
 func (s *handlerProcessService) AfterStop(_ string, await func(context.Context) error) {
 	s.afterStop = await
 }

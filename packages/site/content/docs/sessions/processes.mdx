@@ -48,7 +48,10 @@ item carries its `tree_id`. Request `compozy__session_status` with `result_view:
 to read the session summary through native tools. The session’s `process_summary.trees` counts Background and Terminal
 trees, while `background` and `terminals` keep counting processes.
 
-Each target stops every verified member of its tree, root first. `{"all":true}` stops the trees the
+Each target stops every verified member of its tree, root first. One request closes its Terminals
+first, then signals all its other processes without a wait between them. These processes share one
+period of three seconds to exit, then the daemon forces the rest to stop. Archive and delete with
+children stop the processes of the whole session tree in the same way. `{"all":true}` stops the trees the
 session left running and leaves tool calls still running in the turn; `{"all":true,"include_tools":true}`
 stops those too. Stop, archive, and delete with `processes: "terminate"` include tool calls.
 The native tools `compozy__session_processes_list` and `compozy__session_processes_terminate`
