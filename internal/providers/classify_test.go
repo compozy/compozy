@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagcontract "github.com/compozy/compozy/internal/diagnosticcontract"
@@ -27,6 +28,11 @@ func TestClassifyProviderAuth(t *testing.T) {
 		{"Should classify quota reached", "quota reached", true},
 		{"Should classify structured quota exhaustion", `{"reason":"QUOTA_EXHAUSTED"}`, true},
 		{"Should not classify generic resource exhaustion as quota", "RESOURCE_EXHAUSTED: memory allocation failed", false},
+		{"Should classify a Codex usage limit", "You've hit your usage limit. Try again at 5:26 PM.", true},
+		{"Should classify a Claude session limit", "You've hit your session limit · resets 9:50pm (UTC)", true},
+		{"Should classify a weekly limit", "Weekly limit reached", true},
+		{"Should classify exhausted credits", "This workspace is out of credits", true},
+		{"Should classify a cooling route", "All accounts are cooling down, retry after 2m", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -526,6 +532,186 @@ func TestClassifyProviderAuth(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Invariant: the structured data of an adapter names the cause of a refusal before its text does.
+func TestClassifyRefusalData(t *testing.T) {
+	t.Parallel()
+
+	codex := func(info any) map[string]any { return map[string]any{"codexErrorInfo": info} }
+	status := func(name string, code any) map[string]any {
+		return codex(map[string]any{name: map[string]any{"httpStatusCode": code}})
+	}
+	for _, tc := range []struct {
+		name    string
+		data    any
+		kind    ProviderFailureKind
+		action  ProviderFailureAction
+		general bool
+	}{
+		{
+			name: "Should classify a Claude rate limit", data: map[string]any{"errorKind": "rate_limit"},
+			kind: ProviderFailureRateLimited, action: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify a Claude sign-in failure",
+			data: map[string]any{"errorKind": "authentication_failed"},
+			kind: ProviderFailureNotAuthenticated, action: ProviderFailureActionLogin,
+		},
+		{
+			name: "Should classify an unknown Claude model", data: map[string]any{"errorKind": "model_not_found"},
+			kind: ProviderFailureInvalidModel, action: ProviderFailureActionChangeModel,
+		},
+		{
+			name: "Should classify an OpenCode rate limit", data: map[string]any{"errorName": "provider.rate-limit"},
+			kind: ProviderFailureRateLimited, action: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify a Codex usage limit", data: codex("usageLimitExceeded"),
+			kind: ProviderFailureRateLimited, action: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify a Codex spend limit", data: codex("workspaceSpendLimitExceeded"),
+			kind: ProviderFailureRateLimited, action: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify the HTTP status of a Codex limit",
+			data: status("responseTooManyFailedAttempts", float64(429)),
+			kind: ProviderFailureRateLimited, action: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify the HTTP status of a Codex sign-in failure",
+			data: status("httpConnectionFailed", float64(401)),
+			kind: ProviderFailureNotAuthenticated, action: ProviderFailureActionLogin,
+		},
+		{
+			name: "Should classify an unknown Codex model", data: codex("modelNotFound"),
+			kind: ProviderFailureInvalidModel, action: ProviderFailureActionChangeModel,
+		},
+		{
+			name: "Should not retry refused content", data: codex("cyberPolicy"),
+			kind: ProviderFailureContentPolicy, action: ProviderFailureActionNoRetry,
+		},
+		{
+			name: "Should classify a general server error only after the text",
+			data: map[string]any{"errorKind": "server_error"},
+			kind: ProviderFailureTransient, action: ProviderFailureActionRetry, general: true,
+		},
+		{
+			name: "Should classify an overloaded Codex server only after the text", data: codex("serverOverloaded"),
+			kind: ProviderFailureTransient, action: ProviderFailureActionRetry, general: true,
+		},
+		{
+			name: "Should classify a lost Codex connection only after the text",
+			data: status("responseStreamDisconnected", nil),
+			kind: ProviderFailureTransient, action: ProviderFailureActionRetry, general: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			classification, named := ClassifyRefusalData(tc.data)
+			if named == tc.general {
+				t.Fatalf("ClassifyRefusalData() matched = %t, want %t", named, !tc.general)
+			}
+			if tc.general {
+				var matched bool
+				if classification, matched = ClassifyGeneralRefusalData(tc.data); !matched {
+					t.Fatal("ClassifyGeneralRefusalData() did not match")
+				}
+			}
+			if classification.Kind != tc.kind || classification.Action != tc.action {
+				t.Fatalf("classification = %q/%q, want %q/%q",
+					classification.Kind, classification.Action, tc.kind, tc.action)
+			}
+		})
+	}
+
+	t.Run("Should leave unknown data to the text", func(t *testing.T) {
+		t.Parallel()
+		for _, data := range []any{nil, "rate_limit", codex("other"), codex(map[string]any{"new": true})} {
+			if got, ok := ClassifyRefusalData(data); ok {
+				t.Fatalf("ClassifyRefusalData(%v) = %+v, want no class", data, got)
+			}
+			if got, ok := ClassifyGeneralRefusalData(data); ok {
+				t.Fatalf("ClassifyGeneralRefusalData(%v) = %+v, want no class", data, got)
+			}
+		}
+	})
+}
+
+// Invariant: a reset time comes only from a known form, is after now, and stays within a plan period.
+func TestRetryAt(t *testing.T) {
+	t.Parallel()
+
+	host := time.FixedZone("host", -3*60*60)
+	now := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC).In(host)
+	for _, tc := range []struct {
+		name, text string
+		data       any
+		want       string
+	}{
+		{
+			name: "Should prefer the structured time over the text", text: "try again in 20s",
+			data: map[string]any{"resetsAt": "2026-11-10T21:00:00Z"}, want: "2026-11-10T21:00:00Z",
+		},
+		{
+			name: "Should read the Unix seconds of a rate limit event",
+			data: map[string]any{"rateLimit": map[string]any{"resetsAt": float64(1794344400)}},
+			want: "2026-11-10T21:00:00Z",
+		},
+		{
+			name: "Should use the text when the structured time is over", text: "try again in 20s",
+			data: map[string]any{"resetsAt": "2026-11-10T01:00:00Z"}, want: "2026-11-10T18:30:20Z",
+		},
+		{name: "Should read a compound duration", text: "retry after 8h36m16s", want: "2026-11-11T03:06:16Z"},
+		{name: "Should round a short delay up", text: "Please try again in 1.2s.", want: "2026-11-10T18:30:02Z"},
+		{name: "Should read bare seconds", text: "retry after 90", want: "2026-11-10T18:31:30Z"},
+		{name: "Should read a unit in words", text: "Try again in 5 days.", want: "2026-11-15T18:30:00Z"},
+		{
+			name: "Should read a clock time in its named zone", text: "session limit · resets 9:50pm (UTC)",
+			want: "2026-11-10T21:50:00Z",
+		},
+		{
+			name: "Should read a clock time without a zone in the zone of the host", text: "Try again at 5:26 PM.",
+			want: "2026-11-10T20:26:00Z",
+		},
+		{
+			name: "Should move an earlier clock time to the next day", text: "resets 3am (UTC)",
+			want: "2026-11-11T03:00:00Z",
+		},
+		{
+			name: "Should read a date", text: "weekly limit · resets Nov 12 at 3pm (UTC)", want: "2026-11-12T15:00:00Z",
+		},
+		{
+			name: "Should read a date with a year", text: "try again at Nov 17th, 2026 9:28 AM.",
+			want: "2026-11-17T12:28:00Z",
+		},
+		{
+			name: "Should read spaces that do not break", text: "Try\u00a0again at 5:26\u202fPM.",
+			want: "2026-11-10T20:26:00Z",
+		},
+		{name: "Should ignore a clock time that just passed", text: "resets 6:20pm (UTC)"},
+		{name: "Should ignore an unknown zone", text: "resets 9:50pm (Nowhere/None)"},
+		{name: "Should ignore a time after the longest plan period", text: "try again in 40 days"},
+		{name: "Should ignore a duration without a retry phrase", text: "the request ran for 20s"},
+		{name: "Should ignore a limit without a time", text: "You've reached your weekly limit."},
+		{
+			name: "Should ignore milliseconds in the structured time",
+			data: map[string]any{"rateLimit": map[string]any{"resetsAt": float64(1794344400000)}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			at, known := RetryAt(tc.data, tc.text, now)
+			got := ""
+			if known {
+				got = at.Format(time.RFC3339)
+			}
+			if got != tc.want {
+				t.Fatalf("RetryAt() = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestClassifyDeclaredOpenCodeLaunchIdentity(t *testing.T) {

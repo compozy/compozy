@@ -10,6 +10,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/testutil"
 )
 
 // TestHandleInboundAuthStatusUpdateNotificationIgnored pins the routing fix for
@@ -21,14 +22,17 @@ func TestHandleInboundAuthStatusUpdateNotificationIgnored(t *testing.T) {
 	t.Parallel()
 
 	proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
-	params := json.RawMessage(`{"authMode":"native_cli","status":"updated"}`)
-
-	result, reqErr := proc.handleInbound(t.Context(), authStatusUpdateMethod, params)
-	if reqErr != nil {
-		t.Fatalf("handleInbound(%s) error = %v, want nil for a notification", authStatusUpdateMethod, reqErr)
-	}
-	if result != nil {
-		t.Fatalf("handleInbound(%s) result = %#v, want nil", authStatusUpdateMethod, result)
+	for method, params := range map[string]string{
+		authStatusUpdateMethod:  `{"authMode":"native_cli","status":"updated"}`,
+		quotaStatusUpdateMethod: `{"pools":[{"id":"five_hour","status":"exhausted"}]}`,
+	} {
+		result, reqErr := proc.handleInbound(t.Context(), method, json.RawMessage(params))
+		if reqErr != nil {
+			t.Fatalf("handleInbound(%s) error = %v, want nil for a notification", method, reqErr)
+		}
+		if result != nil {
+			t.Fatalf("handleInbound(%s) result = %#v, want nil", method, result)
+		}
 	}
 }
 
@@ -99,5 +103,43 @@ func TestAuthStatusUpdateNotificationFrameDoesNotLogError(t *testing.T) {
 	}
 	if !strings.Contains(appLogs.String(), "acp.inbound_notification_ignored") {
 		t.Fatalf("expected debug ignore record for %s; application log:\n%s", authStatusUpdateMethod, appLogs.String())
+	}
+}
+
+// Invariant: a notification that the daemon does not know leaves one debug record for its method, and
+// each other record of the SDK keeps its level.
+func TestConnectionLoggerRecordsAnUnknownNotificationOnce(t *testing.T) {
+	t.Parallel()
+
+	proc := newDirectProcess(t, compozyconfig.PermissionModeApproveAll)
+	var logs lockedBuffer
+	logger := newConnectionLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	var responses lockedBuffer
+	agentReader, agentWriter := io.Pipe()
+	conn := acpsdk.NewConnectionWithOptions(proc.handleInbound, &responses, agentReader, acpsdk.ConnectionOptions{
+		NotificationQueueOverflow:          acpsdk.NotificationQueueOverflowBlock,
+		WaitForNotificationsBeforeRequests: true,
+	})
+	conn.SetLogger(logger)
+	t.Cleanup(func() { _ = agentWriter.Close() })
+
+	// The request comes last, so its answer proves that the connection handled both notifications.
+	frames := `{"jsonrpc":"2.0","method":"future/status_update","params":{}}` + "\n" +
+		`{"jsonrpc":"2.0","method":"future/status_update","params":{}}` + "\n" +
+		`{"jsonrpc":"2.0","id":7,"method":"future/request","params":{}}` + "\n"
+	if _, err := agentWriter.Write([]byte(frames)); err != nil {
+		t.Fatalf("write frames: %v", err)
+	}
+	testutil.Eventually(t, "an answer to the unknown request", 10*time.Second, func() bool {
+		return strings.Contains(responses.String(), `"code":-32601`)
+	})
+
+	output := logs.String()
+	if strings.Contains(output, "level=ERROR") || strings.Count(output, inboundNotificationIgnoredLog) != 1 {
+		t.Fatalf("connection log = %s, want one debug record for the unknown notification", output)
+	}
+	logger.Error("failed to send request", "method", "session/prompt", "err", io.ErrClosedPipe)
+	if !strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("connection log = %s, want the unrelated error", logs.String())
 	}
 }

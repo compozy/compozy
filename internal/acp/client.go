@@ -262,5 +262,6 @@ func requestErrorIndicatesMissingSession(err error) bool {
 		return false
 	}
 
-	return reqErr.Code == requestErrorResourceNotFoundCode && requestErrorIndicatesSessionLoss(reqErr)
+	return reqErr.Code == requestErrorResourceNotFoundCode && requestErrorIndicatesSessionLoss(reqErr) ||
+		requestErrorIndicatesMissingThread(reqErr)
 }

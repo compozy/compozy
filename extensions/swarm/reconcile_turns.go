@@ -142,10 +142,8 @@ func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event con
 		return nil
 	}
 	message := name + " reached the provider rate limit."
-	if parts := retryDelay.FindStringSubmatch(turnEventString(event.Data, "error")); len(parts) == 2 {
-		if delay, err := time.ParseDuration(parts[1]); err == nil && delay > 0 {
-			message += " The provider requested a retry after " + delay.String() + "."
-		}
+	if delay := rateLimitDelay(event); delay > 0 {
+		message += " The provider requested a retry after " + delay.String() + "."
 	}
 	// The event cursor can advance beyond the latest catalog snapshot. Keep
 	// the safe summary on its turn until both sources identify the same turn.
@@ -155,6 +153,26 @@ func reportRateLimit(ctx context.Context, tx *sql.Tx, id, name string, event con
 		return fmt.Errorf("swarm %s: retain rate limit for member %s turn %s: %w", id, name, event.TurnID, err)
 	}
 	return publishCurrentRateLimit(ctx, tx, id, name)
+}
+
+// rateLimitDelay counts from the event to the reset time that the host reports. A host that does not
+// report the time still sends the text of the provider.
+func rateLimitDelay(event contracts.SessionEvent) time.Duration {
+	if fields, ok := event.Data.(map[string]any); ok {
+		retryAt := turnEventString(fields["provider_error"], "retry_at")
+		if at, err := time.Parse(time.RFC3339, retryAt); err == nil {
+			return at.Sub(event.Timestamp).Round(time.Second)
+		}
+	}
+	parts := retryDelay.FindStringSubmatch(turnEventString(event.Data, "error"))
+	if len(parts) != 2 {
+		return 0
+	}
+	delay, err := time.ParseDuration(parts[1])
+	if err != nil {
+		return 0
+	}
+	return delay
 }
 
 func publishCurrentRateLimit(ctx context.Context, tx *sql.Tx, id, name string) error {

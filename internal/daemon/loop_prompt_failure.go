@@ -11,15 +11,29 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// loopProviderFailureKind reads the class that ACP attached to a prompt failure. A text without that
+// metadata goes through the same provider classifier.
+func loopProviderFailureKind(eventError string) acp.ProviderFailureKind {
+	diagnostic, ok := acp.ProviderFailureDiagnosticFromSummary(eventError)
+	if !ok {
+		diagnostic, ok = acp.ProviderFailureDiagnosticFromError(errors.New(eventError))
+	}
+	if !ok {
+		return ""
+	}
+	return diagnostic.Kind
+}
+
+// classifyProviderEventErrorCode maps a provider failure to a public Loop reason code. The provider
+// class decides the limit and sign-in codes. The text rules decide the codes that have no class.
 func classifyProviderEventErrorCode(eventError string) string {
+	kind := loopProviderFailureKind(eventError)
 	normalized := strings.ToLower(eventError)
 	switch {
-	case strings.Contains(normalized, "usage limit"),
-		strings.Contains(normalized, "quota"),
-		strings.Contains(normalized, "rate limit"),
-		strings.Contains(normalized, "usagelimitexceeded"):
+	case kind == acp.ProviderFailureRateLimited, strings.Contains(normalized, "quota"):
 		return "quota_exceeded"
-	case strings.Contains(normalized, "authenticate"),
+	case kind == acp.ProviderFailureUnauthenticated,
+		strings.Contains(normalized, "authenticate"),
 		strings.Contains(normalized, "unauthorized"),
 		strings.Contains(normalized, "oauth"),
 		strings.Contains(normalized, "forbidden"),
