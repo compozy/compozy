@@ -438,7 +438,9 @@ describe("useMarketplaceActionController", () => {
     expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
     await user.type(field, "eu");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(io.error).toHaveBeenCalledWith("publication failed"));
+    await waitFor(() =>
+      expect(io.error).toHaveBeenCalledWith("publication failed", expect.anything())
+    );
     expect(screen.getByLabelText("Region")).toHaveValue("eu");
     await user.click(screen.getByRole("button", { name: "Update" }));
     await waitFor(() => expect(io.update).toHaveBeenCalledTimes(3));
@@ -677,9 +679,12 @@ describe("useMarketplaceActionController", () => {
     expect(io.preview).toHaveBeenLastCalledWith(
       expect.objectContaining({ expected_digest: digest, version: "2.0.0" })
     );
-    expect(io.error).toHaveBeenCalledWith("The acquired package changed", {
-      description: "extension_source_changed",
-    });
+    expect(io.error).toHaveBeenCalledWith(
+      "The acquired package changed",
+      expect.objectContaining({
+        description: "extension_source_changed",
+      })
+    );
     await fillInstallRegion();
     await waitFor(() => expect(screen.getByRole("button", { name: "Add" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Add" }));
@@ -713,9 +718,12 @@ describe("useMarketplaceActionController", () => {
       expect.objectContaining({ expected_digest: digest })
     );
     expect(io.install).not.toHaveBeenCalled();
-    expect(io.error).toHaveBeenCalledWith("The listing changed", {
-      description: "extension_source_changed",
-    });
+    expect(io.error).toHaveBeenCalledWith(
+      "The listing changed",
+      expect.objectContaining({
+        description: "extension_source_changed",
+      })
+    );
   });
 
   it.each(["blocked", "another origin"])(
@@ -743,7 +751,8 @@ describe("useMarketplaceActionController", () => {
         expect(io.error).toHaveBeenLastCalledWith(
           reason === "blocked"
             ? "Publisher blocked by policy"
-            : "The catalog entry now belongs to another origin. Review it before installing."
+            : "The catalog entry now belongs to another origin. Review it before installing.",
+          expect.anything()
         )
       );
       expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
@@ -791,9 +800,12 @@ describe("useMarketplaceActionController", () => {
     await fillInstallRegion();
     await user.click(await screen.findByRole("button", { name: "Add" }));
     await waitFor(() =>
-      expect(io.error).toHaveBeenCalledWith("The source is unreachable", {
-        description: "source_unreachable",
-      })
+      expect(io.error).toHaveBeenCalledWith(
+        "The source is unreachable",
+        expect.objectContaining({
+          description: "source_unreachable",
+        })
+      )
     );
     expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Pending 0" })).toHaveTextContent("idle");
@@ -982,7 +994,9 @@ describe("useMarketplaceActionController", () => {
     setup([verified]);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Run 0" }));
-    await waitFor(() => expect(io.error).toHaveBeenCalledWith("registry unavailable"));
+    await waitFor(() =>
+      expect(io.error).toHaveBeenCalledWith("registry unavailable", expect.anything())
+    );
     expect(screen.getByRole("status", { name: "Pending 0" })).toHaveTextContent("idle");
   });
   it("Should isolate pending actions with the same entry id in different origins", async () => {
@@ -1498,9 +1512,12 @@ describe("Add with dependencies", () => {
     await user.click(await screen.findByTestId("extension-trust-confirm"));
 
     await waitFor(() =>
-      expect(io.error).toHaveBeenCalledWith("acme-log failed to install", {
-        description: "Installed first: acme-core, acme-net · extension_inputs_required",
-      })
+      expect(io.error).toHaveBeenCalledWith(
+        "acme-log failed to install",
+        expect.objectContaining({
+          description: "Installed first: acme-core, acme-net · extension_inputs_required",
+        })
+      )
     );
     expect(io.success).not.toHaveBeenCalled();
   });

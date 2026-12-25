@@ -114,7 +114,7 @@ describe("useLoopDetail", () => {
       await result.current.handlers.onOpenEditor();
     });
 
-    expect(mocks.toastError).toHaveBeenCalledWith("daemon unavailable");
+    expect(mocks.toastError).toHaveBeenCalledWith("daemon unavailable", expect.anything());
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
