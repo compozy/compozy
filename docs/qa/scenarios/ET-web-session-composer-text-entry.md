@@ -71,3 +71,11 @@ Then clear the composer, type a text in window A, and send it from window B afte
 it. The composer of window A becomes empty and stays empty after a reload. In a browser that keeps
 pages for Back, leave the page, change the draft in the other window and go back. The composer shows
 the newer draft.
+
+## Concurrent drafts
+
+1. Open two sessions in separate windows of the same browser profile.
+2. Type different messages in both windows before either draft reaches storage.
+3. Reload both windows. Each composer must retain its exact message.
+4. Send one message. Use Back in the other window. Only the unsent draft must remain.
+5. Repeat with drafts from the previous release. Confirm that both survive the first reload.
