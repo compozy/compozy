@@ -24,11 +24,11 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 
 | Seção                                                      | Finalidade                                                                                                                         | Padrão                                                                                                                                                                |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[daemon]`                                                 | Socket UDS, relatórios de memória dos processos e escalonamento de falhas de subprocessos durante a execução de tarefas.           | `socket = "$COMPOZY_HOME/daemon.sock"`, relatórios de memória a cada `5m` e escalonamento após `3` verificações com falha                                             |
+| `[daemon]`                                                 | Socket UDS, relatórios de memória dos processos e escalonamento de falhas de subprocessos durante execuções de Loop.               | `socket = "$COMPOZY_HOME/daemon.sock"`, relatórios de memória a cada `5m` e escalonamento após `3` verificações com falha                                             |
 | `[daemon.reload_timeouts]`                                 | Limites de tempo para aplicar alterações nos subsistemas de provedores e MCP sem reiniciar o daemon.                               | provedores `5s`, MCP `10s`                                                                                                                                            |
 | `[daemon.load]`                                            | Prioridade de CPU dos agentes e admissão de trabalho em segundo plano conforme a carga.                                            | prioridade nice `10`, limite `1.5` e espera máxima `2m`                                                                                                               |
 | `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `host = "localhost"`, `port = 2123`                                                                                                                                   |
-| `[app]`                                                    | Política de verificação de atualizações do aplicativo para desktop.                                                                | verificação ativa a cada 6 horas                                                                                                                                      |
+| `[app]`                                                    | Política de verificação de atualizações do aplicativo para desktop.                                                                | verificação ativa a cada 15 minutos                                                                                                                                   |
 | `[desktop]`                                                | Comando de editor usado pelo destino Editor configurado em Abrir com no aplicativo para desktop.                                   | `editor_command = ""` (editor de texto do sistema)                                                                                                                    |
 | `[attention]`                                              | Entrega de notificações ao operador e política de silenciamento por workspace, com aplicação imediata.                             | avisos e som ativados, notificações do sistema desativadas e nenhum workspace silenciado                                                                              |
 | `[terminal]`                                               | Política de processos, retenção, gravação e capacidade do terminal em tempo de execução.                                           | shell do usuário, histórico de 1 MiB, expiração após 24 h de inatividade, gravação desativada e limites de 8/32/16                                                    |
@@ -140,7 +140,7 @@ O arquivamento das opções descontinuadas de `skills.marketplace` e `skills.all
 
 ## Exemplo completo com comentários
 
-````toml
+```toml
 # ~/.compozy/config.toml
 
 [daemon]
@@ -148,8 +148,8 @@ O arquivamento das opções descontinuadas de `skills.marketplace` e `skills.all
 socket = "~/.compozy/daemon.sock"
 # Emit daemon process-memory snapshots every five minutes. Set to "0s" to disable.
 memory_report_interval = "5m"
-# Escalate a task-bound session after three consecutive failed subprocess health checks.
-# Set to 0 to keep status and doctor evidence without changing task-run state.
+# Escalate a session's active Loop execution after three consecutive failed subprocess health checks.
+# Set to 0 to keep status and doctor evidence without changing the execution.
 subprocess_health_escalation_threshold = 3
 
 [daemon.reload_timeouts]
@@ -819,113 +819,129 @@ agent_name = "general"
 local_run_agents = true
 load_balancing = false
 local_load_balancing_weight = 50
+```
 
-[`desktop.editor_command`](#desktop), and it reads it through the local daemon's
-`GET /api/settings/general`, not from the file.
+## `[daemon]`
 
-| Field                   | Type     | Default | Valid values    | Description                                  |
-| ----------------------- | -------- | ------- | --------------- | -------------------------------------------- |
-| `update_check`          | boolean  | `true`  | `true`, `false` | Enables daemon-scheduled host update checks. |
-| `update_check_interval` | duration | `15m`   | `15m` to `168h` | Time between daemon-scheduled checks.        |
+O padrão de `shutdown_grace` é `"30s"`. O campo aceita durações de `"0s"` a `"5m"`. Em uma reinicialização solicitada, esse prazo permite que os turnos admitidos terminem antes de o CompozyOS registrar interrupções e encerrar os processos dos provedores em paralelo. A espera usa o menor valor entre `shutdown_grace` e 5 segundos. Ela termina assim que nenhum turno está em execução e ignora os turnos que aguardam uma aprovação ou uma resposta. O próximo início retoma um turno interrompido a partir do ponto de controle, por isso uma espera maior só atrasa a reinicialização. O valor `"0s"` desativa a espera. O prazo total de encerramento também reserva tempo para as etapas de término das sessões e para a limpeza de recursos. O auxiliar de reinicialização aguarda esse prazo. A parada explícita do daemon não aguarda a continuação e nunca retoma o trabalho automaticamente. Alterar esse campo exige reinicialização.
 
-With automatic checks enabled, a running daemon checks the active release channel at startup and
-every 15 minutes by default. Settings and the menubar read the shared snapshot every minute when
-idle, so a successful discovery appears within about 16 minutes of publication. Explicit interval
-settings are preserved; network failures and GitHub rate limits can delay discovery.
+| Campo                                    | Tipo              | Padrão                      | Valores válidos                              | Descrição                                                                                                                                                |
+| ---------------------------------------- | ----------------- | --------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shutdown_grace`                         | duração           | `30s`                       | De `0s` a `5m`.                              | Tempo para os turnos admitidos terminarem em uma reinicialização solicitada, com limite de 5 segundos.                                                   |
+| `socket`                                 | string de caminho | `$COMPOZY_HOME/daemon.sock` | Caminho não vazio. O sistema expande `~`.    | Socket de domínio Unix usado pelo IPC da CLI e pelo servidor da API UDS.                                                                                 |
+| `memory_report_interval`                 | duração           | `5m`                        | `0s` para desativar ou uma duração positiva. | Intervalo entre os registros de memória do processo do daemon nos logs e em `runtime.memory`.                                                            |
+| `subprocess_health_escalation_threshold` | inteiro           | `3`                         | `0` ou um inteiro positivo.                  | Número de verificações com falha antes de o CompozyOS mover a execução de Loop ativa da sessão para `needs_attention`. O valor `0` desativa a transição. |
 
-Settings → General → Updates shows the last successful check time. **Check for updates** calls
-`POST /api/settings/update/check` over HTTP or UDS, bypassing the normal release cache without
-installing anything. All Settings clients share a one-minute minimum between upstream attempts,
-including failed attempts. GitHub `Retry-After` and rate-limit reset deadlines extend that wait.
-`GET /api/settings/update` remains the cached status read; `runtime.checked_at` is optional until a
-check succeeds. Manual checks remain available when automatic checks are disabled.
+O daemon registra uma medição inicial na inicialização, medições periódicas nesse intervalo e uma medição final durante o encerramento. Cada registro de log `[memory]` e o item `runtime.memory` de `compozy doctor -o json` informam a alocação de heap do Go, os bytes de heap em uso, as goroutines, o tempo de atividade e a memória residente, quando o sistema operacional a disponibiliza. O campo `resident_memory_kind` diferencia a memória residente atual do valor de pico disponível no macOS. O intervalo `0s` não inicia o processo de medição, e o doctor informa que o recurso está desativado. Alterar esse campo exige reinicialização.
+
+O campo `subprocess_health_escalation_threshold` usa o resultado de integridade informado por um subprocesso ACP ativo. Ao atingir o número configurado de falhas consecutivas, o CompozyOS move a [execução de Loop](/docs/loops/executions) vinculada à sessão de `queued`, `claimed`, `starting` ou `running` para `needs_attention`. Novas falhas não geram outra transição. Uma execução concluída, com falha ou cancelada permanece no estado final. Com um valor positivo, o término inesperado do processo ACP aciona a mesma transição imediatamente. A exceção é o worker de um Loop, que segue as regras de recuperação do próprio Loop. Defina o campo como `0` para manter as evidências em `compozy status` e `compozy doctor` sem alterar a execução. Alterar esse campo exige reinicialização.
+
+## `[daemon.reload_timeouts]`
+
+Esses campos limitam o tempo que uma alteração de configuração sem reinicialização pode usar para recarregar cada subsistema.
+
+| Campo       | Tipo    | Padrão | Valores válidos  | Descrição                                                       |
+| ----------- | ------- | ------ | ---------------- | --------------------------------------------------------------- |
+| `providers` | duração | `5s`   | De `1s` a `60s`. | Limite de tempo para recarregar uma vez a tabela de provedores. |
+| `mcp`       | duração | `10s`  | De `1s` a `60s`. | Limite de tempo para recarregar uma vez os servidores MCP.      |
+
+As alterações nos dois campos valem sem reinicialização.
+
+## `[daemon.load]`
+
+Esses campos evitam que muitos agentes simultâneos saturem a máquina e prejudiquem a interface do desktop.
+
+| Campo                 | Tipo    | Padrão | Valores válidos                                                 | Descrição                                                                                                                                       |
+| --------------------- | ------- | ------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_niceness`      | inteiro | `10`   | De `0` a `19`. O valor `0` desativa.                            | Prioridade nice da CPU aplicada ao grupo de processos de cada agente no macOS e no Linux. O Windows ignora o campo.                             |
+| `admission_threshold` | decimal | `1.5`  | `0` para desativar ou um número positivo.                       | Carga normalizada a partir da qual o trabalho em segundo plano aguarda. O cálculo divide a carga média de 1 minuto pelo número de CPUs lógicas. |
+| `admission_max_wait`  | duração | `2m`   | De `1s` a `30m` com o limite ativo. Sem o limite, `0s` ou mais. | Tempo máximo que uma sessão ou um prompt em segundo plano aguarda a queda da carga antes de prosseguir.                                         |
+
+O CompozyOS inicia cada agente no próprio grupo de processos. No Linux, ele aplica `agent_niceness` em uma thread de inicialização descartável antes do exec. Assim, os processos filhos criados logo no início também herdam a prioridade. O sistema descarta essa thread sem alterar as outras threads do daemon. Os terminais PTY e pipe dos agentes seguem a mesma política. No macOS, a prioridade vale para o grupo de processos após a inicialização. Um fork em andamento durante esse ajuste pode manter a prioridade anterior. O Windows ignora esse campo. O sistema registra as falhas de prioridade no log e não impede a inicialização. Em uma máquina ociosa, o agente continua com toda a CPU disponível. A prioridade só faz diferença quando os processos disputam a CPU.
+
+Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cinco segundos. Enquanto a carga normalizada excede o limite, as novas sessões e os prompts iniciados por automações agendadas ou acionadas, por Loops e pelo agendador aguardam. A espera termina quando a carga cai ou quando `admission_max_wait` se esgota. As sessões e os prompts que você inicia e as execuções manuais de automações nunca aguardam. O item `runtime.load` de `compozy doctor -o json` informa o estado atual: a carga medida e a normalizada, se há trabalho em espera e quantas admissões sofreram atraso. As plataformas sem carga média, como o Windows, informam que o recurso não está disponível e nunca atrasam o trabalho. Alterar qualquer campo exige reinicialização.
+
+## `[http]`
+
+| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                     |
+| ------ | ------- | ----------- | ------------------------------------- | ----------------------------- |
+| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE.  |
+| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE. |
+
+Alterar qualquer um dos campos exige reinicialização.
+
+## `[app]`
+
+Somente o daemon usa as duas chaves. Ele agenda verificações somente leitura para o runtime e para o aplicativo para desktop, quando instalado. O aplicativo nunca lê `config.toml`. Ele observa a operação durável de atualização quando uma instalação está preparada. A única configuração que o aplicativo lê é [`desktop.editor_command`](#desktop), e a leitura ocorre pelo daemon local, em `GET /api/settings/general`, não pelo arquivo.
+
+| Campo                   | Tipo     | Padrão | Valores válidos   | Descrição                                                              |
+| ----------------------- | -------- | ------ | ----------------- | ---------------------------------------------------------------------- |
+| `update_check`          | booleano | `true` | `true`, `false`   | Ativa as verificações de atualização da máquina agendadas pelo daemon. |
+| `update_check_interval` | duração  | `15m`  | De `15m` a `168h` | Tempo entre as verificações agendadas pelo daemon.                     |
+
+Com as verificações automáticas ativas, o daemon consulta o canal de versões na inicialização e, por padrão, a cada 15 minutos. As Configurações e a barra de menus leem o estado compartilhado a cada minuto quando ociosas. Assim, uma nova versão aparece em até cerca de 16 minutos após a publicação. O sistema preserva os intervalos definidos por você. Falhas de rede e limites de taxa do GitHub podem atrasar a descoberta.
+
+Configurações → Geral → Atualizações mostra o horário da última verificação bem-sucedida. **Verificar atualizações** chama `POST /api/settings/update/check` por HTTP ou UDS, ignora o cache normal de versões e não instala nada. Todos os clientes das Configurações compartilham um intervalo mínimo de um minuto entre as tentativas, inclusive as que falham. O cabeçalho `Retry-After` e os prazos de limite de taxa do GitHub prolongam essa espera. `GET /api/settings/update` continua como a leitura de estado em cache. O campo `runtime.checked_at` é opcional até a primeira verificação bem-sucedida. As verificações manuais continuam disponíveis com as automáticas desativadas.
 
 ## `[desktop]`
 
-Settings for the desktop app. The section is machine-only: it is accepted only in
-`$COMPOZY_HOME/config.toml`. A workspace overlay that sets it fails to load with
-`desktop settings are global-only`, and a profile overlay rejects it with
-`profile_config_key_denied`.
+Configurações do aplicativo para desktop. A seção pertence à máquina e só vale em `$COMPOZY_HOME/config.toml`. Uma camada de workspace que a define não carrega e retorna `desktop settings are global-only`. Uma camada de perfil a rejeita com `profile_config_key_denied`.
 
-| Field            | Type   | Default | Validation                                                                                                                                                                                       | Description                                                                                                    |
-| ---------------- | ------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `editor_command` | string | `""`    | Empty, or valid UTF-8 of at most 1024 bytes after trimming, with no control characters, balanced quotes, a `{path}` placeholder, and no placeholders other than `{path}`, `{line}`, and `{col}`. | Command the desktop app runs for the **Configured editor** Open in target. Empty opens the system text editor. |
+| Campo            | Tipo   | Padrão | Validação                                                                                                                                                                                                   | Descrição                                                                                                                             |
+| ---------------- | ------ | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `editor_command` | string | `""`   | Vazio ou UTF-8 válido com até 1024 bytes sem os espaços das pontas, sem caracteres de controle, com aspas balanceadas e o marcador `{path}`. Nenhum marcador é aceito além de `{path}`, `{line}` e `{col}`. | Comando que o aplicativo para desktop executa no destino **Editor configurado** de Abrir em. Vazio abre o editor de texto do sistema. |
 
-The desktop app lists this command as **Configured editor** in the file viewer's
-[Open in](/docs/files/open-in) menu, next to the editors it detects. It is also what a Cmd/Ctrl+click
-on a transcript path uses until you pick another Open in target; after that, the click opens the
-last target you used. A plain click opens the in-app viewer.
+O aplicativo para desktop mostra esse comando como **Editor configurado** no menu [Abrir em](/docs/files/open-in) do visualizador de arquivos, ao lado dos editores detectados. Um clique com Cmd ou Ctrl em um caminho da conversa também usa esse comando até você escolher outro destino. Depois disso, o clique abre o último destino usado. Um clique simples abre o visualizador do aplicativo.
 
-The desktop app splits the template into arguments on whitespace. Single and double quotes group
-an argument, and there are no other escapes. It then replaces `{path}`, `{line}`, and `{col}`
-inside each argument; a missing line or column becomes `1`. The command never runs through a
-shell, so a path cannot inject arguments or commands. When the value is empty, macOS uses
-`open -t`, Windows uses `notepad.exe`, and Linux uses the `text/plain` handler from `xdg-mime`,
-all without line support.
+O aplicativo para desktop separa o modelo em argumentos pelos espaços. Aspas simples e duplas agrupam um argumento, e não há outros caracteres de escape. Depois ele substitui `{path}`, `{line}` e `{col}` em cada argumento. Uma linha ou coluna ausente assume o valor `1`. O comando nunca passa por um shell, por isso um caminho não consegue injetar argumentos ou comandos. Com o valor vazio, o macOS usa `open -t`, o Windows usa `notepad.exe` e o Linux usa o aplicativo de `text/plain` do `xdg-mime`, todos sem suporte a linhas.
 
-| Editor                           | Value                                                                  |
-| -------------------------------- | ---------------------------------------------------------------------- |
-| VS Code (macOS/Linux)            | `code -g {path}:{line}:{col}`                                          |
-| VS Code (Windows)                | `"C:\Program Files\Microsoft VS Code\Code.exe" -g {path}:{line}:{col}` |
-| Cursor                           | `cursor -g {path}:{line}:{col}`                                        |
-| Zed                              | `zed {path}:{line}:{col}`                                              |
-| Sublime Text                     | `subl {path}:{line}:{col}`                                             |
-| JetBrains (IDEA)                 | `idea --line {line} --column {col} {path}`                             |
-| Neovim in a new terminal (macOS) | `open -a Terminal.app --args nvim +{line} {path}`                      |
+| Editor                             | Valor                                                                  |
+| ---------------------------------- | ---------------------------------------------------------------------- |
+| VS Code (macOS/Linux)              | `code -g {path}:{line}:{col}`                                          |
+| VS Code (Windows)                  | `"C:\Program Files\Microsoft VS Code\Code.exe" -g {path}:{line}:{col}` |
+| Cursor                             | `cursor -g {path}:{line}:{col}`                                        |
+| Zed                                | `zed {path}:{line}:{col}`                                              |
+| Sublime Text                       | `subl {path}:{line}:{col}`                                             |
+| JetBrains (IDEA)                   | `idea --line {line} --column {col} {path}`                             |
+| Neovim em um novo terminal (macOS) | `open -a Terminal.app --args nvim +{line} {path}`                      |
 
-On Windows, point at the editor's `.exe`; `.cmd` and `.bat` shims cannot start without a shell.
+No Windows, indique o `.exe` do editor. Os atalhos `.cmd` e `.bat` não iniciam sem um shell.
 
-The value applies live: the desktop app reads it on every open. Operators set it with
-`compozy config set desktop.editor_command '<template>'`, Settings → General, or
-`PATCH /api/settings/general` (`config.desktop.editor_command`). Agents can read it with
-`compozy__config_get`, but `compozy__config_set` refuses the path, so an agent limited to native
-tools cannot change which program the desktop app runs.
+O valor tem efeito imediato, porque o aplicativo o lê a cada abertura. Os operadores o definem com `compozy config set desktop.editor_command '<template>'`, em Configurações → Geral ou com `PATCH /api/settings/general` (`config.desktop.editor_command`). Os agentes podem ler o valor com `compozy__config_get`, mas `compozy__config_set` recusa esse caminho. Assim, um agente limitado às ferramentas nativas não consegue mudar o programa que o aplicativo executa.
 
 ## `[attention]`
 
-Attention delivery settings are global and live-applied as one validated candidate. Operators can
-use Settings → Notifications; agents can use `compozy config get|set
-attention.toasts|sound|system`. The title count and the desktop app icon badge are always on and
-have no config key.
+As opções de aviso são globais e têm efeito imediato. O sistema valida todas em conjunto. Os operadores usam Configurações → Notificações. Os agentes usam `compozy config get|set attention.toasts|sound|system`. O contador no título e o selo no ícone do aplicativo para desktop ficam sempre ativos e não têm chave de configuração.
 
-| Field    | Type    | Default | Validation        | Description                                                             |
-| -------- | ------- | ------- | ----------------- | ----------------------------------------------------------------------- |
-| `toasts` | boolean | `true`  | `true` or `false` | Allows in-app notification toasts.                                      |
-| `sound`  | boolean | `true`  | `true` or `false` | Allows the built-in notification sound.                                 |
-| `system` | boolean | `false` | `true` or `false` | Allows supported clients to use system notifications while not in view. |
+| Campo    | Tipo     | Padrão  | Validação         | Descrição                                                                                         |
+| -------- | -------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------- |
+| `toasts` | booleano | `true`  | `true` ou `false` | Permite os avisos dentro do aplicativo.                                                           |
+| `sound`  | booleano | `true`  | `true` ou `false` | Permite o som de notificação integrado.                                                           |
+| `system` | booleano | `false` | `true` ou `false` | Permite que os clientes compatíveis usem as notificações do sistema quando não estão em exibição. |
 
-Workspace mutes are profile-owned rows, not `config.toml` fields. Read or replace the default
-profile's set with `GET/PATCH /api/settings/attention?scope=user`; use
-`scope=profile&profile=<name>` for another profile. Removing a workspace deletes its mute rows from
-every profile. Unmuting never replays notifications that were suppressed.
+Os workspaces silenciados são registros do perfil, não campos do `config.toml`. Leia ou substitua a lista do perfil padrão com `GET/PATCH /api/settings/attention?scope=user`. Para outro perfil, use `scope=profile&profile=<name>`. Remover um workspace exclui os registros dele em todos os perfis. Reativar os avisos nunca repete as notificações suprimidas.
 
 ## `[terminal]`
 
-Terminal settings apply live as one validated candidate. Operators and agents can read or change
-them with `compozy config get|set|unset terminal.<key> -o json`; the native `compozy__config_*`
-mutation surface does not expose these paths.
+As opções do terminal têm efeito imediato, e o sistema valida todas em conjunto. Operadores e agentes podem ler ou alterar as opções com `compozy config get|set|unset terminal.<key> -o json`. As ferramentas nativas `compozy__config_*` não expõem esses caminhos.
 
-| Field                      | Type     | Default   | Validation                                          | Description                                                                                                                  |
-| -------------------------- | -------- | --------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `default_shell`            | string   | `""`      | Empty, a bare executable name, or an absolute path. | Shell selected for later interactive terminals. Empty uses the account login shell, then `$SHELL`, then zsh, bash, or sh.    |
-| `shell_integration`        | boolean  | `true`    | `true` or `false`                                   | Enables authenticated command-boundary markers.                                                                              |
-| `scrollback_bytes`         | integer  | `1048576` | Positive.                                           | Bounded in-memory scrollback bytes per terminal.                                                                             |
-| `detached_ttl`             | duration | `24h`     | Positive.                                           | Reclaims an idle terminal with no viewers.                                                                                   |
-| `exit_retention`           | duration | `15m`     | Positive.                                           | Keeps an exited terminal readable before expiry.                                                                             |
-| `agent_idle_ttl` | duration | `10m` | Zero ou positivo. | Fecha um shell ocioso que um agente abriu. `0s` desliga a regra. |
-| `recording`                | boolean  | `false`   | `true` or `false`                                   | Starts recording for new terminals created by terminal open operations through supported CLI, API, and native-tool surfaces. |
-| `recording_retention_days` | integer  | `30`      | Positive.                                           | Retains saved recordings for this many days.                                                                                 |
-| `max_per_workspace`        | integer  | `8`       | Positive.                                           | Per-profile, per-workspace live-terminal cap.                                                                                |
-| `max_per_daemon`           | integer  | `32`      | Positive.                                           | Daemon-global live-terminal cap.                                                                                             |
-| `max_subscribers`          | integer  | `16`      | Positive.                                           | Concurrent viewer cap per terminal.                                                                                          |
+| Campo                      | Tipo     | Padrão    | Validação                                              | Descrição                                                                                                                   |
+| -------------------------- | -------- | --------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `default_shell`            | string   | `""`      | Vazio, o nome de um executável ou um caminho absoluto. | Shell dos próximos terminais interativos. Vazio usa o shell de login da conta, depois `$SHELL` e, por fim, zsh, bash ou sh. |
+| `shell_integration`        | booleano | `true`    | `true` ou `false`                                      | Ativa os marcadores autenticados de início e fim de comando.                                                                |
+| `scrollback_bytes`         | inteiro  | `1048576` | Positivo.                                              | Limite em bytes do histórico em memória de cada terminal.                                                                   |
+| `detached_ttl`             | duração  | `24h`     | Positivo.                                              | Encerra um terminal ocioso sem visualizadores.                                                                              |
+| `exit_retention`           | duração  | `15m`     | Positivo.                                              | Mantém um terminal encerrado legível antes de expirar.                                                                      |
+| `agent_idle_ttl`           | duração  | `10m`     | Zero ou positivo.                                      | Fecha um shell ocioso que um agente abriu. `0s` desliga a regra.                                                            |
+| `recording`                | booleano | `false`   | `true` ou `false`                                      | Inicia a gravação dos novos terminais abertos pelas interfaces compatíveis da CLI, da API e das ferramentas nativas.        |
+| `recording_retention_days` | inteiro  | `30`      | Positivo.                                              | Número de dias que o sistema mantém as gravações salvas.                                                                    |
+| `max_per_workspace`        | inteiro  | `8`       | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
+| `max_per_daemon`           | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
+| `max_subscribers`          | inteiro  | `16`      | Positivo.                                              | Limite de visualizadores simultâneos por terminal.                                                                          |
 
-Workspace overlays may set all eleven keys. Profile overlays may set ten; they reject
-`terminal.max_per_daemon` with `profile_config_key_denied` because one daemon owns that global cap.
-Changing `recording` affects new terminals created by later terminal open operations and does not
-start recording an existing terminal.
+As camadas de workspace aceitam as onze chaves. As camadas de perfil aceitam dez. Elas rejeitam `terminal.max_per_daemon` com `profile_config_key_denied`, porque esse limite pertence ao daemon. Alterar `recording` só afeta os terminais abertos depois da mudança e não inicia a gravação de um terminal existente.
 
-`agent_idle_ttl` vale para um shell que um agente abriu. O CompozyOS fecha o shell quando todas estas
-condições são verdadeiras:
+`agent_idle_ttl` vale para um shell que um agente abriu. O CompozyOS fecha o shell quando todas estas condições são verdadeiras:
 
 - A execução que abriu o shell terminou.
 - Nenhum visualizador está conectado.
@@ -933,73 +949,40 @@ condições são verdadeiras:
 - Uma verificação de processos confirma que o shell está ocioso.
 - O tempo passou desde o fim da execução e desde a última saída.
 
-Esta regra nunca fecha um shell ocupado nem um terminal que um operador abriu. O terminal fechado
-continua legível durante `exit_retention`.
+Esta regra nunca fecha um shell ocupado nem um terminal que um operador abriu. O terminal fechado continua legível durante `exit_retention`.
 
 ## `[shell.sessions]`
 
-Shell session preferences apply live to windows that follow the global defaults.
-Each window can choose its own **Sort by**, **Group by**, and **Computers** options.
-List and Kanban share those choices across reloads. The Web keeps them in window state.
-Use `compozy config get|set shell.sessions.<key>` or `GET/PATCH /api/settings/shell` to manage
-the global defaults.
+As preferências da lista de sessões têm efeito imediato nas janelas que seguem os padrões globais. Cada janela pode escolher as próprias opções de **Ordenar por**, **Agrupar por** e **Computadores**. A lista e o Kanban compartilham essas escolhas após recarregar. A Web as mantém no estado da janela. Use `compozy config get|set shell.sessions.<key>` ou `GET/PATCH /api/settings/shell` para gerenciar os padrões globais.
 
-| Field      | Type   | Default     | Valid values                                              | Description                                                                              |
-| ---------- | ------ | ----------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `sort`     | string | `created`   | `created`, `name`, `last_activity`, `attention`, `manual` | Newest created first, name A–Z, recent activity, attention urgency, or manual order.     |
-| `group_by` | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
-| `computers` | string | `separate` | `together`, `separate`                                      | Sets the default computer layout for List and Kanban.                                    |
-| `always_on` | string | `inline` | `inline`, `strip`, `drawer`                                | Define como os agentes always-on aparecem na lista de sessões.                           |
-| `scope`    | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent; kept through v0.4.0, removed in v0.5.0.           |
+| Campo       | Tipo   | Padrão      | Valores válidos                                           | Descrição                                                                                             |
+| ----------- | ------ | ----------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `sort`      | string | `created`   | `created`, `name`, `last_activity`, `attention`, `manual` | Criação mais recente primeiro, nome de A a Z, atividade recente, urgência de atenção ou ordem manual. |
+| `group_by`  | string | `project`   | `none`, `project`, `profile`                              | Agrupa a lista de sessões por projeto (em Todos os projetos) ou por perfil (em Todos os perfis).      |
+| `computers` | string | `separate`  | `together`, `separate`                                    | Define a disposição padrão dos computadores na lista e no Kanban.                                     |
+| `always_on` | string | `inline`    | `inline`, `strip`, `drawer`                               | Define como os agentes always-on aparecem na lista de sessões.                                        |
+| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Descontinuado.** Indicação antiga de abrangência, mantida até a v0.4.0 e removida na v0.5.0.        |
 
-Created keeps parent and nested child rows still while agents work. Name orders the visible title
-case-insensitively using Unicode lowercase, then creation time descending and ID descending; unnamed
-sessions sort as `New session`. Created uses creation time descending, then ID descending.
-When the automatic title arrives after the first turn, Name may move the row once; subsequent
-renames may move it again. Created stays in place.
-Last activity and Attention first remain opt-in choices. An unset sort uses Created; an explicitly
-persisted `last_activity` or `attention` remains unchanged, even if it matched the previous default.
-No user-state migration or rewrite is performed. `manual` applies only where the list shows exactly
-one project and profile; elsewhere it displays as Last activity and stays stored.
+A ordem Criação mantém as linhas das sessões principais e das filhas no lugar enquanto os agentes trabalham. Ela usa a data de criação decrescente e depois o ID decrescente. A ordem Nome compara o título visível em minúsculas Unicode e depois usa a data de criação e o ID, ambos decrescentes. As sessões sem nome usam `New session` na ordenação. Quando o título automático chega após o primeiro turno, a ordem Nome pode mover a linha uma vez, e as renomeações seguintes também podem movê-la. A ordem Criação não muda.
 
-`group_by = "project"` applies only under All projects and `profile` only under All profiles. An
-inapplicable value renders as `none` and is not rewritten, so one project's list stays flat under the
-default. An unset `group_by` reads `project`; an explicitly persisted `none` stays flat. No user-state
-migration or rewrite is performed. Unknown values fail with
-`shell_config_invalid`. Groups come from server facets, so a group appears even when none of its
-sessions are on the loaded page.
+Última atividade e Atenção primeiro continuam opcionais. Sem uma ordem definida, o sistema usa Criação. Um valor `last_activity` ou `attention` gravado explicitamente permanece igual, mesmo que coincida com o padrão anterior. O sistema não migra nem reescreve o estado do usuário. O valor `manual` só vale onde a lista mostra exatamente um projeto e um perfil. Nos outros casos, a lista usa Última atividade e mantém o valor gravado.
 
-**Separate** gives each computer its own List section or Kanban band. **Together** uses a shared
-view with computer labels. The daemon stores `computers` when you supply it explicitly.
-`GET /api/settings/shell` omits an unset value. The Web uses **Separate** in that case.
-The computer scope belongs to each window. It starts at **All computers** in a new window.
+O valor `group_by = "project"` só vale em Todos os projetos, e `profile` só vale em Todos os perfis. Um valor que não se aplica aparece como `none`, sem alteração do valor gravado. Assim, a lista de um único projeto continua sem grupos no padrão. Sem definição, `group_by` equivale a `project`. Um `none` gravado explicitamente mantém a lista sem grupos. O sistema não migra nem reescreve o estado do usuário. Valores desconhecidos falham com `shell_config_invalid`. Os grupos vêm do servidor, por isso um grupo aparece mesmo quando nenhuma das suas sessões está na página carregada.
 
-`always_on` posiciona os agentes always-on nas janelas que ainda não escolheram uma opção em
-**Opções de visualização**. **Inline** mantém a sessão principal de cada agente como uma linha entre
-as sessões do projeto. **Strip** mostra uma faixa de avatares em cada grupo de projeto. **Drawer**
-adiciona ao cabeçalho de cada projeto um botão Always-on, fechado por padrão. A escolha feita em uma
-janela fica nela e não é gravada de volta. O daemon grava `always_on` quando você informa o valor
-explicitamente; `GET /api/settings/shell` omite um valor não definido e a Web usa **Inline**. Outros
-valores falham com `shell.sessions.always_on: must be inline, strip or drawer`.
+**Separados** mostra cada computador em uma seção própria da lista ou em uma faixa do Kanban. **Juntos** usa uma visualização única com o nome dos computadores. O daemon grava `computers` quando você informa o valor explicitamente. `GET /api/settings/shell` omite um valor não definido, e a Web usa **Separados** nesse caso. O escopo de computadores pertence a cada janela. Uma janela nova começa em **Todos os computadores**.
 
-### `scope` deprecation
+`always_on` posiciona os agentes always-on nas janelas que ainda não escolheram uma opção em **Opções de visualização**. **Inline** mantém a sessão principal de cada agente como uma linha entre as sessões do projeto. **Strip** mostra uma faixa de avatares em cada grupo de projeto. **Drawer** adiciona ao cabeçalho de cada projeto um botão Always-on, fechado por padrão. A escolha feita em uma janela fica nela e não é gravada de volta. O daemon grava `always_on` quando você informa o valor explicitamente; `GET /api/settings/shell` omite um valor não definido e a Web usa **Inline**. Outros valores falham com `shell.sessions.always_on: must be inline, strip or drawer`.
 
-Which projects you see is now decided by the topbar globe (**All projects**), not by a config key.
-Through v0.4.0, `scope` stays stored and is returned as written. Old clients and scripts may keep
-writing it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
-globe. While `group_by` is unset, either `scope` value reads `group_by = "project"`, the default; an
-explicit `group_by` always wins. `GET /api/settings/shell` reports `warnings` and
-`legacy_scope: { value, explicit, revision }`. The Web turns on All projects only for an explicit
-`all-workspaces` written after it last looked, never from the default.
+### Descontinuação de `scope`
 
-In v0.5.0 the loader turns `scope = "all-workspaces"` into `group_by = "project"` when grouping is
-unset, drops `scope` with a logged notice, and the next apply removes it from `config.toml`. A
-leftover `scope` key never blocks the daemon from starting. To migrate now:
+O globo da barra superior (**Todos os projetos**) agora define os projetos que você vê. Essa escolha não depende mais de uma chave de configuração. Até a v0.4.0, o sistema mantém `scope` e o retorna como você o gravou. Clientes e scripts antigos podem continuar gravando a chave. Cada gravação retorna um aviso de descontinuação que cita `shell.sessions.group_by` e o globo. Enquanto `group_by` não tem definição, os dois valores de `scope` equivalem a `group_by = "project"`, o padrão. Um `group_by` explícito sempre prevalece. `GET /api/settings/shell` informa `warnings` e `legacy_scope: { value, explicit, revision }`. A Web só ativa Todos os projetos quando encontra um `all-workspaces` explícito gravado depois da última consulta, nunca a partir do padrão.
+
+Na v0.5.0, o carregador converte `scope = "all-workspaces"` em `group_by = "project"` quando o agrupamento não tem definição, remove `scope` e registra um aviso no log. A próxima aplicação remove a chave de `config.toml`. Uma chave `scope` restante nunca impede o início do daemon. Para migrar agora:
 
 ```bash
 compozy config unset shell.sessions.scope
 compozy config set shell.sessions.group_by project
-````
+```
 
 Todos os campos têm o ciclo de vida `live`. O daemon armazena as preferências globais em `config.toml`. Defina esses campos no escopo do usuário. O daemon rejeita camadas e gravações no escopo do workspace.
 

@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { remark } from "remark";
+import remarkMdx from "remark-mdx";
 import { remarkHeading } from "fumadocs-core/mdx-plugins/remark-heading";
 import { preserveHeadings, remarkTranslatedHeadings } from "../translated-headings";
 import { sitePath } from "../site-locale";
@@ -40,6 +41,26 @@ function targets(raw: string) {
   ).sort();
 }
 
+function fragmentIds(source: string): Set<unknown> {
+  const processor = remark().use(remarkMdx).use(remarkHeading, { generateToc: false });
+  const tree = processor.runSync(
+    processor.parse(source.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""))
+  );
+  const ids = new Set<unknown>();
+  const nodes: (typeof tree | (typeof tree.children)[number])[] = [tree];
+  for (const node of nodes) {
+    if (node.type === "heading") ids.add(node.data?.hProperties?.id);
+    if (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") {
+      for (const attribute of node.attributes) {
+        if (attribute.type === "mdxJsxAttribute" && attribute.name === "id")
+          ids.add(attribute.value);
+      }
+    }
+    if ("children" in node) nodes.push(...node.children);
+  }
+  return ids;
+}
+
 describe("docs discovery", () => {
   it("publishes every page in both languages with the same navigation and link destinations", () => {
     const localizedRoot = resolve(siteRoot, "content/docs-pt-BR");
@@ -55,6 +76,34 @@ describe("docs discovery", () => {
       expect(translated.trim(), relative).not.toEqual(original.trim());
       expect(targets(translated), relative).toEqual(targets(original));
     }
+  });
+
+  it("links every fragment to an anchor of its target page", () => {
+    const pages = inventory(docsRoot).filter(page => page.endsWith(".mdx"));
+    const pageByRoute = new Map(
+      pages.map(page => [`/docs/${page}`.replace(/(?:\/index)?\.mdx$/, ""), page])
+    );
+    const idsByPage = new Map<string, Set<unknown>>();
+    const broken: string[] = [];
+    for (const page of pages.filter(name => !/^(?:cli|api)\//.test(name))) {
+      for (const target of targets(readFileSync(resolve(docsRoot, page), "utf8"))) {
+        const { hash, pathname } = new URL(target, `https://compozy.com/docs/${page}`);
+        if (!hash || !/^\/docs(?:\/|$)/.test(pathname)) continue;
+        const targetPage = target.startsWith("#")
+          ? page
+          : pageByRoute.get(pathname.replace(/\/$/, ""));
+        if (targetPage && !idsByPage.has(targetPage)) {
+          idsByPage.set(
+            targetPage,
+            fragmentIds(readFileSync(resolve(docsRoot, targetPage), "utf8"))
+          );
+        }
+        const ids = targetPage ? idsByPage.get(targetPage) : undefined;
+        if (!ids?.has(decodeURIComponent(hash.slice(1)))) broken.push(`${page} -> ${target}`);
+      }
+    }
+    expect(idsByPage.size).toBeGreaterThan(0);
+    expect(broken).toEqual([]);
   });
 
   it("keeps duplicate heading fragments and relative links in the translated document", () => {

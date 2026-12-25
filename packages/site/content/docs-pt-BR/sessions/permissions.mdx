@@ -292,7 +292,7 @@ Os transportes do CompozyOS oferecem interfaces distintas para aprovações inte
 | UDS        | Disponível em `POST /api/workspaces/:workspace_id/sessions/:session_id/approve` |
 | CLI        | Disponível em `compozy session approve <id>`                                    |
 
-Clientes de navegador, clientes UDS e a CLI local usam a mesma interface de aprovação. As [solicitações entre workspaces](#the-prompt-in-approve-reads) chegam por essa interface. Elas não têm rota, comando nem seção de Configurações exclusivos. Respostas válidas apenas para a sessão não têm interface de gerenciamento.
+Clientes de navegador, clientes UDS e a CLI local usam a mesma interface de aprovação. As [solicitações entre workspaces](#the-cross-workspace-prompt) chegam por essa interface. Elas não têm rota, comando nem seção de Configurações exclusivos. Respostas válidas apenas para a sessão não têm interface de gerenciamento.
 
 ## Diferença entre esclarecimentos e aprovações
 

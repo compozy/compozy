@@ -5,6 +5,7 @@ import extensionsFeed from "../../catalog/v3/extensions.json" with { type: "json
 
 const withMDX = createMDX({ macro: { include: ["**/docs-collection.ts"] } });
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const publicPages = "docs|blog|changelog|marketplace|legal|download|pricing|abuse|llms.mdx";
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -18,12 +19,13 @@ const config = {
     return {
       beforeFiles: [
         { source: "/", destination: "/en/" },
-        {
-          source:
-            "/:page(docs|blog|changelog|marketplace|legal|download|pricing|abuse|llms.mdx)/:path*/",
-          destination: "/en/:page/:path*/",
-        },
-        { source: "/:page(blog|changelog)/feed.xml", destination: "/en/:page/feed.xml" },
+        // Vercel writes an empty `:path*` as nothing. One rule for both cases would send
+        // /changelog/ to /en/changelog//, which no dynamic route matches.
+        { source: `/:page(${publicPages})/`, destination: "/en/:page/" },
+        { source: `/:page(${publicPages})/:path+/`, destination: "/en/:page/:path+/" },
+        { source: "/blog/feed.xml", destination: "/en/blog/feed.xml" },
+        // Next.js removes the trailing slash after a dot, so this rule serves feed.xml and v1.2.3.
+        { source: "/changelog/:version", destination: "/en/changelog/:version" },
         { source: "/og/:path*", destination: "/en/og/:path*" },
         { source: "/llms.txt", destination: "/en/llms.txt" },
         { source: "/llms-full.txt", destination: "/en/llms-full.txt" },
