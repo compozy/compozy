@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as feedGET } from "@/app/[locale]/blog/feed.xml/route";
+import { GET as changelogFeedGET } from "@/app/[locale]/changelog/feed.xml/route";
+import { GET as llmsFullGET } from "@/app/[locale]/llms-full.txt/route";
 import {
   generateStaticParams as generateLLMMarkdownStaticParams,
   GET as llmsMarkdownGET,
@@ -9,9 +11,11 @@ import {
   generateStaticParams as generateOGStaticParams,
   GET as ogGET,
 } from "@/app/[locale]/og/[...slug]/route";
+import { GET as changelogSearchGET } from "@/app/api/changelog-search/route";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
+import type { ChangelogReleasesResult } from "@/lib/changelog/types";
 import { absoluteUrl, canonicalPath, siteConfig } from "@/lib/site-config";
 import { NextRequest } from "next/server";
 
@@ -97,20 +101,30 @@ vi.mock("@/lib/marketplace-catalog", () => ({
   marketplaceEntryPath: (entry: { entry_id: string }) => `/marketplace/${entry.entry_id}`,
 }));
 
-vi.mock("@/lib/changelog/github-client", () => ({
-  loadChangelogReleases: async () => ({
+const changelogClient = vi.hoisted(() => ({
+  loadChangelogReleases: vi.fn(async (): Promise<ChangelogReleasesResult> => ({
     status: "ready",
     releases: [
       {
         version: "v0.3.0-beta.1",
+        name: null,
         summary: "First public beta.",
-        body: "### Runtime\n\n- First public beta.",
+        body: "### Features\n\n- First public beta.",
         publishedAt: "2026-07-01T00:00:00Z",
         channel: "beta",
+        prerelease: true,
+        url: "https://example.invalid/v0.3.0-beta.1",
+        assets: [],
+        sourceArchiveUrl: "https://example.invalid/tarball",
+        sourceZipUrl: "https://example.invalid/zipball",
+        headings: [],
+        pullRequestNumbers: [],
       },
     ],
-  }),
+  })),
 }));
+
+vi.mock("@/lib/changelog/github-client", () => changelogClient);
 
 function parseXml(xml: string): Document {
   const document = new DOMParser().parseFromString(xml, "application/xml");
@@ -134,6 +148,42 @@ function expectSiteUrl(url: string): URL {
 function textOf(parent: Element, tagName: string): string {
   return parent.getElementsByTagName(tagName)[0]?.textContent ?? "";
 }
+
+/** The arguments that Next.js gives to a localized text route. */
+function textRoute(file: string): [Request, { params: Promise<{ locale: string }> }] {
+  return [new Request(absoluteUrl(file)), { params: Promise.resolve({ locale: "en" }) }];
+}
+
+describe("routes that Next.js stores", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["/sitemap.xml", () => sitemap()],
+    ["/llms.txt", () => llmsGET(...textRoute("/llms.txt"))],
+    ["/llms-full.txt", () => llmsFullGET(...textRoute("/llms-full.txt"))],
+    ["/changelog/feed.xml", () => changelogFeedGET(...textRoute("/changelog/feed.xml"))],
+    ["/api/changelog-search/", () => changelogSearchGET()],
+  ])("keeps the last good %s on the deployed site without GitHub", async (_, publish) => {
+    vi.stubEnv("NODE_ENV", "production");
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "network", message: "GitHub could not be reached" },
+    });
+
+    // Next.js replaces the stored copy with every answer, and keeps it only after an error.
+    await expect(publish()).rejects.toThrow("GitHub could not be reached");
+  });
+
+  it("publishes the text that the changelog search reads, by version", async () => {
+    const response = await changelogSearchGET();
+
+    expect(await response.json()).toEqual({
+      "v0.3.0-beta.1": expect.stringContaining("first public beta."),
+    });
+  });
+});
 
 describe("public route metadata", () => {
   it("publishes canonical HTTPS sitemap entries", async () => {

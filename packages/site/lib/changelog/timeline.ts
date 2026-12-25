@@ -36,8 +36,6 @@ export interface TimelineRelease {
   total: number;
   breaking: boolean;
   noted: boolean;
-  /** Lower-cased text the search matches against: version, headline, notes and change lines. */
-  haystack: string;
 }
 
 const COMMIT_LABELS = {
@@ -183,22 +181,28 @@ export function toTimelineRelease(release: ReleaseView, locale: Locale = "en"): 
     total: totalChanges(release),
     breaking: hasBreaking(release),
     noted: release.notes.length > 0,
-    haystack: [
-      release.version,
-      title(release, locale),
-      ...release.intro,
-      ...release.notes.flatMap(note => [note.title ?? "", note.body]),
-      ...Object.values(release.commits)
-        .flat()
-        .map(line => line.text),
-    ]
-      .join(" ")
-      .toLowerCase(),
   };
 }
 
-export function matchesSearch(release: TimelineRelease, needle: string) {
-  return release.haystack.includes(needle);
+/** The lower-cased text of the complete notes and change lines. Too large to send with each row. */
+export function searchText(release: ReleaseView) {
+  return [
+    release.version,
+    release.headline ?? "",
+    ...release.intro,
+    ...release.notes.flatMap(note => [note.title ?? "", note.body]),
+    ...Object.values(release.commits)
+      .flat()
+      .map(line => line.text),
+  ]
+    .join(" ")
+    .toLowerCase();
+}
+
+/** Matches what the row shows and, once the browser has it, the `searchText` of the release. */
+export function matchesSearch(release: TimelineRelease, needle: string, text = "") {
+  const row = [release.version, release.title, release.lead ?? "", ...release.also].join(" ");
+  return row.toLowerCase().includes(needle) || text.includes(needle);
 }
 
 export function isMajor(release: Pick<ReleaseView, "version">) {

@@ -4,9 +4,9 @@ area: ET
 title: /changelog shows every release on one connected timeline and reads one release in full
 persona: Bruno
 journey: J-evaluate-compozy-beta
-expected: /changelog matches the changelog draft states list, betas, search, empty and unavailable. Every release sits on one vertical line with its full version beside its node; the beam fills on scroll; betas branch off and rejoin between the stable releases they sit between; breaking releases are marked; "load older" reveals the earlier releases without losing any. The pulse chart shows every release and opens one on click. /changelog/<version> matches the major, patch and small states and keeps every published section, the "Every merged change" PR links and the neighbours on the line. The RSS feed at /changelog/feed.xml is unchanged.
+expected: /changelog matches the changelog draft states list, betas, search, empty and unavailable. Every release sits on one vertical line with its full version beside its node; the beam fills on scroll; betas branch off and rejoin between the stable releases they sit between; breaking releases are marked; "load older" reveals the earlier releases without losing any. The pulse chart shows every release and opens one on click. /changelog/<version> matches the major, patch and small states and keeps every published section, the "Every merged change" PR links and the neighbours on the line. The search reads the complete notes of every release. When GitHub does not answer, the list, the release pages and the feed keep their last good content. The RSS feed at /changelog/feed.xml is unchanged.
 entry_points: compozy.com /changelog; /changelog/v0.5.5; /changelog/<a beta tag>; /changelog/feed.xml; draft web/src/drafts/changelog
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20261224-site-changelog-404
 fix_status: fixed
 retest_status: pass
@@ -27,3 +27,12 @@ QA result 2026-11-10 (R4 walk, `next start`, 1440 and 390, dark): pass. List, be
 QA impact 2026-12-24: the English routes returned 404 on Vercel only. `next start` cannot show that difference, so also open `/changelog/`, one release and one beta release on https://compozy.com/ after the deployment.
 
 QA result 2026-12-24 (https://compozy.com/ after the deployment of `65d4f3cde`): pass for the routes. `/changelog/`, `/changelog/v0.8.17`, `/changelog/v0.3.0-beta.20`, their Portuguese pages and `/changelog/feed.xml` answer 200. A request for every sitemap page returned no error.
+
+QA impact 2026-12-24 (stored pages): the list and each release page are stored copies, and the site renders a copy again after five minutes. The list no longer carries the complete notes. The browser loads them from `/api/changelog-search/` when a reader uses the search field or opens a `?q=` address. Walk in English and Portuguese on https://compozy.com/ after the deployment:
+
+1. Request `/changelog/`, `/changelog/v0.8.17` and `/changelog/v0.8.10` two times each. The second answer has `x-vercel-cache: HIT` or `STALE`, and no answer has `cache-control: private`.
+2. Open `/changelog/` with the network panel. No request goes to `/api/changelog-search/`. Select the search field: one request goes there.
+3. Search for a word that only the notes of an old release contain. The list shows that release, and it shows no "No release mentions" message while the text loads.
+4. Block `/api/changelog-search/`, reload and search for a release title. The matches show, with a line that says that the search read only the titles and the summaries.
+5. Open `/changelog/?betas=1#v0.3.0-beta.20` in a new tab. The page shows that beta.
+6. Open `/changelog/v99.0.0`. The page says that the version is not in the changelog.
