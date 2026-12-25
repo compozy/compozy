@@ -347,6 +347,26 @@ const FALLBACK_CASES: readonly FallbackCase[] = [
   { app: "automations", label: "a job", pathname: "/automations/jobs/morning-digest" },
   { app: "automations", label: "a trigger", pathname: "/automations/triggers/rerun-delivery" },
   { app: "marketplace", label: "Browse", pathname: "/marketplace", strip: true },
+  {
+    app: "marketplace",
+    label: "a search",
+    pathname: "/marketplace",
+    search: { q: "review" },
+    strip: true,
+  },
+  {
+    app: "marketplace",
+    label: "the MCP servers",
+    pathname: "/marketplace",
+    search: { kind: "mcps" },
+    strip: true,
+  },
+  {
+    app: "marketplace",
+    label: "a category",
+    pathname: "/marketplace/categories/productivity",
+    strip: true,
+  },
   { app: "marketplace", label: "Installed", pathname: "/marketplace/installed", strip: true },
   { app: "marketplace", label: "an entry", pathname: "/marketplace/compozy-catalog%2Fskills" },
   {
@@ -421,6 +441,28 @@ describe("app loading fallbacks", () => {
       render(createElement(Fallback, { route: { pathname, search: {} }, aggregate }));
 
       expect(screen.getByTestId(shape)).toBeInTheDocument();
+    }
+  );
+
+  // The page that then loads takes over the same shape: sections of cards on the home, one grid of
+  // cards for a search and for a category, and the server list for the MCPs kind.
+  it.each([
+    { label: "the home", pathname: "/marketplace", search: {}, cardGrids: 3 },
+    { label: "a search", pathname: "/marketplace", search: { q: "review" }, cardGrids: 1 },
+    { label: "a category", pathname: "/marketplace/categories/design", search: {}, cardGrids: 1 },
+    { label: "the MCP servers", pathname: "/marketplace", search: { kind: "mcps" }, cardGrids: 0 },
+  ])(
+    "Should load $label into $cardGrids grids of catalog cards",
+    ({ pathname, search, cardGrids }) => {
+      const Fallback = OS_APPS.marketplace.LoadingFallback;
+      if (!Fallback) throw new Error("marketplace has no loading fallback");
+
+      render(createElement(Fallback, { route: { pathname, search }, aggregate: false }));
+
+      expect(screen.queryAllByTestId("marketplace-grid-skeleton")).toHaveLength(cardGrids);
+      expect(screen.queryAllByTestId("settings-page-mcp-loading")).toHaveLength(
+        cardGrids === 0 ? 1 : 0
+      );
     }
   );
 

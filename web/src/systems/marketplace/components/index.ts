@@ -32,7 +32,9 @@ export { MarketplaceDetailSkeleton } from "./marketplace-detail-skeleton";
 export type { MarketplaceDetailProps } from "./marketplace-detail";
 export {
   MarketplaceBrowseSkeleton,
+  MarketplaceCategorySkeleton,
   MarketplaceInstalledSkeleton,
+  MarketplaceMCPServersSkeleton,
 } from "./marketplace-page-skeletons";
 export { MarketplaceEntryCard } from "./marketplace-entry-card";
 export type { MarketplaceEntryCardProps } from "./marketplace-entry-card";
