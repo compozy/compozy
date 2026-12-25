@@ -28,22 +28,8 @@ func truncateToolResult(
 		result.Metadata = make(map[string]json.RawMessage, 1)
 	}
 	result.Metadata["truncated_from_bytes"] = json.RawMessage(strconv.FormatInt(originalBytes, 10))
-	if len(artifacts) > 0 && len(result.Structured) > 0 {
-		limited := result
-		limited.Content = slices.DeleteFunc(slices.Clone(result.Content), func(block ToolContent) bool {
-			kind := strings.TrimSpace(block.Type)
-			return kind == "image" || kind == "audio"
-		})
-		if len(limited.Content) < len(result.Content) {
-			limited.Preview = strings.TrimSpace(result.Preview + "\nUse " +
-				ToolIDToolArtifactRead.String() + " with the artifact URI to read the omitted media.")
-			if err := refreshResultEnvelopeBytes(&limited); err != nil {
-				return ToolResult{}, err
-			}
-			if limited.Bytes <= maxBytes {
-				return limited, nil
-			}
-		}
+	if limited, ok, err := omitArtifactMedia(result, maxBytes); ok || err != nil {
+		return limited, err
 	}
 	preview := result.Preview
 	if strings.TrimSpace(preview) == "" {
@@ -126,4 +112,25 @@ func truncateUTF8ByBytes(value string, limit int) string {
 		limit--
 	}
 	return value[:limit]
+}
+
+func omitArtifactMedia(result ToolResult, maxBytes int64) (ToolResult, bool, error) {
+	if len(result.Artifacts) > 0 && len(result.Structured) > 0 {
+		limited := result
+		limited.Content = slices.DeleteFunc(slices.Clone(result.Content), func(block ToolContent) bool {
+			kind := strings.TrimSpace(block.Type)
+			return kind == "image" || kind == "audio"
+		})
+		if len(limited.Content) < len(result.Content) {
+			limited.Preview = strings.TrimSpace(result.Preview + "\nUse " +
+				ToolIDToolArtifactRead.String() + " with the artifact URI to read the omitted media.")
+			if err := refreshResultEnvelopeBytes(&limited); err != nil {
+				return ToolResult{}, false, err
+			}
+			if limited.Bytes <= maxBytes {
+				return limited, true, nil
+			}
+		}
+	}
+	return ToolResult{}, false, nil
 }

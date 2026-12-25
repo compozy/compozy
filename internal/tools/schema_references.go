@@ -46,7 +46,7 @@ func (v schemaValidator) validateReference(path string, raw json.RawMessage, val
 
 func resolveSchemaPointer(raw json.RawMessage, pointer jsontext.Pointer) (map[string]json.RawMessage, error) {
 	for token := range pointer.Tokens() {
-		if jsontext.Value(raw).Kind() == '[' {
+		if raw.Kind() == '[' {
 			var array []json.RawMessage
 			index, err := strconv.Atoi(token)
 			if err != nil || index < 0 || strconv.Itoa(index) != token || json.Unmarshal(raw, &array) != nil ||
