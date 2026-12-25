@@ -53,7 +53,7 @@ journey:
       origin: direct
     - url: compozy__extensions_search|compozy__extensions_provenance|compozy__extensions_update|compozy__extensions_remove
       origin: direct
-    - url: https://compozy.com/runtime/core/extensions/install and https://compozy.com/runtime/core/extensions/publish
+    - url: https://compozy.com/docs/extensions/install and https://compozy.com/docs/extensions/publish
       origin: external-share
     - url: packages/site/content/docs/extensions/agent-plugins.mdx
       origin: direct

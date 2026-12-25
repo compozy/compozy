@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/site_changelog";
 import type { Locale } from "@compozy/i18n";
 /** One release in full: what people need to know first, every merged change last. */
-import { Markdown, cn } from "@compozy/ui";
+import { cn } from "@compozy/ui";
 import { ArrowLeft, ArrowRight, ChevronDown } from "@compozy/ui/icons";
 import Link from "@/components/site/site-link";
 import type { ReactNode } from "react";
@@ -30,6 +30,7 @@ import {
   type ChangelogPullRequest,
 } from "@/lib/changelog/types";
 import { AllChanges } from "./all-changes";
+import { ReleaseMarkdown } from "./release-markdown";
 import { ReleaseRail, type TrailRelease } from "./release-rail";
 
 export interface ReleaseRecord {
@@ -44,9 +45,6 @@ export interface ReleaseRecord {
 
 /** A section heading: the second level of the page, set at the draft's third-level display size. */
 const SECTION = "text-[24px]/[1.15] md:text-[30px]/[1.12]";
-
-/** The draft's prose size: the app's 13.5px body token (the site's own `--text-body` is smaller). */
-const PROSE = "text-[13.5px]";
 
 const ROW_LINK = "text-subtle underline-offset-4 hover:text-fg hover:underline";
 
@@ -72,14 +70,14 @@ function Note({ note, locale }: { note: ReleaseNote; locale: Locale }) {
         <h3 className="m-0 text-[20px]/[1.3] font-medium text-fg">{note.title}</h3>
       ) : null}
       <div className="mt-3 max-w-[72ch] text-[16px] text-fg/80">
-        <Markdown className={PROSE}>{note.body}</Markdown>
+        <ReleaseMarkdown>{note.body}</ReleaseMarkdown>
       </div>
       {note.migration ? (
         <div className="mt-5 max-w-[72ch] rounded-[14px] border border-site-light-100 bg-site-light-025 p-5">
           <p className="m-0 mb-2 text-[14px] font-medium text-warning">
             {m.site_changelog_migration({}, { locale })}
           </p>
-          <Markdown className={PROSE}>{note.migration}</Markdown>
+          <ReleaseMarkdown>{note.migration}</ReleaseMarkdown>
         </div>
       ) : null}
     </div>
@@ -231,7 +229,7 @@ export function ReleaseDetail({
           {counts.length > 0 ? <Muted className="mt-5">{counts.join(" · ")}</Muted> : null}
           {release.intro.map(paragraph => (
             <div key={paragraph} className="mt-6 max-w-[72ch] text-[16px] text-fg/80">
-              <Markdown className={PROSE}>{paragraph}</Markdown>
+              <ReleaseMarkdown>{paragraph}</ReleaseMarkdown>
             </div>
           ))}
           {capture ? (
@@ -262,7 +260,7 @@ export function ReleaseDetail({
             <section key={`${extraIndex}-${extra.heading}`} className="mt-14">
               <H2 className={SECTION}>{extra.heading}</H2>
               <div className="mt-5 max-w-[72ch] text-[16px] text-fg/80">
-                <Markdown className={PROSE}>{extra.body}</Markdown>
+                <ReleaseMarkdown>{extra.body}</ReleaseMarkdown>
               </div>
             </section>
           ))}

@@ -45,7 +45,7 @@ and reports the exact `total`, applied `limit`, `has_more`, and `next_cursor` va
 
 `--target agent|agent_instance|loop` selects the target type. The HTTP route
 takes the same `target` query parameter, and `compozy__automation_jobs_list` takes it as an input.
-Pre-v0.9.0 `job.task` definitions stay listed as disabled (`retired_target`) and never fire; new
+Pre-v0.8.5 `job.task` definitions stay listed as disabled (`retired_target`) and never fire; new
 `job.task` writes are rejected with `automation_target_retired`.
 
 Use `--limit` to bound each read and pass `--cursor` to continue. A cursor is tied to the filter set
@@ -99,9 +99,9 @@ A workspace job targets the agent in that project. If you specify `target_instan
 Omit `loop_target`.
 
 ```bash
-compozy automation jobs create --name morning-calendar --scope global \\
-  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
-  --timezone America/Sao_Paulo --delivery-mode report_always \\
+compozy automation jobs create --name morning-calendar --scope global \
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \
+  --timezone America/Sao_Paulo --delivery-mode report_always \
   --prompt 'Summarize today’s meetings and flag conflicts.'
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```
@@ -154,7 +154,7 @@ Use `--clear-require-reads` or send `"required_reads": []` through HTTP, UDS, or
 
 Set `target_kind` to `agent` to start an agent session, or `loop` to start a published Loop
 directly. Loop targets must omit `agent_name` and `prompt`. Saved `job.task` schedules from before
-v0.9.0 stay listed as disabled (`retired_target`) and never fire; new `job.task` writes fail with
+v0.8.5 stay listed as disabled (`retired_target`) and never fire; new `job.task` writes fail with
 `automation_target_retired`.
 
 `loop_target.workspace_id` always identifies the workspace that owns the Loop. For a

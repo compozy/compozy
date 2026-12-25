@@ -145,7 +145,7 @@ child results are injected into the live turn instead of waiting for it to end.
 Native self-targeting returns `invalid_request`. To continue work in the same session, end the turn;
 to schedule work, use a subagent or send `compozy__session_prompt` to another session. This approved
 compatibility exception applies immediately. Existing v4 admission receipts still replay without
-origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.5.0.
+origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.10.0.
 
 The message tool's existing cross-workspace reach is unchanged. Origin includes the sender's
 workspace so readers can resolve that session correctly.

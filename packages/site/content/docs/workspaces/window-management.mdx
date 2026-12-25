@@ -54,7 +54,7 @@ on load without rewriting your history. The app ids `jobs` and `triggers` are al
 (`--app automations --pathname /automations/jobs/<job-id>`). Any unregistered app id is refused
 with `window_manager_invalid_command` (HTTP 422, "unregistered window app") on HTTP, UDS, the CLI,
 and native tools, before anything changes. See [Upgrading from v0.3](/docs/automation#upgrading-from-v03)
-and [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+and [v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 On `window_manager_revision_conflict`, read the topology again and recompute the semantic action.
 Do not replay stale node IDs or weights blindly.
@@ -469,15 +469,15 @@ and desktop switching do not emit extension hooks.
 
 ## Retired in v0.7.0
 
-These surfaces still work until v0.8.0 so older scripts, agents, and configs keep loading, and are
-deleted in v0.8.0. Retired commands, command IDs, and command fields answer with a `deprecations`
-entry (`code`, `surface`, `replacement`, `removal_release: "v0.8.0"`, `message`), which the CLI
+These surfaces still work, so older scripts, agents, and configs keep loading. A later release deletes
+them. Retired commands, command IDs, and command fields answer with a `deprecations`
+entry (`code`, `surface`, `replacement`, `removal_release`, `message`), which the CLI
 prints as one `warning:` line on stderr. Retired `config.toml` keys warn once when the configuration
 loads, retired shortcut bindings are logged as deprecated and marked **retired** in Settings, and
 `compozy hooks list` warns about hooks on retired events. Settings API fields and result fields that
 are now always empty carry no warning in the response; the OpenAPI document marks them deprecated.
 
-| Retired                                                                                                                                                                               | Until v0.8.0                                                                                     | Use instead                                                                                                |
+| Retired                                                                                                                                                                               | Behavior now                                                                                     | Use instead                                                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | `compozy window float`, `compozy__window_float`                                                                                                                                       | Does nothing                                                                                     | `window move --placement tab`                                                                              |
 | `compozy window zoom`, `compozy__window_zoom`                                                                                                                                         | Does nothing                                                                                     | `window move --placement tab`                                                                              |

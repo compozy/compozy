@@ -1,7 +1,7 @@
 "use client";
 
 import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
-import { basePath } from "@/lib/site-locale";
+import type { Locale } from "@compozy/i18n";
 import { useEffect, useState } from "react";
 
 /** One entry of the `/api/search` response (fumadocs advanced search). */
@@ -38,7 +38,6 @@ export function groupHits(hits: readonly SearchHit[]): SearchPageHit[] {
   const pages = new Map<string, SearchPageHit>();
   for (const hit of hits) {
     const url = hit.url.split("#", 1)[0] ?? hit.url;
-    if (!/^\/docs(?:\/|$)/.test(basePath(url))) continue;
     let page = pages.get(url);
     if (!page) {
       page = { url, title: "", excerpt: null, breadcrumbs: hit.breadcrumbs ?? [] };
@@ -51,7 +50,27 @@ export function groupHits(hits: readonly SearchHit[]): SearchPageHit[] {
 }
 
 /** The search route as the site serves it: `trailingSlash` would answer `/api/search` with a 308. */
-const SEARCH_PATH = "/api/search/";
+function searchUrl(locale: Locale): URL {
+  const url = new URL("/api/search/", window.location.origin);
+  if (locale !== "en") url.searchParams.set("locale", locale);
+  return url;
+}
+
+const warmed = new Set<Locale>();
+
+/**
+ * Sends a request without a query when the palette opens. A server that just started then builds
+ * its index while the reader types. Nothing waits for the answer, and the first query reports a
+ * route that does not work.
+ */
+export function useWarmSearchIndex(open: boolean) {
+  const locale = useSiteLocale();
+  useEffect(() => {
+    if (!open || warmed.has(locale)) return;
+    warmed.add(locale);
+    fetch(searchUrl(locale)).catch(() => {});
+  }, [open, locale]);
+}
 
 interface SearchState {
   key: string;
@@ -80,9 +99,8 @@ export function useDocsSearch(query: string, tag: string | null) {
     if (cache.has(key)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      const url = new URL(SEARCH_PATH, window.location.origin);
+      const url = searchUrl(locale);
       url.searchParams.set("query", needle);
-      if (locale !== "en") url.searchParams.set("locale", locale);
       if (tag) url.searchParams.set("tag", tag);
       fetch(url, { signal: controller.signal })
         .then(response => {

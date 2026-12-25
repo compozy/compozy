@@ -11,12 +11,15 @@ import { DownloadHero } from "@/components/download/download-hero";
 import { AllDownloads } from "@/components/download/sections";
 import { ASSET } from "@/components/landing/assets";
 import {
+  comparedValue,
   comparisonDate,
   COMPARE_COLUMNS,
   comparisonRows,
   COMPARE_SOURCES,
+  featuresFor,
   installSteps,
 } from "@/components/landing/content";
+import { FeatureTabs } from "@/components/landing/feature-tabs";
 import { LocaleProvider } from "@compozy/i18n/react";
 import { SiteMotionProvider } from "@/components/site/motion-provider";
 import { InstallCommand } from "@/components/site/primitives";
@@ -95,7 +98,7 @@ describe("Hero", () => {
         name: "O centro de controle autônomo dos seus agentes.",
       })
     ).toBeDefined();
-    expect(ctaHref("Baixar para macOS")).toBe("/pt-BR/download");
+    expect(ctaHref("Baixar o CompozyOS")).toBe("/pt-BR/download");
     expect(
       screen.getByRole("link", { name: /Abrir a documentação do runtime/ }).getAttribute("href")
     ).toBe("/pt-BR/docs");
@@ -108,7 +111,7 @@ describe("Hero", () => {
     expect(screen.getByRole("heading", { level: 1, name: lock.headline })).toBeDefined();
     expect(screen.getByText(lock.subhead)).toBeDefined();
     expect(screen.getByText(lock.category)).toBeDefined();
-    expect(ctaHref("Download for macOS")).toBe("/download");
+    expect(ctaHref("Download CompozyOS")).toBe("/download");
     expect(screen.getByRole("link", { name: /Open the runtime docs/ }).getAttribute("href")).toBe(
       "/docs"
     );
@@ -179,6 +182,53 @@ describe("Served motion", () => {
     }
   });
 
+  describe("hero clip", () => {
+    const STEP_MS = 5600;
+    const shown = () => {
+      const [frame] = screen.getAllByRole("img");
+      return frame?.getAttribute("alt");
+    };
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("stands still while the reader pauses it", async () => {
+      render(<Hero />);
+      const first = shown();
+      await wait(STEP_MS);
+      const second = shown();
+      expect(second).not.toBe(first);
+
+      fireEvent.click(screen.getByRole("button", { name: "Pause the product screens" }));
+      await wait(STEP_MS * 3);
+      expect(shown()).toBe(second);
+
+      fireEvent.click(screen.getByRole("button", { name: "Play the product screens" }));
+      await wait(STEP_MS);
+      expect(shown()).not.toBe(second);
+    });
+
+    it("has no control when the visitor prefers reduced motion, because nothing moves", async () => {
+      const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const match = vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
+      try {
+        render(<Hero />);
+        const still = shown();
+        await wait(STEP_MS * 2);
+        expect(shown()).toBe(still);
+        expect(screen.queryByRole("button", { name: /the product screens$/ })).toBeNull();
+      } finally {
+        match.mockRestore();
+      }
+    });
+  });
+
   it("serves every comparison check and typed line in its final state", () => {
     const checks = within(served(<Comparison />)).getAllByLabelText("Yes");
     expect(checks.length).toBeGreaterThan(0);
@@ -228,10 +278,9 @@ describe("Comparison", () => {
     const table = screen.getByRole("table");
     const headers = within(table)
       .getAllByRole("columnheader")
-      .map(header => header.textContent?.trim())
-      .filter(Boolean);
+      .map(header => header.textContent?.trim());
 
-    expect(headers).toEqual(["CompozyOS", ...COMPARE_COLUMNS]);
+    expect(headers).toEqual(["Piece", "CompozyOS", ...COMPARE_COLUMNS]);
     expect(headers).toContain("DIY stack");
     expect(screen.getByText(/each prove demand for part of the system/)).toBeDefined();
 
@@ -248,14 +297,16 @@ describe("Comparison", () => {
     rows.forEach((row, index) => {
       const expected = COMPARE_ROWS[index]!;
       const cells = within(row).getAllByRole("cell");
-      expect(cells[0]?.textContent?.trim()).toBe(expected.label);
+      expect(within(row).getByRole("rowheader").textContent?.trim()).toBe(expected.label);
       if (expected.compozy === "check") {
-        expect(cells[1]?.querySelector("[aria-label]")?.getAttribute("aria-label")).toBe("Yes");
+        expect(cells[0]?.querySelector("[aria-label]")?.getAttribute("aria-label")).toBe("Yes");
       } else {
-        expect(cells[1]?.textContent?.trim()).toBe(expected.compozy);
+        expect(cells[0]?.textContent?.trim()).toBe(expected.compozy);
       }
-      const competitorValues = cells.slice(2).map(cell => cell.textContent?.trim());
-      expect(competitorValues).toEqual(COMPARE_COLUMNS.map(column => expected.competitors[column]));
+      const competitorValues = cells.slice(1).map(cell => cell.textContent?.trim());
+      expect(competitorValues).toEqual(
+        COMPARE_COLUMNS.map(column => comparedValue(expected, column))
+      );
     });
 
     const text = document.body.textContent ?? "";
@@ -266,6 +317,21 @@ describe("Comparison", () => {
     expect(text).toContain(COMPARE_CHECKED_ON);
     for (const [name, href] of Object.entries(COMPARE_SOURCES)) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(href);
+    }
+  });
+});
+
+describe("FeatureTabs", () => {
+  it("shows the capture of a feature, and states a feature that has no capture as text", () => {
+    render(<FeatureTabs />);
+    for (const feature of featuresFor("en")) {
+      fireEvent.click(screen.getByRole("tab", { name: feature.tab }));
+      expect(screen.getByRole("heading", { level: 3, name: feature.title })).toBeDefined();
+      const captures = screen.queryAllByRole("img").map(image => image.getAttribute("alt"));
+      expect(captures, feature.tab).toEqual(feature.shot ? [feature.alt] : []);
+      if (!feature.shot) {
+        expect(screen.getByText(feature.alt).closest("[aria-hidden=true]")).toBeNull();
+      }
     }
   });
 });
@@ -293,6 +359,15 @@ describe("Session labels", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Kanban" }));
     expect(captures()).toEqual([ASSET.labelsBoard]);
+  });
+
+  it("describes the board in the language of the page", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <SessionLabels />
+      </LocaleProvider>
+    );
+    expect(screen.getByRole("img", { name: /^As colunas Urgente e Alta mostram/ })).toBeDefined();
   });
 });
 
@@ -337,7 +412,7 @@ describe("Install", () => {
   it("offers desktop, verified installer, Homebrew, and npm with Sign in, and omits go install", () => {
     render(<Install />);
 
-    expect(ctaHref("Download for macOS")).toBe("/download");
+    expect(ctaHref("Download CompozyOS")).toBe("/download");
     const steps = screen.getAllByRole("listitem").map(item => item.textContent ?? "");
     expect(steps.findIndex(text => text.includes("compozy install"))).toBe(0);
     expect(steps.findIndex(text => text.includes("compozy account login"))).toBe(1);
@@ -494,7 +569,7 @@ describe("DownloadHero", () => {
       },
       "windows"
     );
-    expect(screen.getByText("Windows desktop app coming soon.")).toBeTruthy();
+    expect(screen.getByText("This release has no Windows desktop installer.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Download for Windows" })).toBeNull();
     expect(screen.getByRole("link", { name: "Get the Windows ZIP" }).getAttribute("href")).toBe(
       zip

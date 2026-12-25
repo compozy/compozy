@@ -27,7 +27,7 @@ Escolha o fuso IANA local em **Configurações → Geral → Fuso horário** ou 
 
 O comando `compozy automation jobs -o json` retorna uma página do catálogo com contagens. Antes de paginar, o daemon filtra por `scope`, `workspace`, `source` da definição (`config`, `package` ou `dynamic`), estado de ativação, Loop de destino, tipo de destino e texto. A resposta mantém as linhas em `jobs` e informa o `total` exato, o `limit` aplicado, `has_more` e `next_cursor` em `page`.
 
-A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota HTTP aceita o mesmo parâmetro de consulta `target` e `compozy__automation_jobs_list` o aceita como entrada. Definições `job.task` anteriores à v0.9.0 continuam listadas como desativadas (`retired_target`) e nunca disparam. Novas gravações de `job.task` são recusadas com `automation_target_retired`.
+A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota HTTP aceita o mesmo parâmetro de consulta `target` e `compozy__automation_jobs_list` o aceita como entrada. Definições `job.task` anteriores à v0.8.5 continuam listadas como desativadas (`retired_target`) e nunca disparam. Novas gravações de `job.task` são recusadas com `automation_target_retired`.
 
 Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation jobs`](/docs/cli/automation/jobs).
 
@@ -72,9 +72,9 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 Use o mesmo perfil e escopo da instância. Um job global aponta para o agente no escopo do usuário. Um job de workspace aponta para o agente desse projeto. Se especificar `target_instance_scope`, use o escopo do job. Omita `loop_target`.
 
 ```bash
-compozy automation jobs create --name morning-calendar --scope global \\
-  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
-  --timezone America/Sao_Paulo --delivery-mode report_always \\
+compozy automation jobs create --name morning-calendar --scope global \
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \
+  --timezone America/Sao_Paulo --delivery-mode report_always \
   --prompt 'Summarize today’s meetings and flag conflicts.'
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```
@@ -110,7 +110,7 @@ Uma atualização substitui a lista inteira de regras. Omita a lista para mantê
 
 ## Escolha um agente ou Loop como destino
 
-Defina `target_kind` como `agent` para iniciar uma sessão de agente ou `loop` para iniciar diretamente um Loop publicado. Para Loops, omita `agent_name` e `prompt`. Agendamentos `job.task` salvos antes da v0.9.0 continuam listados como desativados (`retired_target`) e nunca disparam. Novas gravações de `job.task` falham com `automation_target_retired`.
+Defina `target_kind` como `agent` para iniciar uma sessão de agente ou `loop` para iniciar diretamente um Loop publicado. Para Loops, omita `agent_name` e `prompt`. Agendamentos `job.task` salvos antes da v0.8.5 continuam listados como desativados (`retired_target`) e nunca disparam. Novas gravações de `job.task` falham com `automation_target_retired`.
 
 O campo `loop_target.workspace_id` sempre identifica o workspace ao qual o Loop pertence. Para um job de workspace, o valor deve coincidir com o `workspace_id` do job. Um job global também informa o workspace de destino explicitamente. O Loop selecionado precisa aceitar início por automação.
 

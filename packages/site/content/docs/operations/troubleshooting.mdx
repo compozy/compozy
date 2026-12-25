@@ -170,7 +170,7 @@ schema digest. It does not validate every per-session `events.db`; exercise the 
 reader separately. Do not copy legacy tables or session directories into the fresh home. Keep
 `$legacy_home` separate for inspection with its matching pre-Goose binary. For `schema_ahead`, keep the
 original home in place and use a newer compatible binary instead of this state-discarding path. See
-[Database Operations](/docs/operations/database) for cold and live backup rules.
+[Back up, restore and move](/docs/operations/backup-and-restore) for the backup and restore procedures.
 
 ## Sessions disappear after an upgrade or metadata warnings repeat
 
@@ -353,8 +353,8 @@ compozy daemon stop
 sqlite3 -readonly "/path/to/cold-backup/compozy.db" "pragma integrity_check;"
 ```
 
-CompozyOS does not rename or recreate a database after classifying corruption. For cold backup, family
-preservation, and restore details, see [Database Operations](/docs/operations/database).
+CompozyOS does not rename or recreate a database after classifying corruption. For the recovery steps, see
+[Database Operations](/docs/operations/database#handle-corrupt-database-files).
 
 ## Permission errors in COMPOZY_HOME
 
@@ -389,5 +389,6 @@ the loader archives.
 ## Related pages
 
 - [Daemon Operations](/docs/operations/daemon) covers lock, socket, logs, and service manager behavior.
-- [Database Operations](/docs/operations/database) covers backup and inspection steps.
+- [Database Operations](/docs/operations/database) covers inspection steps.
+- [Back up, restore and move](/docs/operations/backup-and-restore) covers the complete home.
 - [Production Checklist](/docs/operations/production) turns these checks into a readiness gate.

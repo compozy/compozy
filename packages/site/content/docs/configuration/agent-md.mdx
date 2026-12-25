@@ -78,7 +78,7 @@ does not merge lower-precedence definitions.
 
 `general` is the normal managed public agent created by installation and remains editable. Other
 authored agents may be selected through `[roles.<role>].agent` (such as `[roles.auto_title]`).
-The legacy `coordinator` role was retired in v0.9.0; existing `coordinator` sessions stay readable
+The legacy `coordinator` role was retired in v0.8.5; existing `coordinator` sessions stay readable
 and are not resumable.
 
 ## Parser Rules
@@ -374,8 +374,8 @@ this agent.
 A hook `matcher` that still carries the retired `compaction_reason` or `compaction_strategy` key
 loads normally. CompozyOS ignores those two keys, leaves `AGENT.md` untouched, and logs one
 `agent.retired_entries_ignored` warning with the `agent` name and the ignored `entries` (for example
-`hooks[0].matcher.compaction_reason`). Any other invalid matcher field is still rejected. CompozyOS
-stops ignoring the two keys in v0.7.0, so remove them before then. See
+`hooks[0].matcher.compaction_reason`). Any other invalid matcher field is still rejected. A later
+release stops ignoring the two keys, so remove them. See
 [Hook declarations](/docs/hooks/declaration#matchers).
 
 ## Provider Examples

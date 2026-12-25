@@ -183,8 +183,8 @@ How each source handles them depends on where the declaration lives:
 A `config.toml` or `AGENT.md` declaration keeps running with no trigger filter, so it observes every
 compaction, whatever its `trigger`. The rest of the matcher is still validated: an unknown or
 malformed matcher field next to the retired keys is still rejected. The `config.toml` and `AGENT.md`
-handling is a compatibility shim that CompozyOS removes in v0.7.0, so replace the two keys with
-`compaction_trigger` before then.
+handling is a compatibility shim that a later release removes. Replace the two keys with
+`compaction_trigger`.
 
 An `AGENT.md` hook cannot target the context events at all. CompozyOS adds the agent's `name` as
 `matcher.agent_name` on every agent-definition hook, and the `context` family does not accept

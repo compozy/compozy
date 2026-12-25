@@ -69,7 +69,7 @@ plan. A positive failure returns `409` with the reason, records the restart oper
 with that `failure_reason`, and leaves the running daemon serving; fix the cause and request the
 restart again. An unavailable or timed-out pre-flight never blocks the restart.
 
-Read and write scalar keys with `compozy config show|list|get|set|unset|diff|path` or the `compozy__config_*` native tools. Resolve the live `compozy__config_set` descriptor before mutating: it names the key's scope, lifecycle, and validation. Structured values (arrays, route tables) are edited through `config.toml` or the typed Settings APIs, never guessed into a scalar write.
+Read and write scalar keys with `compozy config show|list|get|set|unset|path` or the `compozy__config_*` native tools. Resolve the live `compozy__config_set` descriptor before mutating: it names the key's scope, lifecycle, and validation. Structured values (arrays, route tables) are edited through `config.toml` or the typed Settings APIs, never guessed into a scalar write.
 `compozy__config_get` reports an absent key as `config_path_not_found: config path not found`; after `compozy__config_set`, read the same path again and confirm its structured value.
 
 ## Profile Layers And Credentials
@@ -287,7 +287,7 @@ setup environment. Failure or timeout emits a redacted `worktree.teardown_failed
 continues; stdout/stderr use `worktree.teardown_output`. Dismiss never executes commands. See
 `references/worktrees.md` for ordering, retries and missing-checkout behavior.
 
-In CompozyOS v0.9.0, `[task]`, `[autonomy]`, and `[roles.coordinator]` are permanently recognized at
+In CompozyOS v0.8.5, `[task]`, `[autonomy]`, and `[roles.coordinator]` are permanently recognized at
 load and ignored without rewriting `config.toml`, emitting a diagnostic warning. Loop execution
 capacity moved to `[loops] max_active_executions_per_workspace` (default `16`, `0` disables,
 restart-required, `@user` exempt). When unset in a config layer, CompozyOS translates any saved
@@ -446,7 +446,7 @@ them. Claude sessions accept `providers.claude.auto_compact_window` (100000–10
 capped at the model window and always forwarded as a full token count,
 with `auto_compact_window` in an agent definition taking precedence. Omission preserves the provider
 default; the value is forwarded on new, load and resume. This is independent of retired
-`session.compaction` keys, which remain archived on load until v0.7.0. Manual compaction is
+`session.compaction` keys, which the loader archives. Manual compaction is
 requested through the surfaces in
 `references/runtime-operations-context-usage.md`. Changes to `session.derive.*` apply to the next
 session start without a daemon restart.
@@ -676,9 +676,9 @@ fails the load when its rewrite cannot publish.) `compozy config set` on a retir
 `agent.retired_entries_ignored` (`agent`, `entries`) warning and the file is not rewritten (other
 invalid fields still fail).
 
-Both are one shim generation, removed in v0.7.0. v0.6.1 shipped without them and a v0.6.0 file that
+A later release removes both shims. v0.6.1 shipped without them and a v0.6.0 file that
 still held these values stopped the daemon from starting; v0.6.2 restores them. Replace the matcher
-keys with `compaction_trigger` before v0.7.0.
+keys with `compaction_trigger`.
 
 Still rejected, as in v0.6.1: the same matcher keys in a `SKILL.md` or an extension manifest,
 `memory.consolidated` extension automation triggers, and retired memory manifest entries. They fail
@@ -753,7 +753,7 @@ write scalar settings with `compozy config get|set cmd_palette.<key>`. Use the t
 `beside_focus`), small-viewport fallback, focus policy, the swap modifier, bounded history, desktop
 transitions, gaps, and shortcuts. The retired keys `raise_on_focus`, `drag_away_policy`,
 `group_move_modifier`, `snap.*`, `bindings.top_center`, and `bindings.bottom_center` still load with
-one `warning:` and are ignored until v0.8.0; `new_window_policy = "floating"` loads as `"tab"` with a
+one `warning:` and are ignored; `new_window_policy = "floating"` loads as `"tab"` with a
 warning. Remove them instead of setting them. Every `window_manager.*` path is
 live-applied only after the complete candidate validates; a failed apply keeps the prior active
 generation. Workspace topology overrides remain part of revisioned layout documents rather than a
@@ -853,14 +853,12 @@ Web and desktop apps together, and `shell.appearance.letter_spacing` (`tight`, `
 daemon-wide and live. Unset reads as `default`, and PATCH `"default"` or `compozy config unset`
 removes the key. Any other value fails with `shell_config_invalid`.
 
-Through v0.4.0, `shell.sessions.scope` remains stored and functional as legacy breadth intent
+`shell.sessions.scope` remains stored and functional as legacy breadth intent
 (`workspace` or `all-workspaces`). Writes return a deprecation warning naming `group_by` and the topbar
 globe. While grouping is unset, either scope value reads `group_by=project`; an explicit grouping wins.
 The response's `legacy_scope` reports `value`, whether the user overlay is `explicit`, and a durable
 `revision` that advances even for same-value writes. Default-only scope is never a breadth instruction.
-Existing clients may continue writing the legacy key in v0.4.0. In v0.5.0 the loader materializes
-`group_by = "project"` from `scope = "all-workspaces"` when grouping is unset, drops the key with a
-logged notice, and the next apply deletes it from the overlay; it never fails as an unknown key.
+Do not write the legacy key in new clients: a later release removes it.
 `group_by = "project"` takes effect only under All projects and `profile` only under All profiles;
 an inapplicable value renders as `none` without being rewritten, so one project's list stays flat
 under the default. An explicitly persisted `none` stays flat. Unknown values fail with
@@ -979,15 +977,15 @@ The daemon verifies profile journal rows and retained blobs, keeps the source jo
 and copies layouts before removing the old registration. Worktree-bearing sources and sources used
 by Loop-targeting automations remain projects. Migration collisions and workspace-only bindings are
 retained in `user_scope_migration_archive`; progress is recorded in `user_scope_migrations`.
-Do not remove retained directories or bypass a migration refusal. Reserved-name aliases warn through
-v0.4.0 and are removed in v0.5.0. On data selectors, `global` resolves only a migration-created alias;
+Do not remove retained directories or bypass a migration refusal. Reserved-name aliases still work
+with a warning, and a later release removes them. On data selectors, `global` resolves only a migration-created alias;
 on window-manager surfaces it always means the reserved partition. `@user` always means User.
 
 Proactive checks use `[agents.heartbeat]` limits: `max_concurrent_triage = 2` and
 `max_interval = "24h"` (at least `quiet_backoff_cap`). `[agents.always_on]` retains
 `max_proposals = 2` and `triage_timeout = "10m"`.
-`[agents.always_on]` was renamed in v0.5.1. Its old table name and config paths are
-rejected in the release after v0.5.2 with errors naming the replacement; see "Identity and kind" in
+`[agents.always_on]` was renamed in v0.5.1. Its old config paths are rejected since v0.5.3 with
+errors naming the replacement; a saved table with the old name migrates on load. See "Identity and kind" in
 `references/agent-definitions.md`. Validation messages name `agents.always_on.*`.
 All must be positive; `max_proposals` cannot exceed 20. Changes take effect after daemon
 restart. Cadence, enabled state and event retention use the existing `[agents.heartbeat]`

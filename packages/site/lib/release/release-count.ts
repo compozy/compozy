@@ -1,5 +1,6 @@
 import { githubReleaseListSchema } from "../changelog/github-schemas";
 import { CHANGELOG_REVALIDATE_SECONDS, COMPOZY_REPOSITORY } from "../changelog/types";
+import { githubReadHeaders } from "./github-request";
 
 /**
  * Same page size, API version and headers as the changelog loader, so the pages both read share
@@ -7,19 +8,6 @@ import { CHANGELOG_REVALIDATE_SECONDS, COMPOZY_REPOSITORY } from "../changelog/t
  */
 const PER_PAGE = 25;
 const MAX_PAGES = 20;
-const GITHUB_API_VERSION = "2026-03-10";
-
-function headers(): Record<string, string> | null {
-  const token = process.env.COMPOZY_SITE_GITHUB_TOKEN?.trim();
-  // Production reads GitHub with the site token only, like the changelog.
-  if (!token && process.env.VERCEL_ENV === "production") return null;
-  return {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": GITHUB_API_VERSION,
-    "User-Agent": "compozy-site",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
 
 async function releasePage(page: number, init: RequestInit) {
   const url = new URL(
@@ -47,11 +35,11 @@ async function releasePage(page: number, init: RequestInit) {
  * when GitHub cannot be read, so the page shows the gap instead of a wrong number.
  */
 export async function countPublishedReleases(): Promise<number | null> {
-  const requestHeaders = headers();
-  if (!requestHeaders) return null;
+  const headers = githubReadHeaders();
+  if (!headers) return null;
   const init = {
     method: "GET",
-    headers: requestHeaders,
+    headers,
     next: { revalidate: CHANGELOG_REVALIDATE_SECONDS },
   };
   let count = 0;

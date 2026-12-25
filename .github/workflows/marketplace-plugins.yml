@@ -1,0 +1,77 @@
+name: Marketplace plugin refresh
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    name: Read the public plugin sources again
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bun
+
+      - name: Generate the plugin snapshot and its icons
+        working-directory: packages/site
+        run: bun run generate:marketplace-plugins
+
+      - name: Publish the refresh branch when the snapshot changed
+        env:
+          # The enterprise policy blocks GITHUB_TOKEN from creating pull requests, as in
+          # go-test-census.yml. Without the optional CENSUS_PR_TOKEN, the summary links the page
+          # that creates the pull request.
+          GH_TOKEN: ${{ secrets.CENSUS_PR_TOKEN || github.token }}
+          HAS_PR_TOKEN: ${{ secrets.CENSUS_PR_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          paths=(packages/site/lib/marketplace-plugins.snapshot.json packages/site/public/catalog-icons)
+          if [[ -z "$(git status --porcelain -- "${paths[@]}")" ]]; then
+            echo "The plugin snapshot is current."
+            exit 0
+          fi
+          branch="ci/marketplace-plugins-refresh"
+          title="build: refresh the plugin list of the site marketplace"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # `bun install` turns on the hooks for contributors. The CI of the pull request checks this.
+          git config core.hooksPath /dev/null
+          gh auth setup-git
+          git checkout -B "$branch"
+          git add -- "${paths[@]}"
+          git commit -m "$title"
+          git push --force origin "$branch"
+          if [[ -n "$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq '.[].number')" ]]; then
+            echo "The refresh pull request for $branch is already open."
+            exit 0
+          fi
+          if [[ "$HAS_PR_TOKEN" == "true" ]]; then
+            gh pr create \
+              --repo "$GITHUB_REPOSITORY" \
+              --base main \
+              --head "$branch" \
+              --title "$title" \
+              --body "The weekly refresh read the public plugin sources again. A plugin that left its source also leaves the marketplace of compozy.com, and its page answers 404."
+            exit 0
+          fi
+          compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
+          {
+            echo "## Plugin refresh pushed"
+            echo
+            echo "Enterprise policy prevents GITHUB_TOKEN from opening pull requests."
+            echo "Open the refresh PR manually: ${compare_url}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Plugin refresh pushed::Open the PR manually: ${compare_url}"

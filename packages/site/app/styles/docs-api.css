@@ -11,6 +11,13 @@
   --color-fd-border: var(--site-light-080);
 }
 
+/* A resource page is up to 85,000px tall. The browser lays out only the endpoints near the view. */
+.site-api-endpoint {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1400px;
+  overflow-clip-margin: 4px;
+}
+
 /* Section headers ("Query parameters", "Request body"): the draft's quiet labels. */
 .site-api-endpoint div:has(> h3) {
   margin-top: 2.25rem;
@@ -63,6 +70,10 @@
   color: var(--color-warning);
 }
 
+.site-api-endpoint:lang(pt) .group\/property > div:first-child > code:has(> .text-red-400)::after {
+  content: "obrigatório";
+}
+
 .site-api-endpoint .group\/property > div + div {
   margin-top: 0.375rem;
   font-size: 14.5px;
@@ -78,23 +89,6 @@
 
 .site-api-endpoint .api-response-schema > div {
   margin-top: 0;
-}
-
-/* Highlighted samples sit inside the docs code frame, which owns the header and copy button. */
-.site-api-page .api-code {
-  margin: 0;
-  background: transparent;
-  font-size: 13.5px;
-  line-height: 1.6;
-}
-
-.site-api-page .api-code [role="region"] {
-  padding: 0.875rem 1rem;
-  font-size: 13.5px;
-}
-
-.site-api-page .api-code .line {
-  padding-inline: 0;
 }
 
 /* Method and status colours the library still renders (type links, deprecated badges). */

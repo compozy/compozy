@@ -30,12 +30,13 @@ compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz
 
 ## Caminhos dos logs
 
-As duas plataformas de desktop compatíveis usam o `COMPOZY_HOME` ativo.
+O aplicativo usa o `COMPOZY_HOME` ativo em cada plataforma. No Windows, o diretório inicial padrão é `%USERPROFILE%\.compozy`.
 
-| Plataforma | Log do aplicativo                | Log do runtime                   |
-| ---------- | -------------------------------- | -------------------------------- |
-| macOS      | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
-| Linux      | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
+| Plataforma | Log do aplicativo                 | Log do runtime                    |
+| ---------- | --------------------------------- | --------------------------------- |
+| macOS      | `$COMPOZY_HOME/logs/desktop.log`  | `$COMPOZY_HOME/logs/compozy.log`  |
+| Linux      | `$COMPOZY_HOME/logs/desktop.log`  | `$COMPOZY_HOME/logs/compozy.log`  |
+| Windows    | `%COMPOZY_HOME%\logs\desktop.log` | `%COMPOZY_HOME%\logs\compozy.log` |
 
 O diretório padrão é `~/.compozy`. `desktop.log` e `desktop-bootstrap.jsonl` têm rotação a cada 1 MiB e mantêm um arquivo anterior com o sufixo `.1`.
 
@@ -48,6 +49,21 @@ Instale o pacote para o seu sistema Linux x64. O AppImage inclui um runtime est�
 ```
 
 Se o Electron encerrar antes de abrir a janela do aplicativo, consulte `desktop.log`. Compare o checksum do arquivo baixado com o da versão e reinstale o pacote atual. Evite definir variáveis de ambiente gráficas no perfil global do shell.
+
+## Falhas de inicialização no Windows
+
+O aplicativo precisa de um computador x64 com Windows 10 versão 1809 ou posterior.
+
+- **O Windows mostra uma mensagem do SmartScreen para o instalador.** Baixe o instalador de novo em [Downloads](/download) e confira a assinatura dele no PowerShell antes de continuar. `Status` deve ser `Valid`.
+
+  ```powershell
+  Get-AuthenticodeSignature .\CompozyOS-<version>-win-x64.exe
+  ```
+
+- **O aplicativo informa que o runtime está ausente ou que o Windows não permite a execução dele.** Um antivírus pode bloquear ou remover `%USERPROFILE%\.compozy\bin\compozy.exe`. Restaure ou permita o arquivo no antivírus e selecione **Tentar novamente**. Se o arquivo continuar ausente, abra o aplicativo de novo para que ele instale o runtime incluído no pacote.
+- **O aplicativo fecha antes de abrir a janela.** Leia `desktop.log` e instale a versão atual de novo. O instalador mantém os seus dados.
+
+Mantenha o diretório inicial em uma pasta privada do seu usuário. Se definir `COMPOZY_HOME`, não escolha uma pasta que outros usuários ou programas compartilham.
 
 ## Como recuperar uma atualização do aplicativo
 
@@ -86,10 +102,6 @@ Um aplicativo antigo conecta-se a um runtime mais recente se as versões declara
 Depois que uma recuperação externa instala a versão de destino da atualização malsucedida ou outra mais recente, `compozy update --check` deixa de mostrar a reversão anterior como falha atual. O histórico permanece intacto.
 
 A recuperação com uma atualização já preparada também exige um pacote de runtime verificado. Se a verificação de integridade falhar, reinstale o pacote atual do aplicativo. A atualização preparada não pode ignorar essa verificação.
-
-## Como recuperar o canal de desktop
-
-O responsável pela versão corrige o canal de desktop por meio do mecanismo de publicação no GitHub. Evite editar o manifesto diretamente. Consulte [Operações de lançamento para desktop](/docs/operations/desktop-release).
 
 ## Limites de segurança local
 

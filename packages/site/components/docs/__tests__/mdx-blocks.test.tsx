@@ -1,10 +1,15 @@
 // Suite: docs MDX blocks (UT-008)
 // Invariant: the redrawn blocks keep rendering the props content authors pass in MDX.
-// Boundary IN: OperatorNote, Callout, RouteList/RouteRow, Workflow/WorkflowStep markup.
-// Boundary OUT: page layout and styling.
+//   Prose elements write no syntax node to the HTML. Code and tables that are wider than their box
+//   take the keyboard focus and have a name.
+// Boundary IN: OperatorNote, Callout, RouteList/RouteRow, Workflow/WorkflowStep, and the link, code
+//   and table of the docs prose.
+// Boundary OUT: page layout and styling; real layout (widths are stubbed).
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DocsCode, DocsInlineCode, DocsLink, DocsTable } from "../docs-prose";
 import { Callout, OperatorNote, RouteList, RouteRow, Workflow, WorkflowStep } from "../mdx-blocks";
 
 describe("docs MDX blocks", () => {
@@ -75,11 +80,64 @@ describe("docs MDX blocks", () => {
       </Workflow>
     );
 
-    const steps = within(screen.getByRole("list")).getAllByRole("listitem");
+    const list = screen.getByRole("list");
+    expect(Array.from(list.children, child => child.tagName)).toEqual(["LI", "LI"]);
+    const steps = within(list).getAllByRole("listitem");
     expect(steps.map(step => step.querySelector("p")?.textContent)).toEqual([
       "Register the webhook",
       "Watch the run",
     ]);
     expect(within(steps[0]).getByText("Point the sender at the trigger URL.")).toBeDefined();
+  });
+});
+
+describe("docs prose", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("keeps the syntax node of react-markdown out of the HTML", () => {
+    const node = { type: "element", tagName: "a" };
+    const { container } = render(
+      <>
+        <DocsLink node={node} href="https://example.com">
+          Example
+        </DocsLink>
+        <DocsInlineCode node={node} className="language-bash">
+          ls
+        </DocsInlineCode>
+        <DocsTable node={node}>
+          <tbody>
+            <tr>
+              <td>Cell</td>
+            </tr>
+          </tbody>
+        </DocsTable>
+      </>
+    );
+    expect(container.querySelectorAll("a, code, table")).toHaveLength(3);
+    expect(container.querySelector("[node]")).toBeNull();
+  });
+
+  it("lets the keyboard reach only the code and tables that do not fit", () => {
+    const blocks = (
+      <LocaleProvider locale="pt-BR">
+        <DocsCode code="compozy session list" language="bash" />
+        <DocsTable>
+          <tbody>
+            <tr>
+              <td>Cell</td>
+            </tr>
+          </tbody>
+        </DocsTable>
+      </LocaleProvider>
+    );
+    const fits = render(blocks);
+    expect(screen.queryAllByRole("region")).toEqual([]);
+    fits.unmount();
+
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(900);
+    render(blocks);
+    for (const name of ["Código", "Tabela"]) {
+      expect(screen.getByRole("region", { name }).tabIndex).toBe(0);
+    }
   });
 });

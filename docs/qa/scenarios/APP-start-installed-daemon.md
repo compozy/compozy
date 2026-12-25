@@ -85,7 +85,7 @@ Use a junction in the test directory path. Check that private file access still 
 ## Recover a global schema upgrade
 
 1. Record a workspace ID. Stop the isolated schema 255 daemon.
-2. Follow the [complete backup procedure](../../../packages/site/content/docs/operations/database.mdx#back-up-the-complete-home-before-an-upgrade). Use a home path with spaces.
+2. Follow the [complete backup procedure](../../../packages/site/content/docs/operations/backup-and-restore.mdx#back-up-the-complete-home). Use a home path with spaces.
 3. Check hidden files, configuration, profiles, agents, skills, extension data, sessions, sidecars and symbolic links.
 4. Start the current binary. Verify schema 256, database integrity and the original workspace ID.
 5. Stop the daemon. Verify that a schema 255 binary refuses the upgraded home.

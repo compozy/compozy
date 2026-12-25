@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { OperationObject } from "fumadocs-openapi";
 import type { OpenAPIPageProps_Preloaded } from "fumadocs-openapi/ui";
 import { AppAllowedOperations } from "@/components/docs/app-allowed-operations";
+import { withPageDocument } from "../openapi-page-document";
 import { generateSDKCodeSamples, withSDKCodeSamples, type SDKSampleManifest } from "../sdk-samples";
 import { portugueseDocument, referenceLabel } from "../reference-locales";
 import { applyApiTagSplits } from "../api-tag-splits";
@@ -229,6 +230,43 @@ describe("api reference", () => {
     expect(
       generateSDKCodeSamples(samples, "websocket").every(sample => sample.source === false)
     ).toBe(true);
+  });
+
+  it("Should send a page only its own paths and the schemas they reach", () => {
+    const schema = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+    const answer = (name: string) => ({
+      responses: {
+        "200": { description: "OK", content: { "application/json": { schema: schema(name) } } },
+      },
+    });
+    const props: OpenAPIPageProps_Preloaded = {
+      document: "compozy",
+      operations: [{ path: "/sessions", method: "get" }],
+      preloaded: {
+        docs: {
+          compozy: {
+            openapi: "3.2.0",
+            info: { title: "Test", version: "1" },
+            servers: [{ url: "http://localhost:2123" }],
+            paths: { "/sessions": { get: answer("Session") }, "/loops": { get: answer("Loop") } },
+            components: {
+              schemas: {
+                Session: { type: "object", properties: { parent: schema("Parent") } },
+                Parent: { anyOf: [schema("Session"), { type: "null" }] },
+                Loop: { type: "object" },
+              },
+            },
+          },
+        },
+      },
+    };
+    const before = JSON.stringify(props);
+    const document = withPageDocument(props).preloaded.docs.compozy;
+
+    expect(document.servers).toEqual([{ url: "http://localhost:2123" }]);
+    expect(Object.keys(document.paths ?? {})).toEqual(["/sessions"]);
+    expect(Object.keys(document.components?.schemas ?? {})).toEqual(["Session", "Parent"]);
+    expect(JSON.stringify(props)).toBe(before);
   });
 
   it("Should group only browser-allowed operations by their generated resource", () => {

@@ -140,10 +140,10 @@ export function GuideCard({ href, label, title, description, meta }: LinkItemPro
 
 export function Workflow({ children }: { children: ReactNode }) {
   return (
-    <ol className="docs-steps not-prose relative my-9 list-none! p-0 pl-0!">
+    <div className="relative my-9">
       <span aria-hidden className="absolute top-3 bottom-3 left-[13px] w-px bg-site-light-120" />
-      {children}
-    </ol>
+      <ol className="docs-steps not-prose m-0 list-none! p-0 pl-0!">{children}</ol>
+    </div>
   );
 }
 

@@ -28,7 +28,7 @@ Exemplo
 sudo install -d -o compozy -g compozy -m 0750 /var/lib/compozy
 ```
 
-O CompozyOS cria os subdiretórios padrão com permissões normais de diretório e define as permissões do socket UDS ativo como `0600`.
+O CompozyOS cria os subdiretórios padrão com as permissões `0700`. O socket UDS ativo tem as permissões `0600`.
 
 ## 2. Reforce a segurança da configuração
 
@@ -94,6 +94,16 @@ Configure o gerenciador de serviços para executar as ações a seguir.
 
 Consulte [Operações do daemon](/docs/operations/daemon) para ver exemplos de arquivos de serviço.
 
+Para o daemon do seu próprio usuário no macOS ou no Linux, o CompozyOS pode criar e iniciar o serviço.
+
+| Comando                     | Resultado                                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `compozy service install`   | Instala e inicia o serviço de usuário: um LaunchAgent no macOS, uma unidade de usuário do systemd no Linux. |
+| `compozy service status`    | Mostra se o serviço de usuário está instalado e em execução.                                                |
+| `compozy service uninstall` | Para e remove o serviço de usuário.                                                                         |
+
+Um usuário dedicado do sistema precisa de um arquivo de serviço escrito por você. No Windows, o CompozyOS não tem serviço de usuário.
+
 ## 4. Configure a retenção de logs
 
 O CompozyOS grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. O daemon faz a rotação pelo LogSink configurado em `[log]`. O arquivo padrão dispensa uma regra externa de `logrotate`.
@@ -143,22 +153,16 @@ Configure alertas para as condições a seguir.
 
 ## 6. Faça backup do estado
 
-Inclua pelo menos os itens a seguir no backup.
+[Faça backup de todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home) com regularidade e com o daemon parado. Se não puder parar o daemon, use [o backup para um daemon em execução](/docs/operations/backup-and-restore#back-up-while-the-daemon-runs). Ele contém menos dados.
 
-- `$COMPOZY_HOME/compozy.db` e os arquivos auxiliares do SQLite
-- `$COMPOZY_HOME/sessions/`
-- `$COMPOZY_HOME/config.toml`
-- `$COMPOZY_HOME/agents/`
-- `$COMPOZY_HOME/skills/`
-
-Use um dos métodos de backup descritos em [Operações de banco de dados](/docs/operations/database). Em máquinas sem supervisão, prefira um backup programado com o daemon parado, se possível. Se o daemon precisar permanecer ativo, use `.backup` do SQLite. Copiar apenas os arquivos principais dos bancos é insuficiente.
-
-| Verificação           | Critério de aprovação                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| Frequência            | O intervalo entre backups corresponde à quantidade de histórico que você pode perder.             |
-| Cobertura             | Os backups incluem os bancos globais e de cada sessão e os diretórios de configuração e conteúdo. |
-| Ensaio de restauração | A equipe testou a restauração em um `COMPOZY_HOME` separado.                                      |
-| Retenção              | Os backups antigos expiram conforme os requisitos de armazenamento e conformidade.                |
+| Verificação           | Critério de aprovação                                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Chave do Vault        | Você tem uma cópia de `vault.key` ou da chave em `COMPOZY_VAULT_KEY` ou no chaveiro do sistema. Sem ela, nenhum segredo armazenado abre. |
+| Cobertura             | O backup contém todo o diretório inicial. Worktrees externas e pastas de projetos têm backup próprio.                                    |
+| Frequência            | O intervalo entre backups corresponde à quantidade de histórico que você pode perder.                                                    |
+| Acesso                | Somente operadores podem ler o backup, e ele é criptografado quando sai da máquina.                                                      |
+| Ensaio de restauração | A equipe testou a restauração em [outro computador ou em uma máquina virtual](/docs/operations/backup-and-restore#test-a-backup).        |
+| Retenção              | Os backups antigos expiram conforme os requisitos de armazenamento e conformidade.                                                       |
 
 ## 7. Reserve recursos da máquina
 
@@ -213,8 +217,11 @@ Depois de substituir o binário, verifique novamente o estado do daemon. Pare o 
 | Sessões                 | Crie uma sessão de teste, conecte-se a ela enquanto estiver ativa e interrompa-a. Confirme que o status e o histórico continuam disponíveis. |
 | Recuperação             | Os operadores sabem restaurar um backup em um `COMPOZY_HOME` separado antes de alterar os dados de produção.                                 |
 
+A verificação falha se o backup não contiver a chave do Vault. Execute [o procedimento de restauração](/docs/operations/backup-and-restore#restore-a-backup) uma vez antes de precisar dele.
+
 ## Páginas relacionadas
 
 - [Operações do daemon](/docs/operations/daemon) mostra como configurar o gerenciador de serviços.
-- [Operações de banco de dados](/docs/operations/database) apresenta os comandos de backup e inspeção.
+- [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) apresenta os comandos de backup e restauração.
+- [Operações de banco de dados](/docs/operations/database) apresenta os comandos de inspeção.
 - [Solução de problemas](/docs/operations/troubleshooting) relaciona falhas comuns às respectivas soluções.

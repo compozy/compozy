@@ -154,7 +154,7 @@ compozy daemon start
 compozy status -o json | jq '.daemon.schema_streams'
 ```
 
-O último comando deve mostrar a sequência de migrações `global`, a versão aplicada e o resumo criptográfico do esquema. Ele não valida cada `events.db` de sessão. Teste separadamente a leitura do histórico da sessão afetada. Não copie tabelas antigas ou diretórios de sessões para o novo diretório. Mantenha `$legacy_home` separado para inspeção com o binário correspondente anterior ao Goose. Para `schema_ahead`, mantenha o diretório original e use um binário compatível mais recente para preservar o estado. Consulte [Operações de banco de dados](/docs/operations/database) para ver as regras de backup com o daemon parado e em execução.
+O último comando deve mostrar a sequência de migrações `global`, a versão aplicada e o resumo criptográfico do esquema. Ele não valida cada `events.db` de sessão. Teste separadamente a leitura do histórico da sessão afetada. Não copie tabelas antigas ou diretórios de sessões para o novo diretório. Mantenha `$legacy_home` separado para inspeção com o binário correspondente anterior ao Goose. Para `schema_ahead`, mantenha o diretório original e use um binário compatível mais recente para preservar o estado. Consulte [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) para ver os procedimentos de backup e restauração.
 
 ## Sessões desaparecem após uma atualização ou os avisos de metadados se repetem
 
@@ -298,7 +298,7 @@ compozy daemon stop
 sqlite3 -readonly "/path/to/cold-backup/compozy.db" "pragma integrity_check;"
 ```
 
-O CompozyOS não renomeia nem recria um banco que identificou como corrompido. Consulte [Operações de banco de dados](/docs/operations/database) para saber como fazer backup com o daemon parado, preservar o conjunto de arquivos e restaurar os dados.
+O CompozyOS não renomeia nem recria um banco que identificou como corrompido. Para ver as etapas de recuperação, consulte [Operações de banco de dados](/docs/operations/database#handle-corrupt-database-files).
 
 ## Erros de permissão em COMPOZY_HOME
 
@@ -331,5 +331,6 @@ Consulte [Arquivamento das configurações descontinuadas](/docs/configuration/c
 ## Páginas relacionadas
 
 - [Operações do daemon](/docs/operations/daemon) descreve o bloqueio, o socket, os logs e o comportamento do gerenciador de serviços.
-- [Operações de banco de dados](/docs/operations/database) explica como fazer backup e inspecionar os dados.
+- [Operações de banco de dados](/docs/operations/database) explica como inspecionar os dados.
+- [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) trata de todo o diretório inicial.
 - [Lista de verificação para produção](/docs/operations/production) reúne essas verificações em critérios de preparação para produção.

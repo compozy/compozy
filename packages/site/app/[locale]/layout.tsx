@@ -13,7 +13,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { RootProvider } from "fumadocs-ui/provider/next";
 import { Toaster, UIProvider } from "@compozy/ui";
-import { siteConfig } from "@/lib/site-config";
+import { SITE_IMAGE_PATH, siteConfig } from "@/lib/site-config";
 
 const SITE_TOASTER_STYLE = {
   "--normal-bg": "var(--color-canvas-soft)",
@@ -55,7 +55,7 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: LanguageProps): Promise<Metadata> {
   const locale = pageLanguage((await params).locale);
   const description = m.site_description({}, { locale });
-  const heroImage = sitePath("/opengraph-image", locale);
+  const siteImage = sitePath(SITE_IMAGE_PATH, locale);
   return {
     metadataBase: new URL(siteConfig.url),
     applicationName: siteConfig.name,
@@ -74,7 +74,7 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
       description,
       images: [
         {
-          url: heroImage,
+          url: siteImage,
           width: 1200,
           height: 630,
           alt: m.site_og({}, { locale }),
@@ -85,7 +85,7 @@ export async function generateMetadata({ params }: LanguageProps): Promise<Metad
       card: "summary_large_image",
       title: siteConfig.name,
       description,
-      images: [heroImage],
+      images: [siteImage],
     },
     robots: {
       index: true,

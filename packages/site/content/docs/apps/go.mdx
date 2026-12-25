@@ -10,8 +10,9 @@ The Go client uses only the standard library and lives at
 `github.com/compozy/compozy/sdk/go/client`. It shares the extension SDK's module and release tag,
 while exposing an HTTP/UDS client for apps outside extension subprocesses.
 
-You need a running CompozyOS daemon and an authenticated agent named `claude`. Follow
-[Getting started](/docs/getting-started) first, or substitute a configured agent name below.
+You need a running CompozyOS daemon and a provider that you signed in to. Follow
+[Getting started](/docs/getting-started) first. The example uses `general`, the agent of each
+installation. You can use the name of another agent.
 
 ## Install the matching version
 
@@ -67,7 +68,7 @@ func main() {
     }
     created, err := c.CreateSession(ctx, client.CreateSessionParams{}, client.CreateSessionRequest{
         Workspace: ws.Workspace.ID,
-        AgentName: "claude",
+        AgentName: "general",
     })
     if err != nil {
         log.Fatal(err)
@@ -121,8 +122,8 @@ When prompting a busy session with `Mode: "queue"`, check `stream.Accepted()` be
 returns the accepted payload and a boolean; `Next()` immediately returns `io.EOF` for an accepted
 result. The payload includes the queue status and position.
 
-Generated JSON methods retain the operation ID in Go form, such as `ListTasks`. Parameters go in a
-`ListTasksParams` struct and the request body, where needed, is the final argument. Distinct successful
+Generated JSON methods retain the operation ID in Go form, such as `ListSessions`. Parameters go in a
+`ListSessionsParams` struct and the request body, where needed, is the final argument. Distinct successful
 response shapes retain their JSON and expose `StatusCode`. For an operator `InvokeTool` call, select
 `AsToolInvokeResponse()` for 200 or `AsToolErrorResponse()` for 202 to read its approval details.
 
@@ -167,7 +168,7 @@ and is available only over the local Unix socket.
 Custom JSON values use `json.RawMessage` aliases so the client preserves scalar/object unions and
 explicit nulls. `client.StrategyThreshold` carries either the JSON string `"66%"` or the object
 `{"count":2}`. Strategy and stop-condition shorthand strings, and source-list overrides such as
-`{"override":{"sources":null}}`, retain their wire shape. Task-run status and run kind are string types.
+`{"override":{"sources":null}}`, retain their wire shape. Loop execution status and kind are string types.
 The daemon validates these values.
 
 The [API reference](/docs/api) includes generated Go calls per operation. Full package documentation

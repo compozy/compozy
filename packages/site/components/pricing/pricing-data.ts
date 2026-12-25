@@ -20,6 +20,7 @@ export const freeFeatures = (locale: Locale): readonly string[] => [
 export const proFeatures = (locale: Locale): readonly string[] => [
   m.site_pricing_remote_unlimited({}, { locale }),
   m.site_pricing_hosted({}, { locale }),
+  m.site_pricing_move({}, { locale }),
   m.site_pricing_mobile({}, { locale }),
   m.site_pricing_webhooks({}, { locale }),
 ];
@@ -81,6 +82,12 @@ export const comparisonGroups = (locale: Locale): readonly ComparisonGroup[] => 
         detail: m.site_pricing_network({}, { locale }),
         free: null,
         pro: m.site_pricing_ten({}, { locale }),
+        proEmphasis: true,
+      },
+      {
+        label: m.site_pricing_move({}, { locale }),
+        free: null,
+        pro: m.site_pricing_included({}, { locale }),
         proEmphasis: true,
       },
       {

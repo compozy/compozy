@@ -378,8 +378,7 @@
         {
             "source": "claude-plugins-official",
             "name": "build-with-wordpress",
-            "description": "Craft production-grade WordPress sites and applications. Everything from themes and plugins to commerce and deployment.",
-            "homepage": "https://developer.wordpress.com/wordpress-com-claude-code-plugin/"
+            "description": "Craft production-grade WordPress sites and applications. Everything from themes and plugins to commerce and deployment."
         },
         {
             "source": "claude-plugins-official",
@@ -2094,7 +2093,6 @@
             "name": "snowflake-cortex-code",
             "description": "Automatically route Snowflake prompts from Claude Code to Cortex Code for execution. Provides slash commands for code review and task delegation, plus skills for routing, run, and setup.",
             "author": "Snowflake",
-            "homepage": "https://docs.snowflake.com/en/user-guide/cortex-code",
             "category": "development"
         },
         {
@@ -2357,7 +2355,6 @@
             "name": "vibe-prospecting",
             "description": "Vibe Prospecting connects Claude to live B2B company and contact data so users can search, match, enrich, filter, and export prospects at scale. It turns natural-language requests into structured GTM workflows for lead generation, CRM enrichment, company research, executive discovery, and multi-step prospecting automation inside Claude Cowork and Claude Code.",
             "author": "vibeprospecting.ai",
-            "homepage": "https://www.vibeprospecting.ai/product/claude-plugin",
             "category": "productivity"
         },
         {
@@ -3022,7 +3019,6 @@
             "source": "compozy-plugins",
             "name": "build-with-wordpress",
             "description": "Craft production-grade WordPress sites and applications. Everything from themes and plugins to commerce and deployment.",
-            "homepage": "https://developer.wordpress.com/wordpress-com-claude-code-plugin/",
             "compozy_category": "development",
             "supersedes": ["claude-plugins-official/build-with-wordpress"],
             "icon": "/catalog-icons/compozy-plugins/build-with-wordpress.webp"
@@ -5566,7 +5562,6 @@
             "name": "snowflake-cortex-code",
             "description": "Automatically route Snowflake prompts from Claude Code to Cortex Code for execution. Provides slash commands for code review and task delegation, plus skills for routing, run, and setup.",
             "author": "Snowflake",
-            "homepage": "https://docs.snowflake.com/en/user-guide/cortex-code",
             "category": "development",
             "compozy_category": "data",
             "supersedes": ["claude-plugins-official/snowflake-cortex-code"],
@@ -5952,7 +5947,6 @@
             "source": "compozy-plugins",
             "name": "vibe-prospecting",
             "description": "Vibe Prospecting connects Claude to live B2B company and contact data so users can search, match, enrich, filter, and export prospects at scale. It turns natural-language requests into structured GTM workflows for lead generation, CRM enrichment, company research, executive discovery, and multi-step prospecting automation inside Claude Cowork and Claude Code.",
-            "homepage": "https://www.vibeprospecting.ai/product/claude-plugin",
             "category": "productivity",
             "compozy_category": "sales-marketing",
             "supersedes": ["claude-plugins-official/vibe-prospecting"],

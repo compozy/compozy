@@ -74,7 +74,7 @@ compozy automation triggers create \
   --workspace /Users/you/src/checkout-api \
   --event webhook \
   --endpoint-slug deploy \
-  --webhook-secret "$COMPOZY_DEPLOY_WEBHOOK_SECRET" \
+  --webhook-secret-value "$COMPOZY_DEPLOY_WEBHOOK_SECRET" \
   --agent deployer \
   --prompt 'Validate deployment {{ index .Data "sha" }} on {{ index .Data "branch" }}.' \
   --filter data.action=deploy,data.branch=main \

@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as feedGET } from "@/app/[locale]/blog/feed.xml/route";
+import { GET as changelogFeedGET } from "@/app/[locale]/changelog/feed.xml/route";
+import { GET as llmsFullGET } from "@/app/[locale]/llms-full.txt/route";
 import {
   generateStaticParams as generateLLMMarkdownStaticParams,
   GET as llmsMarkdownGET,
@@ -9,9 +11,11 @@ import {
   generateStaticParams as generateOGStaticParams,
   GET as ogGET,
 } from "@/app/[locale]/og/[...slug]/route";
+import { GET as changelogSearchGET } from "@/app/api/changelog-search/route";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
+import type { ChangelogReleasesResult } from "@/lib/changelog/types";
 import { absoluteUrl, canonicalPath, siteConfig } from "@/lib/site-config";
 import { NextRequest } from "next/server";
 
@@ -97,20 +101,30 @@ vi.mock("@/lib/marketplace-catalog", () => ({
   marketplaceEntryPath: (entry: { entry_id: string }) => `/marketplace/${entry.entry_id}`,
 }));
 
-vi.mock("@/lib/changelog/github-client", () => ({
-  loadChangelogReleases: async () => ({
+const changelogClient = vi.hoisted(() => ({
+  loadChangelogReleases: vi.fn(async (): Promise<ChangelogReleasesResult> => ({
     status: "ready",
     releases: [
       {
         version: "v0.3.0-beta.1",
+        name: null,
         summary: "First public beta.",
-        body: "### Runtime\n\n- First public beta.",
+        body: "### Features\n\n- First public beta.",
         publishedAt: "2026-07-01T00:00:00Z",
         channel: "beta",
+        prerelease: true,
+        url: "https://example.invalid/v0.3.0-beta.1",
+        assets: [],
+        sourceArchiveUrl: "https://example.invalid/tarball",
+        sourceZipUrl: "https://example.invalid/zipball",
+        headings: [],
+        pullRequestNumbers: [],
       },
     ],
-  }),
+  })),
 }));
+
+vi.mock("@/lib/changelog/github-client", () => changelogClient);
 
 function parseXml(xml: string): Document {
   const document = new DOMParser().parseFromString(xml, "application/xml");
@@ -134,6 +148,42 @@ function expectSiteUrl(url: string): URL {
 function textOf(parent: Element, tagName: string): string {
   return parent.getElementsByTagName(tagName)[0]?.textContent ?? "";
 }
+
+/** The arguments that Next.js gives to a localized text route. */
+function textRoute(file: string): [Request, { params: Promise<{ locale: string }> }] {
+  return [new Request(absoluteUrl(file)), { params: Promise.resolve({ locale: "en" }) }];
+}
+
+describe("routes that Next.js stores", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["/sitemap.xml", () => sitemap()],
+    ["/llms.txt", () => llmsGET(...textRoute("/llms.txt"))],
+    ["/llms-full.txt", () => llmsFullGET(...textRoute("/llms-full.txt"))],
+    ["/changelog/feed.xml", () => changelogFeedGET(...textRoute("/changelog/feed.xml"))],
+    ["/api/changelog-search/", () => changelogSearchGET()],
+  ])("keeps the last good %s on the deployed site without GitHub", async (_, publish) => {
+    vi.stubEnv("NODE_ENV", "production");
+    changelogClient.loadChangelogReleases.mockResolvedValueOnce({
+      status: "unavailable",
+      error: { kind: "network", message: "GitHub could not be reached" },
+    });
+
+    // Next.js replaces the stored copy with every answer, and keeps it only after an error.
+    await expect(publish()).rejects.toThrow("GitHub could not be reached");
+  });
+
+  it("publishes the text that the changelog search reads, by version", async () => {
+    const response = await changelogSearchGET();
+
+    expect(await response.json()).toEqual({
+      "v0.3.0-beta.1": expect.stringContaining("first public beta."),
+    });
+  });
+});
 
 describe("public route metadata", () => {
   it("publishes canonical HTTPS sitemap entries", async () => {
@@ -192,6 +242,9 @@ describe("public route metadata", () => {
         lastModified: post.updated ?? post.date,
       });
     }
+    expect(
+      entries.find(entry => entry.url === absoluteUrl("/changelog/v0.3.0-beta.1"))?.lastModified
+    ).toBe("2026-07-01T00:00:00Z");
     expect(entries.find(entry => entry.url === absoluteUrl("/"))?.lastModified).toBeUndefined();
   });
 
@@ -213,9 +266,39 @@ describe("public route metadata", () => {
     const headings = body.match(/^#{1,2} .+$/gm) ?? [];
 
     expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
-    for (const heading of ["# CompozyOS Documentation", "## Docs", "## Guides & examples"]) {
+    for (const heading of [
+      "# CompozyOS Documentation",
+      "## Product",
+      "## Docs",
+      "## Guides & examples",
+    ]) {
       expect(headings.filter(candidate => candidate === heading)).toHaveLength(1);
     }
+  });
+
+  it("links the Markdown of each docs page and the product pages from llms.txt, without a redirect", async () => {
+    const response = await llmsGET(...textRoute("/llms.txt"));
+    const links = Array.from(
+      (await response.text()).matchAll(/\]\(([^)\s]+)\)/g),
+      match => match[1]
+    );
+    const paths = links.map(link => expectSiteUrl(link ?? "").pathname);
+
+    for (const path of paths) expect(path).toBe(canonicalPath(path));
+    for (const page of [...mockedDocs.runtimePages, ...mockedDocs.protocolPages]) {
+      expect(paths).toContain(`/llms.mdx${page.url}/`);
+      expect(paths).not.toContain(`${page.url}/`);
+    }
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "/",
+        "/download/",
+        "/pricing/",
+        "/marketplace/",
+        "/changelog/",
+        "/legal/privacy/",
+      ])
+    );
   });
 
   it("serves Markdown only from the current docs tree", async () => {
@@ -229,6 +312,9 @@ describe("public route metadata", () => {
       params: Promise.resolve({ locale: "en", slug: ["docs", "how-to-use-these-docs"] }),
     });
     expect(response.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8");
+    expect(response.headers.get("Link")).toBe(
+      `<${absoluteUrl("/docs/how-to-use-these-docs/")}>; rel="canonical"`
+    );
     await expect(response.text()).resolves.toContain("# How to use these docs");
 
     for (const legacySlug of [["runtime"], ["protocol"]]) {
@@ -267,7 +353,7 @@ describe("public route metadata", () => {
     expect(markdown).toBe(
       [
         "# Session lifecycle",
-        `URL: ${absoluteUrl("/docs/sessions/lifecycle")}`,
+        `URL: ${absoluteUrl("/docs/sessions/lifecycle/")}`,
         "",
         "Start, stop and resume sessions.",
         "",
@@ -384,8 +470,8 @@ describe("public route metadata", () => {
         })
       ).text();
       const reference = index.slice(index.indexOf("## Reference"));
-      expect(reference).toContain(`[SDK Reference](${absoluteUrl("/docs/sdk")})`);
-      expect(reference).toContain(`[Sessions](${absoluteUrl("/docs/sdk/sessions")})`);
+      expect(reference).toContain(`[SDK Reference](${absoluteUrl("/llms.mdx/docs/sdk/")})`);
+      expect(reference).toContain(`[Sessions](${absoluteUrl("/llms.mdx/docs/sdk/sessions/")})`);
 
       const response = await llmsMarkdownGET(new NextRequest("https://compozy.com/llms.mdx"), {
         params: Promise.resolve({ locale: "en", slug: ["docs", "sdk", "sessions"] }),
@@ -460,6 +546,16 @@ describe("public route metadata", () => {
       expectSiteUrl(link);
       expect(feedLinks).toContain(link);
     }
+  });
+
+  it("publishes a changelog feed that links its page and each release without a redirect", async () => {
+    const response = await changelogFeedGET(...textRoute("/changelog/feed.xml"));
+    const document = parseXml(await response.text());
+
+    expect(document.querySelector("channel > link")?.textContent).toBe(absoluteUrl("/changelog/"));
+    expect(document.querySelector("item > link")?.textContent).toBe(
+      absoluteUrl("/changelog/v0.3.0-beta.1")
+    );
   });
 
   it("publishes RSS channel and item metadata aligned with generated posts", async () => {

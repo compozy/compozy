@@ -4,7 +4,7 @@ area: REL
 title: Install CompozyOS through a documented stable channel
 persona: Dora
 journey: J-evaluate-compozy-beta
-expected: The hosted installer, `brew install compozy/compozy/compozy` and `npm install -g @compozy/cli` each install the same latest published stable release (v0.4.0 or later); `https://compozy.com/install.sh` and the site install surfaces resolve that tag dynamically (no hand-maintained version literal anywhere); the hosted installer opens bootstrap when it has an interactive terminal, while Homebrew and npm require `compozy install`.
+expected: The hosted installer, `brew install compozy/compozy/compozy` and `npm install -g @compozy/cli` each install the same latest published stable release (v0.4.0 or later); `https://compozy.com/install.sh` and the site install surfaces resolve that tag dynamically (no hand-maintained version literal anywhere), never select a prerelease while a stable release exists, and keep the last good tag when GitHub does not answer; the hosted installer does not replace a newer `compozy` with its default version; the hosted installer opens bootstrap when it has an interactive terminal, while Homebrew and npm require `compozy install`.
 entry_points: README Installation; compozy.com install section; compozy.com/docs/getting-started/installation; npm registry
 qa_status: untested
 bug_ids: BUG-20260814-go-install-replace-directives
@@ -59,3 +59,16 @@ all four channels.
 QA impact 2026-12-25: `go install` is no longer a method. Go refuses a published module that has
 `replace` directives, and the release build needs them. The migration guide no longer gives the
 command, and the update advice uses the hosted installer. Do not walk the Go method.
+
+QA impact 2026-12-24: the fallback literal `v0.3.0-beta.5` is gone. The site reads the release list, then the
+redirect of `https://github.com/compozy/compozy/releases/latest`. When both fail, the deployed site keeps
+the last good `install.sh` and Installation page, and only a build uses the version of the root
+`package.json`. A prerelease with a higher version does not become the default. The installer compares the
+installed `compozy` with its default version. Walk on macOS and Linux:
+
+1. `curl -fsSL https://compozy.com/install.sh | grep '^VERSION='` names the newest stable release.
+2. Install the default version. Then run an older script from a release asset, for example
+   `https://github.com/compozy/compozy/releases/download/<older tag>/install.sh`, once that asset has this
+   check. It stops with exit code 1, names both versions and changes nothing.
+3. Run the same script with `--version <older tag> --skip-bootstrap` in a test directory (`--dir`). It installs
+   the older release. `COMPOZY_VERSION` does the same.

@@ -79,6 +79,7 @@ export {
   type CodeBlockProps,
   type CopyIconButtonProps,
 } from "../components/custom/code-block";
+export { useOverflowFocus } from "../components/custom/hooks/use-overflow-focus";
 export {
   COMPOZY_CODE_DEFAULT_THEME,
   COMPOZY_CODE_SUPPORTED_LANGUAGES,

@@ -1,6 +1,6 @@
 ---
 title: "Como o editor de grafos de Loops e o gateway local do CompozyOS ampliam a orquestração de agentes"
-description: "O editor de grafos e os arquivos do CompozyOS compartilham uma definição canônica. Webhooks assinados iniciam o trabalho na sua máquina com controles explícitos de acesso pelo gateway local."
+description: "O editor de grafos e os arquivos do CompozyOS compartilham uma definição canônica, e webhooks assinados iniciam o trabalho na sua máquina pelo gateway local."
 date: 2026-08-19
 category: runtime
 tags:
@@ -15,9 +15,9 @@ featured: false
 cover: ../covers/graph-loop-editor-local-gateway.webp
 ---
 
-> **Nota histórica sobre esta versão** — Removemos os recursos Networks, Bridges e Sandbox descritos neste artigo.
-> Tasks, autonomia, Goal, HEARTBEAT.md e SOUL.md continuam disponíveis.
-> Consulte as [notas de migração atuais](/docs/migration#networks-bridges-and-sandbox-removal).
+> **Artigo histórico (agosto de 2026)** — O gateway local descrito aqui não existe mais. A v0.8.0 o substituiu por [computadores remotos](/docs/computers), e os comandos `compozy gateway` abaixo não funcionam nas versões atuais.
+> Também removemos Tasks, o recurso original de memória e o Loop `review-and-fix`.
+> Para iniciar um trabalho por webhook hoje, consulte [Webhooks](/docs/automation/webhooks). O [guia de migração](/docs/migration) lista cada substituição.
 
 A maioria das ferramentas de orquestração de agentes coloca você diante de uma escolha difícil. Uma opção é escrever cada loop, ramificação e condição de nova tentativa em código, sem visualizar o que acontece. A outra é entregar o ambiente de execução a um provider de nuvem e expor um endpoint público só para receber um webhook. As duas opções dificultam a vida de quem desenvolve localmente e precisa testar mudanças com rapidez.
 
@@ -318,7 +318,7 @@ O CompozyOS está em beta e você pode hospedá-lo gratuitamente. O produto aten
 
 Se você já executa workflows de agentes em produção no LangGraph Platform ou no Temporal Cloud e os gatilhos na nuvem atendem à equipe, talvez já tenha resolvido esse problema. Para quem ainda cria, ajusta e testa localmente, vale examinar a combinação de dois recursos. Uma definição canônica passa pela mesma validação no editor visual e no arquivo. O gateway exige uma decisão explícita para cada tipo de exposição.
 
-Comece pela [referência da DSL de Loops](/docs/loops/dsl-reference), pelo [editor visual](/docs/loops/visual-editor) e pelo [guia de início rápido do gateway](/docs/gateway/quickstart).
+Comece pela [referência da DSL de Loops](/docs/loops/dsl-reference), pelo [editor visual](/docs/loops/visual-editor) e pelo [guia de entrada de webhooks](/docs/computers/remote-host#webhook-ingress).
 
 ## Perguntas frequentes
 

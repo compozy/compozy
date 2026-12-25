@@ -12,7 +12,7 @@ Every automation reads as one sentence with up to three parts:
   link.
 - **Only if** — optional conditions for event and link automations ("only if the stop reason is
   `error`").
-- **Does** — ask an agent or start a Loop. (Pre-v0.9.0 `job.task` schedules remain listed as
+- **Does** — ask an agent or start a Loop. (Pre-v0.8.5 `job.task` schedules remain listed as
   disabled and never fire.)
 
 For example: "Every weekday at 09:00 UTC, ask summarizer." or "When a session stops in checkout-api
@@ -119,7 +119,7 @@ raw status) and `last_run_started_at`.
 
 Both list commands also take `--target agent|loop` to filter by what the automation does, and
 the HTTP routes and `compozy__automation_jobs_list` / `compozy__automation_triggers_list` accept the
-same `target` filter. Pre-v0.9.0 `job.task` schedules remain preserved in lists as disabled
+same `target` filter. Pre-v0.8.5 `job.task` schedules remain preserved in lists as disabled
 (`retired_target`) without firing.
 
 ```bash
@@ -241,7 +241,7 @@ automations, their runs, and every `config.toml` key are unchanged. What moved:
   matching path and in the same place. Nothing you had open is closed, and the migration is permanent.
 - **Command palette** pins, recents, and usage for "Open Jobs" and "Open Triggers" merge into
   "Open Automations".
-- **Old web links** redirect to the new location until v0.5.0:
+- **Old web links** redirect to the new location:
 
 | Old link                            | Opens                                                 |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -252,10 +252,10 @@ automations, their runs, and every `config.toml` key are unchanged. What moved:
 | `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
 | `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
-The app ids `jobs` and `triggers` became `automations`. During v0.4.0 the old ids still work and
-warn; **v0.5.0 removes them**, after which they fail like any unknown id:
+The app ids `jobs` and `triggers` became `automations`. The old ids still work and warn.
+A later release removes them. They then fail like any unknown id:
 
-| Old input                                                                      | Replacement                | Warning in v0.4.0                                                                   |
+| Old input                                                                      | Replacement                | Warning                                                                             |
 | ------------------------------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------------- |
 | `compozy window open --app jobs` or `--app triggers`                           | `--app automations`        | stderr: `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
 | `app: "jobs"` or `"triggers"` in window commands and `window_layout` resources | `app: "automations"`       | log `windowmanager.app_id_deprecated`                                               |

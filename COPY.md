@@ -15,7 +15,7 @@ Use `COPY.md` before changing any public or product-facing text:
 
 - marketing landing copy in `packages/site/components/landing/`
 - blog, launch posts, changelog, and metadata in `packages/site/content/`
-- runtime and protocol docs in `packages/site/content/runtime/` and `packages/site/content/protocol/`
+- docs in `packages/site/content/docs/` and `packages/site/content/docs-pt-BR/`
 - OpenGraph, SEO, site config, social snippets, and package descriptions
 - web UI labels, headings, empty states, errors, onboarding text, settings text, and toasts
 - CLI help and generated docs source text
@@ -201,7 +201,7 @@ When public copy needs to name 2–3 specific agent CLIs as examples (hero subhe
 
 Why this trio: these are the most recognizable ACP-compatible CLIs in the current CompozyOS ecosystem. Older copy used Claude Code, OpenClaw, and Hermes, or Gemini CLI and Pi, as the canonical examples. Replace those inline lists with the trio above unless the surrounding sentence has a specific reason to name a different driver (for example, a CLI-specific command example or a comparison to a named runtime).
 
-The full enumeration of supported drivers lives in `packages/site/components/landing/provider-data.ts` (`SUPPORTED_AGENT_PROVIDERS`). When public copy needs the total count, derive it from `SUPPORTED_AGENT_COUNT` instead of hardcoding a number.
+The full enumeration of supported drivers lives in `packages/site/components/landing/provider-data.ts` (`BUILTIN_PROVIDER_INTEGRATIONS`). When public copy needs the total count, derive it from `BUILTIN_PROVIDER_COUNT` instead of hardcoding a number.
 
 ### Factory Vocabulary
 
@@ -1130,7 +1130,7 @@ Before shipping copy or product-facing text, verify:
 - The copy uses `CompozyOS` and `compozy` correctly.
 - Glossary terms are applied, especially `capability`, `skill`, `AGENT.md`, and `AGENTS.md`.
 - Inline example lists of agent CLIs use the canonical trio (Claude Code, Codex, and Cursor) unless a CLI-specific reason exists.
-- ACP driver/agent counts in public copy are derived from `PROVIDERS.length`, not a hardcoded number.
+- ACP driver/agent counts in public copy are derived from `BUILTIN_PROVIDER_COUNT`, not a hardcoded number.
 - Claim maturity is clear.
 - The promise leads: the autonomous control plane for your agents. Architecture ("one runtime, one state model", OS-purity tests) appears only as a why-it-holds mechanism, never in a headline slot.
 - No `wedge`, no `full-feature`, and no `simple`/`easy` claims without a metric behind them.

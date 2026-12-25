@@ -41,12 +41,14 @@ databases, configuration, credentials, sessions, and transcripts.
 
 ## Log paths
 
-Both supported desktop platforms use the active `COMPOZY_HOME`:
+The app uses the active `COMPOZY_HOME` on each platform. On Windows, the default home is
+`%USERPROFILE%\.compozy`:
 
-| Platform | App log                          | Runtime log                      |
-| -------- | -------------------------------- | -------------------------------- |
-| macOS    | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
-| Linux    | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
+| Platform | App log                           | Runtime log                       |
+| -------- | --------------------------------- | --------------------------------- |
+| macOS    | `$COMPOZY_HOME/logs/desktop.log`  | `$COMPOZY_HOME/logs/compozy.log`  |
+| Linux    | `$COMPOZY_HOME/logs/desktop.log`  | `$COMPOZY_HOME/logs/compozy.log`  |
+| Windows  | `%COMPOZY_HOME%\logs\desktop.log` | `%COMPOZY_HOME%\logs\compozy.log` |
 
 The default home is `~/.compozy`. `desktop.log` and `desktop-bootstrap.jsonl` rotate at 1 MiB and
 keep one earlier file with the suffix `.1`.
@@ -63,6 +65,26 @@ Install the package for your x64 Linux system. The AppImage carries a static run
 If Electron exits before the product window opens, inspect `desktop.log`, verify the downloaded
 artifact against the release checksum, and reinstall the current package. Do not add graphics
 environment overrides to a global shell profile.
+
+## Windows launch failures
+
+The app needs an x64 computer with Windows 10 version 1809 or later.
+
+- **Windows shows a SmartScreen message for the installer.** Download the installer again from
+  [Downloads](/download), and check its signature in PowerShell before you continue. `Status` must be `Valid`:
+
+  ```powershell
+  Get-AuthenticodeSignature .\CompozyOS-<version>-win-x64.exe
+  ```
+
+- **The app reports that the runtime is missing or that Windows does not allow it to run.** An antivirus program can
+  block or remove `%USERPROFILE%\.compozy\bin\compozy.exe`. Restore the file in the antivirus program or allow it,
+  then select **Try again**. If the file is still missing, open the app again: it installs its bundled runtime.
+- **The app closes before the window opens.** Read `desktop.log`, then install the current version again. The
+  installer keeps your data.
+
+Keep the home in a private directory of your user. If you set `COMPOZY_HOME`, do not select a directory that other
+users or programs share.
 
 ## Recover an app update
 
@@ -140,11 +162,6 @@ history remains intact.
 
 Staged app recovery still requires a verified runtime bundle. If its integrity check fails, reinstall
 the current app package; a prepared update cannot bypass that check.
-
-## Recover the desktop channel
-
-A release operator repairs a bad desktop channel through the GitHub-backed channel authority, not
-by editing a manifest in place. See [Desktop release operations](/docs/operations/desktop-release).
 
 ## Local security boundary
 

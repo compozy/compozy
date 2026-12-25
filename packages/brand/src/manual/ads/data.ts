@@ -358,7 +358,7 @@ export const utm: [param: string, rule: string, example: string][] = [
 ];
 
 export const utmExample =
-  "https://compozy.com/docs/install?utm_source=x&utm_medium=paid-social&utm_campaign=2026-11_install_desktop&utm_content=ad-square-proof_a";
+  "https://compozy.com/docs/getting-started/installation/?utm_source=x&utm_medium=paid-social&utm_campaign=2026-11_install_desktop&utm_content=ad-square-proof_a";
 
 export const checklist: [group: string, items: string[]][] = [
   [

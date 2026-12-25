@@ -87,7 +87,7 @@ max_active_executions_per_workspace = 16
 
 The default is `16` (`0` disables the cap). Project workspace caps apply across profiles; User scope
 (`@user`) is exempt. If a config layer omits `loops.max_active_executions_per_workspace` and still
-carries a pre-v0.9.0 `task.orchestration.max_active_runs_per_workspace` key, the loader honors the
+carries a pre-v0.8.5 `task.orchestration.max_active_runs_per_workspace` key, the loader honors the
 older key in that layer without rewriting your config file.
 
 The limit counts only the node workers and Goal segments that work:
@@ -146,14 +146,14 @@ continues the graph without rerunning the unknown step, or cancel with `compozy 
 
 ## Archived Task history
 
-Upgrades from releases prior to v0.9.0 retain all 17 Task-family tables as a read-only archive and
+Upgrades from releases prior to v0.8.5 retain all 17 Task-family tables as a read-only archive and
 never execute them. Export archived records offline as redacted JSONL with:
 
 ```bash
 compozy tasks-archive export --out tasks.jsonl
 ```
 
-See the [v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0) for the full archive schema,
+See the [v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5) for the full archive schema,
 restore procedure, and retired surface replacements.
 
 ## Related pages

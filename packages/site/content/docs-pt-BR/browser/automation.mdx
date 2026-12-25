@@ -49,7 +49,7 @@ Abas anônimas não permitem salvar capturas de tela nem exportar o Histórico.
 
 Use `--workspace` e `--computer` para selecionar o destino. Use `-o json` para obter uma saída estruturada. Defina `TAB_ID` com um ID da lista antes de executar comandos em uma página aberta.
 
-Os comandos de perfil e de políticas do Vault ignoram `--workspace` e emitem um aviso até a versão 0.8.15.
+Os comandos de perfil e de políticas do Vault ignoram `--workspace` e emitem um aviso.
 Use `/api/browser-profiles` e `/api/browser-vault-policies`. As rotas antigas também alteram o perfil inteiro.
 Omita `workspace_id` em `browser/profiles/list`. O hook `browser.pre_navigate` de um projeto não se aplica às abas de `@user`.
 
@@ -83,7 +83,7 @@ Uma nova navegação substitui a solicitação pendente. O comando anterior reto
 Uma resposta HTTP 204 ou um download mantém a página atual.
 
 Clientes de stream podem enviar `page_info` em `display.features` quando o servidor oferece `client_features`.
-Na v0.8.17, clientes antigos recebem `navigation` para mudanças na página. Essa compatibilidade termina na v0.8.18.
+Clientes antigos recebem `navigation` para mudanças na página. Uma versão futura remove essa compatibilidade.
 
 Abas persistentes guardam até 50 entradas e 64 KiB de histórico em torno da entrada atual.
 A aba salva a rolagem antes de dormir ou de um encerramento normal. Após uma falha, a página pode abrir no topo.

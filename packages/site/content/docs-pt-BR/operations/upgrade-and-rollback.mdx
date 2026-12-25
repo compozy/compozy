@@ -1,0 +1,175 @@
+---
+title: "Atualizar e voltar a uma versão anterior"
+description: "Saiba o que uma atualização muda, copie seus dados antes dela e volte a uma versão anterior do CompozyOS."
+---
+
+Consulte esta página antes de instalar uma nova versão do CompozyOS e quando precisar voltar a uma versão anterior.
+
+<OperatorNote>
+  A maioria das versões altera os bancos de dados, e uma versão anterior não abre os bancos
+  alterados. O CompozyOS não copia seus dados antes de uma atualização. Se você quer poder voltar,
+  copie todo o diretório inicial antes de atualizar.
+</OperatorNote>
+
+## O que uma atualização faz
+
+Você inicia cada atualização, com **Atualizar** no app, com `compozy update` ou com seu gerenciador de pacotes. Sozinho, o CompozyOS só verifica se há versões novas.
+
+1. O CompozyOS baixa a versão e verifica sua autenticidade.
+2. O novo executável substitui o antigo. Um novo app desktop também substitui o runtime mais antigo que pertence ao app.
+3. O daemon reinicia. Para esperar o fim do trabalho ativo, use [`compozy update --drain`](/docs/operations/daemon#update-after-the-daemon-settles).
+4. O novo daemon converte os bancos do diretório inicial para o formato da nova versão.
+
+A etapa 4 só tem um sentido. Nenhum comando devolve um banco ao formato anterior.
+
+| Banco      | Caminho                                              | Quantidade           |
+| ---------- | ---------------------------------------------------- | -------------------- |
+| Global     | `$COMPOZY_HOME/compozy.db`                           | Um                   |
+| Telemetria | `$COMPOZY_HOME/compozy.db.telemetry.db`              | Um                   |
+| Sessão     | `$COMPOZY_HOME/sessions/<session-id>/events.db`      | Um para cada sessão  |
+| Projeto    | `$COMPOZY_HOME/workspaces/<workspace-id>/compozy.db` | Um para cada projeto |
+
+Uma versão recusa todo banco que uma versão mais nova alterou. As versões até a v0.8.17 não iniciam quando o banco global, o banco de telemetria ou o banco de uma única sessão é mais novo. O erro indica o banco:
+
+```text
+store: database schema is ahead of this binary: <path> stream global is at version 272, binary head is 236
+```
+
+## Copie o diretório inicial antes de atualizar
+
+Primeiro, faça [o backup de todo o diretório inicial](/docs/operations/backup-and-restore#back-up-the-complete-home). A cópia contém os bancos, a configuração, os agentes, as skills e o runtime que pertence ao app desktop.
+
+Anote a versão que criou a cópia:
+
+```bash
+compozy version
+```
+
+Depois, atualize. A cópia não contém o trabalho feito depois dela.
+
+### O backup automático
+
+O CompozyOS cria um backup sozinho em um único caso: quando um diretório inicial da v0.8.4 ou anterior inicia pela primeira vez com a v0.8.5 ou posterior. Os arquivos ficam em `$COMPOZY_HOME/backups/`.
+
+Esse backup não basta para voltar à versão anterior. Ele contém o banco global, mas a mesma inicialização também altera os bancos das sessões, e o backup não os inclui. Nenhuma outra atualização cria um backup.
+
+## Versões que alteram os bancos
+
+A última coluna mostra se a versão imediatamente anterior ainda abre o diretório inicial depois da atualização.
+
+| Atualização para | Bancos alterados                    | A versão anterior abre o diretório |
+| ---------------- | ----------------------------------- | ---------------------------------- |
+| v0.8.17          | Global, telemetria, sessão, projeto | Não                                |
+| v0.8.16          | Nenhum                              | Sim                                |
+| v0.8.15          | Global, projeto                     | Não                                |
+| v0.8.14          | Global                              | Não                                |
+| v0.8.13          | Projeto                             | Não                                |
+| v0.8.12          | Global, projeto                     | Não                                |
+| v0.8.11          | Global, sessão                      | Não                                |
+| v0.8.10          | Global                              | Não                                |
+| v0.8.9           | Global, telemetria                  | Não                                |
+| v0.8.8           | Nenhum                              | Sim                                |
+| v0.8.7           | Global                              | Não                                |
+| v0.8.6           | Global                              | Não                                |
+| v0.8.5           | Global, sessão                      | Não                                |
+| v0.8.4           | Nenhum                              | Sim                                |
+| v0.8.3           | Global                              | Não                                |
+| v0.8.2           | Global                              | Não                                |
+| v0.8.1           | Nenhum                              | Sim                                |
+
+Se uma versão não está na tabela, considere que ela altera os bancos. Se você atualizar por mais de uma versão, um único "Não" entre elas já impede a volta sem uma cópia.
+
+A v0.8.5 também removeu Tasks. Leia [as notas de migração da v0.8.5](/docs/migration#loop-substrate-0-8-5) antes de atualizar a partir de uma versão anterior.
+
+## Volte à versão anterior
+
+Você precisa da cópia de todo o diretório inicial feita antes da atualização e do número da versão que a criou. Os comandos são para macOS e Linux. No Windows, siga as mesmas etapas manualmente com o diretório `%USERPROFILE%\.compozy` e o instalador da versão anterior.
+
+Se você não tem uma cópia, mantenha os bancos e instale a versão mais recente. Ela já pode ter a correção. Também é possível iniciar a versão anterior com um diretório inicial novo e vazio. Para isso, defina `COMPOZY_HOME` com outro diretório.
+
+### 1. Salve o trabalho dos worktrees gerenciados
+
+Por padrão, os worktrees gerenciados ficam em `$COMPOZY_HOME/worktrees/`. Por isso, a volta devolve os arquivos deles ao estado anterior. Faça commit ou copie as alterações que quer manter. Os commits continuam no repositório do projeto.
+
+Depois da volta, `git status` pode mostrar diferenças em um desses worktrees. Compare os arquivos com o último commit antes que um agente continue ali.
+
+### 2. Pare o CompozyOS
+
+Feche o app desktop e pare o daemon:
+
+```bash
+compozy daemon stop
+```
+
+Se você instalou o daemon como serviço de usuário, [pare o serviço](/docs/operations/daemon#stop-and-restart-the-daemon) também, porque ele pode iniciar o daemon de novo.
+
+### 3. Coloque a cópia no lugar
+
+Defina `backup_home` com o caminho que o comando de backup mostrou. Estes comandos guardam o diretório inicial atual com outro nome e copiam o backup para o local original:
+
+```bash
+backup_home="$HOME/compozy-backup.XXXXXXXX/home"
+
+(
+  set -eu
+  test -f "$backup_home/compozy.db"
+  home_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
+  test ! -e "$home_dir.before-rollback"
+  mv "$home_dir" "$home_dir.before-rollback"
+  cp -a "$backup_home" "$home_dir"
+)
+```
+
+Se os comandos pararem sem mensagem, nada mudou. Verifique se `backup_home` está correto e se não existe um diretório com o novo nome, criado em uma volta anterior.
+
+Não misture arquivos dos dois diretórios. Os bancos de um diretório inicial formam um conjunto.
+
+### 4. Instale a versão anterior
+
+Instale a mesma versão que criou a cópia. Este exemplo instala a v0.8.4:
+
+```bash
+curl -fsSL https://compozy.com/install.sh | sh -s -- --version v0.8.4 --skip-bootstrap
+```
+
+- Se o comando foi instalado pelo npm, use `npm install -g @compozy/cli@0.8.4`.
+- Se você usa o app desktop, instale o pacote da mesma versão a partir [das versões no GitHub](https://github.com/compozy/compozy/releases) **antes de abrir o app**. Um app mais novo substitui o runtime mais antigo que pertence a ele, e o runtime mais novo altera os bancos de novo.
+
+### 5. Inicie e verifique
+
+```bash
+compozy daemon start
+compozy version
+compozy status
+```
+
+Uma versão anterior não inicia com uma chave de configuração que ela não conhece. O erro indica cada chave:
+
+```text
+unknown config keys in "<path>": <key>, <key>
+```
+
+A cópia contém o `config.toml` antigo do diretório inicial. Já o arquivo `<workspace>/.compozy/config.toml` fica no projeto e ainda pode ter uma chave mais nova. Remova cada chave que o erro indicar e inicie de novo.
+
+## O que você perde
+
+O diretório inicial fica no estado do momento da cópia. Sessões, mensagens, configurações e automações posteriores não estão nele. Elas ficam no diretório que termina em `.before-rollback`, e só a versão mais nova consegue abri-las. Os arquivos dos seus projetos e os branches do Git não mudam.
+
+Para usar a versão mais nova de novo, pare o CompozyOS, devolva esse diretório ao local original e instale a versão mais nova. O trabalho dos dois diretórios não se combina.
+
+## Notas de funcionalidades específicas
+
+Estas notas valem quando a versão anterior consegue abrir o mesmo diretório inicial ou quando uma funcionalidade mantém dados próprios:
+
+- [Monitores de sessão](/docs/sessions/monitors#before-a-downgrade)
+- [Configurações de worktrees](/docs/worktrees/configuration#before-a-downgrade)
+- [Atualizações dos adaptadores ACP](/docs/configuration/config-toml#provider_adapters)
+- [Dados do Swarm](/docs/extensions/swarm#recover-after-a-swarm-upgrade)
+- [Layouts convertidos da v0.6](/docs/workspaces/window-management#upgrading-from-v06-layouts)
+
+## Páginas relacionadas
+
+- A página [Operações de banco de dados](/docs/operations/database) descreve cada banco.
+- A página [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) descreve os procedimentos de backup e restauração.
+- A página [Operações do aplicativo para desktop](/docs/operations/desktop-app#recover-an-app-update) ajuda quando uma atualização falha.
+- A página [Instalação](/docs/getting-started/installation) lista os métodos de instalação.

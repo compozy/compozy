@@ -75,29 +75,54 @@ export function localizedEntry(entry: ExtensionEntry, locale: Locale): Extension
   };
 }
 
-function toolDescription(tool: BundledExtension["tools"][number], locale: Locale) {
-  switch (tool.name) {
-    case "lint_artifact":
-      return m.site_marketplace_catalog_lint_artifact({}, { locale });
-    case "attach":
-      return m.site_marketplace_catalog_attach({}, { locale });
-    case "panel_read":
-      return m.site_marketplace_catalog_panel_read({}, { locale });
-    default:
-      return tool.description;
-  }
-}
+type Message = typeof m.site_marketplace_catalog_attach;
+
+/** Two extensions can declare a tool with the same name, so the extension comes first. */
+const toolMessages: Record<string, Record<string, Message>> = {
+  "open-design": { lint_artifact: m.site_marketplace_catalog_lint_artifact },
+  "spec-cycle": {
+    attach: m.site_marketplace_catalog_attach,
+    panel_read: m.site_marketplace_catalog_panel_read,
+    render_overview: m.site_marketplace_catalog_render_overview,
+  },
+  swarm: {
+    add: m.site_marketplace_catalog_swarm_add,
+    done: m.site_marketplace_catalog_swarm_done,
+    finish: m.site_marketplace_catalog_swarm_finish,
+    limits: m.site_marketplace_catalog_swarm_limits,
+    list: m.site_marketplace_catalog_swarm_list,
+    mark_handled: m.site_marketplace_catalog_swarm_mark_handled,
+    panel_read: m.site_marketplace_catalog_swarm_panel_read,
+    pause: m.site_marketplace_catalog_swarm_pause,
+    plan: m.site_marketplace_catalog_swarm_plan,
+    post: m.site_marketplace_catalog_swarm_post,
+    read: m.site_marketplace_catalog_swarm_read,
+    resume: m.site_marketplace_catalog_swarm_resume,
+    retire: m.site_marketplace_catalog_swarm_retire,
+    set_runtime: m.site_marketplace_catalog_swarm_set_runtime,
+    settings: m.site_marketplace_catalog_swarm_settings,
+    start: m.site_marketplace_catalog_swarm_start,
+    status: m.site_marketplace_catalog_swarm_status,
+    stop: m.site_marketplace_catalog_swarm_stop,
+    stop_member: m.site_marketplace_catalog_swarm_stop_member,
+  },
+};
 
 export function localizedBundle(extension: BundledExtension, locale: Locale): BundledExtension {
   if (locale === "en") return extension;
   const names: Record<string, string> = {
     "spec-cycle": m.site_marketplace_catalog_spec_cycle({}, { locale }),
     "open-design": m.site_marketplace_catalog_open_design({}, { locale }),
+    "forge-github": m.site_marketplace_catalog_forge_github({}, { locale }),
+    swarm: m.site_marketplace_catalog_swarm({}, { locale }),
   };
   return {
     ...extension,
     description: names[extension.name] ?? extension.description,
-    tools: extension.tools.map(tool => ({ ...tool, description: toolDescription(tool, locale) })),
+    tools: extension.tools.map(tool => ({
+      ...tool,
+      description: toolMessages[extension.name]?.[tool.name]?.({}, { locale }) ?? tool.description,
+    })),
     loops: extension.loops.map(loop =>
       loop.name === "open-design-review"
         ? {

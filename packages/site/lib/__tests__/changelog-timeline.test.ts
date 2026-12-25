@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { parseReleaseNotes } from "../changelog/release-notes";
-import { groupEras, listState, pulseSlots, stableLine, type LineItem } from "../changelog/timeline";
+import {
+  groupEras,
+  listState,
+  matchesSearch,
+  pulseSlots,
+  searchText,
+  stableLine,
+  toReleaseView,
+  toTimelineRelease,
+  type LineItem,
+} from "../changelog/timeline";
+import type { ChangelogRelease } from "../changelog/types";
 
 function at(version: string, date: string) {
   return { version, date: `${date}T12:00:00Z`, pre: version.includes("-") };
@@ -141,6 +152,45 @@ describe("listState", () => {
       query: "",
       pages: 1,
     });
+  });
+});
+
+describe("matchesSearch", () => {
+  const published: ChangelogRelease = {
+    version: "v0.5.0",
+    name: null,
+    body: [
+      "### Features",
+      "",
+      "- Add always-on agents (#1)",
+      "",
+      "### Bug Fixes",
+      "",
+      "- Close the idle Terminal (#2)",
+    ].join("\n"),
+    summary: "",
+    publishedAt: "2026-11-03T00:00:00Z",
+    channel: "stable",
+    prerelease: false,
+    url: "https://example.invalid/v0.5.0",
+    assets: [],
+    sourceArchiveUrl: "https://example.invalid/tarball",
+    sourceZipUrl: "https://example.invalid/zipball",
+    headings: [],
+    pullRequestNumbers: [],
+  };
+  const view = toReleaseView(published);
+  const row = toTimelineRelease(view, "en");
+
+  it("finds a release by its row before the text of its notes arrives", () => {
+    expect(matchesSearch(row, "v0.5.0")).toBe(true);
+    expect(matchesSearch(row, "always-on")).toBe(true);
+    expect(matchesSearch(row, "idle terminal")).toBe(false);
+  });
+
+  it("finds a change line that only the loaded text has", () => {
+    expect(matchesSearch(row, "idle terminal", searchText(view))).toBe(true);
+    expect(matchesSearch(row, "windows desktop", searchText(view))).toBe(false);
   });
 });
 

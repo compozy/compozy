@@ -3,7 +3,8 @@
 // drawer closes once the window reaches the rail breakpoint, and pressing ⌘K inside the open palette
 // keeps the element that first opened it. The section tab strip scrolls only when the current tab
 // is out of view. A page loaded with a fragment to an id inside a closed findable panel opens it.
-// Boundary IN: useDocsOverlays, useCurrentTabInView, useOpenAtFragment.
+// The search fields name the keys that open the palette on the visitor's computer.
+// Boundary IN: useDocsOverlays, useCurrentTabInView, useOpenAtFragment, useSearchShortcut.
 // Boundary OUT: The drawer and palette markup; real layout (boxes are stubbed).
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
@@ -12,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useCurrentTabInView } from "@/components/docs/hooks/use-current-tab-in-view";
 import { useDocsOverlays } from "@/components/docs/hooks/use-docs-overlays";
 import { useOpenAtFragment } from "@/components/docs/hooks/use-open-at-fragment";
+import { useSearchShortcut } from "@/components/docs/hooks/use-search-shortcut";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -172,5 +174,16 @@ describe("useOpenAtFragment", () => {
     window.location.hash = "#elsewhere";
     render(<Panel />);
     expect(screen.getByText("closed")).toBeTruthy();
+  });
+});
+
+describe("useSearchShortcut", () => {
+  it.each([
+    ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", "⌘K"],
+    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Ctrl K"],
+    ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36", "Ctrl K"],
+  ])("on %s names %s", (userAgent, keys) => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+    expect(renderHook(() => useSearchShortcut()).result.current).toBe(keys);
   });
 });

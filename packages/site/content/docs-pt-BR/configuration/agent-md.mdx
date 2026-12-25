@@ -61,7 +61,7 @@ A primeira definição encontrada tem prioridade. Se dois arquivos definirem o m
 
 ## Agentes e funções integrados
 
-A instalação cria `general` como agente público gerenciado padrão. Você pode editá-lo. Para selecionar outros agentes definidos pelo usuário, use `[roles.<role>].agent`, por exemplo, `[roles.auto_title]`. A versão v0.9.0 removeu a antiga função `coordinator`. Ainda é possível ler sessões `coordinator` existentes, mas não retomá-las.
+A instalação cria `general` como agente público gerenciado padrão. Você pode editá-lo. Para selecionar outros agentes definidos pelo usuário, use `[roles.<role>].agent`, por exemplo, `[roles.auto_title]`. A versão v0.8.5 removeu a antiga função `coordinator`. Ainda é possível ler sessões `coordinator` existentes, mas não retomá-las.
 
 ## Regras de leitura
 
@@ -331,7 +331,7 @@ As declarações de hooks do agente usam os mesmos campos de `[[hooks.declaratio
 | `env`           | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Valores explícitos do ambiente do hook.                    |
 | `executor.kind` | string           | `subprocess` quando há um comando.                                     | `subprocess` ou `wasm` para declarações do usuário.                                                 | Tipo de executor.                                          |
 
-O CompozyOS carrega normalmente um `matcher` de hook que ainda contenha a chave descontinuada `compaction_reason` ou `compaction_strategy`. Ele ignora essas duas chaves, preserva `AGENT.md` e registra um aviso `agent.retired_entries_ignored` com o nome de `agent` e `entries` ignorado (por exemplo, `hooks[0].matcher.compaction_reason`). Qualquer outro campo de correspondência inválido continua a gerar erro. Remova as duas chaves antes da versão v0.7.0, quando o CompozyOS deixará de ignorá-las. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
+O CompozyOS carrega normalmente um `matcher` de hook que ainda contenha a chave descontinuada `compaction_reason` ou `compaction_strategy`. Ele ignora essas duas chaves, preserva `AGENT.md` e registra um aviso `agent.retired_entries_ignored` com o nome de `agent` e `entries` ignorado (por exemplo, `hooks[0].matcher.compaction_reason`). Qualquer outro campo de correspondência inválido continua a gerar erro. Remova as duas chaves, porque uma versão futura deixa de ignorá-las. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
 
 ## Exemplos de provedores
 

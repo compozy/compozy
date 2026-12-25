@@ -8,7 +8,7 @@ icon: FileCode
 
 O cliente Go usa apenas a biblioteca padrão e está disponível em `github.com/compozy/compozy/sdk/go/client`. Ele compartilha o módulo e a tag de versão com o SDK de extensões. O cliente permite que apps fora dos subprocessos de extensões usem HTTP ou UDS.
 
-Você precisa do daemon do CompozyOS em execução e de um agente autenticado chamado `claude`. Siga primeiro o guia [Primeiros passos](/docs/getting-started) ou substitua `claude` pelo nome de um agente já configurado.
+Você precisa do daemon do CompozyOS em execução e de um provider em que você já entrou. Siga primeiro o guia [Primeiros passos](/docs/getting-started). O exemplo usa `general`, o agente de toda instalação. Você pode usar o nome de outro agente.
 
 ## Instale a versão correspondente
 
@@ -61,7 +61,7 @@ func main() {
     }
     created, err := c.CreateSession(ctx, client.CreateSessionParams{}, client.CreateSessionRequest{
         Workspace: ws.Workspace.ID,
-        AgentName: "claude",
+        AgentName: "general",
     })
     if err != nil {
         log.Fatal(err)
@@ -102,7 +102,7 @@ Alguns métodos gerados usam rotas exclusivas de HTTP. São eles `CompleteMCPAut
 
 Ao enviar um prompt a uma sessão ocupada com `Mode: "queue"`, consulte `stream.Accepted()` antes de ler o fluxo. O método retorna o payload aceito e um booleano. Se o daemon aceitar a solicitação, `Next()` retorna `io.EOF` imediatamente. O payload informa o status e a posição na fila.
 
-Os métodos JSON gerados mantêm o ID da operação no formato do Go, como `ListTasks`. Passe os parâmetros em uma struct `ListTasksParams`. Quando a requisição precisar de um corpo, passe-o como último argumento. Cada formato de resposta de sucesso preserva o JSON e expõe `StatusCode`. Em uma chamada de operador a `InvokeTool`, use `AsToolInvokeResponse()` para o código 200. Para o código 202, use `AsToolErrorResponse()` para ler os detalhes da aprovação.
+Os métodos JSON gerados mantêm o ID da operação no formato do Go, como `ListSessions`. Passe os parâmetros em uma struct `ListSessionsParams`. Quando a requisição precisar de um corpo, passe-o como último argumento. Cada formato de resposta de sucesso preserva o JSON e expõe `StatusCode`. Em uma chamada de operador a `InvokeTool`, use `AsToolInvokeResponse()` para o código 200. Para o código 202, use `AsToolErrorResponse()` para ler os detalhes da aprovação.
 
 Os métodos SSE gerados retornam fluxos. Em cada fluxo, `Next()` retorna um frame com `Event`, `ID` e os dados decodificados em `Data`.
 
@@ -133,6 +133,6 @@ O daemon retorna erros do tipo `*client.APIError` com `Status`, `Code`, `Message
 
 Defina um prazo no contexto da requisição para esperas longas, uploads ou downloads. As chamadas JSON usam o prazo padrão de 30 segundos apenas quando o código que as chama não define um prazo. O cliente respeita prazos explícitos mais longos. A operação experimental `CaptureDaemonProfile` usa um prazo padrão de 130 segundos. Esse prazo cobre a captura de até 120 segundos no servidor e o processamento final. A operação também respeita prazos explícitos e só está disponível pelo socket Unix local.
 
-Valores JSON personalizados usam aliases de `json.RawMessage` para preservar uniões de escalares e objetos, além de valores nulos explícitos. `client.StrategyThreshold` aceita a string JSON `"66%"` ou o objeto `{"count":2}`. As strings abreviadas de estratégia e condição de parada mantêm o formato de transmissão. O mesmo vale para substituições da lista de fontes, como `{"override":{"sources":null}}`. O status da execução da tarefa e o tipo de execução são strings. O daemon valida esses valores.
+Valores JSON personalizados usam aliases de `json.RawMessage` para preservar uniões de escalares e objetos, além de valores nulos explícitos. `client.StrategyThreshold` aceita a string JSON `"66%"` ou o objeto `{"count":2}`. As strings abreviadas de estratégia e condição de parada mantêm o formato de transmissão. O mesmo vale para substituições da lista de fontes, como `{"override":{"sources":null}}`. O status e o tipo de uma execução de Loop são strings. O daemon valida esses valores.
 
 A [referência da API](/docs/api) inclui chamadas Go geradas para cada operação. Consulte a documentação completa do pacote em [pkg.go.dev](https://pkg.go.dev/github.com/compozy/compozy/sdk/go/client).

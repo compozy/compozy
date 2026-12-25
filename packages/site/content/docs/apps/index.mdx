@@ -11,9 +11,9 @@ agent execution, approvals, and durable transcripts. Your app calls typed method
 The client runs in Node 18+, Bun, Deno, browsers, and edge runtimes, with no runtime dependencies.
 
 This tutorial runs an agent in your current workspace and prints its reply. You need a running
-CompozyOS daemon and a configured, authenticated agent named `claude`. Follow
-[Getting started](/docs/getting-started) first if you have not set those up. Substitute your configured
-agent name in the example.
+CompozyOS daemon and a provider that you signed in to. Follow [Getting started](/docs/getting-started)
+first if you have not set those up. The example uses `general`, the agent of each installation. You can
+use the name of another agent.
 
 ## Install and connect
 
@@ -41,7 +41,7 @@ const { workspace } = await compozy.workspaces.resolveWorkspace({
   body: { path: process.cwd() },
 });
 const { session } = await compozy.sessions.createSession({
-  body: { workspace: workspace.id, agent_name: "claude" },
+  body: { workspace: workspace.id, agent_name: "general" },
 });
 const reply = await compozy.prompt({
   workspaceId: workspace.id,
@@ -82,17 +82,18 @@ Methods are grouped by the API tag and retain the operation ID. Each takes typed
 `body`, and `signal` options and resolves to the response body:
 
 ```ts
-const { tasks } = await compozy.tasks.listTasks({
-  query: { status: "in_progress" },
+const { sessions } = await compozy.sessions.listWorkspaceSessions({
+  path: { workspace_id: workspace.id },
+  query: { state: "active" },
 });
-console.log(tasks);
+console.log(sessions.map(({ id, state }) => ({ id, state })));
 ```
 
-Expected result: an array of in-progress tasks, possibly empty. The [API reference](/docs/api) supplies
+Expected result: the ID and the state of each active session in the workspace, possibly an empty array. The [API reference](/docs/api) supplies
 TypeScript and Go samples for each operation from the same generated contract as the packages.
 
 For your own HTTP client, import `paths`, `operations`, and `components`, or helpers such as
-`OperationResponse<"listTasks", 200>`, from `@compozy/client`. The running daemon also serves its
+`OperationResponse<"listWorkspaceSessions", 200>`, from `@compozy/client`. The running daemon also serves its
 release's OpenAPI 3.0.3 document at `GET /api/openapi.json` on local HTTP and UDS; it supports ETag
 conditional requests and gzip and is available only on the local listener.
 
@@ -134,7 +135,7 @@ active turn according to the session's admission rules.
 import { CompozyApiError } from "@compozy/client";
 
 try {
-  await compozy.tasks.listTasks({ query: { status: "in_progress" } });
+  await compozy.sessions.listSessions({ query: { state: "active" } });
 } catch (error) {
   if (error instanceof CompozyApiError) {
     console.error(error.status, error.code, error.message, error.details);

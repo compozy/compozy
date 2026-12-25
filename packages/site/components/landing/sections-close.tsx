@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
 import { Download, Star } from "@compozy/ui/icons";
 
 import {
+  comparedValue,
   comparisonDate,
   COMPARE_COLUMNS,
   comparisonRows,
@@ -14,6 +15,7 @@ import {
   installSteps,
   OFFICIAL_INSTALL_METHODS,
 } from "@/components/landing/content";
+import { ScrollRegion } from "@/components/docs/scroll-region";
 import { FinalScene } from "@/components/landing/final-scene";
 import { PopCheck } from "@/components/landing/pop-check";
 import { Typed } from "@/components/landing/typed";
@@ -47,16 +49,25 @@ export function Comparison({ locale = "en" }: { locale?: Locale }) {
             {m.site_landing_comparison_body({}, { locale })}
           </p>
         </div>
-        <div className="mt-14 overflow-x-auto md:mt-20">
+        <ScrollRegion content="table" className="mt-14 md:mt-20">
           <table className="w-full min-w-[860px] border-collapse text-left text-[16px] leading-[normal]">
             <thead>
               <tr>
-                <th className="w-[36%] pb-5 font-normal" />
-                <th className="rounded-t-[16px] bg-[#2448e6] px-4 py-5 text-center font-medium text-white">
+                <th scope="col" className="w-[36%] pb-5 font-normal">
+                  <span className="sr-only">{m.site_landing_piece({}, { locale })}</span>
+                </th>
+                <th
+                  scope="col"
+                  className="rounded-t-[16px] bg-[#2448e6] px-4 py-5 text-center font-medium text-white"
+                >
                   CompozyOS
                 </th>
                 {COMPARE_COLUMNS.map(column => (
-                  <th key={column} className="px-4 pb-5 text-center font-normal text-site-dark-550">
+                  <th
+                    key={column}
+                    scope="col"
+                    className="px-4 pb-5 text-center font-normal text-site-dark-550"
+                  >
                     {column === "DIY stack" ? m.site_landing_stack({}, { locale }) : column}
                   </th>
                 ))}
@@ -68,7 +79,9 @@ export function Comparison({ locale = "en" }: { locale?: Locale }) {
                   key={row.label}
                   className="border-t border-site-dark-100 transition-colors hover:bg-site-dark-030"
                 >
-                  <td className="py-6 pr-6 text-[#0a0a0a]">{row.label}</td>
+                  <th scope="row" className="py-6 pr-6 font-normal text-[#0a0a0a]">
+                    {row.label}
+                  </th>
                   <td
                     className={cn(
                       "bg-[#2448e6] px-4 text-center text-white",
@@ -88,14 +101,14 @@ export function Comparison({ locale = "en" }: { locale?: Locale }) {
                       key={column === "DIY stack" ? m.site_landing_stack({}, { locale }) : column}
                       className="px-4 text-center font-mono text-[12.5px] text-site-dark-600"
                     >
-                      {row.competitors[column]}
+                      {comparedValue(row, column)}
                     </td>
                   ))}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
         <p className="m-0 mt-10 max-w-[760px] text-[16px]/[1.5] text-site-dark-700">
           {m.site_landing_why({}, { locale })}
         </p>
@@ -159,7 +172,7 @@ export function Install({ locale = "en" }: { locale?: Locale }) {
                 className="flex min-h-[132px] flex-wrap items-center gap-6 p-7"
               >
                 <PrimaryCta icon={Download} href={HREF.download}>
-                  {m.site_landing_download_mac({}, { locale })}
+                  {m.site_landing_download({}, { locale })}
                 </PrimaryCta>
                 <TextLink href={HREF.download}>
                   {m.site_landing_platforms_link({}, { locale })}

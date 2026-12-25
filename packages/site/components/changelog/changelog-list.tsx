@@ -10,7 +10,10 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 import { Button, Empty, SearchInput, cn } from "@compozy/ui";
 import { SearchX } from "@compozy/ui/icons";
 import { useSearchParams } from "next/navigation";
+import { useState } from "react";
 
+import { useFragmentScroll } from "@/components/changelog/hooks/use-fragment-scroll";
+import { useReleaseSearchTexts } from "@/components/changelog/hooks/use-release-search-texts";
 import { useUrlBackedValue } from "@/components/site/hooks/use-url-backed-value";
 import { CONTAINER } from "@/components/site/layout";
 import { H1, Lead, SecondaryCta } from "@/components/site/primitives";
@@ -52,13 +55,18 @@ export function ChangelogList({
   const locale = useSiteLocale();
   const { betas: showBetas, pages } = state;
   const [query, setQuery] = useUrlBackedValue(state.query);
+  const [searched, setSearched] = useState(false);
   const update = (next: Partial<ListState>) =>
     writeState({ betas: showBetas, pages, query, ...next });
   const setShowBetas = (betas: boolean) => update({ betas });
   const shown = pages * CHANGELOG_PAGE;
   const needle = query.trim().toLowerCase();
+  const texts = useReleaseSearchTexts(searched || needle !== "");
+  const searching = needle !== "" && texts === undefined;
   const channel = showBetas ? releases : releases.filter(release => !release.pre);
-  const found = needle ? channel.filter(release => matchesSearch(release, needle)) : channel;
+  const found = needle
+    ? channel.filter(release => matchesSearch(release, needle, texts?.[release.version]))
+    : channel;
   const items =
     showBetas || needle
       ? groupEras(found.slice(0, shown), locale).map(era => ({ kind: "era" as const, era }))
@@ -113,13 +121,27 @@ export function ChangelogList({
               setQuery(value);
               update({ query: value });
             }}
+            onFocus={() => setSearched(true)}
             placeholder={m.site_changelog_search({}, { locale })}
             aria-label={m.site_changelog_search({}, { locale })}
             containerClassName="h-10 w-full sm:w-[280px] [&_input]:text-[14px]"
           />
         </div>
         <div className="mt-8">
-          {found.length === 0 ? (
+          {needle && !texts ? (
+            <p role="status" className="m-0 mb-6 text-[14px] text-muted-foreground">
+              {searching
+                ? m.site_changelog_searching({}, { locale })
+                : m.site_changelog_search_partial({}, { locale })}
+            </p>
+          ) : null}
+          {found.length > 0 ? (
+            <ReleaseTimeline
+              key={`${showBetas}-${needle}-${shown}-${found.length}`}
+              items={items}
+              onShowBetas={() => setShowBetas(true)}
+            />
+          ) : searching ? null : (
             <Empty
               framed
               icon={SearchX}
@@ -129,12 +151,6 @@ export function ChangelogList({
                   : m.site_changelog_empty({}, { locale })
               }
               description={needle ? m.site_changelog_suggestion({}, { locale }) : undefined}
-            />
-          ) : (
-            <ReleaseTimeline
-              key={`${showBetas}-${needle}-${shown}`}
-              items={items}
-              onShowBetas={() => setShowBetas(true)}
             />
           )}
         </div>
@@ -152,5 +168,6 @@ export function ChangelogList({
 
 /** Reads the view from the URL on every change; render it inside a Suspense boundary. */
 export function ChangelogListFromUrl({ releases }: { releases: readonly TimelineRelease[] }) {
+  useFragmentScroll();
   return <ChangelogList releases={releases} state={listState(useSearchParams())} />;
 }

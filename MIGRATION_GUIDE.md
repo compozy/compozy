@@ -2,9 +2,9 @@
 
 v0.4.0 is the first stable CompozyOS release. It follows the v0.3.0 beta line, and Homebrew and npm `latest` move from v0.2.15 to v0.4.0.
 
-- **From v0.8.x to v0.9.0:** update in place, then follow [Loop execution substrate and Tasks removal (v0.9.0)](#loop-substrate-0-9-0).
+- **From v0.8.4 or earlier to v0.8.5 or later:** copy the complete home, update in place, then follow [Loop execution substrate and Tasks removal (v0.8.5)](#loop-substrate-0-8-5).
 - **From v0.7.x to v0.8.0:** update in place, then follow [Remote Computers, mandatory sign-in, and Remote Gateway removal](#remote-computers-0-8-0).
-- **From v0.5.0:** update in place, then follow [Stays on is now Always-on](#always-on-vocabulary) before upgrading beyond v0.5.2.
+- **From v0.5.0:** update in place, then follow [Stays on is now Always-on](#always-on-vocabulary) to change your scripts.
 - **From any v0.3.0 beta:** update in place from the app's Update action or with `compozy update`; no reinstall is needed. The first start applies [User scope and All projects](#user-scope-and-all-projects). Before that, follow [Memory removal](#memory-removal), then [Networks, Bridges, and Sandbox removal](#networks-bridges-and-sandbox-removal), if you are upgrading from a beta that predates them.
 - **From v0.2:** v0.2 has reached end of life and receives no further releases. The numbered sections below describe the v0.2.15 clean-state transition.
 
@@ -18,9 +18,11 @@ Back up your global and workspace `.compozy/` directories before changing instal
 
 <a id="loop-substrate-0-9-0"></a>
 
-## Loop execution substrate and Tasks removal (v0.9.0)
+<a id="loop-substrate-0-8-5"></a>
 
-v0.9.0 removes the standalone Tasks product, the `coordinator` background role, and the Task
+## Loop execution substrate and Tasks removal (v0.8.5)
+
+v0.8.5 removes the standalone Tasks product, the `coordinator` background role, and the Task
 autonomy surfaces while moving Loop and Goal execution onto a Loop-owned execution store
 (`loop_executions`). Existing installations upgrade in place with no manual step and no deletion
 of `~/.compozy`. Sessions, Loops, Goals, automations, agents, profiles, workspaces, desktop
@@ -33,7 +35,7 @@ window snapshots are recognized permanently at load boundaries without rewriting
 
 ### Automatic copy-then-swap SQLite upgrade
 
-On the first start of a pre-v0.9.0 home (schema below `00239`), the daemon runs the entire upgrade
+On the first start of a home from v0.8.4 or earlier (schema below `00239`), the daemon runs the entire upgrade
 on an isolated working copy before touching live data:
 
 1. **Exclusive lock and copy.** The daemon locks live `compozy.db` exclusively, verifies free disk
@@ -61,12 +63,13 @@ active, non-daemon CLI openers exit with `database_upgrade_pending` or
 
 If startup fails at `reconcile_publish` (for example after an interrupted Bucket 1B publish or a
 corrupt `<home>/upgrade/telemetry-publish.json`), stop the daemon, restore `compozy.db` and any
-sibling `.telemetry.db` from `<home>/backups/` using the steps below, then remove
-`<home>/upgrade/telemetry-publish.json` and retry.
+sibling `.telemetry.db` from `<home>/backups/` using steps 1 to 4 below, then remove
+`<home>/upgrade/telemetry-publish.json` and do step 5.
 
-### Restoring a pre-v0.9.0 backup
+### Restoring the automatic backup
 
-If you need to roll back to the last stable v0.8.x release after an upgrade:
+Use these steps only when the upgrade failed at `reconcile_publish`. The current release then runs the upgrade
+again. The steps do not return the home to v0.8.4.
 
 1. Stop the daemon with `compozy daemon stop`.
 2. Delete `compozy.db-wal` and `compozy.db-shm` inside your CompozyOS home before replacing
@@ -89,14 +92,24 @@ If you need to roll back to the last stable v0.8.x release after an upgrade:
      telemetry identity. Remove `<home>/compozy.db.telemetry.db` along with any
      `compozy.db.telemetry.db-wal` and `compozy.db.telemetry.db-shm` sidecars so the restored core
      database opens cleanly without a mismatched upgrade-created telemetry file.
-5. If you added `loops.max_active_executions_per_workspace` to `config.toml`, remove it before
-   starting the v0.8.x binary, because older releases reject unknown keys.
-6. Start the last stable v0.8.x binary. Sessions created after the upgrade leave the catalog, while
-   their session directories remain on disk.
+5. Start the daemon with `compozy daemon start`. It runs the upgrade again.
 
 Pre-upgrade backups can contain raw claim tokens, Vault secrets, and records deleted after the
-upgrade. Keep `backups/` owner-only and delete old backup files by hand once you no longer need a
-rollback.
+upgrade. Keep `backups/` owner-only and delete old backup files by hand once you no longer need them.
+
+<a id="restoring-a-pre-v090-backup"></a>
+
+### Going back to v0.8.4
+
+v0.8.4 is the last release with Tasks. A later v0.8 release upgrades the home again, so it does not bring
+Tasks back.
+
+To go back, you need a copy of the complete home from before the update. Follow
+[Update and roll back](https://compozy.com/docs/operations/upgrade-and-rollback) and install v0.8.4.
+
+The automatic backup is not sufficient for v0.8.4. It does not contain the session databases, and the same
+start upgraded them. v0.8.4 does not start when one session database, or the telemetry database, is newer
+than the release.
 
 ### Archived Task tables and `compozy tasks-archive export`
 
@@ -178,7 +191,7 @@ with `node_amend_required`.
 
 ### Retired surfaces and replacements
 
-| Surface          | Retired in v0.9.0                                                                                                                                                     | Use instead                                                                                                                                                                                                                                                                                            |
+| Surface          | Retired in v0.8.5                                                                                                                                                     | Use instead                                                                                                                                                                                                                                                                                            |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CLI              | `compozy task ...` (exits 1), `compozy scheduler backlog`                                                                                                             | `compozy loop executions` (`--status queued`), `compozy loop execution show`, `compozy loop execution result --output`, `compozy session ...`, `compozy tasks-archive export`                                                                                                                          |
 | HTTP / UDS       | `/api/tasks*`, `/api/task-runs*`, `/api/observe/tasks*`, `/api/agent/tasks/*`, `/api/agent/coordinator/config`, `/api/scheduler/backlog` (`410 task_surface_removed`) | `GET /api/loop-executions`, `GET /api/loop-executions/summary`, `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`, `.../executions/{execution_id}`, `.../result`, `GET /api/sessions/finished-summary`, `GET /api/loop-nodes?attention=true`, `POST .../nodes/{requeue,cancel,amend}` |
@@ -204,7 +217,7 @@ Hook event replacements:
 | `task.blocked`, `task.unblocked`, `task.needs_attention`, `task.recovered`, `task.status_changed`, `coordinator.*` | None                             |
 
 `compozy scheduler status`, `pause`, `resume`, and `drain` remain supported and apply to Loop
-executions. Rebuild Go and TypeScript extensions and clients against the regenerated v0.9.0 SDKs.
+executions. Rebuild Go and TypeScript extensions and clients against the regenerated v0.8.5 SDKs.
 
 <a id="remote-computers-0-8-0"></a>
 
@@ -257,7 +270,7 @@ profiles from `config.toml` and removes their local credential directory. Add ea
 
 ## Stays on is now Always-on (v0.5.1)
 
-The release after v0.5.2 removes the input aliases introduced with the v0.5.1 rename.
+v0.5.1 changed `stays_on` to `always_on` and accepted the old value as an alias. v0.5.3 removed the alias.
 Update the daemon and CLI together. Use `always_on` for AGENT.md `kind`, `--kind`, HTTP/UDS
 create/update/duplicate requests, and native agent creation. Old input fails with
 `agent_kind_invalid`: "agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)".
@@ -268,7 +281,7 @@ AGENT.md files with `kind: stays_on` migrate when loaded from any discovery root
 Writable user-owned scalar layouts update only the kind value. Extension packages are never
 edited. Read-only files and unsupported edit layouts still decode as `always_on` and log guidance
 to update the source. v0.6.1 rejected these files, which could stop CompozyOS from starting;
-v0.6.2 restores the migration. This persisted-file shim is removed in v0.7.0.
+v0.6.2 restored the migration, and current releases keep it.
 CLI/native `agents.stays_on.*` paths still fail with replacement guidance; public creation,
 update and duplicate inputs still reject the retired kind. Database rows already migrated in v0.5.1.
 
@@ -362,9 +375,9 @@ first start, as for any release.
 
 | Before                                                       | After                                                                | Until                                                             |
 | ------------------------------------------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Old name of a renamed project as a selector                  | The project's ID or new name                                         | Alias works with a warning through v0.4.0; removed in v0.5.0      |
+| Old name of a renamed project as a selector                  | The project's ID or new name                                         | Alias still works with a warning; a later release removes it      |
 | `workspace_id=global` or `--workspace global` on data routes | `@user` for User, `all_workspaces=true` for every project            | Rejected with `workspace_reserved` unless it is a migration alias |
-| `shell.sessions.scope`                                       | `shell.sessions.group_by` for grouping; the topbar globe for breadth | Works with a warning through v0.4.0; dropped tolerantly in v0.5.0 |
+| `shell.sessions.scope`                                       | `shell.sessions.group_by` for grouping; the topbar globe for breadth | Still loads with a warning; a later release removes it            |
 | Bell `workspace_label` `"Global"`                            | `"User"` (display string)                                            | Changed in v0.4.0; match on `workspace_id` instead                |
 | Registering `COMPOZY_HOME` as a project                      | Run that work in User (`--user`, `@user`)                            | Refused with `workspace_home_forbidden`                           |
 
@@ -375,8 +388,7 @@ compozy config unset shell.sessions.scope
 compozy config set shell.sessions.group_by project
 ```
 
-In v0.5.0 the daemon converts `scope = "all-workspaces"` into `group_by = "project"` when grouping is
-unset, drops the key with a logged notice, and removes it from `config.toml` on the next apply.
+`group_by` is `project` when it is not set. The old `scope` value does not change the grouping.
 
 ### Agent definitions with `workspace_access`
 
@@ -425,7 +437,7 @@ Nothing needs editing by hand. On the first start:
   that the removed CompozyOS compaction had archived, together with their transcript entries and tool
   routes, so old compacted sessions show their full history again in the transcript, search, outline,
   and fork and rewind anchors. Events archived by a conversation rewind stay archived.
-- **Config archive (until v0.7.0).** When the global, profile, or workspace `config.toml` contains
+- **Config archive.** When the global, profile, or workspace `config.toml` contains
   `[memory]` (every sub-table), `[roles.dream]`, `[roles.checkpoint_summary]`,
   `[roles.memory_extractor]`, `[roles.memory_controller]`, `[session.compaction]`, an
   `[[automation.triggers]]` entry with `event = "memory.consolidated"`, or hook-matcher keys
@@ -438,7 +450,7 @@ Nothing needs editing by hand. On the first start:
   `config.retired_keys_archive_failed` warning with the path and the reason, loads with the retired
   values inactive, leaves the file untouched, and tries again on the next load. Explicitly setting a
   retired key (`compozy config set memory.enabled true`) is still refused.
-- **AGENT.md hook matchers (until v0.7.0).** The hook-matcher keys `compaction_reason` and
+- **AGENT.md hook matchers.** The hook-matcher keys `compaction_reason` and
   `compaction_strategy` in `AGENT.md` hook declarations are ignored with one
   `agent.retired_entries_ignored` warning per file, and the file is left untouched.
 - **Filters removed in v0.6.1.** The SOUL `memory_policy`, tool-policy, extension-manifest,
@@ -522,11 +534,11 @@ Retired toolsets fail catalog validation. Exact retired tool IDs remain inert po
 match no tool; persisted session lineage remains readable. Wildcards are not rewritten and match no
 retired tool. Explicit allow-lists never become unrestricted.
 
-### Compatibility shims: restored until v0.7.0, and removed in v0.6.1
+### Compatibility shims: removed in v0.6.1, restored in v0.6.2
 
 v0.6.1 removed every file-migration and ignore shim at once. Files that v0.6.0 still accepted then
-stopped CompozyOS from starting, so v0.6.2 restores the shims that guard a start. They are one
-shim generation and are removed in v0.7.0:
+stopped CompozyOS from starting, so v0.6.2 restored the shims that guard a start. Current releases
+keep these shims, and a later release removes them together:
 
 - the config archive for retired memory and compaction settings, in every config layer;
 - the `[agents.stays_on]` to `[agents.always_on]` config migration;
@@ -548,8 +560,7 @@ ACP adapters must send `cachedReadTokens` and `cachedWriteTokens`: the deprecate
 rejected it as an unknown key, which stopped CompozyOS from starting. From v0.6.2 the key is
 ignored again in every config layer and removed from `config.toml` on load: only that line
 changes, the original is kept beside the file as `config.toml.retired-keys.bak`, and a file that
-cannot be rewritten still loads. `permissions.mode` selects provider access. Support for ignoring
-the key ends in v0.7.0.
+cannot be rewritten still loads. `permissions.mode` selects provider access.
 Bundled `dev-cycle` state no longer transfers automatically to `spec-cycle`. Retained predecessor
 state remains available for operator migration and `compozy doctor` diagnostics.
 Take-over no longer reclassifies process failures from launches canceled before v0.4.8;

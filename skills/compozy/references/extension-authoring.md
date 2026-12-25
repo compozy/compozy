@@ -207,7 +207,7 @@ workspace; cross-workspace reads are rejected. For `loops/executions/result`, se
 base64-decoded bytes before decoding UTF-8 text.
 
 The retired `tasks/*` Host API methods and `task.read`/`task.write` permissions were removed in
-CompozyOS v0.9.0. Existing extension manifests declaring them still load with a diagnostic warning
+CompozyOS v0.8.5. Existing extension manifests declaring them still load with a diagnostic warning
 and receive `host_api_retired` if they invoke a retired method.
 
 ### Durable session runtime

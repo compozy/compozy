@@ -23,7 +23,6 @@ export const ASSET = {
   loopEditor: at("s-dag.jpg"),
   desktops: at("s-desktops.jpg"),
   files: at("s-files.jpg"),
-  gateway: at("s-gateway.jpg"),
   heartbeat: at("s-heartbeat.jpg"),
   heroAway: at("s-hero-away.jpg"),
   labelsList: at("s-labels-sessions.webp"),

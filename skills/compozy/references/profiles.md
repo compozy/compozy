@@ -58,7 +58,7 @@ ignoring it: agent definitions (`compozy__agent_list`), agent activity, skill re
 interactions. Session catalog initial state, replay, and live events follow the same
 scope. Agent-native calls derive their immutable session profile and cannot accept a caller-supplied
 replacement. Sessions an agent creates through `compozy__session_create`, `compozy__session_spawn`,
-`compozy__subagent_delegate`, or the in-session `compozy session create` bind the caller session's
+`compozy__subagent_delegate`, or the in-session `compozy session new` bind the caller session's
 profile.
 
 A session's profile never changes. To move work started in the wrong profile, use
@@ -110,7 +110,7 @@ profile owns no work, and structured or non-interactive use requires `--yes`. Jo
 count as owned work even while paused, including configuration and extension definitions. Remove
 them through their owning automation surface before deleting the profile.
 Unarchived agent instances also block deletion. The delete plan inventories archived agent
-instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.9.0
+instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.8.5
 Task archive rows); deletion removes those rows and files through the recoverable lifecycle
 operation, preserving every other profile's memory and archive rows. Export archived history with
 `compozy tasks-archive export --profile <name>` before deleting a profile if you want to keep it.

@@ -25,7 +25,8 @@ CompozyOS archives them on load instead of failing; see
   `COMPOZY_HOME`](/docs/workspaces/config-overlays#env-and-compozy_home).
 </OperatorNote>
 
-Before the first upgrade from global schema 255 to 256, [back up the complete home](/docs/operations/database#upgrade-from-global-schema-255-to-256).
+An older CompozyOS release refuses a `config.toml` with a key that it does not know. Before you install an older
+release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 
 ## Quick Reference
 
@@ -149,9 +150,8 @@ For each file that holds any of them, the loader:
    `keys=hooks.declarations.matcher.compaction_reason,memory,roles.dream`.
 
 The archived values stay in the file as comments and no longer apply. The next load finds nothing to
-archive, leaves the file byte for byte unchanged, and logs nothing. The archive step is a
-compatibility shim that CompozyOS removes in v0.7.0. v0.6.1 shipped without it, so a file that still
-held these settings stopped CompozyOS from starting; v0.6.2 restores it.
+archive, leaves the file byte for byte unchanged, and logs nothing. v0.6.1 shipped without the archive
+step, so a file that still held these settings stopped CompozyOS from starting. v0.6.2 restored the step.
 
 Archiving these settings never stops the load. The rewrite is guarded against concurrent edits: just before it
 writes, the loader re-reads the file and requires the same file with the same bytes. If an editor,
@@ -245,7 +245,7 @@ group_by = "project"
 computers = "separate"
 # Always-on agents in the Session List: "inline", "strip", or "drawer".
 always_on = "inline"
-# Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
+# Deprecated since v0.4.0. Use group_by. Values: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
 [user_scope]
@@ -436,7 +436,7 @@ mode = "approve-all"
 [worktrees]
 # Empty uses $COMPOZY_HOME/worktrees/<workspace>/<name> for new managed checkouts.
 root = ""
-# Lowercase, slash-terminated namespace for task per-run branches.
+# Lowercase, slash-terminated namespace for the branches of Loop runs.
 run_branch_namespace = "run/"
 # Relative Git pathspecs for ignored, untracked files copied during managed creation.
 copy_list = []
@@ -1083,7 +1083,7 @@ the global defaults.
 | `group_by`  | string | `project`   | `none`, `project`, `profile`                              | Groups the session list by project (under All projects) or profile (under All profiles). |
 | `computers` | string | `separate`  | `together`, `separate`                                    | Sets the default computer layout for List and Kanban.                                    |
 | `always_on` | string | `inline`    | `inline`, `strip`, `drawer`                               | Sets how always-on agents appear in the Session List.                                    |
-| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent; kept through v0.4.0, removed in v0.5.0.           |
+| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Deprecated.** Legacy breadth intent. It still loads. Use `group_by`.                   |
 
 Created keeps parent and nested child rows still while agents work. Name orders the visible title
 case-insensitively using Unicode lowercase, then creation time descending and ID descending; unnamed
@@ -1117,16 +1117,15 @@ values fail with `shell.sessions.always_on: must be inline, strip or drawer`.
 ### `scope` deprecation
 
 Which projects you see is now decided by the topbar globe (**All projects**), not by a config key.
-Through v0.4.0, `scope` stays stored and is returned as written. Old clients and scripts may keep
-writing it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
+`scope` is deprecated since v0.4.0. It still loads, and CompozyOS returns it as written. Old clients and
+scripts can still write it; every write returns a deprecation warning naming `shell.sessions.group_by` and the
 globe. While `group_by` is unset, either `scope` value reads `group_by = "project"`, the default; an
 explicit `group_by` always wins. `GET /api/settings/shell` reports `warnings` and
 `legacy_scope: { value, explicit, revision }`. The Web turns on All projects only for an explicit
 `all-workspaces` written after it last looked, never from the default.
 
-In v0.5.0 the loader turns `scope = "all-workspaces"` into `group_by = "project"` when grouping is
-unset, drops `scope` with a logged notice, and the next apply removes it from `config.toml`. A
-leftover `scope` key never blocks the daemon from starting. To migrate now:
+A `scope` key in `config.toml` does not block the daemon from starting. A later release removes the key.
+To migrate now:
 
 ```bash
 compozy config unset shell.sessions.scope
@@ -1218,13 +1217,12 @@ apply them to the measured work area; normalized durable geometry never stores p
 
 ### Retired `[window_manager]` keys
 
-CompozyOS v0.7.0 removed floating windows, minimize, zoom, and snapping. These keys still load until
-v0.8.0, are ignored, and print one warning each (for example `warning: window_manager.raise_on_focus
-is retired and ignored; remove it before v0.8.0.`): `raise_on_focus`, `drag_away_policy`,
+CompozyOS v0.7.0 removed floating windows, minimize, zoom, and snapping. These keys still load.
+CompozyOS ignores them and prints one warning for each key: `raise_on_focus`, `drag_away_policy`,
 `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`,
 `snap.repeat_ratios`, `bindings.top_center`, and `bindings.bottom_center`. `new_window_policy =
-"floating"` loads as `"tab"` with a warning. The same applies to workspace overrides. Remove them
-before v0.8.0, which deletes this compatibility path.
+"floating"` loads as `"tab"` with a warning. The same applies to workspace overrides. Remove these
+keys, because a later release deletes this compatibility path.
 
 ### `[window_manager.shortcuts]`
 
@@ -1394,6 +1392,18 @@ wrote this value to `config.toml`. At the first load, CompozyOS changes that wri
 comment. To limit the agents, set the key again.
 
 ## `[subagents]`
+
+`[subagents]` controls [subagents](/docs/sessions/subagents): child agent sessions an agent delegates
+one task to with `compozy__subagent_delegate`. The one setting caps how much of a subagent's answer reaches
+the parent, so one subagent cannot flood the parent's context. Recursion is bounded by narrowing-only
+permissions, the active-turn requirement, and the stop cascade.
+
+| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                   |
+| ------------------ | ------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true`; the full text stays in the subagent's session transcript. |
+
+An invalid value fails config validation with the key path, for example
+`subagents.result_max_chars must be between 1000 and 1000000: 999`.
 
 ```toml
 [subagents]
@@ -1634,8 +1644,8 @@ the current value. Changing it requires a daemon restart.
 | `stop_grace`                  | duration | `10m`   | Zero or positive.     | Continued turn silence after the warning before stopping. Zero disables only auto stop.  |
 | `timeout_cancel_grace`        | duration | `30s`   | Positive Go duration. | Grace after explicit prompt-budget cancellation.                                         |
 
-The released `inactivity_warning_after` and `inactivity_timeout` keys remain readable and writable
-through the v0.4 compatibility window and emit a deprecation warning. Remove them before v0.5.0.
+The older `inactivity_warning_after` and `inactivity_timeout` keys are deprecated. They remain readable
+and writable and emit a deprecation warning. A later release removes them.
 A file using only those keys retains their independent absolute timers, including disabled warnings
 and equal warning/stop thresholds. Setting either new timing key selects the new zero semantics;
 explicit new values override the corresponding translated legacy value. With ordinary positive
@@ -1768,23 +1778,6 @@ Invalid values fail config validation with messages such as
 `session.move.ignored_regenerable contains an invalid folder name "a/b"`. All `session.move.*`
 changes are `restart-required`.
 
-## `[subagents]`
-
-`[subagents]` controls [subagents](/docs/sessions/subagents): child agent sessions an agent delegates
-one task to with `compozy__subagent_delegate`. Subagents have no depth, count, or TTL limits; recursion
-is bounded by narrowing-only permissions, the active-turn requirement, and the stop cascade. The one
-setting caps how much of a subagent's answer reaches the parent, so one subagent cannot flood the
-parent's context.
-
-| Field              | Type    | Default | Valid values             | Description                                                                                                                                                                                   |
-| ------------------ | ------- | ------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | integer | `60000` | `1000` through `1000000` | Truncation point of `result` in `compozy__subagent_status`, CLI, and HTTP/UDS payloads. A cut result sets `result_truncated: true`; the full text stays in the subagent's session transcript. |
-
-The value is read when a subagent settles, so a reload applies to subagents that finish afterwards.
-An invalid value fails config validation with the key path, for example
-`subagents.result_max_chars must be between 1000 and 1000000: 999`. A workspace
-`.compozy/config.toml` may override it for sessions in that workspace.
-
 ## `[agents.soul]`
 
 `[agents.soul]` controls the optional `SOUL.md` authored persona artifact. Config owns body
@@ -1886,9 +1879,9 @@ authored files express bounded preferences only. See
 | `session_health_stale_after`       | duration | `2m`    | Positive Go duration.                                | Idle age before metadata-only presence becomes `stale` for wake eligibility.                                                 |
 | `session_health_hook_min_interval` | duration | `1m`    | Positive Go duration.                                | Minimum interval between `session.health.update.after` hook fires for the same session; metadata-only touches are coalesced. |
 
-`[agents.heartbeat]` does not own task-run lease heartbeat (`task_runs` + `ClaimNextRun` +
-`HeartbeatRunLease`), `[session.supervision]` activity heartbeat, or other runtime policy
-greet presence. Those four authorities remain independent.
+`[agents.heartbeat]` does not control the heartbeat of a
+[Loop execution lease](/docs/loops/executions) or the activity heartbeat of `[session.supervision]`.
+These three mechanisms are independent.
 
 `HEARTBEAT.md` snapshot digest covers the normalized body, canonical frontmatter JSON, and a
 canonical digest of the resolved `[agents.heartbeat]` config subset. Editing any field that
@@ -1970,8 +1963,9 @@ A workspace override alone does not stop the running proxy.
 The effective tool-result cap is the lower positive value of this setting and the tool descriptor.
 A descriptor can tighten the configured bound but cannot raise it. Loop action completion uses the
 same configured outer bound; `0` selects the 16 MiB platform ceiling rather than unlimited storage.
-Accepted action results above 16 KiB are stored by content reference and read through the task-run
-result paging surface. No separate Settings control or additional config key is required.
+CompozyOS stores accepted action results above 16 KiB by content reference. Read them in pages with
+[`compozy loop execution result`](/docs/loops/executions#inspect-executions). No separate Settings control or
+additional config key is required.
 
 ## `[tools.artifacts]`
 
@@ -2192,8 +2186,8 @@ Provider keys override built-ins with the same name or create a custom provider.
 `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`,
 `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway`, and `xai`. The retired built-ins `hermes`,
 `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq`,
-and `minimax` keep resolving with a `provider.retired_builtin` warning until v0.5.0; declare them
-here with their own `command` to keep using them. See
+and `minimax` still resolve with a `provider.retired_builtin` warning. A later release removes this
+fallback. To keep using them, declare them here with their own `command`. See
 [Retired built-in providers](/docs/agents/providers#retired-built-in-providers).
 
 | Field                   | Type                        | Default                                                                           | Valid values                                               | Description                                                                                                                                                                                                                                                                                                                                               |
@@ -2946,7 +2940,7 @@ Top-level `[loops]` configures workspace execution capacity and terminal-executi
 
 Both keys are mutable through `compozy config set` and `compozy__config_*`, return
 `lifecycle="restart-required"`, and apply on daemon restart. If a config layer omits
-`loops.max_active_executions_per_workspace` and still carries a pre-v0.9.0
+`loops.max_active_executions_per_workspace` and still carries a pre-v0.8.5
 `task.orchestration.max_active_runs_per_workspace` key, the loader honors that legacy key for that
 layer without rewriting your config file; an explicit `loops.max_active_executions_per_workspace` in
 the same layer always wins.
@@ -3105,13 +3099,13 @@ validate the same allowlist and bounds, write desired state at global or workspa
 
 ## Retired Task, Autonomy, and Coordinator keys
 
-In v0.9.0, `[task]` (including `[task.orchestration]`, `[task.orchestration.profile]`,
+In v0.8.5, `[task]` (including `[task.orchestration]`, `[task.orchestration.profile]`,
 `[task.orchestration.review]`, and `[task.recovery]`), `[autonomy]`, and `[roles.coordinator]`
 were retired. CompozyOS permanently recognizes those keys on load without rewriting your config
 files, logs one warning per process naming `compozy config unset <key>`, and preserves them during
 other `compozy config set` writes. Only `task.orchestration.max_active_runs_per_workspace` remains
 translated per layer as a fallback for `loops.max_active_executions_per_workspace`. See the
-[v0.9.0 Migration Guide](/docs/migration#loop-substrate-0-9-0).
+[v0.8.5 migration notes](/docs/migration#loop-substrate-0-8-5).
 
 Config and hook mutation tools return lifecycle truth in their structured payloads. Writes under
 `hooks.*` and `extensions.*` are persisted as desired state with `applied=false`,
@@ -3270,20 +3264,12 @@ Error: remote.push.preview: must be one of full, title, none
 Read the result with `compozy remote status --json` (`push.enabled` and `push.preview`). See
 [Push notifications](/docs/computers/remote-host#push-notifications).
 
-## Related Pages
-
-- [mcp.json](/docs/configuration/mcp-json) documents JSON sidecars and whole-object replacement.
-- [AGENT.md](/docs/configuration/agent-md) documents agent-local `mcp_servers` and hooks.
-- [Providers](/docs/agents/providers) covers `[providers.<id>.models]` shape and `models.discovery` defaults.
-- [Provider Model Catalog](/docs/agents/model-catalog) explains the catalog projection, OpenAI-compatible endpoint, and extension `model.source`.
-- [File Locations](/docs/configuration/file-locations) lists the exact global and workspace paths.
-
-### Follow-up behavior and steering capability
+## Follow-up behavior and steering capability
 
 `session.busy_input.default_mode` defaults to `steer`; choose `queue` to defer busy follow-ups.
 Changes to this default through General Settings apply to subsequent admissions without a daemon
-restart. The historical `interrupt` default remains accepted with a warning through v0.4 and is
-scheduled for removal in v0.5.0. Interrupt remains an explicit per-send action.
+restart. The older `interrupt` default is deprecated. It still loads with a warning, and a later
+release removes it. Interrupt remains an explicit per-send action.
 
 For providers without native steering, `steer_boundary_timeout` waits up to `45s` for all active
 tools to finish before canceling and reprompting. Set it to `"0s"` for immediate cancellation.
@@ -3291,7 +3277,7 @@ Negative durations are rejected. Without observed tool events from the runtime, 
 until the turn ends. Explicit interrupt always cancels immediately. Changes to
 `steer_boundary_timeout` take effect after a daemon restart.
 
-### Agent message budget and reply watches
+## Agent message budget and reply watches
 
 `session.messaging.rate_limit_messages` (default `30`, 1–10000, or `-1` to disable the budget) and `session.messaging.rate_limit_window`
 (default `10m`, 1s–24h) bound how many messages one agent session may send to the same target session.
@@ -3349,8 +3335,9 @@ The `[agents.always_on]` section bounds instance lifecycle and triage execution.
 `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls` and
 `check_in_audit_retention` apply live. The other settings apply after a daemon restart.
 
-The section was renamed in v0.5.1. The old table name and its CLI/native config paths are rejected
-in the release after v0.5.2. Errors identify the corresponding `agents.always_on` replacement. See
+v0.5.1 renamed this section. When a `config.toml` still has the old table, CompozyOS moves its values to
+`[agents.always_on]` and keeps the original as an inactive comment. The CLI and the native tools refuse the
+old config paths, and the error names the `agents.always_on` replacement. See
 [the migration guide](/docs/migration#always-on-vocabulary). Validation messages name
 `agents.always_on.*`.
 
@@ -3437,3 +3424,11 @@ env_allow = []
 instance over a rolling 24 hours. The default is `20`; valid values are `0`–`200`.
 Set it to `0` to disable auto picks. An action must still have operator-approved
 `auto_accept: true` authority; the limit grants no tool permissions.
+
+## Related Pages
+
+- [mcp.json](/docs/configuration/mcp-json) documents JSON sidecars and whole-object replacement.
+- [AGENT.md](/docs/configuration/agent-md) documents agent-local `mcp_servers` and hooks.
+- [Providers](/docs/agents/providers) covers `[providers.<id>.models]` shape and `models.discovery` defaults.
+- [Provider Model Catalog](/docs/agents/model-catalog) explains the catalog projection, OpenAI-compatible endpoint, and extension `model.source`.
+- [File Locations](/docs/configuration/file-locations) lists the exact global and workspace paths.

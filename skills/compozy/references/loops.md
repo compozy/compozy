@@ -491,7 +491,7 @@ nodes are never death-resumed. Paused nodes, durable waits, approval waits, and 
 suspend node clocks and the run wall-clock work budget; token spend still counts. The run token total
 and `budget_tokens` include the judges of gates and of the definition of done.
 
-When a failure or `v0.8.x` -> `v0.9.0` upgrade quarantines a node cell, inspect its latest execution
+When a failure or `v0.8.4` -> `v0.8.5` upgrade quarantines a node cell, inspect its latest execution
 with `compozy loop executions --run-id <run-id> --node <node-id> -o json`, repair the cause, and
 recover with `compozy loop node requeue --run-id <run-id> --node <node-id> -o json` (or bulk
 `--reason <reason>` via `compozy loop node requeue|cancel|amend --reason <reason>` /

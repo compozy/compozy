@@ -4,7 +4,7 @@ import { type SitePageProps } from "@/lib/site-locale";
 import type { Metadata } from "next";
 import { DownloadPage } from "@/components/download/download-page";
 import { formatDate } from "@/lib/changelog/timeline";
-import { getDesktopRelease } from "@/lib/release/desktop-downloads";
+import { getDesktopRelease } from "@/lib/release/desktop-release";
 import { createPageMetadata } from "@/lib/site-config";
 
 export const revalidate = 300;

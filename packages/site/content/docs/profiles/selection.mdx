@@ -62,7 +62,7 @@ with a banner naming its owner.
 A session stores the resolved profile when it is created. Changing the remembered choice affects later
 sessions and commands; it does not move running or historical sessions. A session created by an agent
 session, through `compozy__session_create`, `compozy__session_spawn`, `compozy__subagent_delegate`, or
-`compozy session create` run inside that session, binds the caller session's profile. Inside a bound session,
+`compozy session new` run inside that session, binds the caller session's profile. Inside a bound session,
 `compozy__profile_current` reports `source: "session"`, and `compozy__profile_list` marks that bound profile
 as current.
 

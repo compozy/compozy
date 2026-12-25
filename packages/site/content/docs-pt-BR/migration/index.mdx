@@ -3,14 +3,12 @@ title: Guia de migração
 description: Como migrar para as versões atuais do CompozyOS após mudanças incompatíveis e como fazer a transição da v0.2.15 para a v0.3.
 ---
 
-# Guia de migração do CompozyOS
-
 A v0.4.0 é a primeira versão estável do CompozyOS. Ela sucede as versões beta da v0.3.0.
 O Homebrew e a tag `latest` do npm passam da v0.2.15 para a v0.4.0.
 
-- **Da v0.8.x para a v0.9.0.** Atualize a instalação e siga o guia de [execução de Loops e remoção de Tasks](#loop-substrate-0-9-0).
+- **Da v0.8.4 ou anterior para a v0.8.5 ou posterior.** Copie todo o diretório inicial, atualize a instalação e siga o guia de [execução de Loops e remoção de Tasks](#loop-substrate-0-8-5).
 - **Da v0.7.x para a v0.8.0.** Atualize a instalação e consulte [Computadores remotos, login obrigatório e remoção do Remote Gateway](#remote-computers-0-8-0).
-- **Da v0.5.0.** Atualize a instalação. Antes de passar da v0.5.2, consulte [Stays on agora se chama Always-on](#always-on-vocabulary).
+- **Da v0.5.0.** Atualize a instalação e consulte [Stays on agora se chama Always-on](#always-on-vocabulary) para alterar seus scripts.
 - **De qualquer beta da v0.3.0.** Use a ação **Atualizar** no app ou execute `compozy update`. Não é preciso reinstalar. Na primeira inicialização, o CompozyOS aplica as mudanças de [Escopo do usuário e Todos os projetos](#user-scope-and-all-projects). Se a sua versão beta for anterior às remoções, faça primeiro os procedimentos de [remoção da Memória](#memory-removal) e de [remoção de Networks, Bridges e Sandbox](#networks-bridges-and-sandbox-removal), nessa ordem.
 - **Da v0.2.** O suporte à v0.2 terminou. Essa versão não receberá mais atualizações. As seções numeradas mostram como partir de uma instalação limpa para migrar da v0.2.15.
 
@@ -23,9 +21,11 @@ Antes de mudar a instalação, faça backup do diretório `.compozy/` global e d
 
 <a id="loop-substrate-0-9-0"></a>
 
-## Execução de Loops e remoção de Tasks (v0.9.0)
+<a id="loop-substrate-0-8-5"></a>
 
-A v0.9.0 remove o produto independente Tasks, a função de segundo plano `coordinator` e as interfaces de autonomia de Tasks.
+## Execução de Loops e remoção de Tasks (v0.8.5)
+
+A v0.8.5 remove o produto independente Tasks, a função de segundo plano `coordinator` e as interfaces de autonomia de Tasks.
 As execuções de Loops e Goals passam para um armazenamento próprio dos Loops (`loop_executions`).
 A atualização é automática e mantém `~/.compozy`. Ela preserva sessões, Loops, Goals, automações, agentes, perfis, workspaces, layouts do desktop e especificações em `.compozy/tasks/` nos repositórios.
 
@@ -36,7 +36,7 @@ Os arquivos originais não mudam.
 
 ### Atualização automática do SQLite com cópia e substituição
 
-Na primeira inicialização de um diretório anterior à v0.9.0 (schema inferior a `00239`), o daemon atualiza uma cópia isolada antes de alterar os dados em uso.
+Na primeira inicialização de um diretório da v0.8.4 ou anterior (schema inferior a `00239`), o daemon atualiza uma cópia isolada antes de alterar os dados em uso.
 
 1. **Bloqueio exclusivo e cópia.** O daemon obtém acesso exclusivo ao `compozy.db` em uso. Ele verifica se o espaço livre comporta `2 × (compozy.db + WAL)`. Sem suporte a hard links, reserve também o espaço de mais um banco de dados. O daemon usa `VACUUM INTO` para criar `<home>/upgrade/compozy.db`. Só o proprietário tem acesso ao diretório (`0700`) e ao arquivo (`0600`). Para schemas anteriores a `00191`, o daemon também prepara `<home>/upgrade/compozy.db.telemetry.db`. Os dados de telemetria em uso só mudam após a confirmação.
 2. **Conversão e verificação.** Na cópia, o daemon avança até o schema `00238`. Ele classifica os registros de Loops e Tasks e calcula os totais de referência. Em seguida, aplica a migração `00239_loop_executions_and_task_archive.sql` e incorpora o WAL ao banco com `wal_checkpoint(TRUNCATE)`. O daemon verifica `PRAGMA quick_check`, as chaves estrangeiras, a soma das linhas copiadas e em quarentena e os totais de tokens de cada Loop.
@@ -50,12 +50,13 @@ Se a atualização estiver pendente ou em andamento, os comandos da CLI que abre
 Os pacotes de diagnóstico para suporte excluem `backups/` e `upgrade/`.
 
 A inicialização pode falhar em `reconcile_publish` se a publicação do grupo 1B sofrer uma interrupção ou se `<home>/upgrade/telemetry-publish.json` estiver corrompido.
-Nesse caso, pare o daemon. Restaure `compozy.db` e o arquivo `.telemetry.db` correspondente, se houver, a partir de `<home>/backups/`, conforme as etapas abaixo.
-Remova `<home>/upgrade/telemetry-publish.json` e tente novamente.
+Nesse caso, pare o daemon. Restaure `compozy.db` e o arquivo `.telemetry.db` correspondente, se houver, a partir de `<home>/backups/`, conforme as etapas 1 a 4 abaixo.
+Remova `<home>/upgrade/telemetry-publish.json` e siga a etapa 5.
 
-### Como restaurar um backup anterior à v0.9.0
+### Como restaurar o backup automático
 
-Para voltar à última versão estável da série v0.8.x após a atualização, siga estas etapas.
+Use estas etapas somente quando a atualização falhar em `reconcile_publish`. A versão atual executa a atualização de novo.
+As etapas não devolvem o diretório à v0.8.4.
 
 1. Pare o daemon com `compozy daemon stop`.
 2. Antes de substituir `compozy.db`, exclua `compozy.db-wal` e `compozy.db-shm` do diretório principal do CompozyOS.
@@ -64,11 +65,22 @@ Para voltar à última versão estável da série v0.8.x após a atualização, 
    - **Schema `>= 00191` (grupos 2 e 3, inclusive a `v0.8.4` com `00236`).** A atualização abriu o banco de telemetria existente somente para leitura. O backup contém apenas o banco principal, sem um arquivo `.telemetry.db` correspondente. **Mantenha intactos `<home>/compozy.db.telemetry.db`, `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`. Não exclua esses arquivos.**
    - **Schema `<= 00190` com o backup correspondente `compozy-<schema>-<timestamp>.db.telemetry.db` (grupo 1B).** Exclua `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`, se existirem. Copie `compozy-<schema>-<timestamp>.db.telemetry.db` sobre `<home>/compozy.db.telemetry.db` para restaurar o par correto de bancos.
    - **Schema `<= 00190` sem backup `.telemetry.db` correspondente (grupo 1A).** A instalação anterior não tinha banco de telemetria. A atualização criou `<home>/compozy.db.telemetry.db` com uma nova identidade de telemetria. Remova esse arquivo e os arquivos auxiliares `compozy.db.telemetry.db-wal` e `compozy.db.telemetry.db-shm`, se existirem. Assim, o banco principal restaurado pode abrir sem o arquivo de telemetria incompatível que a atualização criou.
-5. Se você incluiu `loops.max_active_executions_per_workspace` em `config.toml`, remova a chave antes de iniciar o binário da v0.8.x. As versões anteriores rejeitam chaves desconhecidas.
-6. Inicie o binário da última versão estável da série v0.8.x. As sessões criadas após a atualização saem do catálogo. Os diretórios dessas sessões permanecem no disco.
+5. Inicie o daemon com `compozy daemon start`. Ele executa a atualização de novo.
 
 Os backups anteriores à atualização podem conter tokens de reserva em texto aberto, segredos do Vault e registros excluídos após a atualização.
-Restrinja o acesso a `backups/` ao proprietário. Exclua manualmente os backups antigos quando não precisar mais voltar à versão anterior.
+Restrinja o acesso a `backups/` ao proprietário. Exclua manualmente os backups antigos quando não precisar mais deles.
+
+<a id="restoring-a-pre-v090-backup"></a>
+
+### Como voltar à v0.8.4
+
+A v0.8.4 é a última versão com Tasks. Uma versão v0.8 posterior atualiza o diretório de novo e, por isso, não traz Tasks de volta.
+
+Para voltar, você precisa de uma cópia de todo o diretório inicial feita antes da atualização.
+Siga [Atualizar e voltar a uma versão anterior](https://compozy.com/docs/operations/upgrade-and-rollback) e instale a v0.8.4.
+
+O backup automático não basta para a v0.8.4. Ele não contém os bancos das sessões, e a mesma inicialização os atualizou.
+A v0.8.4 não inicia quando o banco de uma sessão ou o banco de telemetria é mais novo que ela.
 
 ### Tabelas de Tasks arquivadas e `compozy tasks-archive export`
 
@@ -136,7 +148,7 @@ A operação `requeue` em lote ignora nós de observação sem correção e reto
 
 ### Interfaces removidas e substituições
 
-| Interface                 | Remoções na v0.9.0                                                                                                                                                          | Substituição                                                                                                                                                                                                                                                                                           |
+| Interface                 | Remoções na v0.8.5                                                                                                                                                          | Substituição                                                                                                                                                                                                                                                                                           |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | CLI                       | `compozy task ...` (encerra com código 1), `compozy scheduler backlog`                                                                                                      | `compozy loop executions` (`--status queued`), `compozy loop execution show`, `compozy loop execution result --output`, `compozy session ...`, `compozy tasks-archive export`                                                                                                                          |
 | HTTP / UDS                | `/api/tasks*`, `/api/task-runs*`, `/api/observe/tasks*`, `/api/agent/tasks/*`, `/api/agent/coordinator/config`, `/api/scheduler/backlog` (`410 task_surface_removed`)       | `GET /api/loop-executions`, `GET /api/loop-executions/summary`, `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`, `.../executions/{execution_id}`, `.../result`, `GET /api/sessions/finished-summary`, `GET /api/loop-nodes?attention=true`, `POST .../nodes/{requeue,cancel,amend}` |
@@ -162,7 +174,7 @@ A tabela mostra os eventos que substituem os hooks antigos.
 | `task.blocked`, `task.unblocked`, `task.needs_attention`, `task.recovered`, `task.status_changed`, `coordinator.*` | Nenhuma                          |
 
 Os comandos `compozy scheduler status`, `pause`, `resume` e `drain` continuam disponíveis e se aplicam às execuções de Loops.
-Recompile os clientes e as extensões Go e TypeScript com os SDKs gerados para a v0.9.0.
+Recompile os clientes e as extensões Go e TypeScript com os SDKs gerados para a v0.8.5.
 
 <a id="remote-computers-0-8-0"></a>
 
@@ -208,7 +220,7 @@ Ele também exclui o diretório local de credenciais desses perfis. Adicione cad
 
 ## Stays on agora se chama Always-on (v0.5.1)
 
-A versão posterior à v0.5.2 remove os aliases de entrada criados na mudança de nome da v0.5.1.
+A v0.5.1 mudou `stays_on` para `always_on` e aceitava o valor antigo como alias. A v0.5.3 removeu o alias.
 Atualize a CLI e o daemon juntos. Use `always_on` para `kind` em AGENT.md, para `--kind` e para criar agentes com ferramentas nativas.
 Use também esse valor nas solicitações de criação, atualização e duplicação via HTTP ou UDS.
 A entrada antiga causa o erro `agent_kind_invalid` com a mensagem "agent kind must be on_demand or always_on (stays_on was renamed to always_on in v0.5.1)".
@@ -221,7 +233,7 @@ Os pacotes de extensões permanecem intactos.
 Em arquivos somente para leitura ou com estrutura incompatível com a edição, o sistema ainda interpreta o valor como `always_on`.
 Ele registra orientações para alterar a origem.
 A v0.6.1 rejeitava esses arquivos, o que podia impedir a inicialização do CompozyOS.
-A v0.6.2 restabelece a migração. A v0.7.0 remove essa camada de compatibilidade para arquivos salvos.
+A v0.6.2 restabeleceu a migração, e as versões atuais a mantêm.
 Na CLI e nas ferramentas nativas, os caminhos `agents.stays_on.*` ainda geram um erro com orientações de substituição.
 As operações públicas de criação, atualização e duplicação continuam a rejeitar o tipo antigo. A v0.5.1 já migrou os registros do banco.
 
@@ -307,9 +319,9 @@ Inclua `compozy.db`, seus arquivos auxiliares do SQLite e `workspaces/`.
 
 | Antes                                                           | Depois                                                                                               | Prazo ou restrição                                                            |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Nome antigo de um projeto renomeado como seletor                | ID ou novo nome do projeto                                                                           | O alias funciona com aviso até a v0.4.0. A v0.5.0 o remove.                   |
+| Nome antigo de um projeto renomeado como seletor                | ID ou novo nome do projeto                                                                           | O alias ainda funciona com aviso. Uma versão futura o remove.                 |
 | `workspace_id=global` ou `--workspace global` em rotas de dados | `@user` para Usuário, `all_workspaces=true` para todos os projetos                                   | O sistema retorna `workspace_reserved`, exceto para aliases de migração.      |
-| `shell.sessions.scope`                                          | `shell.sessions.group_by` para agrupar, ícone de globo na barra superior para escolher a abrangência | Funciona com aviso até a v0.4.0. A v0.5.0 ignora a chave antiga.              |
+| `shell.sessions.scope`                                          | `shell.sessions.group_by` para agrupar, ícone de globo na barra superior para escolher a abrangência | Ainda carrega com aviso. Uma versão futura remove a chave.                    |
 | `workspace_label` igual a `"Global"` nas notificações           | `"User"` (texto de exibição)                                                                         | A mudança ocorreu na v0.4.0. Use `workspace_id` para identificar o workspace. |
 | Registro de `COMPOZY_HOME` como projeto                         | Execute o trabalho em Usuário (`--user`, `@user`)                                                    | O sistema recusa o registro com `workspace_home_forbidden`.                   |
 
@@ -320,8 +332,7 @@ compozy config unset shell.sessions.scope
 compozy config set shell.sessions.group_by project
 ```
 
-Na v0.5.0, se o agrupamento estiver indefinido, o daemon converte `scope = "all-workspaces"` em `group_by = "project"`.
-Ele descarta a chave, registra um aviso e a remove de `config.toml` na próxima aplicação das configurações.
+Quando `group_by` não está definido, o valor é `project`. O valor antigo de `scope` não altera o agrupamento.
 
 ### Definições de agentes com `workspace_access`
 
@@ -366,7 +377,7 @@ Não é preciso editar arquivos manualmente. Na primeira inicialização, o Comp
 - **Migração 00009 dos bancos de sessões.** O script `00009_unarchive_compaction_spans.sql` restaura os eventos arquivados pela antiga compactação do CompozyOS, as entradas da transcrição e as rotas de ferramentas correspondentes.
   O histórico completo das sessões compactadas volta a aparecer na transcrição, na busca, na estrutura da conversa e nos pontos de bifurcação e de retorno.
   Os eventos arquivados quando você voltou a um ponto anterior da conversa continuam arquivados.
-- **Arquivamento da configuração (até a v0.7.0).** O daemon identifica as opções antigas em cada `config.toml` global, de perfil ou de workspace.
+- **Arquivamento da configuração.** O daemon identifica as opções antigas em cada `config.toml` global, de perfil ou de workspace.
   São elas `[memory]` e suas subtabelas, `[roles.dream]`, `[roles.checkpoint_summary]`, `[roles.memory_extractor]`, `[roles.memory_controller]` e `[session.compaction]`.
   Isso inclui entradas `[[automation.triggers]]` com `event = "memory.consolidated"` e os filtros de hooks `compaction_reason` e `compaction_strategy`.
   O daemon move essas entradas para o fim do próprio arquivo, como comentários, sob a linha `# Archived retired memory and compaction settings; these values are inactive.`.
@@ -374,7 +385,7 @@ Não é preciso editar arquivos manualmente. Na primeira inicialização, o Comp
   O arquivamento nunca impede a inicialização. Se o arquivo mudar durante a gravação ou se o daemon não puder gravar, ele registra `config.retired_keys_archive_failed` com o caminho e o motivo.
   Isso pode ocorrer em um diretório somente para leitura. O daemon mantém os valores antigos inativos, preserva o arquivo e tenta novamente no próximo carregamento.
   O sistema ainda recusa tentativas de definir uma chave removida, como `compozy config set memory.enabled true`.
-- **Filtros de hooks em AGENT.md (até a v0.7.0).** O daemon ignora as chaves `compaction_reason` e `compaction_strategy` nas declarações de hooks do `AGENT.md`.
+- **Filtros de hooks em AGENT.md.** O daemon ignora as chaves `compaction_reason` e `compaction_strategy` nas declarações de hooks do `AGENT.md`.
   Ele registra um aviso `agent.retired_entries_ignored` por arquivo e mantém o conteúdo intacto.
 - **Filtros removidos na v0.6.1.** A remoção persiste para os filtros que ignoravam `memory_policy` no SOUL, políticas de ferramentas, manifestos de extensões, recursos de automação e filtros de hooks em `SKILL.md`.
   Uma declaração antiga invalida apenas o respectivo arquivo ou pacote. O conteúdo permanece intacto e o CompozyOS inicia normalmente.
@@ -439,11 +450,11 @@ Os conjuntos removidos falham na validação do catálogo. Um ID exato de ferram
 A linhagem das sessões salvas continua legível. Os curingas permanecem intactos e não correspondem a ferramentas removidas.
 Listas explícitas de permissões nunca se tornam irrestritas.
 
-### Camadas de compatibilidade removidas na v0.6.1 e restabelecidas até a v0.7.0
+### Camadas de compatibilidade removidas na v0.6.1 e restabelecidas na v0.6.2
 
 A v0.6.1 removeu de uma só vez as regras de migração de arquivos e as regras que ignoravam configurações antigas.
 Alguns arquivos aceitos pela v0.6.0 passaram a impedir a inicialização do CompozyOS.
-A v0.6.2 restabelece as regras necessárias para iniciar o sistema. A v0.7.0 remove esta geração de regras.
+A v0.6.2 restabeleceu as regras necessárias para iniciar o sistema. As versões atuais mantêm essas regras, e uma versão futura as remove juntas.
 
 - Arquivamento das configurações antigas de memória e compactação em todas as camadas.
 - Migração da configuração de `[agents.stays_on]` para `[agents.always_on]`.
@@ -464,7 +475,7 @@ O sistema deixa de contar os aliases antigos `cacheReadTokens` e `cacheWriteToke
 A v0.6.0 aceitava `permissions.provider_full_access` sem efeito e emitia um aviso. A v0.6.1 rejeitava essa chave desconhecida, o que impedia a inicialização do CompozyOS.
 A partir da v0.6.2, todas as camadas de configuração voltam a ignorar a chave. Ao carregar `config.toml`, o daemon remove apenas essa linha.
 Ele salva o arquivo original no mesmo diretório como `config.toml.retired-keys.bak`. Se não puder regravar o arquivo, ainda o carregará.
-Use `permissions.mode` para selecionar o acesso do provedor. A v0.7.0 deixa de ignorar a chave antiga.
+Use `permissions.mode` para selecionar o acesso do provedor.
 
 O estado da extensão integrada `dev-cycle` deixa de migrar automaticamente para `spec-cycle`.
 O operador ainda pode migrar o estado anterior e usar `compozy doctor` para diagnósticos.

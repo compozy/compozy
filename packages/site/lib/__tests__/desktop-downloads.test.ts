@@ -1,12 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadChangelogReleases } from "../changelog/github-client";
 import type { ChangelogRelease } from "../changelog/types";
 import {
   LATEST_RELEASE_URL,
   detectVisitorPlatform,
-  getDesktopRelease,
   selectDesktopRelease,
 } from "../release/desktop-downloads";
+import { getDesktopRelease } from "../release/desktop-release";
 import {
   choiceFor,
   commandGroups,
@@ -74,6 +75,10 @@ describe("desktop release selection", () => {
     vi.mocked(loadChangelogReleases).mockReset();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("links every desktop package of the newest stable release by its published asset URL", () => {
     const selected = selectDesktopRelease([
       release("v0.5.2"),
@@ -111,16 +116,21 @@ describe("desktop release selection", () => {
     expect(selected.status === "ready" && selected.tag).toBe("v0.5.3");
   });
 
-  it("falls back to the latest-release page when GitHub is unavailable", async () => {
+  it("links the latest-release page in a build without GitHub, and keeps the last good page after it", async () => {
     vi.mocked(loadChangelogReleases).mockResolvedValue({
       status: "unavailable",
       error: { kind: "network", message: "GitHub could not be reached" },
     });
+    vi.stubEnv("NODE_ENV", "production");
 
+    vi.stubEnv("NEXT_PHASE", PHASE_PRODUCTION_BUILD);
     await expect(getDesktopRelease()).resolves.toEqual({
       status: "fallback",
       releaseUrl: LATEST_RELEASE_URL,
     });
+
+    vi.stubEnv("NEXT_PHASE", undefined);
+    await expect(getDesktopRelease()).rejects.toThrow("GitHub could not be reached");
   });
 
   it("falls back when no stable release carries desktop packages", () => {

@@ -36,7 +36,7 @@ Cada desktop e janela pertence a um perfil por vez. Em **Todos os perfis**, voc�
 
 ## Vínculo da sessão
 
-A sessão registra o perfil efetivo na criação. Alterar a escolha salva afeta as próximas sessões e comandos, sem mover sessões em andamento ou anteriores. Uma sessão criada por outra sessão de agente herda o perfil da solicitante. Isso vale para `compozy__session_create`, `compozy__session_spawn`, `compozy__subagent_delegate` e `compozy session create` executado na sessão. Dentro de uma sessão vinculada, `compozy__profile_current` informa `source: "session"` e `compozy__profile_list` marca o perfil vinculado como atual.
+A sessão registra o perfil efetivo na criação. Alterar a escolha salva afeta as próximas sessões e comandos, sem mover sessões em andamento ou anteriores. Uma sessão criada por outra sessão de agente herda o perfil da solicitante. Isso vale para `compozy__session_create`, `compozy__session_spawn`, `compozy__subagent_delegate` e `compozy session new` executado na sessão. Dentro de uma sessão vinculada, `compozy__profile_current` informa `source: "session"` e `compozy__profile_list` marca o perfil vinculado como atual.
 
 ## Paleta de comandos
 

@@ -57,7 +57,9 @@ Use o instalador verificado para uma instalação independente no macOS ou Linux
 curl -fsSL https://compozy.com/install.sh | sh
 ```
 
-O instalador fixa a versão publicada mais recente, atualmente <CurrentReleaseTag />. Se não encontrar `cosign` no `PATH`, baixa uma versão temporária específica do verificador cosign. Em seguida, baixa o arquivo da versão correspondente no GitHub, verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo. Por fim, instala `compozy`, executa `compozy version` e abre `compozy install` se houver um terminal interativo disponível.
+O instalador fixa a versão estável mais recente, atualmente <CurrentReleaseTag />. Se não encontrar `cosign` no `PATH`, baixa uma versão temporária específica do verificador cosign. Em seguida, baixa o arquivo da versão correspondente no GitHub, verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo. Por fim, instala `compozy`, executa `compozy version` e abre `compozy install` se houver um terminal interativo disponível.
+
+Se o diretório de destino tiver um `compozy` mais recente que a versão padrão, o instalador para e não altera nada. Para instalar a versão mais antiga, informe `--version`. Antes disso, leia [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback).
 
 Use flags para fixar a versão ou automatizar a instalação por script.
 
@@ -95,6 +97,23 @@ npm install -g @compozy/cli
 As versões com tag incluem checksums dos arquivos, `checksums.txt.sigstore.json`, listas de materiais de software (SBOMs) e pacotes `.deb` e `.rpm` para Linux. Baixe o pacote da sua arquitetura no GitHub. Verifique o pacote com `checksums.txt` e instale-o com o gerenciador de pacotes da sua distribuição.
 
 O CompozyOS não tem um repositório de pacotes. Por isso, `apt upgrade` e `dnf upgrade` não encontram novas versões. Para atualizar, execute `compozy update`. Ele mostra o comando que instala o pacote da nova versão.
+
+### Opção 5 — arquivo para Windows
+
+No Windows, a instalação recomendada é o [app desktop](/docs/getting-started/desktop-app#install-on-windows), que já contém o comando. Para instalar apenas o comando em um computador x64, siga estas etapas.
+
+1. Baixe `compozy_windows_x86_64.zip` e `checksums.txt` da [versão no GitHub](https://github.com/compozy/compozy/releases/latest).
+2. No PowerShell, compare o hash do arquivo com a linha dele em `checksums.txt`. Os dois hashes devem ser iguais.
+
+   ```powershell
+   (Get-FileHash .\compozy_windows_x86_64.zip -Algorithm SHA256).Hash
+   Select-String compozy_windows_x86_64.zip .\checksums.txt
+   ```
+
+3. Extraia o arquivo em um diretório do seu usuário, por exemplo `%LocalAppData%\Programs\compozy`.
+4. Adicione esse diretório ao `Path` do usuário em **Editar as variáveis de ambiente para sua conta**.
+
+Para instalar uma nova versão, execute `compozy daemon stop` e substitua `compozy.exe`.
 
 ### Compile a partir do código-fonte
 
@@ -147,6 +166,8 @@ Use `compozy config path` para consultar os arquivos exatos de configuração gl
 Uma conexão lenta não interrompe a atualização. O download continua enquanto recebe dados, por até 30 minutos. Se a conexão cair, ele continua do último byte recebido. O download para após 30 segundos sem dados.
 
 `compozy uninstall` para o daemon, remove o serviço de usuário deste diretório inicial e remove os arquivos de inicialização do runtime. Ele preserva `~/.compozy`, salvo se você informar `--purge --force` explicitamente. Você pode desinstalar mesmo sem login ou com o daemon parado.
+
+A página [Desinstalar o CompozyOS](/docs/operations/uninstall) traz as etapas para remover o serviço, o app, o comando, as chaves armazenadas e os dados.
 
 ## Confira os requisitos do runtime
 

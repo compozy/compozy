@@ -1,8 +1,9 @@
 {
-    "site_error_runtime": "Falha no runtime",
-    "site_error_render": "Falha de renderização",
-    "site_error_recoverable": "O site encontrou um erro que permite tentar de novo.",
-    "site_error_description": "Ocorreu uma falha ao exibir a página. Tente novamente. Se o erro persistir, registre o detalhe abaixo e a rota atual.",
+    "site_error_runtime": "Sem código de erro",
+    "site_error_digest": "Código do erro {digest}",
+    "site_error_render": "Erro na página",
+    "site_error_recoverable": "Esta página não carregou.",
+    "site_error_description": "Algo falhou ao carregar a página. Tente novamente. Se o erro continuar, envie o código abaixo e o endereço da página para support@compozy.com.",
     "site_error_home": "Voltar ao início",
     "site_error_retry": "Tentar novamente",
     "site_error_missing": "Página não encontrada.",

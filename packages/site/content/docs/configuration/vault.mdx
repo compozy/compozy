@@ -205,8 +205,10 @@ This setting is machine-wide. Profile and workspace overrides are rejected. Chan
 without running migration fails before contacting the OS keyring. The migration records local
 opt-in evidence in `vault.keyring-ready`; it contains no encryption key or secret value.
 
-Migration retains `vault.key` and warns that the plaintext key copy remains on disk. To remove it
-after verification, explicitly pass:
+Migration retains `vault.key` and warns that the plaintext key copy remains on disk. Store a copy of
+`vault.key` in a safe place outside this computer before you use `--remove-file-key`. No command exports the key
+from the keyring, and a [backup of the home](/docs/operations/backup-and-restore) does not contain it. To remove
+the file after verification, explicitly pass:
 
 ```bash
 compozy vault key migrate --remove-file-key

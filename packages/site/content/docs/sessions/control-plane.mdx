@@ -54,7 +54,7 @@ Use `steer_delivery` for the injection outcome; legacy `delivery` describes disp
 An omitted `expected_turn_id` lets the daemon capture the current turn at admission. An explicit
 fence is strict: an obsolete ID returns `409 active_turn_mismatch` with `current_turn_id`, before
 queue mutation or cancellation. CLI `--expected-turn` supplies this fence. The older
-`--expected-turn-id` flag remains supported with a deprecation warning until v0.5.0.
+`--expected-turn-id` flag still works with a deprecation warning. A later release removes it.
 
 Keep both returned identities when retrying an uncertain send:
 

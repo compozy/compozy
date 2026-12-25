@@ -40,6 +40,8 @@
     "site_changelog_capture_board": "The sessions board, sorted by who owns the next step",
     "site_changelog_capture_projects": "Sessions across every project",
     "site_changelog_no_match": "No release mentions “{query}”",
+    "site_changelog_searching": "Searching the release notes…",
+    "site_changelog_search_partial": "The search read only the titles and the summaries. Reload the page to search the complete notes.",
     "site_changelog_since_one": "{count} release since {date}",
     "site_changelog_version": "Version {version}",
     "site_changelog_release": "Release {version}",

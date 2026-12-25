@@ -5,6 +5,7 @@ import { I18nProvider } from "fumadocs-ui/contexts/i18n";
 import { portugueseApiLabels } from "@/lib/openapi-translations";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import samples from "../../openapi/sdk-samples.json";
+import { withPageDocument } from "@/lib/openapi-page-document";
 import { withSDKCodeSamples, type SDKSampleManifest } from "@/lib/sdk-samples";
 import {
   DocsH2,
@@ -33,10 +34,8 @@ import { SdkLangBar } from "@/components/sdk/sdk-lang-bar";
 import { SdkGuideLinks, SdkResourceGrid } from "@/components/sdk/sdk-overview";
 import { SdkResource } from "@/components/sdk/sdk-resource";
 import { SdkFieldRow, SdkFields, SdkSymbol } from "@/components/sdk/sdk-symbol";
-import {
-  OpenAPIPage as OpenAPIPageClient,
-  type OpenAPIPageProps_Preloaded,
-} from "@/components/docs/openapi-page";
+import type { OpenAPIPageProps_Preloaded } from "@/components/docs/openapi-page";
+import { OpenAPIPage as OpenAPIPageClient } from "@/components/docs/openapi-page-lazy";
 
 type OpenAPIPagePreload = Pick<OpenAPIPageProps_Preloaded, "preloaded">;
 type GeneratedOpenAPIPageProps = Omit<OpenAPIPageProps_Preloaded, "preloaded">;
@@ -52,7 +51,7 @@ function createPreloadedOpenAPIPage(
     const page = (
       <OpenAPIPageClient
         {...withSDKCodeSamples(
-          { ...props, preloaded: openapiPreload.preloaded },
+          withPageDocument({ ...props, preloaded: openapiPreload.preloaded }),
           samples as SDKSampleManifest
         )}
       />

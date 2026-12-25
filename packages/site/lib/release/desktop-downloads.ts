@@ -1,4 +1,3 @@
-import { loadChangelogReleases } from "../changelog/github-client";
 import { compareReleaseTags } from "../changelog/release-markdown";
 import { COMPOZY_REPOSITORY, type ChangelogRelease } from "../changelog/types";
 
@@ -44,7 +43,7 @@ export const DESKTOP_TARGETS: readonly DesktopTarget[] = [
 const WINDOWS_COMMAND_ASSET = "compozy_windows_x86_64.zip";
 const CHECKSUMS_ASSET = "checksums.txt";
 const SIGNATURE_ASSET = "checksums.txt.sigstore.json";
-const STABLE_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
+export const STABLE_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
 
 export interface DesktopDownload {
   target: DesktopTarget;
@@ -144,13 +143,19 @@ function desktopDownloads(release: ChangelogRelease): DesktopDownload[] {
   });
 }
 
+export function isStableRelease(
+  release: Pick<ChangelogRelease, "version" | "prerelease">
+): boolean {
+  return !release.prerelease && STABLE_TAG_PATTERN.test(release.version);
+}
+
 /**
  * Picks the newest stable (non-prerelease) release that actually publishes
  * desktop packages, and links each package by its real GitHub asset URL.
  */
 export function selectDesktopRelease(releases: readonly ChangelogRelease[]): DesktopRelease {
   const stable = releases
-    .filter(release => !release.prerelease && STABLE_TAG_PATTERN.test(release.version))
+    .filter(isStableRelease)
     .sort((a, b) => compareReleaseTags(b.version, a.version) ?? 0);
 
   for (const release of stable) {
@@ -169,17 +174,6 @@ export function selectDesktopRelease(releases: readonly ChangelogRelease[]): Des
     };
   }
   return { status: "fallback", releaseUrl: LATEST_RELEASE_URL };
-}
-
-/**
- * Resolves desktop downloads from the GitHub Releases API (cached with the
- * changelog's revalidation window). When GitHub is unavailable, every link
- * falls back to the always-current latest release page.
- */
-export async function getDesktopRelease(): Promise<DesktopRelease> {
-  const result = await loadChangelogReleases();
-  if (result.status !== "ready") return { status: "fallback", releaseUrl: LATEST_RELEASE_URL };
-  return selectDesktopRelease(result.releases);
 }
 
 /** Visitor platform as far as the browser can tell. `mac` means the CPU is unknown. */

@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +14,11 @@ import ChangelogPage from "@/app/[locale]/changelog/page";
 import PrivacyPage from "@/app/[locale]/legal/privacy/page";
 import RefundsPage from "@/app/[locale]/legal/refunds/page";
 import TermsPage from "@/app/[locale]/legal/terms/page";
+import MarketplaceEntryPage from "@/app/[locale]/marketplace/[entryId]/page";
 import { BLOG_CATEGORIES, allPosts, postsByCategory } from "@/lib/blog";
+import { contentRoot } from "@/lib/content-test-utils";
+import { findEntry } from "@/lib/marketplace-catalog";
+import { marketplacePlugins, pluginDisplayName } from "@/lib/marketplace-plugins";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -65,6 +71,14 @@ function expectNoSkippedHeadingLevels(): void {
   );
   const jumps = levels.filter((level, index) => index > 0 && level - levels[index - 1]! > 1);
   expect(jumps).toEqual([]);
+}
+
+/** The heading levels that an MDX page writes, in order. Fenced code has no headings. */
+function writtenLevels(source: string): number[] {
+  const text = source
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/^[ \t]*(`{3,}|~{3,}).*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, "");
+  return Array.from(text.matchAll(/^(#{1,6})\s+\S/gm), match => match[1]?.length ?? 0);
 }
 
 describe("public heading hierarchy", () => {
@@ -133,5 +147,36 @@ describe("public heading hierarchy", () => {
     render(await RefundsPage({ params: Promise.resolve({ locale: "en" }) }));
     expectSingleH1("Refund Policy");
     expectNoSkippedHeadingLevels();
+  });
+
+  it("keeps marketplace detail pages to one primary heading without skipped levels", async () => {
+    const extension = findEntry("github");
+    const plugin = marketplacePlugins[0];
+    if (!extension || !plugin) throw new Error("the catalog has no entry to render");
+    for (const [entryId, name] of [
+      [extension.entry_id, extension.name],
+      [plugin.id, pluginDisplayName(plugin.plugin)],
+    ] as const) {
+      render(await MarketplaceEntryPage({ params: Promise.resolve({ entryId }) }));
+      expectSingleH1(name);
+      expectNoSkippedHeadingLevels();
+      cleanup();
+    }
+  });
+
+  it("starts each docs page below the title that its frame renders, without skipped levels", () => {
+    const broken = ["docs", "docs-pt-BR"].flatMap(folder =>
+      readdirSync(resolve(contentRoot, folder), { recursive: true, encoding: "utf8" }).flatMap(
+        file => {
+          if (!file.endsWith(".mdx")) return [];
+          const levels = writtenLevels(readFileSync(resolve(contentRoot, folder, file), "utf8"));
+          const jumps = levels.some(
+            (level, index) => level === 1 || level - (levels[index - 1] ?? 1) > 1
+          );
+          return jumps ? [`${folder}/${file}`] : [];
+        }
+      )
+    );
+    expect(broken).toEqual([]);
   });
 });

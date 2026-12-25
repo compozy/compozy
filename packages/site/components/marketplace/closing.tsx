@@ -19,6 +19,7 @@ import {
   type Icon,
 } from "@/components/site/primitives";
 import { bundledExtensions } from "@/lib/marketplace-bundled";
+import { ADD_SOURCE_COMMAND } from "@/lib/marketplace-catalog";
 import { siteConfig } from "@/lib/site-config";
 
 const CONTRIBUTION_GUIDE_URL = `${siteConfig.repoUrl}/tree/main/catalog`;
@@ -91,6 +92,8 @@ function included(locale: Locale): SourceRow[] {
   const INCLUDED_COPY: Record<string, string> = {
     "spec-cycle": m.site_marketplace_sources_spec({}, { locale }),
     "open-design": m.site_marketplace_sources_design({}, { locale }),
+    "forge-github": m.site_marketplace_sources_github({}, { locale }),
+    swarm: m.site_marketplace_sources_swarm({}, { locale }),
   };
 
   return [
@@ -146,7 +149,7 @@ export function SourcesAndIncluded({ locale = "en" }: { locale?: Locale }) {
             </p>
             <Muted className="mt-1.5 mb-4">{m.site_marketplace_sources_repo({}, { locale })}</Muted>
             <InstallCommand
-              command="compozy marketplace sources add example/team-plugins --name team"
+              command={ADD_SOURCE_COMMAND}
               className="flex h-auto min-h-[52px] w-full justify-between rounded-[16px] py-2 [&_code]:flex-1 [&_code]:whitespace-normal [&_code]:[overflow-wrap:anywhere]"
             />
           </div>

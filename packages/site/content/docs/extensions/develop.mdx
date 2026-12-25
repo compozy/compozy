@@ -590,7 +590,7 @@ A session-triggered notice counts toward that session’s sending limits and ret
 hop count and `when_busy` policy. The triggering session does not become a reply target.
 Leave the flag unset when forwarding a message from the caller.
 
-**Upgrading an extension.** Starting in v0.9.0, a prompt without `invocation_id` carries
+**Upgrading an extension.** Starting in v0.8.7, a prompt without `invocation_id` carries
 the extension's identity, including a sender header in the prompt the provider receives.
 This also applies to timers and background jobs. Queued notices follow operator and peer
 messages in normal dispatch order and wait while the instance is paused. They remain
@@ -621,7 +621,7 @@ Activity from another extension instance cannot suppress these flags.
 If neither flag is true, keep the key and check again.
 An active request can still commit after a timeout.
 
-During v0.9.x, a background retry can reuse a retained `session-prompt/v5` receipt
+Until v0.10.0, a background retry can reuse a retained `session-prompt/v5` receipt
 that predates sender attribution. Only completed admissions without an origin, human
 input or app input qualify. The workspace, session, message ID, idempotency key,
 operation and original request fingerprint must match. Replay leaves history unchanged.
