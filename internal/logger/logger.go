@@ -2,6 +2,7 @@
 package logger
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -67,6 +68,7 @@ func WithMirrorToStderr(enabled bool) Option {
 }
 
 // New constructs a structured logger and returns a close function for any opened file handle.
+// The logger limits a message that repeats too often and reports the number of dropped lines.
 func New(opts ...Option) (*slog.Logger, func() error, error) {
 	options := options{
 		level:        loggerInfoKey,
@@ -112,7 +114,10 @@ func New(opts ...Option) (*slog.Logger, func() error, error) {
 		Level: level,
 	})
 
-	return slog.New(newRedactingHandler(handler)), closeFn, nil
+	limited := newRepeatLimitHandler(newRedactingHandler(handler))
+	return slog.New(limited), func() error {
+		return errors.Join(limited.limiter.flush(), closeFn())
+	}, nil
 }
 
 // WithRedaction wraps an injected logger with the process-snapshotted redaction engine.
@@ -120,7 +125,8 @@ func WithRedaction(log *slog.Logger) *slog.Logger {
 	if log == nil {
 		return nil
 	}
-	if _, ok := log.Handler().(*redactingHandler); ok {
+	switch log.Handler().(type) {
+	case *redactingHandler, *repeatLimitHandler:
 		return log
 	}
 	return slog.New(newRedactingHandler(log.Handler()))
@@ -137,7 +143,7 @@ func openFileSink(path string, rotation FileRotationConfig, enabled bool) (io.Wr
 		}, nil
 	}
 
-	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("open log file %q: %w", path, err)
 	}
@@ -156,6 +162,14 @@ func MirrorToStderrEnabled(getenv func(string) string) bool {
 	default:
 		return true
 	}
+}
+
+// DisableStderrMirror stops the copy of the log to stderr for a logger that this process creates later.
+func DisableStderrMirror() error {
+	if err := os.Setenv(mirrorToStderrEnvKey, "0"); err != nil {
+		return fmt.Errorf("disable the stderr copy of the log: %w", err)
+	}
+	return nil
 }
 
 // WithMirrorToStderrEnv sets the detached-process env override controlling stderr mirroring.
