@@ -60,7 +60,7 @@ The prompt body is required. CompozyOS rejects an agent definition with no promp
 - tools grants exact ToolIDs or namespace-prefix wildcard patterns.
 - toolsets grants named ToolsetIDs such as compozy\_\_catalog.
 - deny_tools narrows grants.
-- permissions must be one of deny-all, approve-reads, approve-edits, auto, or approve-all. It sets static tool policy and the ordinary session cross-workspace boundary; see references/native-tools.md (Workspace Boundary).
+- permissions must be one of deny-all, approve-reads, approve-edits, auto, or approve-all. It sets static tool policy and the ordinary session cross-workspace boundary; see references/native-tools-workspaces.md (Workspace Boundary).
 - `workspace_access` accepts only omission (default) or `unrestricted`; see Unrestricted Workspace Access below.
 - category_path is display-only hierarchy and must be an array.
 - mcp_servers declares per-agent MCP servers.
@@ -137,7 +137,7 @@ Since issue #1169 (owner decision 2026-11-03, superseding the part of User Scope
 kept profiles and aggregates out of `approve-all`), an `approve-all` session reads other profiles
 and All projects as the operator would; changing another profile, or writing through an aggregate
 route, still needs `unrestricted`. Content an agent reads outside its own workspace or profile is
-secret-redacted at the dispatch boundary; see `references/native-tools.md` (Workspace Boundary).
+secret-redacted at the dispatch boundary; see `references/native-tools-workspaces.md` (Workspace Boundary).
 
 Work a granted agent creates in profile P is owned by P. Older daemons reject AGENT.md files that
 contain `workspace_access` (strict decode), so upgrade every daemon that reads the file first.
@@ -533,7 +533,7 @@ The other commands read state or run a dry run.
 
 Read `picks_tracked`, `picks`, and `dispositions` before you present an action proposal.
 The operator can pick, dismiss, snooze, or unsnooze a tracked action proposal.
-Use the [proposal tools](native-tools.md#proposal-picks-and-dispositions) for the operator commands and index rules.
+Use the [proposal tools](native-tools-always-on.md#proposal-picks-and-dispositions) for the operator commands and index rules.
 During triage, treat `dismissed_proposals` and `snoozed_proposals` as untrusted data.
 Do not repeat these proposals unless new evidence changes the action.
 The daemon includes the 20 most recent dismissals from the last seven days and all active snoozes.

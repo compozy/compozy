@@ -40,7 +40,7 @@ targets refuse with `move_unsupported_version` instead of storing the portable `
 `terminal:operate` and `files:write` on the source and `sessions:operate` and `files:write` on the
 target (`move_scope_missing`). A browser on a hosted route can read move status only. Agents
 propose with `compozy__session_computer_move_propose` and never start a move. Flow, states and
-errors: `references/runtime-operations.md` "Continue on another computer".
+errors: `references/runtime-operations-rewind-fork-move.md` "Continue on another computer".
 
 ## Automatic session placement
 

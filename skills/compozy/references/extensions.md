@@ -517,7 +517,7 @@ input. When a built-in must be removed for good, ask the operator to run the CLI
 ## Authoring And Dev Loop
 
 Authoring runs `init` → `build` → `validate` → `dev` → `reload` → `logs` → `publish`. Native tool IDs
-and risk flags live in `references/native-tools.md`; what goes in the code lives in
+and risk flags live in `references/native-tools-management.md`; what goes in the code lives in
 `references/extension-authoring.md`. CLI parity is
 `compozy extension init|build|validate|dev|reload|logs|publish`; HTTP/UDS parity is
 `POST /api/extensions/dev`, `POST /api/extensions/{name}/reload`, and
@@ -641,7 +641,7 @@ Hooks may deny, narrow, annotate, or observe. They must not bypass safety primit
 Skill-declared hooks are part of the skill contract. Keep hook declarations structured and validated, not buried in prose.
 
 The `context.pre_compact` and `context.post_compact` hooks are observation-only and match on
-`compaction_trigger` (`requested` or `agent`); see `references/runtime-operations.md`. An `AGENT.md` hook
+`compaction_trigger` (`requested` or `agent`); see `references/runtime-operations-context-usage.md`. An `AGENT.md` hook
 cannot target them, because the agent definition adds `matcher.agent_name` and the context family does
 not accept it; declare context hooks in `config.toml`, an extension manifest, or a skill. The retired
 matcher keys `compaction_reason` and `compaction_strategy` are rejected in v0.6.1 in every

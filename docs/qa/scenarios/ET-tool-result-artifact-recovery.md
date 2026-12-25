@@ -88,7 +88,7 @@ late events of the selected turn must remain present even if they occur beyond t
 cursor. The real-SQLite regression follows both cursor directions and checks the full old turn.
 
 QA impact 2026-11-06 (issue #1316): repeat the native walk in a User session with
-`compozy__skill_view` of `compozy` resource `references/runtime-operations.md` with a reduced
+`compozy__skill_view` of `compozy` resource `references/loops.md` with a reduced
 32 KiB result budget. Require one retained artifact and page `compozy__tool_artifact_read`
 from offset zero through every `next_offset` until `eof`; the decoded envelope must contain
 the complete structured resource and preserve display redactions. Repeat the read through
@@ -114,8 +114,8 @@ QA impact 2026-11-09 (User-session event summaries): after the User walk above, 
 session the catalog does not know still requires a workspace. Focused coverage:
 `TestUserEventSummarySelection` (real SQLite) and `TestValidationHelpersAndPathUtilities`.
 
-QA impact 2026-11-12 (issue #1564): at the default 256 KiB result budget, read a bundled
-reference around 168 KB through `compozy__skill_view` and require an inline canonical envelope
+QA impact 2026-11-12 (issue #1564): at the default 256 KiB result budget, read the largest bundled
+reference (about 80 KB) through `compozy__skill_view` and require an inline canonical envelope
 with one complete document in `structured.content`, a short display summary, and unchanged
 verified text. Compare envelope bytes with JSON-encoded document bytes plus bounded metadata.
 Repeat with a reduced 32 KiB result budget to exercise retained-result recovery and the User

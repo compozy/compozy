@@ -3909,9 +3909,10 @@ func TestDaemonNativeTools(t *testing.T) {
 				}
 				references := []resourceExpectation{
 					{path: "references/loops.md", wantOffload: true},
-					{path: "references/tools-and-skills.md", wantOffload: true},
-					{path: "references/native-tools.md", wantOffload: true},
-					{path: "references/runtime-operations.md", wantOffload: true},
+					{path: "references/configuration.md", wantOffload: true},
+					{path: "references/tools-and-skills.md"},
+					{path: "references/native-tools.md"},
+					{path: "references/runtime-operations.md"},
 				}
 				for _, reference := range references {
 					t.Run("Should read the complete "+reference.path+" resource", func(t *testing.T) {
@@ -3999,6 +4000,72 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read the outline and each section of a skill resource", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(filepath.Join(t.TempDir(), compozyconfig.DirName))
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Skills:    bundledSkills,
+			HomePaths: homePaths,
+		}, nativeApproveAllPolicyInputs())
+		const resource = "references/native-tools-subagents.md"
+		skill, ok := bundledSkills.Get("compozy")
+		if !ok {
+			t.Fatal("bundled compozy skill is missing")
+		}
+		document, err := bundledSkills.LoadResource(t.Context(), skill, resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := registry.Get(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.ToolIDSkillView)
+		if err != nil {
+			t.Fatalf("Registry.Get(skill_view) error = %v", err)
+		}
+		type skillViewPart struct {
+			Content *string        `json:"content"`
+			Outline []skillHeading `json:"outline"`
+		}
+		read := func(input map[string]any) skillViewPart {
+			t.Helper()
+			input["name"], input["file"] = "compozy", resource
+			raw, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := registry.Call(t.Context(), toolspkg.Scope{Operator: true}, toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSkillView, Input: raw,
+			})
+			if err != nil {
+				t.Fatalf("Registry.Call(skill_view, %s) error = %v", raw, err)
+			}
+			requireNativeOutputSchemaAccepts(t, view.Descriptor, result.Structured)
+			var part skillViewPart
+			if err := json.Unmarshal(result.Structured, &part); err != nil {
+				t.Fatal(err)
+			}
+			return part
+		}
+
+		outline := read(map[string]any{"outline": true})
+		if outline.Content != nil {
+			t.Fatal("skill_view outline returned the document text")
+		}
+		if len(outline.Outline) < 2 || outline.Outline[0].Bytes != len(document) {
+			t.Fatalf("skill_view outline = %#v, want the title with %d bytes first", outline.Outline, len(document))
+		}
+		for _, heading := range outline.Outline {
+			section := read(map[string]any{"section": strings.ToUpper(heading.Heading)})
+			if section.Content == nil || len(*section.Content) != heading.Bytes ||
+				!strings.HasPrefix(*section.Content, strings.Repeat("#", heading.Level)+" "+heading.Heading) ||
+				!strings.Contains(document, *section.Content) {
+				t.Fatalf("skill_view section %q does not match the document", heading.Heading)
+			}
+		}
+	})
+
 	t.Run("Should read a bundled skill resource in a User session without a workspace lookup", func(t *testing.T) {
 		t.Parallel()
 		skillRegistry := newLoadedNativeSkillRegistry(t)
@@ -4050,7 +4117,7 @@ func TestDaemonNativeTools(t *testing.T) {
 		for _, tc := range []struct{ name, input, resource string }{
 			{"Should infer User scope from the session", `{"name":"compozy","file":"references/tools-and-skills.md"}`, "references/tools-and-skills.md"},
 			{"Should accept the explicit User selector", `{"name":"compozy","file":"references/tools-and-skills.md","workspace":"@user"}`, "references/tools-and-skills.md"},
-			{"Should recover an oversized User resource through artifact pages", `{"name":"compozy","file":"references/runtime-operations.md"}`, "references/runtime-operations.md"},
+			{"Should recover an oversized User resource through artifact pages", `{"name":"compozy","file":"references/loops.md"}`, "references/loops.md"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -4064,7 +4131,7 @@ func TestDaemonNativeTools(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Registry.Call(skill_view) error = %v", err)
 				}
-				if tc.resource == "references/runtime-operations.md" && !result.Truncated {
+				if tc.resource == "references/loops.md" && !result.Truncated {
 					t.Fatal("large User resource was not offloaded")
 				}
 				if result.Truncated {
@@ -4289,6 +4356,20 @@ func TestDaemonNativeTools(t *testing.T) {
 			{
 				name:       "Should reject a skill resource path outside its skill",
 				input:      json.RawMessage(`{"name":"compozy","file":"../terminal.md"}`),
+				wantCode:   toolspkg.ErrorCodeInvalidInput,
+				wantCause:  toolspkg.ErrToolInvalidInput,
+				wantReason: toolspkg.ReasonSchemaInvalid,
+			},
+			{
+				name:       "Should reject a section that the document does not have",
+				input:      json.RawMessage(`{"name":"compozy","section":"No such heading"}`),
+				wantCode:   toolspkg.ErrorCodeInvalidInput,
+				wantCause:  toolspkg.ErrToolInvalidInput,
+				wantReason: toolspkg.ReasonSchemaInvalid,
+			},
+			{
+				name:       "Should reject an outline together with a section",
+				input:      json.RawMessage(`{"name":"compozy","section":"Delegation","outline":true}`),
 				wantCode:   toolspkg.ErrorCodeInvalidInput,
 				wantCause:  toolspkg.ErrToolInvalidInput,
 				wantReason: toolspkg.ReasonSchemaInvalid,
@@ -12503,6 +12584,56 @@ func (s *nativeModelCatalogService) ListSourceStatus(
 
 func (s *nativeModelCatalogService) totalCalls() int {
 	return s.listCalls + s.refreshCalls + s.statusCalls
+}
+
+func TestSkillSectionsIgnoreCodeAndKeepSubsections(t *testing.T) {
+	t.Parallel()
+
+	const document = "# Guide\nintro\n" +
+		"## Setup\n1. Run this:\n   ```bash\n   echo\n# comment\n## not a heading\n   ```\n### Detail\n#tag is text\n" +
+		"## Errors\nfirst\n" +
+		"## Usage\ntext\n### Errors\nsecond\n"
+
+	t.Run("Should list only the headings outside fenced code", func(t *testing.T) {
+		t.Parallel()
+
+		var got []string
+		for _, heading := range skillOutline(document) {
+			got = append(got, fmt.Sprintf("%d %s", heading.Level, heading.Heading))
+		}
+		want := []string{"1 Guide", "2 Setup", "3 Detail", "2 Errors", "2 Usage", "3 Errors"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("skillOutline() = %q, want %q", got, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name    string
+		heading string
+		want    string
+	}{
+		{
+			name:    "Should return a section with its code and subsections",
+			heading: "## setup",
+			want: "## Setup\n1. Run this:\n   ```bash\n   echo\n# comment\n## not a heading\n   ```\n" +
+				"### Detail\n#tag is text\n",
+		},
+		{
+			name:    "Should return each section of a repeated heading",
+			heading: "Errors",
+			want:    "## Errors\nfirst\n### Errors\nsecond\n",
+		},
+		{name: "Should not match a comment in fenced code", heading: "not a heading"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := skillSection(document, tc.heading)
+			if got != tc.want || ok != (tc.want != "") {
+				t.Fatalf("skillSection(%q) = %q, %t, want %q", tc.heading, got, ok, tc.want)
+			}
+		})
+	}
 }
 
 func newLoadedNativeSkillRegistry(t *testing.T) *skills.Registry {

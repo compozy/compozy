@@ -54,7 +54,7 @@ round-tripping. Missing, no-result, and foreign-workspace reads share not-found 
 a `result_ref` to `compozy__tool_artifact_read`.
 
 Execution detail includes the operational token/cost summary. Apply the status semantics in
-`references/runtime-operations.md`'s Usage cost truth section: estimates remain projections,
+`references/runtime-operations-context-usage.md`'s Usage cost truth section: estimates remain projections,
 `included`/`unknown` carry no amount, and incompatible aggregate provenance suppresses only money,
 not token totals.
 
@@ -192,7 +192,7 @@ again or stop it; its next prompt clears the mark. Subagents report through
 their source no delivery and are never marked. Swarm members and helpers report through the Swarm
 feed and are never marked; read `ext__swarm__status` for a member that ended its turn without
 `ext__swarm__done`.
-Read `references/native-tools.md` for reply outcomes and truncation. A reply is communication and
+Read `references/native-tools-messaging.md` for reply outcomes and truncation. A reply is communication and
 does not confer a Loop execution lease, permission, or approval.
 
 ## Subagents Versus Spawned Workers
@@ -201,7 +201,7 @@ Use `compozy__subagent_delegate` when your current turn needs one self-contained
 from another agent, provider, or model: a second opinion, parallel research, a review round, or a
 bounded implementation slice. The subagent inherits your permission budget unless you narrow it, has
 no TTL, appears as a live card in your transcript, and wakes you with a pointer when it settles.
-Follow the protocol in `references/native-tools.md`: capabilities → delegate async → end turn →
+Follow the protocol in `references/native-tools-subagents.md`: capabilities → delegate async → end turn →
 woken → `compozy__subagent_status` → answer.
 
 Use `compozy__session_spawn` for a long-lived governed worker that outlives your turn, needs an
