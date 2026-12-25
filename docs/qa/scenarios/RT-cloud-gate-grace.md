@@ -23,5 +23,7 @@ qa_status: pending
 
 7. Check the offline grace banner and the sign-in error during the Cloud outage.
    Verify **Try again** is available and the UI offers no **Status** link.
+8. Set the computer to a zone other than UTC. Verify the deadline in the banner is the policy
+   deadline in the local time of the computer.
 
 Use UT-134 and IT-112 for the related automated evidence.

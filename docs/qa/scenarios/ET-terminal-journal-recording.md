@@ -26,6 +26,7 @@ overlaps:
 6. Cancel. Reopen the preview, edit the text, and add it to a draft. Verify the original journal row is unchanged.
 7. Repeat after the live tail expires. The command and status remain available. No current screen or recording replaces missing output.
 8. Confirm a successful command has no error action. Check both themes and locales in a narrow journal panel.
+9. Set the computer to a zone other than UTC. The time of a row and **Started** in its record show the local time. Hover the time of the row to read the full date.
 
 reset 2026-08-31: the Journal opens from the window head's toggle (with a back affordance) — the journal tab no longer exists; the prior verdict predates that surface.
 Flagged by integrated-terminal task 06. Task 10 owns the real-user walk, evidence, and verdict.

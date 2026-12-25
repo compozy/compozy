@@ -3,7 +3,14 @@ import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 
-import { Button, DetailInspector, Eyebrow, MonoId, PropertyRow } from "@compozy/ui";
+import {
+  Button,
+  DetailInspector,
+  Eyebrow,
+  MonoId,
+  PropertyRow,
+  formatAbsoluteTime,
+} from "@compozy/ui";
 
 import { terminalApprovalCopy, terminalExitCopy } from "../lib/terminal-copy";
 import { formatTerminalJournalClock } from "../lib/terminal-journal-clock";
@@ -15,6 +22,8 @@ import { TerminalJournalOutput } from "./terminal-journal-output";
 
 export interface TerminalJournalDetailProps {
   entry: TerminalJournalEntry;
+  /** The zone of the reader, for the start time. */
+  timeZone: string;
   onClose: () => void;
   onOpenTerminal?: () => void;
   onCopyCommand?: (command: string) => void | Promise<void>;
@@ -35,12 +44,14 @@ function focusOnMount(element: HTMLElement | null): void {
  */
 export function TerminalJournalDetail({
   entry,
+  timeZone,
   onClose,
   onOpenTerminal,
   onCopyCommand,
   inline = false,
 }: TerminalJournalDetailProps) {
   const locale = useLocale();
+  const startedAt = formatAbsoluteTime(entry.started_at, locale);
 
   const outcome = terminalExitCopy(
     {
@@ -107,8 +118,8 @@ export function TerminalJournalDetail({
         </div>
 
         <div className="flex flex-col gap-1 px-4 pb-3.5">
-          <PropertyRow label={m.terminal_started({}, { locale })} mono>
-            {formatTerminalJournalClock(entry.started_at, { seconds: true })}
+          <PropertyRow label={m.terminal_started({}, { locale })} mono valueTitle={startedAt}>
+            {formatTerminalJournalClock(entry.started_at, { seconds: true, timeZone })}
           </PropertyRow>
           <PropertyRow label={m.terminal_ran_for({}, { locale })} mono>
             {entry.duration_ms === null
