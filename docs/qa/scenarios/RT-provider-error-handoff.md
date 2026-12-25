@@ -78,3 +78,20 @@ immediately until a successful turn re-armed recovery. This delta is recorded in
 `docs/qa/reports/2026-11-03-issue-1216-auth-recovery.md`; prior rate-limit evidence above is unchanged.
 
 Native-login recovery (#1481) is owned and re-walked by `RT-provider-auth-recovery`; auth errors no longer force a user-session handoff. Rate-limit handoff behavior is unchanged.
+
+## Provider limits with a reset time (planned, not walked)
+
+1. Script the mock provider to refuse `session/prompt` with the ACP code `-32003`, the message "You've
+   hit your usage limit" and `data.resetsAt` three hours from now. Prompt a user session.
+2. The error event has `code: provider_rate_limited`, `next_action: handoff` and `retry_at` with the
+   same time. The notice in the session shows the time in the locale of the reader. Repeat in `pt-BR`.
+3. Repeat with the text "session limit reached, resets 8pm (America/Sao_Paulo)" and no structured
+   data. `retry_at` is the next 8 PM in that zone.
+4. Refuse a turn with `data.codexErrorInfo: "modelNotFound"`, then with `"cyberPolicy"`. The session
+   shows one plain sentence for each cause. It shows no JSON and no `provider_failure_kind` text.
+5. Refuse a turn with the message "Internal error" and the cause in `data.details`. The session shows
+   the cause under **This turn failed**, and the next prompt works.
+6. The daemon log has one `session.prompt.failed` record for each refused turn, with the provider, the
+   model, the code and `retry_at`. It has none for a completed turn.
+7. Give an automation the policy `backoff:3:2s` and let the provider refuse it with the reset time of
+   step 1. The run fails after one attempt. Without a reset time, the policy starts all its attempts.

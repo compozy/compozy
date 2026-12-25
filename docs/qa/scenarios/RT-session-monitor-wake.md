@@ -324,3 +324,19 @@ transcript epoch and attention revision; a newer revision must invalidate the pr
 10. Cancel the late registration with the current version. Stop the daemon and verify zero registrations before testing the older reader.
 11. On AGY, let two terminal monitors fire before the owner finishes its turn.
 12. Verify that the next turn contains both monitor IDs, including when the daemon combines the wakes.
+
+## Wakes during a provider limit (planned, not walked)
+
+1. Script the mock provider to refuse each prompt of one session with a reset time two minutes from
+   now. Register two timer monitors that end before the reset.
+2. The first wake starts one turn, and the provider refuses it. Both wakes then stay in the queue. The
+   message box shows **Waits for the provider until** and the time. `compozy session input list` reports
+   `held: true`, `held_reason: "provider_limit"` and `held_until`. The session needs no attention.
+3. Send a prompt before the reset. It starts at once and shows the refusal. The wakes stay in the queue.
+4. Let the provider accept prompts after the reset. Each wake runs once without another action.
+5. Repeat steps 1 and 2, then select another provider for the session. The wakes run at once.
+6. Repeat steps 1 and 2 with two sessions on the same account and model. A successful prompt in one
+   session starts the wakes of both.
+7. Keep the refusal after the reset. The next `held_until` is at least one minute later, and the wait
+   doubles with each refusal.
+8. Restart the daemon during the wait. The wakes stay in the queue and none is lost.

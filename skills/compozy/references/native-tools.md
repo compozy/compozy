@@ -1622,6 +1622,9 @@ reaching it replaces the definition pause with `unattended` and holds the lineag
 `session_prompt` returns `held_reason` and `held_instance_id` when delivery is held;
 `session_inputs_list` exposes the same fields with `held: true`. Session status adds
 an attention `held_input` work signal carrying those fields and the instance reference.
+A daemon-written wake that waits for a provider limit has `held_reason: "provider_limit"` and
+`held_until`, with no instance and no attention signal. It runs after that time. Do not
+send the same work again, and do not resume or cancel it to start it earlier.
 An explicit manual pause replaces a definition pause and holds the whole lineage;
 other safety pauses retain their reason. An archived hold reports `instance_archived`.
 Use `compozy__agent_instance_unarchive` to restore the instance. Archive overrides the definition-pause
