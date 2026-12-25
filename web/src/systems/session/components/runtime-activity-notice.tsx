@@ -20,6 +20,7 @@ import { isSessionMoveMarker } from "../lib/session-move-arrival";
 import { SessionMoveMarker } from "./session-move-marker";
 import {
   isOperationalStatusEvent,
+  isQueueFailureMarker,
   isQueueRemovalMarker,
   isRuntimeActivityEvent,
   isSessionErrorEvent,
@@ -188,6 +189,21 @@ function SessionErrorNotice({ event, count }: { event: AgentEventPayload; count:
   );
 }
 
+function queueFailureLabel(code: unknown, locale: Locale): string {
+  switch (code) {
+    case "provider_unavailable":
+      return m.transcript_queue_failure_provider({}, { locale });
+    case "timeout":
+      return m.transcript_queue_failure_timeout({}, { locale });
+    case "canceled":
+      return m.transcript_queue_failure_canceled({}, { locale });
+    case "invalid_input":
+      return m.transcript_queue_failure_input({}, { locale });
+    default:
+      return m.transcript_queue_failure_dispatch({}, { locale });
+  }
+}
+
 /** A transcript marker: operational prompt kinds stay silent, post-stop discards read neutral, the rest by tone. */
 function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; count: number }) {
   const locale = useLocale();
@@ -199,6 +215,24 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
   const steer = marker ? steerMarkerView(marker, locale) : null;
   if (steer) {
     return <SteerMarkerRow event={event} view={steer} count={count} />;
+  }
+  if (isQueueFailureMarker(marker)) {
+    const text = marker?.evidence?.authored_text;
+    const title = queueFailureLabel(marker?.evidence?.failure_code, locale);
+    return (
+      <Marker
+        role="alert"
+        data-testid="transcript-marker-notice"
+        tone="warning"
+        icon={<AlertTriangle />}
+      >
+        <span data-testid="transcript-marker-summary">
+          <b>{title}</b>
+          {typeof text === "string" && text ? ` ${text}` : null}
+        </span>
+        <ClusterCount count={count} />
+      </Marker>
+    );
   }
   if (isQueueRemovalMarker(marker)) {
     return (

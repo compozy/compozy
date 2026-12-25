@@ -641,9 +641,10 @@ The queue change and its trace commit together; pending transcript projection su
 restart. Entries already dispatching retain their dispatch outcome and do not receive a removal
 marker. Interrupt preserves queued input and never emits queue-clear markers.
 
-If a queued prompt reaches dispatch but its sent receipt cannot be persisted, a
-`transcript_marker.prompt_dropped` records the failure and the queue entry becomes `failed`.
-The marker distinguishes receipt failure after dispatch from rejection before dispatch.
+If an operator message fails before dispatch, `transcript_marker.prompt_dropped` reports `queue_status: failed`.
+Its evidence includes `authored_text` and `failure_code`. The transcript shows the unsent text and the reason.
+If an unpinned provider cannot start, the message stays in the queue.
+If the turn starts but the receipt write fails, the daemon retries the receipt. It does not send the message again.
 
 ### File mutation verification marker
 

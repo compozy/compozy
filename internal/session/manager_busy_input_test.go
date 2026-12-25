@@ -359,6 +359,46 @@ func TestManagerBusyInputQueue(t *testing.T) {
 			t.Fatalf("unprojected clear traces = %#v, %v", traces, err)
 		}
 	})
+	t.Run("Should persist the unsent message and a safe cause on a rejected queue head", func(t *testing.T) {
+		t.Parallel()
+		db := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(db))
+		registerManagerInputQueueWorkspace(t, db, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, db, h, sess)
+		ctx := t.Context()
+		_, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "dropped-head", SessionID: sess.ID, Text: "Check the totals", QueueCap: 3, Now: time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claimed, ok, err := h.manager.inputQueue.ClaimNext(ctx, sess.ID)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		h.manager.handleQueuedInputDispatchError(
+			sess,
+			sess.ID,
+			queuedInputFromEntry(&claimed),
+			promptRequest{},
+			fmt.Errorf("private provider output: %w", context.DeadlineExceeded),
+		)
+		stored, err := db.GetSessionInputQueueEntry(ctx, sess.ID, claimed.ID)
+		if err != nil || stored.Status != store.SessionInputQueueStatusFailed {
+			t.Fatalf("status=%s err=%v", stored.Status, err)
+		}
+		marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptDropped)
+		if marker.Evidence["queue_status"] != "failed" || marker.Evidence["authored_text"] != claimed.Text ||
+			marker.Evidence["failure_code"] != "timeout" ||
+			marker.Evidence["queue_entry_id"] != claimed.ID {
+			t.Fatalf("evidence=%+v", marker.Evidence)
+		}
+		if strings.Contains(fmt.Sprint(marker), "private provider output") {
+			t.Fatal("marker exposed provider output")
+		}
+	})
+
 	t.Run("Should keep a started entry leased without failing it when sent persistence fails", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)
@@ -5484,6 +5524,10 @@ func TestSubagentDispatchFailure(t *testing.T) {
 		if err != nil || stored.Status != store.SessionInputQueueStatusFailed ||
 			!strings.Contains(stored.FailureSummary, injected.Error()) {
 			t.Fatal(stored, err)
+		}
+		marker := requireTranscriptMarker(t, h.manager, parent.ID, transcript.MarkerPromptDropped)
+		if marker.Evidence["authored_text"] != nil || marker.Evidence["failure_code"] != nil {
+			t.Fatal("exposed a private wake")
 		}
 		if db.rows["result"].Delivery != store.SubagentDeliveryPending ||
 			db.wakes["failed-wake"].State != store.SubagentWakeStateCanceled {

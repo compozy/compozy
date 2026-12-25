@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/admission"
 	commandpkg "github.com/compozy/compozy/internal/command"
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -370,7 +371,8 @@ func (m *Manager) handleQueuedInputDispatchError(
 		m.holdQueuedInputForProvider(session, target, &entry, cause)
 		return
 	}
-	if err := m.inputQueue.MarkFailed(m.fallbackLifecycleContext(), target, entry.id, cause.Error()); err != nil {
+	summary := diagnostics.RedactAndBound(cause.Error(), 2048)
+	if err := m.inputQueue.MarkFailed(m.fallbackLifecycleContext(), target, entry.id, summary); err != nil {
 		m.sessionLogger(session).Warn("session: mark queued input failed", "entry_id", entry.id, "error", err)
 	}
 	if service := m.ReplyWatches(); service != nil {
@@ -399,7 +401,7 @@ func (m *Manager) handleQueuedInputDispatchError(
 		req.turnID,
 		transcript.MarkerPromptDropped,
 		marker,
-		queueEntryEvidence(entry.id, entry.sessionGeneration, entry.status, entry.mode, 0),
+		failedQueueEvidence(&entry, cause),
 	)
 	m.startNextQueuedInputPrompt(target)
 }

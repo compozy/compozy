@@ -12,6 +12,7 @@ import {
 } from "@compozy/client-core";
 import {
   isSessionErrorEvent,
+  isQueueFailureMarker,
   isQueueRemovalMarker,
   isFileMutationUnverifiedEvent,
   markerFromEvent,
@@ -119,6 +120,7 @@ export function assistantMessageHasRenderableContent(content: unknown): boolean 
       return (
         part.data.marker?.kind === "transcript_marker.queue_cleared" ||
         isQueueRemovalMarker(part.data.marker) ||
+        isQueueFailureMarker(marker) ||
         isFileMutationUnverifiedEvent(part.data) ||
         isSessionMoveMarker(marker?.kind, marker?.summary)
       );

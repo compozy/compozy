@@ -468,3 +468,22 @@ func queueEntryEvidence(entryID string, generation int64, status string, mode st
 	}
 	return evidence
 }
+
+// Synthetic wakes and agent-to-agent messages may contain private instructions.
+// Only an operator message can produce a copyable failure notice.
+func failedQueueEvidence(entry *queuedInput, cause error) map[string]any {
+	evidence := queueEntryEvidence(
+		entry.id,
+		entry.sessionGeneration,
+		store.SessionInputQueueStatusFailed,
+		entry.mode,
+		0,
+	)
+	evidence["message_id"] = entry.messageID
+	evidence["input_event_id"] = entry.eventID
+	if entry.syntheticPrompt == nil && len(entry.origin) == 0 {
+		evidence["authored_text"] = entry.text
+		evidence["failure_code"] = inputDispatchFailureCode(cause)
+	}
+	return evidence
+}

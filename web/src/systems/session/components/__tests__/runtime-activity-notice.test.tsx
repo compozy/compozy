@@ -107,6 +107,29 @@ describe("RuntimeActivityNotice", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("shows the unsent operator message and the reason before dispatch", () => {
+    render(
+      <RuntimeActivityNotice
+        event={{
+          type: "transcript_marker.created",
+          marker: {
+            kind: "transcript_marker.prompt_dropped",
+            summary: "Queued input failed before dispatch.",
+            occurred_at: "2026-08-03T18:00:00Z",
+            evidence: {
+              queue_status: "failed",
+              authored_text: "Check the totals",
+              failure_code: "timeout",
+            },
+          },
+        }}
+      />
+    );
+    const notice = screen.getByRole("alert");
+    expect(notice).toHaveTextContent("Queued message not sent. The request timed out.");
+    expect(notice).toHaveTextContent("Check the totals");
+  });
+
   it.each(["prompt_queued", "prompt_interrupted", "prompt_dropped", "prompt_cancel"])(
     "suppresses %s acknowledgement markers represented by input state",
     markerKind => {

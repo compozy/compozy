@@ -214,3 +214,21 @@ func (m *Manager) selectNextQueuedInputPrompt(ctx context.Context, sessionID str
 		m.mu.Unlock()
 	}
 }
+
+func inputDispatchFailureCode(cause error) string {
+	switch {
+	case errors.Is(cause, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(cause, context.Canceled):
+		return "canceled"
+	case errors.Is(cause, ErrValidation):
+		return "invalid_input"
+	}
+	if _, ok := errors.AsType[*promptRuntimeError](cause); ok {
+		return "provider_unavailable"
+	}
+	if _, ok := errors.AsType[*ProviderStartError](cause); ok {
+		return "provider_unavailable"
+	}
+	return "dispatch_failed"
+}
