@@ -75,6 +75,9 @@ func reloadChangedPaths(current *compozyconfig.Config, desired *compozyconfig.Co
 	if current.MCP.StatusProbeTimeout != desired.MCP.StatusProbeTimeout {
 		changed = append(changed, "mcp.status_probe_timeout")
 	}
+	if current.MCP.ToolCallTimeout != desired.MCP.ToolCallTimeout {
+		changed = append(changed, "mcp.tool_call_timeout")
+	}
 	if !reflect.DeepEqual(current.MCPServers, desired.MCPServers) {
 		changed = append(changed, "mcp-servers.*")
 	}

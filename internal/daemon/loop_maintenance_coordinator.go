@@ -23,6 +23,14 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 	if err := s.enqueueWatchEventsGapWakes(ctx, principal.Origin, now); err != nil {
 		sweepErrs = append(sweepErrs, err)
 	}
+	if err := s.enqueueDueWatchPolls(ctx, principal.Origin, now); err != nil {
+		sweepErrs = append(sweepErrs, err)
+	}
+	if s.eventWaits != nil {
+		if err := s.eventWaits.RecoverParkedEventWaits(ctx); err != nil {
+			sweepErrs = append(sweepErrs, err)
+		}
+	}
 	if err := s.enqueueDueLoopRetryWakes(ctx, principal.Origin, now); err != nil {
 		sweepErrs = append(sweepErrs, err)
 	}
@@ -95,8 +103,7 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 			LeaseDuration: execution.DefaultLeaseDuration,
 			At:            now,
 		}, claimActor)
-		if errors.Is(err, execution.ErrNoClaimableExecution) ||
-			errors.Is(err, execution.ErrWorkspaceActiveRunCapReached) {
+		if errors.Is(err, execution.ErrNoClaimableExecution) {
 			return started, nil
 		}
 		if err != nil {

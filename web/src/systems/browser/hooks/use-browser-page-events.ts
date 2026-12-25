@@ -20,6 +20,7 @@ import type { useBrowserOpenPage } from "./use-browser-open-page";
 import type { BrowserPageStream } from "./use-browser-passive-actions";
 
 type PopupEvent = Extract<BrowserWireEvent, { type: "popup" }>;
+type DownloadEvent = Extract<BrowserWireEvent, { type: "download" }>;
 /** A page that an older daemon or app opens only after the operator allows it. */
 interface PopupRequest {
   url: string;
@@ -31,12 +32,15 @@ interface PageEvents {
   focused?: boolean;
   /** Gives the window the stream of the page on screen. */
   connect?: (stream: BrowserPageStream | undefined) => void;
+  /** A stream of the page starts. The daemon repeats its state next. */
+  attached?: () => void;
   annotationEnded?: (id: string, documentSeq: number) => void;
   /** Asks the operator about a page of an older daemon. */
   ask: (request: PopupRequest) => void;
   popup?: (event: PopupEvent) => void;
   copy?: (text: string) => void;
   download: (file: BrowserDownloadRow, autoSave?: boolean) => void;
+  transfer?: (event: DownloadEvent) => void;
   menu?: (event: BrowserPageMenuEvent) => void;
 }
 export const BrowserPageContext = createContext<PageEvents | null>(null);
@@ -76,6 +80,7 @@ export function dispatchPageEvent(page: PageEvents | null, tabId: string, event:
       if (event.text) page?.copy?.(event.text);
       break;
     case "download":
+      if (event.transfer_id) page?.transfer?.(event);
       if (event.download_id)
         page?.download(
           { id: event.download_id, name: event.filename || "download", size: event.size },
@@ -304,6 +309,8 @@ export function useBrowserPageInbox(
         if (!blocked) void copy(text);
       },
       download: downloads.receive,
+      transfer: downloads.transfer,
+      attached: downloads.attached,
     },
     downloads: downloads.view,
   };

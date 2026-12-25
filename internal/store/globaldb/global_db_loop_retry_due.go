@@ -36,14 +36,17 @@ func (g *LoopRepo) ListDueLoopRetries(
 	if len(cells) < limit {
 		return cells, looppkg.RetryDueCursor{}, nil
 	}
-	last := cells[len(cells)-1]
-	return cells, looppkg.RetryDueCursor{
-		NextAttemptAt: last.NextAttemptAt,
-		LoopRunID:     last.LoopRunID,
-		Generation:    last.Generation,
-		NodeID:        last.NodeID,
-		ItemIndex:     last.ItemIndex,
-	}, nil
+	return cells, retryDueCursorForCell(cells[len(cells)-1]), nil
+}
+
+func retryDueCursorForCell(cell looppkg.RetryDueCell) looppkg.RetryDueCursor {
+	return looppkg.RetryDueCursor{
+		NextAttemptAt: cell.NextAttemptAt,
+		LoopRunID:     cell.LoopRunID,
+		Generation:    cell.Generation,
+		NodeID:        cell.NodeID,
+		ItemIndex:     cell.ItemIndex,
+	}
 }
 
 func (g *LoopRepo) queryDueLoopRetryRows(
@@ -112,7 +115,8 @@ func scanDueLoopRetryRows(rows *sql.Rows, limit int) ([]looppkg.RetryDueCell, er
 	return cells, nil
 }
 
-// EnqueueDueLoopRetryWakesPage reserves coordinator wakes for one due-time page.
+// EnqueueDueLoopRetryWakesPage reserves coordinator wakes for one due-time page. A row failure is
+// joined to the returned error and does not hold the later rows of the page.
 func (g *LoopRepo) EnqueueDueLoopRetryWakesPage(
 	ctx context.Context,
 	origin actor.Origin,
@@ -122,19 +126,28 @@ func (g *LoopRepo) EnqueueDueLoopRetryWakesPage(
 ) ([]execution.Execution, looppkg.RetryDueCursor, error) {
 	cells, next, err := g.ListDueLoopRetries(ctx, now, cursor, limit)
 	if err != nil {
-		return nil, looppkg.RetryDueCursor{}, err
+		return nil, cursor, err
 	}
 	execs := make([]execution.Execution, 0, len(cells))
+	completed := cursor
+	var rowErrs []error
 	for _, cell := range cells {
 		created, added, _, enqueueErr := g.EnqueueLoopRetryWakeIfCurrent(ctx, origin, cell, now)
 		if enqueueErr != nil {
-			return execs, next, enqueueErr
+			row := loopDueRow{
+				runID: cell.LoopRunID, generation: cell.Generation, nodeID: cell.NodeID, itemIndex: cell.ItemIndex,
+			}
+			rowErrs = append(rowErrs, row.wrap("enqueue due retry", enqueueErr))
+			if stopsLoopDuePage(ctx, enqueueErr) {
+				return execs, completed, errors.Join(rowErrs...)
+			}
 		}
 		if added {
 			execs = append(execs, created)
 		}
+		completed = retryDueCursorForCell(cell)
 	}
-	return execs, next, nil
+	return execs, next, errors.Join(rowErrs...)
 }
 
 // EnqueueLoopRetryWakeIfCurrent fences a timer or due-scan fire against the

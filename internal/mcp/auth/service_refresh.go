@@ -18,6 +18,27 @@ var errRefreshRegistrationInvalid = errors.New("mcp auth: stored registration is
 
 const maxEarlyRenewalWindow = 30 * time.Second
 
+const (
+	// unreachableBackoffAttempts consecutive renewals without a usable answer allow a longer backoff.
+	unreachableBackoffAttempts = 5
+	// unreachableBackoffFactor extends the default cap of one minute to 15 minutes.
+	unreachableBackoffFactor = 15
+	// refreshWarningInterval limits the warnings of one unchanged renewal failure.
+	refreshWarningInterval = time.Hour
+)
+
+type retryNowKey struct{}
+
+// WithRetryNow lets an explicit check retry a backed-off renewal immediately.
+func WithRetryNow(ctx context.Context) context.Context {
+	return context.WithValue(ctx, retryNowKey{}, true)
+}
+
+func retryNow(ctx context.Context) bool {
+	requested, ok := ctx.Value(retryNowKey{}).(bool)
+	return ok && requested
+}
+
 // DefaultRefreshTimeout bounds a started OAuth renewal, including credential storage.
 const DefaultRefreshTimeout = 30 * time.Second
 
@@ -173,10 +194,14 @@ func (s *Service) serializedRefresh(
 	}
 	if target.refreshGeneration != generation {
 		target.refreshGeneration = generation
-		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
+		target.resetRefreshRetry()
 	}
 	if s.now().Before(target.refreshRetryAt) {
-		return Status{}, target.refreshCanUseAccessToken, ErrRefreshBackoff
+		if !retryNow(ctx) {
+			return Status{}, target.refreshCanUseAccessToken, ErrRefreshBackoff
+		}
+		// An explicit check also restores the short retry interval.
+		target.refreshUnreachable = 0
 	}
 	target.refreshAttempts++
 	attempt := refreshAttempt{number: target.refreshAttempts, priorRejections: target.refreshRejections}
@@ -184,17 +209,22 @@ func (s *Service) serializedRefresh(
 	refreshCtx = context.WithValue(refreshCtx, renewalOffKey{}, off)
 	status, err := s.refresh(refreshCtx, cfg, observed, generation, dueOnly, attempt)
 	target.refreshRejections = attempt.rejectionsAfter(err)
+	if err != nil && unreachableFailure(err) {
+		target.refreshUnreachable++
+	} else {
+		target.refreshUnreachable = 0
+	}
 	if off.Load() {
-		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
+		target.resetRefreshRetry()
 		return Status{}, false, ErrServerDisabled
 	}
 	definitive := err != nil && definitiveRefreshFailure(err, target.refreshRejections, s.rejectionLimit)
 	rejected := definitive && status.Status == StatusNeedsLogin
 	if err != nil {
-		s.logRefreshFailure(ctx, cfg, err, target.refreshAttempts, rejected)
+		s.logRefreshFailure(ctx, cfg, target, err, rejected)
 	}
 	if err == nil || (status.TokenPresent && errors.Is(err, ErrTokenBindingInvalid)) {
-		target.refreshAttempts, target.refreshRejections, target.refreshRetryAt = 0, 0, time.Time{}
+		target.resetRefreshRetry()
 		return status, false, err
 	}
 	if rejected {
@@ -215,13 +245,17 @@ func (s *Service) retryLater(
 				return Status{}, false, errors.Join(err, recordErr)
 			}
 		}
+		limit := s.refreshBackoffMax
+		if target.refreshUnreachable >= unreachableBackoffAttempts {
+			limit *= unreachableBackoffFactor
+		}
 		delay := s.refreshBackoff
-		for attempt := 1; attempt < target.refreshAttempts && delay < s.refreshBackoffMax; attempt++ {
-			delay = min(delay*2, s.refreshBackoffMax)
+		for attempt := 1; attempt < target.refreshAttempts && delay < limit; attempt++ {
+			delay = min(delay*2, limit)
 		}
 		// Jitter prevents independent servers from synchronizing retries after an outage.
 		delay += time.Duration(rand.Int64N(max(int64(delay/5), 1))) // #nosec G404 -- retry jitter has no security role.
-		delay = min(delay, s.refreshBackoffMax)
+		delay = min(delay, limit)
 		target.refreshRetryAt = s.now().Add(delay)
 	}
 	target.refreshCanUseAccessToken = !definitive && !errors.Is(err, ErrTokenBindingInvalid) &&
@@ -229,14 +263,29 @@ func (s *Service) retryLater(
 	return Status{}, target.refreshCanUseAccessToken, &refreshFailure{err: err}
 }
 
-// logRefreshFailure never logs token material or the provider's error_description.
-func (s *Service) logRefreshFailure(ctx context.Context, cfg ServerConfig, err error, attempt int, rejected bool) {
-	failure := newRefreshFailure(err, attempt, rejected, s.now())
-	s.logger.WarnContext(ctx, "mcp.auth.refresh_failed",
+// resetRefreshRetry forgets the failures of a grant that renewed, changed or was turned off.
+func (t *targetMutationGeneration) resetRefreshRetry() {
+	t.refreshAttempts, t.refreshRejections, t.refreshUnreachable = 0, 0, 0
+	t.refreshRetryAt, t.refreshLogged = time.Time{}, RefreshFailure{}
+}
+
+// logRefreshFailure never logs token material or the provider's error_description. It warns for the
+// first failure and for a changed cause, then once in each refreshWarningInterval.
+func (s *Service) logRefreshFailure(
+	ctx context.Context, cfg ServerConfig, target *targetMutationGeneration, err error, rejected bool,
+) {
+	failure := newRefreshFailure(err, target.refreshAttempts, rejected, s.now())
+	level := slog.LevelDebug
+	if logged := target.refreshLogged; rejected || logged.Class != failure.Class ||
+		logged.HTTPStatus != failure.HTTPStatus ||
+		failure.OccurredAt.Sub(logged.OccurredAt) >= refreshWarningInterval {
+		level, target.refreshLogged = slog.LevelWarn, *failure
+	}
+	s.logger.Log(ctx, level, "mcp.auth.refresh_failed",
 		"server", cfg.Target.ServerName, "owner", cfg.Target.Normalize().Owner,
 		"scope", string(cfg.Target.Scope), "workspace_id", cfg.Target.WorkspaceID,
 		"cause_class", failure.Class, "http_status", failure.HTTPStatus, "oauth_error", failure.OAuthError,
-		"grant_rejected", rejected, "attempt", attempt)
+		"grant_rejected", rejected, "attempt", failure.Attempts)
 }
 
 func (s *Service) keepValidAccessToken(ctx context.Context, cfg ServerConfig, refreshErr error) (Status, error) {

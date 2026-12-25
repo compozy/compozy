@@ -34,7 +34,11 @@ func (m *Manager) Evaluate(ctx context.Context, a Actor, id string, r EvaluateRe
 		var err error
 		out.Value, err = Evaluate(ctx, t.driver, epoch, r, t.snapshot().VaultTainted, t.values)
 		if before != t.blockedCount() {
-			return navigationBlocked()
+			// The script ran. Its value must not hide the navigation that it started.
+			if err != nil {
+				return navigationBlocked()
+			}
+			out.LoadError = t.blockedDocument()
 		}
 		return err
 	})

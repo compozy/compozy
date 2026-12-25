@@ -31,6 +31,8 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 		loopMaintenanceSource{
 			store:                  state.loops.store,
 			watchEventsGapScan:     newLoopWatchEventsGapScanState(),
+			watchPollScan:          newLoopWatchPollScanState(),
+			eventWaits:             state.loopEventWaits,
 			loopRetryDueScan:       newLoopRetryDueScanState(),
 			loopWaitDueScan:        newLoopWaitDueScanState(),
 			loopWaitEscalationScan: newLoopWaitEscalationScanState(),
@@ -43,6 +45,10 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 	)
 	if err != nil {
 		return err
+	}
+	loops := state.loops
+	runtime.reactivateWorkers = func(ctx context.Context) (int, error) {
+		return d.reactivateQueuedLoopWorkers(ctx, loops)
 	}
 	worker := retention.NewPeriodicWorker("Loop maintenance", func(ctx context.Context) error {
 		result, err := runtime.runOnce(ctx)

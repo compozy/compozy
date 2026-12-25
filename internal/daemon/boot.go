@@ -122,6 +122,7 @@ type bootState struct {
 	voiceModels           *localmodel.Store
 	marketplaceNotifier   marketplacepkg.Notifier
 	loops                 *loopRuntime
+	loopEventWaits        parkedEventWaitRecoverer
 	subprocessHealth      *subprocessHealthEscalator
 	spawnReaper           *spawnReaper
 	accessPolicy          workspaceaccess.Policy
@@ -164,6 +165,7 @@ type bootState struct {
 	mcpAuthStatus         toolspkg.MCPAuthStatusProvider
 	mcpRuntimeHealth      *mcppkg.RuntimeHealthRegistry
 	mcpStdioPool          *mcppkg.StdioSessionPool
+	mcpRemoteSessions     *mcppkg.RemoteSessionPool
 	toolProjectionEpoch   *mcppkg.ProjectionEpoch
 	agentProbeConfig      *agentProbeConfigState
 	loopCatalog           *resourceCatalog[looppkg.ResourceSpec]

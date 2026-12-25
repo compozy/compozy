@@ -220,7 +220,7 @@ func TestOutputRef(t *testing.T) {
 	t.Run("Should carry pending digest into next poll", func(t *testing.T) {
 		t.Parallel()
 
-		ref, err := PendingOutputRef(PollResponse{StateDigest: "sha256:current"})
+		ref, err := PendingOutputRef(PollResponse{StateDigest: "sha256:current"}, PollSchedule{})
 		if err != nil {
 			t.Fatalf("PendingOutputRef() error = %v", err)
 		}
@@ -230,6 +230,39 @@ func TestOutputRef(t *testing.T) {
 		}
 		if digest != "sha256:current" {
 			t.Fatalf("digest = %q, want sha256:current", digest)
+		}
+	})
+
+	t.Run("Should keep the observed source and change only the schedule of a deferred poll", func(t *testing.T) {
+		t.Parallel()
+
+		ref, err := PendingOutputRef(
+			PollResponse{EventKey: "reviews:poll", StateDigest: "sha256:current"},
+			PollSchedule{NextPollAt: time.Date(2026, 7, 5, 12, 1, 0, 0, time.UTC)},
+		)
+		if err != nil {
+			t.Fatalf("PendingOutputRef() error = %v", err)
+		}
+		deferred, err := DeferredOutputRef(ref, PollSchedule{
+			NextPollAt: time.Date(2026, 7, 5, 12, 2, 0, 900, time.UTC),
+			Failures:   1,
+			LastError:  "provider down",
+		})
+		if err != nil {
+			t.Fatalf("DeferredOutputRef() error = %v", err)
+		}
+		want := `{"kind":"watch_source_pending","state_digest":"sha256:current","event_key":"reviews:poll",` +
+			`"next_poll_at":"2026-07-05T12:02:00Z","poll_failures":1,"poll_error":"provider down"}`
+		if deferred != want {
+			t.Fatalf("DeferredOutputRef() = %s, want %s", deferred, want)
+		}
+		schedule, err := PollScheduleFromOutputRef(deferred)
+		if err != nil {
+			t.Fatalf("PollScheduleFromOutputRef() error = %v", err)
+		}
+		if schedule.Failures != 1 || schedule.LastError != "provider down" ||
+			!schedule.NextPollAt.Equal(time.Date(2026, 7, 5, 12, 2, 0, 0, time.UTC)) {
+			t.Fatalf("PollScheduleFromOutputRef() = %+v, want the deferred schedule", schedule)
 		}
 	})
 

@@ -19,7 +19,6 @@ const (
 	cdpFrameDetached   = "Page.frameDetached"
 	cdpDocumentUpdated = "DOM.documentUpdated"
 	cdpChildRemoved    = "DOM.childNodeRemoved"
-	downloadReady      = "ready"
 )
 
 type MediaConfig struct {
@@ -55,6 +54,7 @@ type tabMedia struct {
 	answering                  *Dialog
 	closeRequest               *pageClose
 	transfers                  chan mediaTransfer
+	active                     []transferNotice
 	streamEpoch                uint64
 	journal                    interactionJournal
 	navigations                int

@@ -1955,6 +1955,7 @@ editor_command = "x {path}"
 	for _, tc := range []struct{ name, contents string }{
 		{name: "Should reject a workspace mcp.stdio idle timeout", contents: "[mcp.stdio]\nidle_timeout = \"1m\"\n"},
 		{name: "Should reject a workspace mcp status probe timeout", contents: "[mcp]\nstatus_probe_timeout = \"1m\"\n"},
+		{name: "Should reject a workspace mcp tool call timeout", contents: "[mcp]\ntool_call_timeout = \"1m\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFile(t, filepath.Join(workspaceRoot, DirName, ConfigName), tc.contents)

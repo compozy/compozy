@@ -271,6 +271,9 @@ func checkClaimCapsWithExecutor(
 		if count > 0 {
 			return execution.ErrActiveCoordinatorLease
 		}
+		// A coordinator plans and settles the work of its run. A project full of workers must not
+		// keep it out, because only a coordinator can start or finish what those workers unblock.
+		return nil
 	}
 	wsID := strings.TrimSpace(previous.WorkspaceID)
 	if wsID != "" && mutation.WorkspaceActiveRunCap() > 0 {

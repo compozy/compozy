@@ -5,6 +5,7 @@
 package securehttp
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -17,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestClientValidateURL(t *testing.T) {
@@ -338,6 +341,62 @@ func TestClientResponseBodyLimit(t *testing.T) {
 			t.Fatalf("response body = %q, want %q", got, want)
 		}
 	})
+}
+
+// Invariant: a request with a caller deadline waits for a slow answer, and every other request does not.
+func TestClientCallerDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options []Option
+		wantErr bool
+	}{
+		{name: "Should wait for a server that answers after ten minutes", options: []Option{WithCallerDeadline()}},
+		{name: "Should keep the default limit for the other requests", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				configured := options{
+					allowLoopback: true, timeout: defaultTimeout,
+					maxResponseSize: defaultResponseBodySize, maxRedirects: defaultMaxRedirects,
+				}
+				for _, option := range tc.options {
+					option(&configured)
+				}
+				served := make(chan struct{})
+				dialer := networkDialerFunc(func(context.Context, string, string) (net.Conn, error) {
+					client, server := net.Pipe()
+					go func() {
+						defer close(served)
+						defer server.Close()
+						if _, err := http.ReadRequest(bufio.NewReader(server)); err != nil {
+							t.Errorf("read request: %v", err)
+							return
+						}
+						time.Sleep(10 * time.Minute)
+						_, err := io.WriteString(server,
+							"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+						if (err != nil) != tc.wantErr {
+							t.Errorf("write late response error = %v, want failure %t", err, tc.wantErr)
+						}
+					}()
+					return client, nil
+				})
+				response, err := newClient(configured, &sequenceResolver{}, dialer).
+					Do(newRequest(t, "http://127.0.0.1:8080/mcp"))
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("Do() error = %v, want failure %t", err, tc.wantErr)
+				}
+				if err == nil {
+					body, readErr := io.ReadAll(response.Body)
+					if closeErr := response.Body.Close(); readErr != nil || closeErr != nil || string(body) != "ok" {
+						t.Fatalf("late response = %q, %v, %v", body, readErr, closeErr)
+					}
+				}
+				<-served
+			})
+		})
+	}
 }
 
 func TestClientTLSFloor(t *testing.T) {

@@ -98,6 +98,7 @@ func evaluateGateVerdict(
 	runtimeGate gate.Gate,
 	input gate.GateInput,
 ) (gate.Verdict, error) {
+	input.JudgeUsageReporter = coordinatorJudgeUsageReporter(ctx)
 	verdict, err := evaluator.Evaluate(ctx, runtimeGate, input)
 	if err != nil {
 		return gate.Verdict{}, err
@@ -285,7 +286,12 @@ func gateOutputFromVerdict(
 }
 
 func renderGateNode(node dsl.Node, namespace map[string]any) (gate.Gate, error) {
+	timeout, err := parseActionTimeout(node.Timeout)
+	if err != nil {
+		return gate.Gate{}, fmt.Errorf("gate node %q timeout: %w", node.ID, err)
+	}
 	runtimeGate := gate.GateFromNode(node)
+	runtimeGate.Timeout = timeout
 	for index := range runtimeGate.Criteria {
 		criterion, err := renderGateCriterion(node.ID, runtimeGate.Criteria[index], namespace)
 		if err != nil {

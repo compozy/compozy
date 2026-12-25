@@ -190,18 +190,16 @@ func (s *Service) protectedResourceMetadata(
 			URL: advertisedURL, ResourceURL: resourceURL,
 		}}, candidates...)
 	}
+	client, observer := s.observedDiscoveryClient(cfg)
 	for _, candidate := range candidates {
-		prm, err := oauthex.GetProtectedResourceMetadata(
-			ctx,
-			candidate.URL,
-			candidate.ResourceURL,
-			s.sdkHTTPClientFor(cfg),
-		)
+		prm, err := oauthex.GetProtectedResourceMetadata(ctx, candidate.URL, candidate.ResourceURL, client)
 		if err == nil && prm != nil {
 			return discoveredProtectedResource{ProtectedResourceMetadata: prm, challengeScopes: challengeScopes}, nil
 		}
 	}
-	return discoveredProtectedResource{}, errors.New("mcp auth: protected resource metadata discovery failed")
+	return discoveredProtectedResource{}, observer.failure(
+		ctx, "mcp auth: protected resource metadata discovery failed",
+	)
 }
 
 func (s *Service) probeProtectedResource(

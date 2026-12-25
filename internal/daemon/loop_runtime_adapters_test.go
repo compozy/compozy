@@ -874,6 +874,52 @@ func TestLoopGateCommandRunnerShouldExecuteInResolvedWorkspace(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep only the end of a long output and still find a match at its start", func(t *testing.T) {
+		t.Parallel()
+
+		rootDir := t.TempDir()
+		runner := loopGateCommandRunner{workspaceResolver: loopActionBinderWorkspaceResolver{
+			byID: map[string]workspacepkg.ResolvedWorkspace{
+				"ws-command": {Workspace: workspacepkg.Workspace{ID: "ws-command", RootDir: rootDir}},
+			},
+		}}
+		result, err := runner.RunCommand(t.Context(), gate.CommandRequest{
+			WorkspaceID: "ws-command",
+			Contains:    "server ready",
+			Command: `echo "server ready"; awk 'BEGIN { for (i = 0; i < 300000; i++) print "line " i }';` +
+				` echo "last line"; echo "one warning" >&2`,
+		})
+		if err != nil || result.ExitCode != 0 {
+			t.Fatalf("RunCommand() exit = %d, error = %v; want exit 0", result.ExitCode, err)
+		}
+		if len(result.Stdout) > loopGateCommandOutputLimit || !strings.HasPrefix(result.Stdout, "line ") ||
+			!strings.HasSuffix(result.Stdout, "\nlast line\n") {
+			t.Fatalf("RunCommand() kept %d bytes of stdout, want the last complete lines", len(result.Stdout))
+		}
+		if !result.StdoutTruncated || !result.StdoutContained {
+			t.Fatalf("RunCommand() truncated = %t, contained = %t; want both",
+				result.StdoutTruncated, result.StdoutContained)
+		}
+		if result.Stderr != "one warning\n" || result.StderrTruncated {
+			t.Fatalf("RunCommand() stderr = %q, truncated = %t; want the complete stream",
+				result.Stderr, result.StderrTruncated)
+		}
+	})
+
+	t.Run("Should find a match that two writes divide and drop a divided line", func(t *testing.T) {
+		t.Parallel()
+
+		output := newLoopGateCommandOutput(16, "ready")
+		for _, char := range []byte("not ready yet\nline two\nline three\n") {
+			if n, err := output.Write([]byte{char}); n != 1 || err != nil {
+				t.Fatalf("Write() = %d, %v; want one byte", n, err)
+			}
+		}
+		if kept, truncated, contained := output.snapshot(); kept != "line three\n" || !truncated || !contained {
+			t.Fatalf("snapshot() = %q, %t, %t; want the last complete line", kept, truncated, contained)
+		}
+	})
+
 	t.Run("Should invoke the daemon executable through the command environment", func(t *testing.T) {
 		t.Parallel()
 		rootDir := t.TempDir()

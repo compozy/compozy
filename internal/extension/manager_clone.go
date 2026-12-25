@@ -152,6 +152,7 @@ func cloneSkillMCPServers(src []skillspkg.MCPServerDecl) []skillspkg.MCPServerDe
 			Args:      slices.Clone(decl.Args),
 			Env:       cloneStringMap(decl.Env),
 			SecretEnv: cloneStringMap(decl.SecretEnv),
+			CWD:       decl.CWD, HomePolicy: decl.HomePolicy, ToolTimeout: decl.ToolTimeout,
 		}
 	}
 	return cloned

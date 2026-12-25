@@ -76,16 +76,16 @@ func (h *HostAPIHandler) handleAutomationJobsUpdate(ctx context.Context, raw jso
 		return nil, err
 	}
 
-	if current.Source == automationpkg.JobSourceConfig {
-		if err := validateHostAPIConfigJobUpdate(params.UpdateJobRequest); err != nil {
+	if hostAPIAutomationManaged(current.Source) {
+		if err := apicontract.ValidateAutomationManagedJobUpdate(params.UpdateJobRequest); err != nil {
 			return nil, invalidParamsRPCError(err)
 		}
 		return automation.SetJobEnabled(ctx, current.ID, *params.Enabled)
 	}
 
-	next, err := h.applyJobUpdateParams(ctx, current, params.UpdateJobRequest)
+	next, err := apicontract.ApplyAutomationJobPatch(current, params.UpdateJobRequest)
 	if err != nil {
-		return nil, err
+		return nil, invalidParamsRPCError(err)
 	}
 	if err := next.Validate("job"); err != nil {
 		return nil, invalidParamsRPCError(err)
@@ -112,8 +112,8 @@ func (h *HostAPIHandler) handleAutomationJobsDelete(ctx context.Context, raw jso
 	if err != nil {
 		return nil, err
 	}
-	if current.Source == automationpkg.JobSourceConfig {
-		return nil, invalidParamsRPCError(errors.New("config-backed automation jobs cannot be deleted"))
+	if hostAPIAutomationManaged(current.Source) {
+		return nil, invalidParamsRPCError(errors.New("managed automation jobs cannot be deleted"))
 	}
 	if err := automation.DeleteJob(ctx, current.ID); err != nil {
 		return nil, err
@@ -200,11 +200,12 @@ func (h *HostAPIHandler) handleAutomationTriggersCreate(ctx context.Context, raw
 		return nil, err
 	}
 
-	trigger, webhookSecret, err := h.triggerFromCreateParams(ctx, params)
+	trigger, err := h.triggerFromCreateParams(ctx, params)
 	if err != nil {
 		return nil, err
 	}
 
+	webhookSecret := apicontract.WebhookSecretWriteFromCreateRequest(params)
 	created, err := automation.CreateTrigger(ctx, trigger, webhookSecret)
 	if err != nil {
 		return nil, err
@@ -234,8 +235,8 @@ func (h *HostAPIHandler) handleAutomationTriggersUpdate(ctx context.Context, raw
 		return nil, err
 	}
 
-	if current.Source == automationpkg.JobSourceConfig {
-		if err := validateHostAPIConfigTriggerUpdate(params.UpdateTriggerRequest); err != nil {
+	if hostAPIAutomationManaged(current.Source) {
+		if err := apicontract.ValidateAutomationManagedTriggerUpdate(params.UpdateTriggerRequest); err != nil {
 			return nil, invalidParamsRPCError(err)
 		}
 		updated, err := automation.SetTriggerEnabled(ctx, current.ID, *params.Enabled)
@@ -245,11 +246,12 @@ func (h *HostAPIHandler) handleAutomationTriggersUpdate(ctx context.Context, raw
 		return apicontract.TriggerPayloadFromTrigger(updated), nil
 	}
 
-	next, webhookSecret, err := h.applyTriggerUpdateParams(ctx, current, params.UpdateTriggerRequest)
+	next, err := apicontract.ApplyAutomationTriggerPatch(current, params.UpdateTriggerRequest)
 	if err != nil {
-		return nil, err
+		return nil, invalidParamsRPCError(err)
 	}
 
+	webhookSecret := apicontract.WebhookSecretWriteFromUpdateRequest(params.UpdateTriggerRequest)
 	updated, err := automation.UpdateTrigger(ctx, next, webhookSecret)
 	if err != nil {
 		return nil, err
@@ -275,8 +277,8 @@ func (h *HostAPIHandler) handleAutomationTriggersDelete(ctx context.Context, raw
 	if err != nil {
 		return nil, err
 	}
-	if current.Source == automationpkg.JobSourceConfig {
-		return nil, invalidParamsRPCError(errors.New("config-backed automation triggers cannot be deleted"))
+	if hostAPIAutomationManaged(current.Source) {
+		return nil, invalidParamsRPCError(errors.New("managed automation triggers cannot be deleted"))
 	}
 	if err := automation.DeleteTrigger(ctx, current.ID); err != nil {
 		return nil, err

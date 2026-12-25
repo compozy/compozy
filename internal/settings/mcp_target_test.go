@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -150,6 +152,98 @@ client_id = "client-id"
 		}
 		assertMCPAuthLifecycle(t, runtime.operations, target, 2)
 	})
+}
+
+// Invariant: the home of a stdio server lives as long as one definition of the same owner.
+// Owner: Settings mutation lifecycle; canonical suite: mcp_target_test.go.
+func TestMCPServerLaunchMutations(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should remove the server home with the last definition", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, "[[mcp_servers]]\nname = \"alpha\"\ncommand = \"config\"\n")
+		writeFile(t, filepath.Join(homePaths.HomeDir, compozyconfig.MCPJSONName),
+			`{"mcpServers":{"alpha":{"command":"sidecar"}}}`)
+		homes := &recordingMCPServerHomes{}
+		service := testService(t, homePaths, Dependencies{MCPConsent: homes})
+		want := mcpauth.Target{Owner: "manual", Scope: mcpauth.ScopeUser, ServerName: "alpha"}
+
+		for _, step := range []struct {
+			target  TargetSelector
+			removed []mcpauth.Target
+		}{{TargetSidecar, nil}, {TargetConfig, []mcpauth.Target{want}}} {
+			if _, err := service.DeleteCollectionItem(t.Context(), CollectionItemDeleteRequest{
+				Collection: CollectionMCPServers, Name: "alpha", Target: step.target,
+			}); err != nil {
+				t.Fatalf("DeleteCollectionItem(%s) error = %v", step.target, err)
+			}
+			if !slices.Equal(homes.removed, step.removed) {
+				t.Fatalf("removed homes after %s = %+v, want %+v", step.target, homes.removed, step.removed)
+			}
+		}
+	})
+
+	t.Run("Should store the launch settings and refuse a relative folder without a project", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		service := testService(t, homePaths, Dependencies{MCPConsent: &recordingMCPServerHomes{}})
+		put := func(cwd string) (MutationResult, error) {
+			return service.PutCollectionItem(t.Context(), CollectionItemPutRequest{
+				Collection: CollectionMCPServers, Name: "alpha", Target: TargetConfig,
+				MCPServer: &compozyconfig.MCPServer{
+					Command: "node", CWD: cwd, HomePolicy: compozyconfig.MCPHomePolicyOperator, ToolTimeout: "10m",
+				},
+			})
+		}
+		if _, err := put("tools"); !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "absolute path") {
+			t.Fatalf("PutCollectionItem(relative folder) error = %v, want a validation error", err)
+		}
+		folder := t.TempDir()
+		result, err := put(folder)
+		if err != nil {
+			t.Fatalf("PutCollectionItem(absolute folder) error = %v", err)
+		}
+		if result.MCPServer == nil || result.MCPServer.Launch == nil || result.MCPServer.Launch.Folder != folder {
+			t.Fatalf("saved server = %+v, want its launch folder", result.MCPServer)
+		}
+		envelope, err := service.ListCollection(t.Context(), CollectionRequest{Collection: CollectionMCPServers})
+		if err != nil {
+			t.Fatalf("ListCollection() error = %v", err)
+		}
+		if len(envelope.MCPServers) != 1 {
+			t.Fatalf("servers = %+v, want one server", envelope.MCPServers)
+		}
+		item := envelope.MCPServers[0]
+		if item.CWD != folder || item.HomePolicy != compozyconfig.MCPHomePolicyOperator || item.ToolTimeout != "10m" {
+			t.Fatalf("stored launch settings = %+v", item)
+		}
+	})
+}
+
+type recordingMCPServerHomes struct{ removed []mcpauth.Target }
+
+func (*recordingMCPServerHomes) MCPConsent(context.Context, MCPConsentRequest) (ConsentDecision, error) {
+	return ConsentDecision{Admitted: true}, nil
+}
+
+func (*recordingMCPServerHomes) ApproveMCP(
+	context.Context, MCPConsentRequest, string, bool,
+) (store.MCPApproval, error) {
+	return store.MCPApproval{}, nil
+}
+
+func (*recordingMCPServerHomes) MCPServerLaunch(
+	_ context.Context, _ mcpauth.Target, server compozyconfig.MCPServer,
+) (MCPLaunch, error) {
+	return MCPLaunch{Folder: server.CWD, Home: MCPLaunchHome(server.EffectiveHomePolicy())}, nil
+}
+
+func (h *recordingMCPServerHomes) RemoveMCPServerHome(target mcpauth.Target) error {
+	h.removed = append(h.removed, target.Normalize())
+	return nil
 }
 
 func assertMCPAuthLifecycle(

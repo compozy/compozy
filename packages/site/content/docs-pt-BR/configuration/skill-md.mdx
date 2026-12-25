@@ -218,7 +218,7 @@ Coloque `mcp.json` ao lado de `SKILL.md` se a configuração do MCP for gerada a
 }
 ```
 
-Se o cabeçalho e o arquivo auxiliar JSON declararem o mesmo nome de servidor, o arquivo auxiliar substituirá todo o objeto do servidor no cabeçalho. Consulte o esquema JSON compartilhado em [mcp.json](/docs/configuration/mcp-json).
+Se o cabeçalho e o arquivo auxiliar JSON declararem o mesmo nome de servidor, o arquivo auxiliar substituirá todo o objeto do servidor no cabeçalho. Uma skill de um projeto inicia os servidores na raiz do projeto. Por isso, `"."` é a pasta do projeto. Consulte o esquema JSON compartilhado em [mcp.json](/docs/configuration/mcp-json).
 
 O sistema só carrega arquivos auxiliares locais cujo caminho resolvido fique dentro do diretório da skill. O CompozyOS rejeita `SKILL.md`, `mcp.json` e caminhos de recursos com hash que saiam da raiz aprovada da skill por links simbólicos.
 

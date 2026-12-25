@@ -105,9 +105,9 @@ func (h *BaseHandlers) CreateAutomationTrigger(c *gin.Context) {
 		return
 	}
 
-	trigger := triggerFromCreateRequest(req)
+	trigger := contract.AutomationTriggerFromCreateRequest(req)
 	trigger.ProfileID = mutationScope.ProfileID
-	webhookSecret := webhookSecretWriteFromCreateRequest(req)
+	webhookSecret := contract.WebhookSecretWriteFromCreateRequest(req)
 	validationTrigger := trigger
 	if strings.TrimSpace(validationTrigger.WebhookSecretRef) == "" && webhookSecret.Value != nil {
 		validationTrigger.WebhookSecretRef = "vault:automation/triggers/create-validation/webhook-secret"
@@ -240,13 +240,13 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 	var updated automationpkg.Trigger
 	switch current.Source {
 	case automationpkg.JobSourceConfig, automationpkg.JobSourcePackage:
-		if err := validateManagedTriggerUpdate(req); err != nil {
+		if err := contract.ValidateAutomationManagedTriggerUpdate(req); err != nil {
 			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
 			return
 		}
 		updated, err = manager.SetTriggerEnabled(c.Request.Context(), current.ID, *req.Enabled)
 	default:
-		next, patchErr := applyTriggerPatch(current, req)
+		next, patchErr := contract.ApplyAutomationTriggerPatch(current, req)
 		if patchErr != nil {
 			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(patchErr))
 			return
@@ -255,7 +255,7 @@ func (h *BaseHandlers) UpdateAutomationTrigger(c *gin.Context) {
 			h.respondError(c, http.StatusBadRequest, NewAutomationValidationError(err))
 			return
 		}
-		webhookSecret := webhookSecretWriteFromUpdateRequest(req)
+		webhookSecret := contract.WebhookSecretWriteFromUpdateRequest(req)
 		updated, err = manager.UpdateTrigger(c.Request.Context(), next, webhookSecret)
 	}
 	if err != nil {

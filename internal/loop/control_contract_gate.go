@@ -87,11 +87,7 @@ func evaluateDefinitionOfDone(
 	if err != nil {
 		return definitionOfDoneEvaluation{}, err
 	}
-	verdict, err := evaluator.Evaluate(ctx, runtimeGate, gateInput)
-	if err != nil {
-		return definitionOfDoneEvaluation{}, err
-	}
-	verdict, err = gate.SanitizeVerdict(verdict)
+	verdict, err := evaluateGateVerdict(ctx, evaluator, runtimeGate, gateInput)
 	if err != nil {
 		return definitionOfDoneEvaluation{}, err
 	}

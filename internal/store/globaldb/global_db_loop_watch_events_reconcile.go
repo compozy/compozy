@@ -142,6 +142,9 @@ func (g *LoopRepo) enqueueWatchEventsGapWakeForSubscription(
 	origin actor.Origin,
 	now time.Time,
 ) ([]execution.Execution, error) {
+	if subscription.Broken != nil {
+		return nil, subscription.Broken
+	}
 	if _, retiredFound := looppkg.DetectRetiredWatchSubscriptions(subscription.Subscriptions); retiredFound {
 		return nil, nil
 	}

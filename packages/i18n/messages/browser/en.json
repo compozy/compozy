@@ -487,6 +487,8 @@
     "browser_the_site_redirected_the_browser_too_many_times": "The site redirected the browser too many times.",
     "browser_the_browser_stopped_loading_the_page_before_it": "The browser stopped loading the page before it finished.",
     "browser_the_browser_could_not_open_this_address_check": "The browser could not open this address. Check the address and try again.",
+    "browser_this_page_stopped_unexpectedly": "This page stopped unexpectedly",
+    "browser_the_page_process_ended_reload_the_page": "The process of the page ended. Select Retry to load the page again.",
     "browser_this_tab_is_asleep": "This tab is asleep",
     "browser_this_tab_closed": "This tab closed",
     "browser_this_page_could_not_load": "This page could not load",
@@ -602,5 +604,10 @@
     "browser_another_person_drives": "Another person is driving",
     "browser_count_waiting": "{count} waiting",
     "browser_still_loading_host": "Still loading {host}",
-    "browser_still_loading_this_page": "Still loading this page"
+    "browser_still_loading_this_page": "Still loading this page",
+    "browser_waiting_to_download": "Waiting to download",
+    "browser_the_site_stopped_sending_the_file": "The site stopped sending the file. Start the download again.",
+    "browser_the_file_is_too_large_to_download": "The file is too large. The limit is 1 GiB, or 64 MiB in an Incognito tab.",
+    "browser_the_page_changed_before_the_download_ended": "The page changed before the download ended. Start the download again.",
+    "browser_too_many_files_wait_for_download": "Too many files wait for their download. Start this one again later."
 }

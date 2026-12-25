@@ -39,6 +39,8 @@ type loopMaintenanceSource struct {
 	executions             loopCoordinatorExecutionClaimer
 	store                  loopRuntimeStore
 	watchEventsGapScan     *loopWatchEventsGapScanState
+	watchPollScan          *loopWatchPollScanState
+	eventWaits             parkedEventWaitRecoverer
 	loopRetryDueScan       *loopRetryDueScanState
 	loopWaitDueScan        *loopWaitDueScanState
 	loopWaitEscalationScan *loopWaitEscalationScanState
@@ -67,6 +69,8 @@ type loopMaintenanceRuntime struct {
 	checks  func(context.Context) error
 	now     func() time.Time
 	actor   actorpkg.Context
+	// reactivateWorkers starts queued workers that have no goroutine. A nil function skips the phase.
+	reactivateWorkers func(context.Context) (int, error)
 }
 
 type loopMaintenanceResult struct {
@@ -120,6 +124,13 @@ func (r *loopMaintenanceRuntime) runOnce(ctx context.Context) (loopMaintenanceRe
 		result.ActivatedWorkers = r.activateRecoveredWorkers(ctx, recovered)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("daemon: recover expired Loop execution leases: %w", err))
+		}
+	}
+	if r.reactivateWorkers != nil {
+		reactivated, err := r.reactivateWorkers(ctx)
+		result.ActivatedWorkers += reactivated
+		if err != nil {
+			errs = append(errs, fmt.Errorf("daemon: reactivate queued Loop workers: %w", err))
 		}
 	}
 	started, err := r.source.RunLoopCoordinatorBackstop(ctx, now, r.actor)

@@ -15,7 +15,9 @@ type MCPServer struct {
 	RuntimeName      string                   `json:"runtime_name,omitempty"      yaml:"-"                         toml:"-"`
 	Transport        MCPServerTransport       `json:"transport,omitempty"         yaml:"transport,omitempty"       toml:"transport,omitempty"`
 	Command          string                   `json:"command,omitempty"           yaml:"command,omitempty"         toml:"command,omitempty"`
-	CWD              string                   `json:"cwd,omitempty"               yaml:"-"                         toml:"-"`
+	CWD              string                   `json:"cwd,omitempty"               yaml:"cwd,omitempty"             toml:"cwd,omitempty"`
+	HomePolicy       MCPHomePolicy            `json:"home_policy,omitempty"       yaml:"home_policy,omitempty"     toml:"home_policy,omitempty"`
+	ToolTimeout      string                   `json:"tool_timeout,omitempty"      yaml:"tool_timeout,omitempty"    toml:"tool_timeout,omitempty"`
 	Args             []string                 `json:"args,omitempty"              yaml:"args,omitempty"            toml:"args,omitempty"`
 	Env              map[string]string        `json:"env,omitempty"               yaml:"env,omitempty"             toml:"env,omitempty"`
 	SecretEnv        map[string]string        `json:"secret_env,omitempty"        yaml:"secret_env,omitempty"      toml:"secret_env,omitempty"`

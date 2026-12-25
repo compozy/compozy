@@ -183,9 +183,9 @@ func advanceControlNodes(
 			}
 			if err != nil {
 				if !errors.Is(err, ErrActionMaterialization) {
-					return nil, err
+					return nil, newNodeEvaluationFailureError(node.ID, err)
 				}
-				updated = materializationFailedOutput(output)
+				updated = materializationFailedOutput(output, err)
 			}
 			(*outputs)[idx] = updated
 			if terminal != nil {
@@ -207,14 +207,9 @@ func advanceControlNodes(
 	}
 }
 
-func materializationFailedOutput(output GenerationOutput) GenerationOutput {
+func materializationFailedOutput(output GenerationOutput, cause error) GenerationOutput {
 	output.Status = generationOutputFailed
-	failure := NewActionFailure(
-		string(ReasonCodeActionMaterializationFailed),
-		"an authored node value could not be materialized",
-		"fix the node template or its referenced data",
-	)
-	if ref, ok := ActionFailureOutputRef(failure); ok {
+	if ref, ok := ActionFailureOutputRef(newMaterializationFailure(cause)); ok {
 		setGenerationOutputRef(&output, ref)
 	}
 	return output

@@ -371,5 +371,17 @@
     "settings_mcp_status_failed": "Falhou",
     "settings_mcp_no_oauth_configured": "sem configuração OAuth",
     "settings_mcp_runtime_unreported": "status do runtime não informado",
-    "settings_mcp_provider_ended_detail": "O provedor encerrou esta sessão ({ended}). Entre novamente."
+    "settings_mcp_provider_ended_detail": "O provedor encerrou esta sessão ({ended}). Entre novamente.",
+    "settings_mcp_start_folder": "Pasta inicial",
+    "settings_mcp_start_folder_default": "Deixe em branco para iniciar na pasta do projeto. Um servidor de todos os projetos inicia então na própria pasta home.",
+    "settings_mcp_home_folder": "Pasta home",
+    "settings_mcp_home_private": "Uma pasta privada deste servidor",
+    "settings_mcp_home_yours": "Sua pasta home",
+    "settings_mcp_home_from_definition": "Escolhida pela definição do servidor",
+    "settings_mcp_home_folder_when_yours": "Escolha a sua pasta home se o servidor precisar dos arquivos ou dos logins que ficam nela.",
+    "settings_mcp_tool_time_limit": "Tempo máximo de cada chamada de ferramenta",
+    "settings_mcp_tool_time_limit_format": "Use uma duração como 90s ou 10m. Deixe em branco para usar o limite geral.",
+    "settings_mcp_it_starts_in": "Inicia em",
+    "settings_mcp_it_cannot_start_in_its_folder": "Não consegue iniciar na pasta configurada",
+    "settings_mcp_its_home_folder": "Pasta home dele"
 }

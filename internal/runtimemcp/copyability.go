@@ -33,6 +33,8 @@ func copyBlocked(s Server, d object) string {
 		fieldType,
 		fieldCommand,
 		fieldArgs,
+		fieldCWD,
+		fieldToolTimeoutSec,
 		fieldEnv,
 		fieldEnvironment,
 		fieldURL,
@@ -61,7 +63,6 @@ func blockedRuntimeFields(d object) string {
 		keys   []string
 		reason string
 	}{
-		{[]string{"cwd"}, "runs in its own working directory (cwd), which CompozyOS servers can't keep"},
 		{[]string{"headersHelper", "http_headers_helper"}, "uses a headers helper, which CompozyOS servers can't keep"},
 		{
 			[]string{"env_vars", "bearer_token_env_var", "bearerTokenEnvVar", "env_http_headers"},
@@ -119,7 +120,7 @@ func usesEnvironmentIndirection(d object) bool {
 			}
 		}
 	}
-	for _, key := range []string{fieldCommand, fieldArgs, fieldURL, fieldHTTPURL} {
+	for _, key := range []string{fieldCommand, fieldArgs, fieldCWD, fieldURL, fieldHTTPURL} {
 		if environmentReference(str(d[key])) {
 			return true
 		}

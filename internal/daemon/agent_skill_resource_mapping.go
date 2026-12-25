@@ -176,6 +176,8 @@ func mcpServerFromSkillDecl(decl skillspkg.MCPServerDecl) compozyconfig.MCPServe
 		Command:  strings.TrimSpace(decl.Command),
 		Args:     slices.Clone(decl.Args),
 		Env:      cloneStringMap(decl.Env),
+		CWD:      strings.TrimSpace(decl.CWD), HomePolicy: decl.HomePolicy,
+		ToolTimeout: strings.TrimSpace(decl.ToolTimeout),
 	}
 }
 

@@ -6,6 +6,7 @@ type mcpOverlay struct {
 	OAuth              mcpOAuthGlobalOverlay `toml:"oauth"`
 	Stdio              mcpStdioOverlay       `toml:"stdio"`
 	StatusProbeTimeout *time.Duration        `toml:"status_probe_timeout"`
+	ToolCallTimeout    *time.Duration        `toml:"tool_call_timeout"`
 }
 
 type mcpStdioOverlay struct {
@@ -24,6 +25,9 @@ func (o mcpOverlay) Apply(dst *MCPConfig) {
 	o.Stdio.Apply(&dst.Stdio)
 	if o.StatusProbeTimeout != nil {
 		dst.StatusProbeTimeout = *o.StatusProbeTimeout
+	}
+	if o.ToolCallTimeout != nil {
+		dst.ToolCallTimeout = *o.ToolCallTimeout
 	}
 }
 

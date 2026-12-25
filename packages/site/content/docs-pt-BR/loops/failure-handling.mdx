@@ -58,7 +58,7 @@ Apenas `transport` e `attempt_timeout` permitem novas tentativas. A lista `non_r
         payload: { attempt: "{{ .effect.attempt.number }}", node: "{{ .effect.identity.node_id }}" }
 ```
 
-O campo `timeout` limita uma tentativa. O campo `deadline` limita o conjunto de tentativas e os intervalos de espera do nó. Ambos são opcionais. O CompozyOS não impõe um limite de duração oculto. O valor de `timeout` não pode exceder `deadline`. Se uma nova tentativa agendada ultrapassar o prazo, a falha passará a `budget_exhausted` e o trabalho não começará.
+O campo `timeout` limita uma tentativa. O campo `deadline` limita o conjunto de tentativas e os intervalos de espera do nó. Ambos são opcionais. O CompozyOS não impõe um limite de duração oculto. O valor de `timeout` não pode exceder `deadline`. Se uma nova tentativa agendada ultrapassar o prazo, a falha passará a `budget_exhausted` e o trabalho não começará. Em um nó `gate`, `timeout` gera um [veredito `timeout`](/docs/loops/dsl-reference#the-gate-contract) em vez de uma falha do nó.
 
 Ações mecânicas, como chamadas de ferramentas e transformações, herdam os padrões configurados de novas tentativas. Os tipos `run-agent` e `run-loop` só repetem a operação se o nó declarar `retry`. Um nó `goal` usa seu próprio contrato de turnos e recuperação, sem a política genérica de novas tentativas dos nós.
 

@@ -117,7 +117,10 @@ Active Loop executions per workspace are bounded by `loops.max_active_executions
 (default `16`; `0` disables; restart-required). User-scope (`@user`) executions are exempt. If
 `loops.max_active_executions_per_workspace` is unset in a config layer, CompozyOS falls back
 per-layer to a saved `task.orchestration.max_active_runs_per_workspace` value without rewriting
-`config.toml`. When capacity is full, executions remain queued until an active execution completes.
+`config.toml`. Coordinators and Goals in a verified wait do not use a place. When capacity is full,
+other executions remain `queued` until an active execution completes or its Goal starts to wait. The
+daemon log records this wait once per execution. A Goal that continues after its wait can exceed the
+limit for a short time.
 
 Action nodes have no inherited duration limit. Only `timeout` or lifecycle deadlines written on the
 node bound execution time; the Loop silence window raises attention without canceling work. Session

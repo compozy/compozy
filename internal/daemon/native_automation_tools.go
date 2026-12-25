@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	automationpkg "github.com/compozy/compozy/internal/automation"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -102,7 +103,7 @@ func (n *daemonNativeTools) automationJobsUpdate(
 	var updated automationpkg.Job
 	switch current.Source {
 	case automationpkg.JobSourceConfig, automationpkg.JobSourcePackage:
-		if err := core.ValidateAutomationManagedJobUpdate(patch); err != nil {
+		if err := contract.ValidateAutomationManagedJobUpdate(patch); err != nil {
 			return toolspkg.ToolResult{}, nativeAutomationValidationError(req.ToolID, err)
 		}
 		updated, err = n.automationManager().SetJobEnabled(ctx, current.ID, *patch.Enabled)

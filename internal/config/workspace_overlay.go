@@ -130,8 +130,12 @@ func validateWorkspaceConfigOverlayTracked(path string, overlay *configOverlay, 
 	if overlay.Observability.OTel != nil {
 		return fmt.Errorf("workspace config %q: observability.otel settings are global-only", path)
 	}
-	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.Stdio != (mcpStdioOverlay{}) {
-		return fmt.Errorf("workspace config %q: mcp.status_probe_timeout and mcp.stdio settings are global-only", path)
+	if overlay.MCP.StatusProbeTimeout != nil || overlay.MCP.ToolCallTimeout != nil ||
+		overlay.MCP.Stdio != (mcpStdioOverlay{}) {
+		return fmt.Errorf(
+			"workspace config %q: mcp.status_probe_timeout, mcp.tool_call_timeout and mcp.stdio settings are global-only",
+			path,
+		)
 	}
 	return nil
 }

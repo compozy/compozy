@@ -33,10 +33,14 @@ type targetMutationGeneration struct {
 	refreshGeneration  uint64
 	refreshAttempts    int
 	// refreshRejections counts consecutive limit-eligible rejections; see ambiguousRejectionAttempts.
-	refreshRejections        int
+	refreshRejections int
+	// refreshUnreachable counts consecutive renewals without a usable answer from a server.
+	refreshUnreachable       int
 	refreshRetryAt           time.Time
 	refreshCanUseAccessToken bool
 	remoteRejected           bool
+	// refreshLogged is the failure of the last warning, so an outage does not log each retry.
+	refreshLogged RefreshFailure
 	// refreshFailure is the latest failed renewal of the current grant; a new grant or logout clears it.
 	refreshFailure *RefreshFailure
 }

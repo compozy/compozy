@@ -155,45 +155,6 @@ func (v schemaValidator) validateSchemaStringNode(path string, schema map[string
 	return nil
 }
 
-func (v schemaValidator) validateSchemaObjectNode(path string, schema map[string]json.RawMessage, value any) error {
-	objectValue, ok := value.(map[string]any)
-	if !ok {
-		return nil
-	}
-	required, err := schemaStringArray(schema["required"])
-	if err != nil {
-		return fmt.Errorf("%s.required: %w", path, err)
-	}
-	for _, field := range required {
-		if _, ok := objectValue[field]; !ok {
-			return schemaViolation(path+"."+field, "required field missing")
-		}
-	}
-	properties, err := schemaProperties(schema["properties"])
-	if err != nil {
-		return fmt.Errorf("%s.properties: %w", path, err)
-	}
-	if len(properties) > 0 {
-		for key, childSchema := range properties {
-			childValue, ok := objectValue[key]
-			if !ok {
-				continue
-			}
-			if err := v.validateSchemaNode(path+"."+key, childSchema, childValue); err != nil {
-				return err
-			}
-		}
-	}
-	if additionalPropertiesFalse(schema["additionalProperties"]) {
-		for key := range objectValue {
-			if _, ok := properties[key]; !ok {
-				return schemaViolation(path, "additional property is not allowed")
-			}
-		}
-	}
-	return nil
-}
-
 func (v schemaValidator) validateJSONSchemaDocument(path string, schema map[string]json.RawMessage) error {
 	if _, err := schemaTypes(schema["type"]); err != nil {
 		return fmt.Errorf("%s.type: %w", path, err)

@@ -3135,6 +3135,157 @@ func TestBrowserService(t *testing.T) {
 			t.Fatal("The tab lost the blocked navigation when Chromium canceled the request.")
 		}
 	})
+	t.Run("Should keep the tab when a child target refuses a command or goes away", func(t *testing.T) {
+		t.Parallel()
+		local, peer := net.Pipe()
+		client := cdp.New(local)
+		t.Cleanup(func() { requireOK(t, errors.Join(client.Close(), peer.Close())) })
+		sent := make(chan string, 64)
+		go func() {
+			reader := bufio.NewReader(peer)
+			for {
+				raw, err := reader.ReadBytes(0)
+				if err != nil {
+					return
+				}
+				var cmd struct {
+					ID                uint64
+					Method, SessionID string
+				}
+				if json.Unmarshal(raw[:len(raw)-1], &cmd) != nil {
+					return
+				}
+				reply := fmt.Sprintf(`{"id":%d,"sessionId":%q,"result":{}}`, cmd.ID, cmd.SessionID)
+				switch {
+				case cmd.SessionID == "gone":
+					// Chromium answers for an unknown session without the session ID.
+					reply = fmt.Sprintf(`{"id":%d,"error":{"code":-32001}}`, cmd.ID)
+				case cmd.SessionID != "service" && cmd.Method == "Fetch.enable":
+					reply = fmt.Sprintf(`{"id":%d,"sessionId":%q,"error":{"code":-32601}}`, cmd.ID, cmd.SessionID)
+				}
+				sent <- cmd.SessionID + "/" + cmd.Method
+				if _, err := peer.Write([]byte(reply + "\x00")); err != nil {
+					return
+				}
+			}
+		}()
+		m, _, a, _ := loginService(t)
+		page := &runtimeTestPage{events: make(chan CDPEvent, 8), runtime: RuntimeHeadless}
+		continued := make(chan struct{}, 1)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				if sid != "" {
+					return client.Call(ctx, sid, epoch, method, params, result)
+				}
+				if method == "Fetch.continueRequest" {
+					continued <- struct{}{}
+				}
+				return page.Call(ctx, sid, epoch, method, params, result)
+			}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		for _, child := range []struct{ sid, kind string }{
+			{"worker", "worker"}, {"service", "service_worker"}, {"refused", targetIFrame}, {"gone", targetIFrame},
+		} {
+			page.events <- CDPEvent{Method: targetAttached, Params: json.RawMessage(fmt.Sprintf(
+				`{"sessionId":%q,"waitingForDebugger":true,"targetInfo":{"type":%q,"targetId":%q}}`,
+				child.sid, child.kind, child.sid,
+			))}
+		}
+		request := json.RawMessage(
+			`{"requestId":"1","resourceType":"Script","request":{"url":"https://example.org/app.js"}}`)
+		page.events <- CDPEvent{SessionID: "gone", Method: cdpFetchRequestPaused, Params: request}
+		page.events <- CDPEvent{Method: cdpFetchRequestPaused, Params: request}
+		select {
+		case <-continued:
+		case <-ctx.Done():
+			t.Fatal("The page did not continue its own request.")
+		}
+		want := []string{
+			"gone/Fetch.continueRequest", "gone/Fetch.enable",
+			"refused/Fetch.enable",
+			"service/Fetch.enable", "service/Runtime.runIfWaitingForDebugger", "service/Target.setAutoAttach",
+			"worker/Runtime.runIfWaitingForDebugger", "worker/Target.setAutoAttach",
+		}
+		var got []string
+		for range want {
+			select {
+			case command := <-sent:
+				got = append(got, command)
+			case <-ctx.Done():
+				t.Fatalf("Child commands = %v, want %v", got, want)
+			}
+		}
+		_, err = m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
+		requireOK(t, m.Close(ctx, a, view.TabID))
+		slices.Sort(got)
+		if !slices.Equal(got, want) || len(sent) != 0 {
+			t.Fatalf("Child commands = %v and %d more, want %v", got, len(sent), want)
+		}
+	})
+	t.Run("Should show a renderer crash and reload the address in the history of Chromium", func(t *testing.T) {
+		t.Parallel()
+		const address = "https://example.org/report?token=private#totals"
+		m, _, a, _ := loginService(t)
+		page := &runtimeTestPage{events: make(chan CDPEvent, 8), runtime: RuntimeHeadless}
+		continued := make(chan struct{}, 1)
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				switch method {
+				case "Fetch.continueRequest":
+					continued <- struct{}{}
+				case getHistory:
+					return json.Unmarshal([]byte(`{"currentIndex":1,"entries":[{"id":1,"url":"https://example.org/"},`+
+						`{"id":2,"url":"`+address+`"}]}`), result)
+				}
+				return page.Call(ctx, sid, epoch, method, params, result)
+			}}, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeHeadless})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		for _, event := range []CDPEvent{
+			{Method: cdpPageFrameNavigated, Params: json.RawMessage(
+				`{"frame":{"id":"main","loaderId":"report","url":"` + address + `"}}`)},
+			{Method: cdpNetworkRequestWillBeSent, Params: json.RawMessage(
+				`{"requestId":"open","request":{"url":"https://example.org/events","method":"GET"}}`)},
+			{SessionID: "frame", Method: rendererCrashed},
+			{Method: rendererCrashed},
+			{Method: cdpFetchRequestPaused, Params: json.RawMessage(
+				`{"requestId":"2","resourceType":"Script","request":{"url":"https://example.org/app.js"}}`)},
+		} {
+			page.events <- event
+		}
+		select {
+		case <-continued:
+		case <-ctx.Done():
+			t.Fatal("The page stopped its event worker after the crash.")
+		}
+		state := tab.snapshot()
+		tab.mu.Lock()
+		open := len(tab.requests)
+		tab.mu.Unlock()
+		if state.LoadError == nil || state.LoadError.Code != loadCrashed || state.Loading || open != 0 ||
+			state.LoadError.URL != "https://example.org/report" {
+			t.Fatalf("Crashed page = %+v with %d open requests", state.LoadError, open)
+		}
+		target, err := tab.navigationTarget(ctx, 1, NavigateRequest{Reload: true}, m.cfg.Guard)
+		requireOK(t, err)
+		if target.url != address || !target.reloadGET {
+			t.Fatalf("Reload target = %+v", target)
+		}
+	})
 	t.Run("Should guard every request of a burst in order while Chromium delays its replies", func(t *testing.T) {
 		t.Parallel()
 		m, _, a, _ := loginService(t)
@@ -3254,6 +3405,8 @@ func TestBrowserService(t *testing.T) {
 	t.Run("Should retire an event worker after an invalid page event", func(t *testing.T) {
 		t.Parallel()
 		m, _, a, _ := loginService(t)
+		journal := &serviceJournal{}
+		m.cfg.Journal = journal
 		page := &runtimeTestPage{events: make(chan CDPEvent, 1), runtime: RuntimeHeadless}
 		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) { return page, nil }
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -3271,6 +3424,15 @@ func TestBrowserService(t *testing.T) {
 		m.cleanup.Wait()
 		_, err = m.Get(ctx, a, tab.id)
 		requireCloseReason(t, err, CloseCrashed)
+		failure, _ := errors.AsType[*Error](err)
+		if len(journal.operations) != 1 || failure.Cause == "" {
+			t.Fatalf("The failed tab lost its cause: %+v, journal %+v", failure, journal.operations)
+		}
+		entry := journal.operations[0]
+		if entry.Outcome != journalFailed || entry.ErrorCode != browserCloseFailed ||
+			!strings.Contains(entry.Summary, failure.Cause) {
+			t.Fatalf("Close entry of the failed tab = %+v", entry)
+		}
 		if !page.isClosed() {
 			t.Fatal("The failed driver is still open.")
 		}
@@ -5692,6 +5854,55 @@ func TestBrowserCertificateEvents(t *testing.T) {
 		}
 		if tab.snapshot().CanGoBack || tab.nav.published.back {
 			t.Fatal("The blocked first address has no source page.")
+		}
+		image := pageEvent{ResourceType: "Image", FrameID: "main"}
+		image.Request.URL = "chrome-extension://probe/icon.png"
+		requireOK(t, tab.continueRequest(t.Context(), cfg, "", image))
+		requireOK(t, tab.continueRequest(t.Context(), cfg, "worker", pageEvent{ResourceType: resourceDocument}))
+		if tab.blockedCount() != 1 {
+			t.Fatalf("Denied requests of the page counted as %d navigations.", tab.blockedCount())
+		}
+	})
+	t.Run("Should return the value of a script that lost a request or a navigation", func(t *testing.T) {
+		t.Parallel()
+		const probe = "probe()"
+		m, a, _, _ := loginService(t)
+		page := &servicePage{}
+		var tab *liveTab
+		var frame string
+		m.cfg.OpenPage = func(context.Context, headless.Profile) (PageDriver, error) {
+			return mockPage{PageDriver: page, call: func(
+				ctx context.Context, sid string, epoch uint64, method string, params, result any,
+			) error {
+				input, ok := params.(map[string]any)
+				if !ok || input[fieldExpression] != probe {
+					return page.Call(ctx, sid, epoch, method, params, result)
+				}
+				denied := pageEvent{ResourceType: resourceDocument, FrameID: frame}
+				denied.Request.URL = "chrome-extension://probe/" + frame
+				if err := tab.continueRequest(ctx, &m.cfg, "", denied); err != nil {
+					return err
+				}
+				return json.Unmarshal([]byte(`{"result":{"value":7}}`), result)
+			}}, nil
+		}
+		ctx := t.Context()
+		view, err := m.Open(ctx, a, OpenRequest{})
+		requireOK(t, err)
+		tab, err = m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		tab.mu.Lock()
+		tab.media.mainFrameID = "main"
+		tab.mu.Unlock()
+		for _, frame = range []string{"child", "main"} {
+			out, err := m.Evaluate(ctx, a, view.TabID, EvaluateRequest{Expression: probe})
+			requireOK(t, err)
+			if string(out.Value) != "7" || (out.LoadError != nil) != (frame == "main") {
+				t.Fatalf("Script result for the %s frame = %+v", frame, out)
+			}
+			if out.LoadError != nil && out.LoadError.Code != loadBlocked {
+				t.Fatalf("Navigation of the script = %+v", out.LoadError)
+			}
 		}
 	})
 }

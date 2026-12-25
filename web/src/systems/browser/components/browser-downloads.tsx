@@ -39,8 +39,15 @@ function percentOf({ received, size }: BrowserDownloadRow) {
 }
 
 function rowDetail(item: BrowserDownloadRow, locale: Locale) {
-  const { status = "kept", size, received, agent, error } = item;
+  const { status = "kept", size, received, transfer, agent, error } = item;
   if (status === "failed") return error || m.browser_download_failed({}, { locale });
+  if (status === "progress" && transfer && received === undefined)
+    return [
+      size !== undefined && formatFileSize(size, locale),
+      m.browser_waiting_to_download({}, { locale }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   if (status === "progress") {
     const percent = percentOf(item);
     return percent === null || size === undefined
@@ -130,7 +137,7 @@ function RowAction({ item, busy, onSave, onCancel, onRetry, onShow }: RowProps) 
         onClick={() => onShow(item)}
       />
     ) : null;
-  const run = status === "failed" ? onRetry : onSave;
+  const run = item.transfer ? undefined : status === "failed" ? onRetry : onSave;
   if (!run) return null;
   return (
     <Button

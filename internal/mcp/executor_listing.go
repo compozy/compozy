@@ -431,7 +431,7 @@ func (e *CallExecutor) prepareToolListing(ctx context.Context, resolved *Resolve
 		resolved.listingBinding = fmt.Sprintf("%x", sha256.Sum256(data))
 		return nil
 	}
-	spec, err := e.resolveMCPStdioSpec(ctx, resolved.Server, resolved.Target)
+	spec, err := e.resolveMCPStdioSpec(ctx, resolved)
 	if err != nil {
 		return err
 	}

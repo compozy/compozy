@@ -935,6 +935,53 @@ test.describe("A page that the app hosts", () => {
     expect(await focused()).toBe(true);
   });
 
+  test("lets an agent use a frame of another site, also after DevTools closes", async ({
+    launchDesktop,
+  }) => {
+    const frame = new URL(site.url("/pay"));
+    frame.hostname = "localhost";
+    site.serve(
+      "/pay",
+      `<button onclick="this.textContent = 'Paid ' + ++count">Pay now</button>
+       <script>let count = 0;</script>`
+    );
+    site.serve("/shop", `<h1>Shop</h1><iframe src="${frame}"></iframe>`);
+    const { desktop, page, subagent, tabId } = await openSessionPage(
+      launchDesktop,
+      { site, agents },
+      "/shop"
+    );
+    toolOutput(
+      await subagent.call("wait", { tab_id: tabId, control_available: true, timeout_ms: 45_000 })
+    );
+    /** The reference of a button in the frame. DevTools pauses the agent, so a call can fail first. */
+    const button = async (name: string) => {
+      let ref: string | undefined;
+      await expect(async () => {
+        const { tree } = toolOutput<{ tree: string }>(
+          await subagent.call("snapshot", { tab_id: tabId })
+        );
+        ref = new RegExp(`button "${name}" \\[ref=([\\d:]+)\\]`, "u").exec(tree)?.[1];
+        expect(ref, tree).toBeDefined();
+      }).toPass({ timeout: 30_000 });
+      return ref;
+    };
+    const click = async (ref: string | undefined) =>
+      toolOutput(await subagent.call("act", { tab_id: tabId, action: "click", ref }));
+    await click(await button("Pay now"));
+    await button("Paid 1");
+
+    // These events give the debugger to DevTools and back, without the window of DevTools.
+    await desktop.app.evaluate(({ webContents }, id) => {
+      const guest = webContents.fromId(id);
+      if (!guest) throw new Error("The page has no contents.");
+      guest.emit("devtools-opened");
+      guest.emit("devtools-closed");
+    }, page);
+    await click(await button("Paid 1"));
+    await button("Paid 2");
+  });
+
   // E2E-009
   test("shows each dialog of a page once and leaves the page one time", async ({
     launchDesktop,

@@ -31,6 +31,9 @@ Browser UX · S3 · S4 · US-001 · US-002 · US-009 · UT-011 · UT-018 · UT-0
     - Repeat the DevTools cycle. Change the title and favicon. Confirm that both update without a page reload.
     - Set a phone size and the dark color scheme. Repeat the DevTools cycle. Confirm that the page keeps both settings.
     - Load a frame that its server forbids. Confirm that `compozy browser logs` shows the browser error.
+    - Open a desktop page with a payment form or a consent dialog in a frame of another site.
+      Have an agent read a snapshot and click a button of that frame. Repeat after a DevTools cycle.
+      Expect the content of the frame in the tree, and no `frame:` entry for it in `omitted`.
     - Search the page with **Find**. Confirm that the match has a highlight.
 11. End one guest process. Confirm that only that page reconnects. Check both tab IDs and the desktop runtime.
 12. Open two desktop pages as the operator. Record both IDs, groups and positions. Select the second page.

@@ -31,7 +31,6 @@ type Config struct {
 	MaxBrowserProcesses int
 	IdleBrowserTimeout  time.Duration
 	DisableSandbox      bool
-	SitePerProcess      bool
 }
 
 type Pool struct {

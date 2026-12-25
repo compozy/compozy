@@ -32,12 +32,14 @@ if that record fails, the write returns a warning and the server stays waiting.
   the tools stop working on the next call. The HTTP/UDS route is
   `PUT|DELETE /api/settings/mcp-servers/{name}/approval`.
 - An approval binds one (profile, workspace, server name) and one definition digest. Any change to
-  the definition's non-secret fields (command, args, URL, env and header keys and values, Vault
-  reference identities, OAuth registration) returns it to waiting. Rotating a value behind the same
+  the definition's non-secret fields (command, args, `cwd`, home choice, URL, env and header keys and values,
+  Vault reference identities, OAuth registration) returns it to waiting. Rotating a value behind the same
   Vault reference does not.
 - `GET /api/settings/mcp-servers` items carry `approval{required,state,definition_digest,reason}`
   (`state`: `not_required`, `waiting`, `allowed`; `reason`: `new` or `changed` while waiting) and
-  `callable_in_sessions`.
+  `callable_in_sessions`. A stdio item also carries `launch{folder,folder_error,home,home_folder}`: the
+  folder in which the server starts and the home that it gets (`home`: `isolated`, `operator` or `custom`).
+  `compozy mcp allow` prints both before the approval, and `compozy__mcp_list` rows carry them.
 - `tools.policy.external_default` applies only to sources without consent: project servers waiting
   for approval. `enabled` admits them; `disabled` (default) and `ask` keep them waiting and never start
   them. `ask` still prompts per call for consented sources. Dynamic tools stay denied.
@@ -158,10 +160,11 @@ native tools.
 CompozyOS never edits runtime files. To manage a runtime server in CompozyOS, copy it:
 `compozy mcp import <runtime>/<server> [--scope user|profile|workspace] [--workspace <ws>] [--name <n>]`,
 `compozy__mcp_import`, or `POST /api/settings/runtime-mcp-servers/{runtime}/{name}/import` (escape
-`:` in names). Only stdio (command, args, literal env) and streamable HTTP (URL without query,
-literal headers, OAuth registration) definitions copy. Literal values become Vault secrets; OAuth
+`:` in names). Only stdio (command, args, `cwd`, literal env) and streamable HTTP (URL without query,
+literal headers, OAuth registration) definitions copy, with the tool limit of a Codex server. A stdio copy
+gets its own home: set `home_policy` to `operator` when the server needs files or sign-ins of the operator. Literal values become Vault secrets; OAuth
 tokens are never copied, so sign in again in CompozyOS. Plugin, claude.ai connector, built-in and
-managed sources, SSE/WebSocket, `cwd`, header helpers, env passthrough, per-tool filters, URL query
+managed sources, SSE/WebSocket, header helpers, env passthrough, per-tool filters, URL query
 strings and runtime-specific OAuth clients are refused with the reason. The runtime keeps loading
 its own copy.
 

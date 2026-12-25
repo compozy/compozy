@@ -228,9 +228,14 @@ func TestLoopMaintenanceRuntimeActivatesRecoveredWorkers(t *testing.T) {
 
 type recordingMaintenanceSweepStore struct {
 	*recordingRegistry
-	order        *[]string
-	watchGapNext looppkg.ParkedWatchEventScanCursor
-	watchGapErr  error
+	order         *[]string
+	watchGapNext  looppkg.ParkedWatchEventScanCursor
+	watchGapErr   error
+	watchPollNext looppkg.ParkedWatchEventScanCursor
+	retryNext     looppkg.RetryDueCursor
+	waitNext      looppkg.WaitDueCursor
+	escalateNext  looppkg.WaitEscalationCursor
+	dueErr        error
 }
 
 func (s *recordingMaintenanceSweepStore) EnqueueWatchEventsGapWakesPage(
@@ -244,6 +249,17 @@ func (s *recordingMaintenanceSweepStore) EnqueueWatchEventsGapWakesPage(
 	return nil, s.watchGapNext, s.watchGapErr
 }
 
+func (s *recordingMaintenanceSweepStore) EnqueueDueLoopWatchPollsPage(
+	context.Context,
+	actorpkg.Origin,
+	time.Time,
+	looppkg.ParkedWatchEventScanCursor,
+	int,
+) ([]execution.Execution, looppkg.ParkedWatchEventScanCursor, error) {
+	*s.order = append(*s.order, "watch_poll")
+	return nil, s.watchPollNext, s.dueErr
+}
+
 func (s *recordingMaintenanceSweepStore) EnqueueDueLoopRetryWakesPage(
 	context.Context,
 	actorpkg.Origin,
@@ -252,7 +268,7 @@ func (s *recordingMaintenanceSweepStore) EnqueueDueLoopRetryWakesPage(
 	int,
 ) ([]execution.Execution, looppkg.RetryDueCursor, error) {
 	*s.order = append(*s.order, "retry_due")
-	return nil, looppkg.RetryDueCursor{}, nil
+	return nil, s.retryNext, s.dueErr
 }
 
 func (s *recordingMaintenanceSweepStore) ResumeDueLoopWaitsPage(
@@ -262,7 +278,7 @@ func (s *recordingMaintenanceSweepStore) ResumeDueLoopWaitsPage(
 	int,
 ) ([]execution.Execution, looppkg.WaitDueCursor, error) {
 	*s.order = append(*s.order, "wait_resume")
-	return nil, looppkg.WaitDueCursor{}, nil
+	return nil, s.waitNext, s.dueErr
 }
 
 func (s *recordingMaintenanceSweepStore) EscalateDueLoopWaitsPage(
@@ -272,7 +288,7 @@ func (s *recordingMaintenanceSweepStore) EscalateDueLoopWaitsPage(
 	int,
 ) (looppkg.WaitEscalationCursor, error) {
 	*s.order = append(*s.order, "wait_escalate")
-	return looppkg.WaitEscalationCursor{}, nil
+	return s.escalateNext, s.dueErr
 }
 
 func (s *recordingMaintenanceSweepStore) SweepAdmissionClaims(
@@ -282,6 +298,16 @@ func (s *recordingMaintenanceSweepStore) SweepAdmissionClaims(
 ) (int, error) {
 	*s.order = append(*s.order, "admission_sweep")
 	return 0, nil
+}
+
+type recordingEventWaitRecoverer struct {
+	order *[]string
+	err   error
+}
+
+func (r *recordingEventWaitRecoverer) RecoverParkedEventWaits(context.Context) error {
+	*r.order = append(*r.order, "event_waits")
+	return r.err
 }
 
 func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
@@ -298,10 +324,13 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 		watchGapNext:      nextCursor,
 		watchGapErr:       watchGapErr,
 	}
+	eventWaitErr := errors.New("event wait failed")
 	watchState := newLoopWatchEventsGapScanState()
 	source := loopMaintenanceSource{
 		store:                  sweepStore,
 		watchEventsGapScan:     watchState,
+		watchPollScan:          newLoopWatchPollScanState(),
+		eventWaits:             &recordingEventWaitRecoverer{order: &order, err: eventWaitErr},
 		loopRetryDueScan:       newLoopRetryDueScanState(),
 		loopWaitDueScan:        newLoopWaitDueScanState(),
 		loopWaitEscalationScan: newLoopWaitEscalationScanState(),
@@ -318,8 +347,8 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 		time.Date(2026, 4, 28, 12, 0, 0, 0, time.UTC),
 		principal,
 	)
-	if !errors.Is(err, watchGapErr) {
-		t.Fatalf("RunLoopCoordinatorBackstop() error = %v, want %v", err, watchGapErr)
+	if !errors.Is(err, watchGapErr) || !errors.Is(err, eventWaitErr) {
+		t.Fatalf("RunLoopCoordinatorBackstop() error = %v, want %v and %v", err, watchGapErr, eventWaitErr)
 	}
 	if started != 1 {
 		t.Fatalf("RunLoopCoordinatorBackstop() started = %d, want 1", started)
@@ -329,6 +358,8 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 	}
 	want := []string{
 		"watch_gap",
+		"watch_poll",
+		"event_waits",
 		"retry_due",
 		"wait_resume",
 		"wait_escalate",
@@ -337,6 +368,56 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 	}
 	if !slices.Equal(order, want) {
 		t.Fatalf("sweep order = %v, want %v", order, want)
+	}
+}
+
+func TestLoopMaintenanceSourceKeepsDueScanProgressAfterRowErrors(t *testing.T) {
+	t.Parallel()
+
+	var order []string
+	dueAt := time.Date(2026, 4, 28, 11, 0, 0, 0, time.UTC)
+	rowErr := errors.New("one row failed")
+	sweepStore := &recordingMaintenanceSweepStore{
+		recordingRegistry: &recordingRegistry{},
+		order:             &order,
+		watchPollNext: looppkg.ParkedWatchEventScanCursor{
+			WorkspaceID: "ws-1", LoopRunID: "looprun-4", NodeID: "watch-node",
+		},
+		retryNext:    looppkg.RetryDueCursor{NextAttemptAt: dueAt, LoopRunID: "looprun-1", Generation: 1},
+		waitNext:     looppkg.WaitDueCursor{ResumeAt: dueAt, LoopRunID: "looprun-2", Generation: 1},
+		escalateNext: looppkg.WaitEscalationCursor{NextEscalationAt: dueAt, LoopRunID: "looprun-3", Generation: 1},
+		dueErr:       rowErr,
+	}
+	source := loopMaintenanceSource{
+		store:                  sweepStore,
+		watchPollScan:          newLoopWatchPollScanState(),
+		loopRetryDueScan:       newLoopRetryDueScanState(),
+		loopWaitDueScan:        newLoopWaitDueScanState(),
+		loopWaitEscalationScan: newLoopWaitEscalationScanState(),
+	}
+	ctx := testutil.Context(t)
+	now := dueAt.Add(time.Hour)
+	for name, scan := range map[string]func() error{
+		"poll":     func() error { return source.enqueueDueWatchPolls(ctx, actorpkg.Origin{}, now) },
+		"retry":    func() error { return source.enqueueDueLoopRetryWakes(ctx, actorpkg.Origin{}, now) },
+		"timer":    func() error { return source.resumeDueLoopWaits(ctx, now) },
+		"escalate": func() error { return source.escalateDueLoopWaits(ctx, now) },
+	} {
+		if err := scan(); !errors.Is(err, rowErr) {
+			t.Fatalf("%s scan error = %v, want %v", name, err, rowErr)
+		}
+	}
+	if source.watchPollScan.cursor != sweepStore.watchPollNext ||
+		source.loopRetryDueScan.cursor != sweepStore.retryNext ||
+		source.loopWaitDueScan.cursor != sweepStore.waitNext ||
+		source.loopWaitEscalationScan.cursor != sweepStore.escalateNext {
+		t.Fatalf(
+			"due cursors = %+v, %+v, %+v, %+v, want the progress of each page",
+			source.watchPollScan.cursor,
+			source.loopRetryDueScan.cursor,
+			source.loopWaitDueScan.cursor,
+			source.loopWaitEscalationScan.cursor,
+		)
 	}
 }
 

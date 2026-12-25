@@ -19,7 +19,8 @@ type waitDueCell struct {
 	resumeAt    time.Time
 }
 
-// ResumeDueLoopWaitsPage resolves one stable page of due timer waits.
+// ResumeDueLoopWaitsPage resolves one stable page of due timer waits. A row failure is joined to the
+// returned error and does not hold the later rows of the page.
 func (g *LoopRepo) ResumeDueLoopWaitsPage(
 	ctx context.Context,
 	now time.Time,
@@ -28,35 +29,61 @@ func (g *LoopRepo) ResumeDueLoopWaitsPage(
 ) ([]execution.Execution, looppkg.WaitDueCursor, error) {
 	cells, next, err := g.listDueLoopWaits(ctx, now, cursor, limit)
 	if err != nil {
-		return nil, looppkg.WaitDueCursor{}, err
+		return nil, cursor, err
 	}
 	execs := make([]execution.Execution, 0, len(cells))
 	definitions := make(map[looppkg.RunID]*looppkg.ResolvedDefinition)
 	completed := cursor
+	var rowErrs []error
 	for _, cell := range cells {
-		admissionAttempts, configErr := g.waitDueAdmissionAttempts(ctx, cell, definitions)
-		if configErr != nil {
-			return execs, completed, configErr
+		coordinator, rowErr := g.resumeDueLoopWait(ctx, now, cell, definitions)
+		if rowErr != nil {
+			rowErrs = append(rowErrs, cell.row().wrap("resume due wait", rowErr))
+			if stopsLoopDuePage(ctx, rowErr) {
+				return execs, completed, errors.Join(rowErrs...)
+			}
 		}
-		result, resumeErr := g.ResumeWait(ctx, looppkg.WaitResumeMutation{
-			WorkspaceID: cell.workspaceID, RunID: cell.runID, Generation: cell.generation,
-			NodeID: cell.nodeID, ItemIndex: cell.itemIndex, Payload: []byte(`{}`),
-			ClaimedByKind: loopWaitClaimedByTimer, ClaimedByID: loopWaitClaimedByScheduler,
-			AdmissionAttempts: admissionAttempts, RequestedAt: now.UTC(),
-		})
-		if errors.Is(resumeErr, looppkg.ErrTransitionConflict) || errors.Is(resumeErr, looppkg.ErrInvalidTransition) {
-			completed = waitDueCursorForCell(cell)
-			continue
-		}
-		if resumeErr != nil {
-			return execs, completed, resumeErr
-		}
-		if result.Won && result.Coordinator != nil {
-			execs = append(execs, *result.Coordinator)
+		if coordinator != nil {
+			execs = append(execs, *coordinator)
 		}
 		completed = waitDueCursorForCell(cell)
 	}
-	return execs, next, nil
+	return execs, next, errors.Join(rowErrs...)
+}
+
+func (g *LoopRepo) resumeDueLoopWait(
+	ctx context.Context,
+	now time.Time,
+	cell waitDueCell,
+	definitions map[looppkg.RunID]*looppkg.ResolvedDefinition,
+) (*execution.Execution, error) {
+	admissionAttempts, err := g.waitDueAdmissionAttempts(ctx, cell, definitions)
+	if err != nil {
+		if stopsLoopDuePage(ctx, err) {
+			return nil, err
+		}
+		return nil, g.reportBlockedLoopWait(ctx, cell.row(), err, now)
+	}
+	result, err := g.ResumeWait(ctx, looppkg.WaitResumeMutation{
+		WorkspaceID: cell.workspaceID, RunID: cell.runID, Generation: cell.generation,
+		NodeID: cell.nodeID, ItemIndex: cell.itemIndex, Payload: []byte(`{}`),
+		ClaimedByKind: loopWaitClaimedByTimer, ClaimedByID: loopWaitClaimedByScheduler,
+		AdmissionAttempts: admissionAttempts, RequestedAt: now.UTC(),
+	})
+	if errors.Is(err, looppkg.ErrTransitionConflict) || errors.Is(err, looppkg.ErrInvalidTransition) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !result.Won {
+		return nil, nil
+	}
+	return result.Coordinator, nil
+}
+
+func (c waitDueCell) row() loopDueRow {
+	return loopDueRow{runID: c.runID, generation: c.generation, nodeID: c.nodeID, itemIndex: c.itemIndex}
 }
 
 func (g *LoopRepo) waitDueAdmissionAttempts(

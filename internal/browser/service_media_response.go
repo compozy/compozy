@@ -9,8 +9,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"mime"
-	"net/http"
 	"net/url"
 	"path"
 	"strings"
@@ -36,8 +34,9 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 	if r.ResponseStatusCode == 0 && r.ResponseErrorReason == "" {
 		return false, nil
 	}
-	pdf, attachment, name := t.mediaHeaders(e, r)
-	if (!pdf && !attachment) || r.ResponseStatusCode < 200 || r.ResponseStatusCode >= 300 {
+	headers := r.headers()
+	pdf, attachment, name := t.mediaHeaders(e, r, headers)
+	if !pdf && !attachment || !r.hasBody() {
 		work, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		return true, t.driver.Call(
@@ -55,12 +54,13 @@ func (t *liveTab) mediaResponse(ctx context.Context, e CDPEvent) (bool, error) {
 		name: name, pdf: pdf, generation: t.driver.DriverGeneration(),
 		document: t.frameGeneration(r.FrameID),
 	}
-	if !pdf && !t.profile.Ephemeral {
-		job.cause = t.control.effect(effectDownload, nil)
+	if !pdf {
+		job.id, job.total = newTransferID(), contentLength(headers)
+		if !t.profile.Ephemeral {
+			job.cause = t.control.effect(effectDownload, nil)
+		}
 	}
-	if !t.queueTransfer(job) {
-		return true, t.abortTransfer(ctx, job)
-	}
+	t.startTransfer(ctx, job)
 	return true, nil
 }
 
@@ -77,106 +77,9 @@ func (t *liveTab) downloadName(name, address string) string {
 	return name
 }
 
-// Chromium retains the bodies for both paused requests and cached images.
-type mediaTransfer struct {
-	imageURL                              string
-	cause                                 *pageCause
-	session, request, frame, loader, name string
-	generation, document                  uint64
-	pdf                                   bool
-}
-
-func (t *liveTab) frameGeneration(frame string) uint64 {
-	t.loginDocs.mu.Lock()
-	defer t.loginDocs.mu.Unlock()
-	return t.loginDocs.frames[frame].generation
-}
-
-func (job mediaTransfer) valid(t *liveTab) bool {
-	t.mu.Lock()
-	tainted := t.info.VaultTainted
-	t.mu.Unlock()
-	return !tainted && t.driver.DriverGeneration() == job.generation && t.frameGeneration(job.frame) == job.document
-}
-
-// One reader per tab preserves the order of downloads and limits memory use.
-func (t *liveTab) queueTransfer(job mediaTransfer) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.info.VaultTainted || t.media.life.Err() != nil {
-		return false
-	}
-	if queue := t.media.transfers; queue != nil {
-		select {
-		case queue <- job:
-			return true
-		default:
-			return false
-		}
-	}
-	queue := make(chan mediaTransfer, 4)
-	t.media.transfers = queue
-	t.workers.Go(func() {
-		for {
-			if err := t.transfer(job); err != nil {
-				slog.WarnContext(t.media.life, "Cannot resolve a browser download", fieldTabID, t.id)
-			}
-			t.mu.Lock()
-			select {
-			case job = <-queue:
-				t.mu.Unlock()
-			default:
-				t.media.transfers = nil
-				t.mu.Unlock()
-				return
-			}
-		}
-	})
-	return true
-}
-
-func (t *liveTab) abortTransfer(ctx context.Context, job mediaTransfer) error {
-	clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer stop()
-	t.broadcastMedia(map[string]string{fieldType: eventError, "code": "browser_media_failed"})
-	return t.driver.Call(clean, job.session, 0, "Fetch.failRequest",
-		map[string]string{fieldRequestID: job.request, "errorReason": "Aborted"}, nil)
-}
-
-func (t *liveTab) transfer(job mediaTransfer) error {
-	ctx, cancel := context.WithTimeout(t.media.life, 5*time.Minute)
-	defer cancel()
-	if job.imageURL != "" {
-		return t.transferMenuImage(ctx, job)
-	}
-	if ctx.Err() != nil || !job.valid(t) {
-		return t.abortTransfer(ctx, job)
-	}
-	event, err := t.consumeResponse(ctx, job)
-	if err != nil || ctx.Err() != nil || !job.valid(t) {
-		return errors.Join(t.discardTransfer(ctx, event), t.abortTransfer(ctx, job))
-	}
-	// A 204 keeps the current document and prevents Chromium from writing a second copy.
-	t.mu.Lock()
-	if event.DownloadID != "" && t.profile.Ephemeral {
-		t.media.latest = event
-	}
-	if event.DocumentID != "" {
-		event.DocumentGen = t.media.document
-	}
-	if job.session == "" && job.frame != "" && job.frame == t.media.mainFrameID {
-		t.media.capturedLoaderID = job.loader
-	}
-	t.mu.Unlock()
-	t.sendDownload(event, job.cause)
-	clean, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer stop()
-	return t.driver.Call(clean, job.session, 0, "Fetch.fulfillRequest",
-		map[string]any{fieldRequestID: job.request, "responseCode": 204, "body": ""}, nil)
-}
-
 // Delivery metadata lives only on the original socket. Replays read mediaNotice alone.
 func (t *liveTab) sendDownload(event mediaNotice, cause *pageCause) {
+	t.endTransfer(event.TransferID)
 	if cause == nil || cause.actor.Kind != ActorHuman || t.profile.Ephemeral || event.DownloadID == "" {
 		t.broadcastMedia(event)
 		return
@@ -209,6 +112,7 @@ type mediaNotice struct {
 	Name        string `json:"filename"`
 	DownloadID  string `json:"download_id,omitempty"`
 	DocumentID  string `json:"doc_id,omitempty"`
+	TransferID  string `json:"transfer_id,omitempty"`
 }
 
 func (t *liveTab) consumeResponse(
@@ -217,20 +121,24 @@ func (t *liveTab) consumeResponse(
 ) (event mediaNotice, err error) {
 	sid, request, name := job.session, job.request, job.name
 	var remote struct{ Stream string }
-	if err := t.driver.Call(
-		ctx,
-		sid,
-		0,
-		"Fetch.takeResponseBodyAsStream",
-		map[string]string{fieldRequestID: request},
-		&remote,
-	); err != nil {
+	if err := withStallLimit(ctx, func(work context.Context) error {
+		return t.driver.Call(
+			work,
+			sid,
+			0,
+			"Fetch.takeResponseBodyAsStream",
+			map[string]string{fieldRequestID: request},
+			&remote,
+		)
+	}); err != nil {
 		return event, err
 	}
 	if remote.Stream == "" {
 		return event, denied()
 	}
-	source := &mediaReader{ctx: ctx, driver: t.driver, sid: sid, handle: remote.Stream, tab: t, job: job}
+	source := &mediaReader{
+		ctx: ctx, driver: t.driver, sid: sid, handle: remote.Stream, tab: t, job: job, reported: time.Now(),
+	}
 	defer func() { err = errors.Join(err, source.close()) }()
 	if job.pdf {
 		event = mediaNotice{Type: mediaDownload, Name: name, State: downloadReady}
@@ -275,6 +183,7 @@ func (t *liveTab) storeDownload(ctx context.Context, name string, source io.Read
 
 type mediaReader struct {
 	size        int64
+	reported    time.Time
 	ctx         context.Context
 	driver      PageDriver
 	sid, handle string
@@ -318,14 +227,16 @@ func (s *mediaReader) Read(p []byte) (int, error) {
 			Base64Encoded, EOF bool
 			Data               string
 		}
-		if err := s.driver.Call(
-			s.ctx,
-			s.sid,
-			0,
-			"IO.read",
-			map[string]any{"handle": s.handle, "size": 256 << 10},
-			&result,
-		); err != nil {
+		if err := withStallLimit(s.ctx, func(work context.Context) error {
+			return s.driver.Call(
+				work,
+				s.sid,
+				0,
+				"IO.read",
+				map[string]any{"handle": s.handle, "size": 256 << 10},
+				&result,
+			)
+		}); err != nil {
 			return 0, err
 		}
 		s.eof = result.EOF
@@ -348,7 +259,19 @@ func (s *mediaReader) Read(p []byte) (int, error) {
 	n := copy(p, s.buf)
 	s.buf = s.buf[n:]
 	s.size += int64(n)
+	s.report()
 	return n, nil
+}
+
+// report limits the messages, because a fast download has many reads in each second.
+func (s *mediaReader) report() {
+	if s.job.id == "" || time.Since(s.reported) < transferReportInterval {
+		return
+	}
+	s.reported = time.Now()
+	notice := s.job.notice(downloadProgress)
+	notice.Received = s.size
+	s.tab.reportTransfer(notice)
 }
 
 func (m *Manager) PDF(ctx context.Context, a Actor, tab, id string) (PDFDocument, error) {
@@ -440,6 +363,15 @@ func (t *liveTab) replayMedia(viewer *Viewer) error {
 			return err
 		}
 	}
+	for _, notice := range t.media.active {
+		raw, err := json.Marshal(notice)
+		if err != nil {
+			return err
+		}
+		if err := viewer.window.Control(raw); err != nil {
+			return err
+		}
+	}
 	if t.pageDialogLocked() {
 		if err := t.sendDialogLocked(viewer); err != nil {
 			return err
@@ -467,34 +399,4 @@ func (r *volatileReader) Read(p []byte) (int, error) {
 	n := copy(p, v.data[r.offset:])
 	r.offset += n
 	return n, nil
-}
-
-func parseMediaHeader(value string) (string, map[string]string) {
-	kind, params, err := mime.ParseMediaType(value)
-	if err != nil {
-		// A malformed parameter can leave a valid media type or disposition.
-		return kind, nil
-	}
-	return kind, params
-}
-
-func (t *liveTab) mediaHeaders(e CDPEvent, r mediaResponse) (bool, bool, string) {
-	// A disposition header does not turn an image or another subresource into a navigation.
-	if r.ResourceType != resourceDocument {
-		return false, false, ""
-	}
-	headers := http.Header{}
-	for _, h := range r.ResponseHeaders {
-		headers.Add(h.Name, h.Value)
-	}
-	disposition, params := parseMediaHeader(headers.Get("Content-Disposition"))
-	mediaType, _ := parseMediaHeader(headers.Get("Content-Type"))
-	attachment := disposition == "attachment" || mediaType == mimeOctetStream
-	pdf := !attachment && mediaType == mimePDF
-	if pdf {
-		t.mu.Lock()
-		pdf = r.mainDocument(e.SessionID, t.media.mainFrameID)
-		t.mu.Unlock()
-	}
-	return pdf, attachment, params["filename"]
 }

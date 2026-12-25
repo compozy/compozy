@@ -125,13 +125,13 @@ func (t *liveTab) viewerTheme() string {
 }
 
 func (t *liveTab) applyTheme(ctx context.Context, epoch uint64, scheme string) error {
-	features := []map[string]string{}
-	if scheme != "" {
-		features = append(features, map[string]string{fieldName: "prefers-color-scheme", fieldValue: scheme})
-	}
-	return t.withDisplay(ctx, func(work context.Context) error {
-		return t.driver.Call(work, "", epoch, "Emulation.setEmulatedMedia", map[string]any{"features": features}, nil)
+	err := t.withDisplay(ctx, func(work context.Context) error {
+		return t.sendTheme(work, "", epoch, scheme)
 	})
+	if err == nil {
+		t.emulateFrames(ctx, func(e *frameEmulation) { e.theme = scheme })
+	}
+	return err
 }
 
 func (t *liveTab) displayScale(v Viewport, zoom float64) float64 {
@@ -158,16 +158,10 @@ func (t *liveTab) applyMetrics(ctx context.Context, epoch uint64, v Viewport, sc
 	pending.metrics = true
 	if pending.touch || traits(info.Viewport).touch != device.touch || v.Mode == viewportPreset {
 		pending.touch = true
-		if err := t.driver.Call(
-			ctx,
-			"",
-			epoch,
-			"Emulation.setTouchEmulationEnabled",
-			map[string]bool{fieldEnabled: device.touch},
-			nil,
-		); err != nil {
+		if err := t.sendTouch(ctx, "", epoch, device.touch); err != nil {
 			return err
 		}
+		t.emulateFrames(ctx, func(e *frameEmulation) { e.touch = device.touch })
 	}
 	if err := ctx.Err(); err != nil {
 		return err

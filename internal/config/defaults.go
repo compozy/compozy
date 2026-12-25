@@ -62,6 +62,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 			},
 			Stdio:              DefaultMCPStdioConfig(),
 			StatusProbeTimeout: DefaultMCPStatusProbeTimeout,
+			ToolCallTimeout:    DefaultMCPToolCallTimeout,
 		},
 		Providers:     map[string]ProviderConfig{},
 		ModelCatalog:  DefaultModelCatalogConfig(),

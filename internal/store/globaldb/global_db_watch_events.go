@@ -51,6 +51,8 @@ type normalizedWatchEventsQuery struct {
 	streams     map[string]int64
 	kinds       []string
 	limit       int
+	// since is the lower time limit of ReadMatches. The zero time is before each stored row.
+	since time.Time
 }
 
 // ReadCursors returns the current max replay cursor for each requested stream.
@@ -76,7 +78,8 @@ func (g *WatchEventsRepo) ReadCursors(
 	return cursors, nil
 }
 
-// ReadMatches returns replay rows strictly after each stream cursor.
+// ReadMatches returns replay rows strictly after each stream cursor and not older than the lower
+// time limit of the query.
 func (g *WatchEventsRepo) ReadMatches(
 	ctx context.Context,
 	query looppkg.WatchEventsQuery,
@@ -155,6 +158,7 @@ func normalizeWatchEventsQuery(query looppkg.WatchEventsQuery) (normalizedWatchE
 		streams:     streams,
 		kinds:       kinds,
 		limit:       limit,
+		since:       query.Since.UTC(),
 	}, nil
 }
 

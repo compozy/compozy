@@ -36,7 +36,7 @@ compozy browser close "$TAB_ID"
 compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evidence.zip
 ```
 
-Uma captura de tela cria um artefato. Um snapshot apenas lê a página. A árvore de acessibilidade segue a ordem da página e tem um limite de 20 KB. Se `omitted` contiver `tree`, o snapshot removeu contêineres e textos antes de links, botões e campos. Depois de navegar, trocar de runtime ou transferir o controle, obtenha novas referências com outro snapshot. Se `has_more` for verdadeiro, consulte a próxima página de logs com `--after-seq`. Passe o valor de `next_after_seq` sem alterações.
+Uma captura de tela cria um artefato. Um snapshot apenas lê a página. A árvore de acessibilidade segue a ordem da página e tem um limite de 20 KB. Se `omitted` contiver `tree`, o snapshot removeu contêineres e textos antes de links, botões e campos. Se `omitted` contiver `frame:` e uma origem, o snapshot não conseguiu ler essa página incorporada. A página principal continua no snapshot. Depois de navegar, trocar de runtime ou transferir o controle, obtenha novas referências com outro snapshot. Se `has_more` for verdadeiro, consulte a próxima página de logs com `--after-seq`. Passe o valor de `next_after_seq` sem alterações.
 Consulte `dropped_before_seq` para identificar lacunas.
 
 Você pode exportar os [registros do Histórico](/docs/browser#review-the-workspace-journal) depois de fechar uma aba persistente.
@@ -196,6 +196,10 @@ Obtenha outro snapshot após a espera ou a reativação de uma aba. As referênc
 Para `browser_stale_ref` com `cause: "target_covered"`, leia `cover.role`, `cover.name` e `cover.ref`.
 Use a referência para interagir com o elemento que cobre o alvo. Um alvo removido não tem `cover`.
 Um erro de script em `evaluate` inclui o texto da exceção, a linha e a coluna.
+Se o script iniciar uma navegação que o Navegador bloqueia, o resultado traz o `value` e um `load_error`.
+
+Uma solicitação bloqueada em uma página carregada, como um rastreador ou um frame incorporado, não interrompe a página.
+Para localizá-la, use `compozy__browser_logs` com `failed_only: true` e procure `net::ERR_BLOCKED_BY_CLIENT`.
 
 Para `press`, informe um caractere ou o nome da tecla.
 Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` ou `F1` a `F24`.
@@ -251,6 +255,8 @@ Se a aba tiver um `load_error`, use `load_error.code` para escolher o próximo p
 | `net::ERR_CERT_AUTHORITY_INVALID`   | Confira o emissor do certificado e a cadeia de confiança.                                             |
 | `net::ERR_TOO_MANY_REDIRECTS`       | Procure um ciclo na cadeia de redirecionamentos.                                                      |
 | `net::ERR_ABORTED`                  | Verifique se outra navegação interrompeu o carregamento.                                              |
+| `net::ERR_BLOCKED_BY_CLIENT`        | Confira as regras do Navegador e os hooks que bloqueiam este endereço.                                |
+| `renderer_crashed`                  | Recarregue a página. O processo dela parou, mas a aba e o histórico de navegação continuam.           |
 | `load_failed`                       | Confira a URL e os logs do navegador. O Navegador usa esse código para outras falhas de carregamento. |
 
 ## Responda a um erro de ferramenta nativa
@@ -269,6 +275,7 @@ A ação pode já ter alterado a página. Confira a aba e o Histórico dela ante
 | `browser_control_human`, `browser_control_agent_conflict`, `browser_control_lost` | Pare de enviar comandos. Confira quem controla a aba e aguarde a liberação do controle.                                    |
 | `browser_annotating`, `browser_devtools_open`                                     | Aguarde até que o operador termine a anotação ou feche o DevTools.                                                         |
 | `browser_tab_not_found`, `browser_tab_limit_reached`                              | Liste as abas abertas. Confira o ID da aba ou peça ao operador que feche uma aba sem uso.                                  |
+| `browser_page_crashed`                                                            | Recarregue a aba com `compozy__browser_navigate` e `reload: true`. Depois, obtenha um novo snapshot.                       |
 | `browser_profile_runtime_conflict`                                                | Confira qual runtime atende ao perfil. Consulte o operador antes de trocar de runtime.                                     |
 | `browser_process_limit_reached`                                                   | Peça ao operador que feche as abas de um perfil de navegador sem uso.                                                      |
 | `browser_incognito_persistence_denied`                                            | Interrompa o salvamento da captura de tela ou a exportação do Histórico. Abas anônimas não podem guardar essas evidências. |
@@ -282,6 +289,8 @@ A ação pode já ter alterado a página. Confira a aba e o Histórico dela ante
 | `browser_disabled`, `permission_denied`, `browser_operator_only`                  | Confira a disponibilidade do Navegador, a sessão ativa e as permissões do operador.                                        |
 | `invalid_request`                                                                 | Compare os dados de entrada com o descritor da ferramenta.                                                                 |
 | `browser_timeout`, `browser_failed`                                               | Inspecione a página e as flags de nova tentativa. O tempo limite pode expirar depois que a ação já surtiu efeito.          |
+
+Se uma aba fechou após uma falha do navegador, `browser_tab_not_found` traz a falha em `cause`.
 
 ### Erros do app de desktop
 

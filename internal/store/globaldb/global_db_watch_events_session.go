@@ -55,7 +55,10 @@ func (g *WatchEventsRepo) readSessionWatchEvents(
 		return nil, fmt.Errorf("%w: watch-events session stream is invalid: %q", looppkg.ErrValidation, stream)
 	}
 	events, err := reader.QueryEventMetadata(ctx, store.EventQuery{
+		// Without Forward, a zero cursor selects the newest page and the older rows are lost.
+		Forward:       true,
 		AfterSequence: query.streams[stream],
+		Since:         query.since,
 		Limit:         query.limit,
 	})
 	if err != nil {

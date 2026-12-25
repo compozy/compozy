@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-var errTargetDetached = errors.New("browser target detached")
-
 // pendingFence keeps the input barrier after the caller's deadline.
 type pendingFence struct {
 	session    *Session
@@ -238,7 +236,7 @@ func (f *pendingFence) await(sessions map[string]context.Context, released <-cha
 	s := f.session
 	for sid, ctx := range sessions {
 		err := s.call(ctx, sid, 0, "Runtime.terminateExecution", nil, nil, false)
-		if err != nil && !errors.Is(context.Cause(ctx), errTargetDetached) {
+		if err != nil && !errors.Is(context.Cause(ctx), ErrTargetDetached) {
 			return err
 		}
 	}
@@ -266,42 +264,9 @@ func (f *pendingFence) retireTargetLocked(sid string, detached bool) {
 	}
 	if stop := f.stops[sid]; stop != nil {
 		if detached {
-			stop(errTargetDetached)
+			stop(ErrTargetDetached)
 		} else {
 			f.cancel()
 		}
-	}
-}
-
-func (c *Client) retirePageLocked(sid string, detached bool) {
-	for f := range c.fences {
-		f.retireTargetLocked(sid, detached)
-	}
-	delete(c.dialogs, sid)
-	c.retireHeldLocked(sid)
-	for id, r := range c.pending {
-		if r.session != sid {
-			continue
-		}
-		if !detached && r.scope != nil && r.scope.fence != nil {
-			r.scope.fence.cancel()
-		}
-		switch {
-		case r.fenceRelease != nil:
-			if r.mutation {
-				r.scope.finishMutation()
-			}
-			r.reply <- response{err: ErrInputInterrupted}
-		case r.stopLate != nil:
-			r.stopLate()
-		case r.waitingForSignIn || r.lateFence || detached && r.mutation:
-			c.retireMutationLocked(r)
-			continue
-		case r.dialogPaused:
-			r.reply <- response{err: ErrControlLost}
-		default:
-			continue
-		}
-		delete(c.pending, id)
 	}
 }

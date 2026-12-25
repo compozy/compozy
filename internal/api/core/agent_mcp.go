@@ -31,6 +31,9 @@ func agentMCPServersToPayload(servers []compozyconfig.MCPServer) []contract.Agen
 			Args:          append([]string(nil), redacted.Args...),
 			Env:           redacted.Env,
 			SecretEnv:     redacted.SecretEnv,
+			CWD:           redacted.CWD,
+			HomePolicy:    string(redacted.HomePolicy),
+			ToolTimeout:   redacted.ToolTimeout,
 			URL:           redacted.URL,
 			Auth:          agentMCPAuthPayload(redacted.Auth),
 		})
@@ -51,6 +54,9 @@ func agentMCPServersFromPayload(payload []contract.AgentMCPServerInput) []compoz
 			ReadOnlyTools: slices.Clone(value.ReadOnlyTools),
 			Env:           maps.Clone(value.Env),
 			SecretEnv:     maps.Clone(value.SecretEnv),
+			CWD:           strings.TrimSpace(value.CWD),
+			HomePolicy:    compozyconfig.MCPHomePolicy(strings.TrimSpace(value.HomePolicy)),
+			ToolTimeout:   strings.TrimSpace(value.ToolTimeout),
 			URL:           value.URL,
 			SecretHeaders: maps.Clone(value.SecretHeaders),
 		}

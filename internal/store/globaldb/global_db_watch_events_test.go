@@ -1149,6 +1149,113 @@ func TestGlobalDBWatchEventsReadMatches(t *testing.T) {
 			t.Fatalf("event.post_record encoded event leaked content: %s", encoded)
 		}
 	})
+
+	t.Run("Should page session rows from the first row after the cursor", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 9, 10, 10, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		registerWatchSessionForTest(ctx, t, globalDB, "sess-watch-page", "ws-a", "coder")
+		for index := range 3 {
+			appendSessionWatchEventForTest(ctx, t, globalDB, "sess-watch-page", store.SessionEvent{
+				TurnID: fmt.Sprintf("turn-%d", index), Type: "agent_message", AgentName: "coder",
+				Content: `{"text":"update"}`, Timestamp: now.Add(time.Duration(index) * time.Second),
+			})
+		}
+		stream := looppkg.WatchEventsSessionStreamForSession("sess-watch-page")
+		events, err := globalDB.ReadMatches(ctx, looppkg.WatchEventsQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-a",
+			Streams:     map[string]int64{stream: 0},
+			Kinds:       []string{string(hookspkg.HookEventPostRecord)},
+			Limit:       2,
+		})
+		if err != nil {
+			t.Fatalf("ReadMatches(session page) error = %v", err)
+		}
+		if len(events) != 2 || events[0].Seq != 1 || events[1].Seq != 2 {
+			t.Fatalf("session page = %#v, want the rows 1 and 2", events)
+		}
+	})
+
+	t.Run("Should exclude rows older than the lower time limit on every stream", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		since := time.Date(2026, 7, 9, 11, 0, 0, 0, time.UTC)
+		old := since.Add(-time.Second)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		loopRunID := seedTargetLoopRunForWatchTest(
+			ctx, t, globalDB, "watch-since-loop", "ws-a", store.DefaultProfileID, old,
+		)
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, loopRunID, "ws-a", "exec-old", loopRunEventExecutionCompleted, "build", "", old,
+		)
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, loopRunID, "ws-a", "exec-new", loopRunEventExecutionCompleted, "build", "", since,
+		)
+		job, err := globalDB.CreateJob(ctx, automationJobForTest(
+			automation.AutomationScopeWorkspace, "watch-since-auto", "ws-a", automation.JobSourceDynamic,
+		))
+		if err != nil {
+			t.Fatalf("CreateJob() error = %v", err)
+		}
+		for _, startedAt := range []time.Time{since.Add(-time.Hour), since} {
+			if _, err := globalDB.CreateRun(
+				ctx, automationRunForJob(job.ID, automation.RunCompleted, 1, startedAt),
+			); err != nil {
+				t.Fatalf("CreateRun(%s) error = %v", startedAt, err)
+			}
+		}
+		registerWatchSessionForTest(ctx, t, globalDB, "sess-watch-since", "ws-a", "coder")
+		for _, at := range []time.Time{old, since} {
+			appendCoordinatorWatchSummaryForTest(
+				ctx, t, globalDB, hookspkg.HookCoordinatorStopped, "ws-a", "coord-since", at,
+			)
+			appendSessionWatchEventForTest(ctx, t, globalDB, "sess-watch-since", store.SessionEvent{
+				TurnID: "turn-since", Type: "agent_message", AgentName: "coder",
+				Content: `{"text":"update"}`, Timestamp: at,
+			})
+		}
+		query := looppkg.WatchEventsQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: "ws-a",
+			Streams: map[string]int64{
+				looppkg.WatchEventsLoopStream:                                  0,
+				looppkg.WatchEventsAutomationStream:                            0,
+				looppkg.WatchEventsObserveStream:                               0,
+				looppkg.WatchEventsSessionStreamForSession("sess-watch-since"): 0,
+			},
+			Kinds: []string{
+				loopRunEventExecutionCompleted,
+				string(hookspkg.HookAutomationRunCompleted),
+				string(hookspkg.HookCoordinatorStopped),
+				string(hookspkg.HookEventPostRecord),
+			},
+			Limit: 10,
+		}
+		for _, tc := range []struct {
+			name  string
+			since time.Time
+			want  int
+		}{
+			{"without a limit", time.Time{}, 2},
+			{"with a limit", since, 1},
+		} {
+			query.Since = tc.since
+			events, err := globalDB.ReadMatches(ctx, query)
+			if err != nil {
+				t.Fatalf("ReadMatches(%s) error = %v", tc.name, err)
+			}
+			counts := watchEventCountsByStream(events)
+			for stream := range query.Streams {
+				if got := counts[stream]; got != tc.want {
+					t.Fatalf("%s: %s rows = %d, want %d: %#v", tc.name, stream, got, tc.want, events)
+				}
+			}
+		}
+	})
 }
 
 // Invariant: watch-event cursors and matches never cross profile boundaries,
@@ -1742,6 +1849,11 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 		if got, want := runs[0].LoopRunID, string(recoveryLoop.ID); got != want {
 			t.Fatalf("gap wake loop_run_id = %q, want %q", got, want)
 		}
+		if _, err := globalDB.ReconcileLoopCoordinatorsOnBoot(
+			ctx, coordinatorActorContextForTest().Origin, now.Add(4*time.Minute),
+		); err != nil {
+			t.Fatalf("ReconcileLoopCoordinatorsOnBoot() error = %v, want the daemon start to continue", err)
+		}
 	})
 
 	t.Run("Should enqueue idempotent gap wakes without claiming coordinator runs", func(t *testing.T) {
@@ -1816,6 +1928,87 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 		}
 		if got, want := len(coalesced), 1; got != want {
 			t.Fatalf("wake_coalesced summaries = %d, want %d", got, want)
+		}
+	})
+
+	t.Run("Should wake a parked run again after its previous wake settled", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 8, 18, 47, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		created, targetLoopID, targetExecID := parkWatchEventsLoopForRecoveryTest(
+			ctx, t, globalDB, now, store.DefaultProfileID,
+		)
+		origin := coordinatorActorContextForTest().Origin
+		seen := map[string]struct{}{}
+		for event := 1; event <= 3; event++ {
+			at := now.Add(time.Duration(event) * time.Minute)
+			appendLoopExecutionWatchEventForTest(
+				ctx, t, globalDB, targetLoopID, "ws-a", targetExecID,
+				loopRunEventExecutionCompleted, "build", "", at,
+			)
+			runs, err := globalDB.EnqueueWatchEventsGapWakes(ctx, origin, at)
+			if err != nil {
+				t.Fatalf("EnqueueWatchEventsGapWakes(%d) error = %v", event, err)
+			}
+			if len(runs) != 1 || runs[0].LoopRunID != string(created.ID) {
+				t.Fatalf("wakes for event %d = %#v, want one wake of %q", event, runs, created.ID)
+			}
+			if _, repeated := seen[runs[0].ID]; repeated {
+				t.Fatalf("event %d returned the settled execution %q", event, runs[0].ID)
+			}
+			seen[runs[0].ID] = struct{}{}
+			if _, err := globalDB.db.ExecContext(
+				ctx,
+				"UPDATE loop_executions SET status = 'completed', ended_at = ? WHERE id = ?",
+				store.FormatTimestamp(at), runs[0].ID,
+			); err != nil {
+				t.Fatalf("settle wake %d: %v", event, err)
+			}
+		}
+	})
+
+	t.Run("Should enqueue wakes when another output is stored as a digest", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 8, 18, 48, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		created, targetLoopID, targetExecID := parkWatchEventsLoopForRecoveryTest(
+			ctx, t, globalDB, now, store.DefaultProfileID,
+		)
+		stored, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_generation_outputs SET output_ref = 'sha256:large-output'
+			WHERE loop_run_id = ? AND node_id = 'summarize'`,
+			string(created.ID),
+		)
+		if err != nil {
+			t.Fatalf("store a content-addressed output: %v", err)
+		}
+		if rows, err := stored.RowsAffected(); err != nil || rows != 1 {
+			t.Fatalf("content-addressed outputs = %d, error = %v; want 1 and no error", rows, err)
+		}
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, targetLoopID, "ws-a", targetExecID,
+			loopRunEventExecutionCompleted, "build", "", now.Add(time.Second),
+		)
+		runs, err := globalDB.EnqueueWatchEventsGapWakes(
+			ctx, coordinatorActorContextForTest().Origin, now.Add(2*time.Second),
+		)
+		if err != nil {
+			t.Fatalf("EnqueueWatchEventsGapWakes() error = %v", err)
+		}
+		if len(runs) != 1 || runs[0].LoopRunID != string(created.ID) {
+			t.Fatalf("gap wakes = %#v, want one wake of %q", runs, created.ID)
+		}
+		parked, err := globalDB.ListParkedWatchEventSubscriptionsForLoopRun(ctx, string(created.ID))
+		if err != nil {
+			t.Fatalf("ListParkedWatchEventSubscriptionsForLoopRun() error = %v", err)
+		}
+		if len(parked) != 1 {
+			t.Fatalf("parked subscriptions = %d, want 1", len(parked))
 		}
 	})
 
@@ -2079,6 +2272,352 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 			}
 		},
 	)
+}
+
+// Invariant: a watching run with a due watch-source poll gets one coordinator for each due time.
+// Owning layer: the Loop store, which holds the only clock of a watch source.
+func TestGlobalDBDueLoopWatchPolls(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should wake a parked watch source each time its poll is due", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		created := parkWatchSourceLoopForTest(ctx, t, globalDB, now, "watch-source-due")
+		origin := coordinatorActorContextForTest().Origin
+		scan := func(step string, at time.Time) []execution.Execution {
+			t.Helper()
+			runs, _, err := globalDB.EnqueueDueLoopWatchPollsPage(
+				ctx, origin, at, looppkg.ParkedWatchEventScanCursor{}, 10,
+			)
+			if err != nil {
+				t.Fatalf("EnqueueDueLoopWatchPollsPage(%s) error = %v", step, err)
+			}
+			return runs
+		}
+
+		if early := scan("before the poll time", now.Add(30*time.Second)); len(early) != 0 {
+			t.Fatalf("wakes before the poll time = %#v, want none", early)
+		}
+		later := now.Add(time.Hour)
+		first := scan("first due time", later)
+		if len(first) != 1 || first[0].LoopRunID != string(created.ID) ||
+			first[0].Kind != execution.KindCoordinator {
+			t.Fatalf("wakes at the poll time = %#v, want one coordinator of %q", first, created.ID)
+		}
+		if open := scan("open coordinator", later); len(open) != 0 {
+			t.Fatalf("wakes with an open coordinator = %#v, want none", open)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			"UPDATE loop_executions SET status = 'completed', ended_at = ? WHERE id = ?",
+			store.FormatTimestamp(later), first[0].ID,
+		); err != nil {
+			t.Fatalf("settle the first wake: %v", err)
+		}
+		if second := scan("second due time", later); len(second) != 1 || second[0].ID == first[0].ID {
+			t.Fatalf("wakes after the first wake settled = %#v, want one new coordinator", second)
+		}
+	})
+
+	t.Run("Should poll a source without a stored time and skip a paused node", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		legacy := parkWatchSourceLoopForTest(ctx, t, globalDB, now, "watch-source-a-legacy")
+		paused := parkWatchSourceLoopForTest(ctx, t, globalDB, now, "watch-source-b-paused")
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_generation_outputs SET output_ref = '{"kind":"watch_source_pending"}'
+			WHERE node_id = 'watch_reviews'`,
+		); err != nil {
+			t.Fatalf("remove the poll times: %v", err)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_generation_outputs SET output_ref = 'sha256:large-output' WHERE node_id = 'fix_review'`,
+		); err != nil {
+			t.Fatalf("store content-addressed outputs: %v", err)
+		}
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`INSERT INTO loop_node_controls (loop_run_id, node_id, paused, revision, updated_at)
+			VALUES (?, 'watch_reviews', 1, 1, ?)`,
+			string(paused.ID), now,
+		); err != nil {
+			t.Fatalf("pause the watch node: %v", err)
+		}
+
+		runs, next, err := globalDB.EnqueueDueLoopWatchPollsPage(
+			ctx, coordinatorActorContextForTest().Origin, now, looppkg.ParkedWatchEventScanCursor{}, 1,
+		)
+		if err != nil {
+			t.Fatalf("EnqueueDueLoopWatchPollsPage() error = %v", err)
+		}
+		if len(runs) != 1 || runs[0].LoopRunID != string(legacy.ID) {
+			t.Fatalf("wakes = %#v, want one wake of %q", runs, legacy.ID)
+		}
+		want := looppkg.ParkedWatchEventScanCursor{
+			WorkspaceID: "ws-a", LoopRunID: string(legacy.ID), NodeID: "watch_reviews",
+		}
+		if next != want {
+			t.Fatalf("cursor of a full page = %+v, want %+v", next, want)
+		}
+		rest, next, err := globalDB.EnqueueDueLoopWatchPollsPage(
+			ctx, coordinatorActorContextForTest().Origin, now, next, 1,
+		)
+		if err != nil {
+			t.Fatalf("EnqueueDueLoopWatchPollsPage(next) error = %v", err)
+		}
+		if len(rest) != 0 || next != (looppkg.ParkedWatchEventScanCursor{}) {
+			t.Fatalf("last page = %#v with cursor %+v, want no wake and an empty cursor", rest, next)
+		}
+	})
+}
+
+// Invariant: a parked event wait resumes from the durable ledger, with an event of its own run time,
+// and one unreadable wait does not hide the others.
+// Owning layer: GlobalDB event-wait listing with the coordinator runner. Canonical suite: this file.
+func TestGlobalDBParkedLoopEventWaits(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should find an event that came after the wait read the ledger", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 9, 12, 0, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		target := seedTargetLoopRunForWatchTest(
+			ctx, t, globalDB, "event-wait-target", "ws-a", store.DefaultProfileID, now,
+		)
+		const targetExecID = "exec-event-wait-target"
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, target, "ws-a", targetExecID,
+			loopRunEventExecutionCompleted, "build", "", now.Add(-time.Hour),
+		)
+		created := parkEventWaitLoopForTest(ctx, t, globalDB, now, "event-wait-run", targetExecID)
+		waits, _, err := globalDB.ListParkedLoopEventWaitsPage(ctx, 0, 10)
+		if err != nil {
+			t.Fatalf("ListParkedLoopEventWaitsPage() error = %v", err)
+		}
+		if len(waits) != 1 || waits[0].LoopRunID != string(created.ID) || waits[0].Broken != nil {
+			t.Fatalf("parked waits = %#v, want the wait of %q", waits, created.ID)
+		}
+		runner := newGlobalDBWatchEventsCoordinatorForTest(t, globalDB)
+		before, err := runner.MatchParkedEventWait(ctx, &waits[0])
+		if err != nil {
+			t.Fatalf("MatchParkedEventWait(before) error = %v", err)
+		}
+		if before.Event != nil {
+			t.Fatalf("match before the event = %#v, want none because the only event is older than the run", before)
+		}
+
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, target, "ws-a", "exec-event-wait-other",
+			loopRunEventExecutionCompleted, "build", "", now.Add(time.Minute),
+		)
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, target, "ws-a", targetExecID,
+			loopRunEventExecutionCompleted, "build", "", now.Add(2*time.Minute),
+		)
+		after, err := runner.MatchParkedEventWait(ctx, &waits[0])
+		if err != nil {
+			t.Fatalf("MatchParkedEventWait(after) error = %v", err)
+		}
+		if after.Event == nil || after.Event.ExecutionID != targetExecID ||
+			after.Cursors[looppkg.WatchEventsLoopStream] != after.Event.Seq-1 {
+			t.Fatalf("match after the event = %#v, want %q after the foreign event", after, targetExecID)
+		}
+	})
+
+	t.Run("Should page past a wait that cannot be read", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 9, 12, 30, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		broken := parkEventWaitLoopForTest(ctx, t, globalDB, now, "event-wait-a-broken", "exec-a")
+		healthy := parkEventWaitLoopForTest(ctx, t, globalDB, now, "event-wait-b-healthy", "exec-b")
+		if _, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_node_waits SET ahead_payload_json = '{"policy":"reject","cursors":{"loop":-1}}'
+			WHERE loop_run_id = ?`,
+			string(broken.ID),
+		); err != nil {
+			t.Fatalf("break the first wait: %v", err)
+		}
+
+		first, next, err := globalDB.ListParkedLoopEventWaitsPage(ctx, 0, 1)
+		if err != nil {
+			t.Fatalf("ListParkedLoopEventWaitsPage(first) error = %v", err)
+		}
+		if len(first) != 1 || first[0].LoopRunID != string(broken.ID) ||
+			!errors.Is(first[0].Broken, looppkg.ErrValidation) || next == 0 {
+			t.Fatalf("first page = %#v with cursor %d, want the broken wait and a next page", first, next)
+		}
+		second, next, err := globalDB.ListParkedLoopEventWaitsPage(ctx, next, 1)
+		if err != nil {
+			t.Fatalf("ListParkedLoopEventWaitsPage(second) error = %v", err)
+		}
+		if len(second) != 1 || second[0].LoopRunID != string(healthy.ID) || second[0].Broken != nil {
+			t.Fatalf("second page = %#v, want the healthy wait", second)
+		}
+		last, next, err := globalDB.ListParkedLoopEventWaitsPage(ctx, next, 1)
+		if err != nil {
+			t.Fatalf("ListParkedLoopEventWaitsPage(last) error = %v", err)
+		}
+		if len(last) != 0 || next != 0 {
+			t.Fatalf("last page = %#v with cursor %d, want the end of the list", last, next)
+		}
+		indexed, err := globalDB.ListParkedLoopWaitEventSubscriptions(ctx)
+		if err != nil {
+			t.Fatalf("ListParkedLoopWaitEventSubscriptions() error = %v", err)
+		}
+		if len(indexed) != 2 || indexed[0].Broken == nil || indexed[1].Broken != nil {
+			t.Fatalf("live index rows = %#v, want the broken wait and the healthy wait", indexed)
+		}
+	})
+}
+
+func parkEventWaitLoopForTest(
+	ctx context.Context,
+	t *testing.T,
+	globalDB *GlobalDB,
+	now time.Time,
+	loopRunID string,
+	targetExecutionID string,
+) looppkg.Run {
+	t.Helper()
+	resolved, err := looppkg.NewCompiler().Compile(dsl.Definition{
+		APIVersion: dsl.APIVersion,
+		Kind:       dsl.KindLoop,
+		Inputs:     map[string]dsl.Input{"target_execution_id": {Type: dsl.InputTypeString}},
+		Graph: dsl.Graph{
+			Nodes: []dsl.Node{
+				{
+					ID: "wait_for_execution", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
+					Params: dsl.NodeParams{"event": map[string]any{
+						"kind":   string(hookspkg.HookLoopExecutionCompleted),
+						"filter": "event.execution_id == inputs.target_execution_id",
+					}},
+				},
+				{
+					ID: "summarize", Class: dsl.NodeClassAction, Kind: string(dsl.ActionTransform),
+					Params: dsl.NodeParams{"map": map[string]any{"ok": map[string]any{"value": true}}},
+				},
+			},
+			Edges: []dsl.Edge{{From: "wait_for_execution", To: "summarize"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile(event wait) error = %v", err)
+	}
+	loopRun := testLoopRun(loopRunID, now, looppkg.StatusRunning)
+	pinLoopRunDefinitionForTest(t, &loopRun, resolved)
+	loopRun.WorkspaceID = "ws-a"
+	loopRun.Inputs = map[string]any{"target_execution_id": targetExecutionID}
+	created, err := globalDB.CreateLoopRunForStart(ctx, loopRun, dsl.ConcurrencyAllow)
+	if err != nil {
+		t.Fatalf("CreateLoopRunForStart(%s) error = %v", loopRunID, err)
+	}
+	runner := newGlobalDBWatchEventsCoordinatorForTest(t, globalDB)
+	claim, exec := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now)
+	plan, err := runner.Run(ctx, exec.ID)
+	if err != nil {
+		t.Fatalf("Run(%s) error = %v", loopRunID, err)
+	}
+	if !plan.Yield || !plan.GenerationInFlight || len(plan.NodeExecutions) != 0 {
+		t.Fatalf("%s plan = yield:%v live:%v runs:%d, want one parked wait",
+			loopRunID, plan.Yield, plan.GenerationInFlight, len(plan.NodeExecutions))
+	}
+	if _, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
+		Fence: claimFenceForTest(claim),
+		Plan:  plan,
+		Actor: coordinatorActorContextForTest(),
+		At:    now.Add(time.Second),
+	}, looppkg.NewStoreFinalizer()); err != nil {
+		t.Fatalf("ApplyLoopCoordinatorPlan(%s) error = %v", loopRunID, err)
+	}
+	return created
+}
+
+func parkWatchSourceLoopForTest(
+	ctx context.Context,
+	t *testing.T,
+	globalDB *GlobalDB,
+	now time.Time,
+	loopRunID string,
+) looppkg.Run {
+	t.Helper()
+	resolved, err := looppkg.NewCompiler().Compile(dsl.Definition{
+		APIVersion: dsl.APIVersion,
+		Kind:       dsl.KindLoop,
+		Graph: dsl.Graph{
+			Nodes: []dsl.Node{
+				{
+					ID:        "watch_reviews",
+					Class:     dsl.NodeClassSource,
+					Kind:      string(dsl.SourceWatchSource),
+					WatchSpec: map[string]any{"kind": "reviews"},
+				},
+				{
+					ID:    "fix_review",
+					Class: dsl.NodeClassAction,
+					Kind:  string(dsl.ActionTransform),
+					Params: dsl.NodeParams{
+						"map": map[string]any{"ok": map[string]any{"value": true}},
+					},
+				},
+			},
+			Edges: []dsl.Edge{{From: "watch_reviews", To: "fix_review"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Compile(watch source) error = %v", err)
+	}
+	loopRun := testLoopRun(loopRunID, now, looppkg.StatusRunning)
+	pinLoopRunDefinitionForTest(t, &loopRun, resolved)
+	loopRun.WorkspaceID = "ws-a"
+	created, err := globalDB.CreateLoopRunForStart(ctx, loopRun, dsl.ConcurrencyAllow)
+	if err != nil {
+		t.Fatalf("CreateLoopRunForStart(%s) error = %v", loopRunID, err)
+	}
+	runner, err := looppkg.NewCoordinatorRunner(
+		globalDB,
+		globalDB,
+		globalDB,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		looppkg.WithCoordinatorWatchPoller(watchpkg.PollerFunc(
+			func(context.Context, watchpkg.PollRequest) (watchpkg.PollResponse, error) {
+				return watchpkg.PollResponse{EventKey: "reviews:poll", StateDigest: "sha256:current"}, nil
+			},
+		)),
+	)
+	if err != nil {
+		t.Fatalf("NewCoordinatorRunner(watch source) error = %v", err)
+	}
+	claim, exec := claimCoordinatorExecutionForTest(ctx, t, globalDB, created.ID, now)
+	plan, err := runner.Run(ctx, exec.ID)
+	if err != nil {
+		t.Fatalf("Run(%s) error = %v", loopRunID, err)
+	}
+	result, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
+		Fence: claimFenceForTest(claim),
+		Plan:  plan,
+		Actor: coordinatorActorContextForTest(),
+		At:    now.Add(time.Second),
+	}, looppkg.NewStoreFinalizer())
+	if err != nil {
+		t.Fatalf("ApplyLoopCoordinatorPlan(%s) error = %v", loopRunID, err)
+	}
+	if got, want := coordinatorResultStatus(t, &result), string(looppkg.StatusWatching); got != want {
+		t.Fatalf("%s loop status = %q, want %q", loopRunID, got, want)
+	}
+	return created
 }
 
 func TestGlobalDBWatchEventsHelpers(t *testing.T) {

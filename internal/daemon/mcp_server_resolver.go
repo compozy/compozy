@@ -105,6 +105,10 @@ func resolveDaemonMCPResource(
 		if err != nil {
 			return mcppkg.ResolvedServer{}, err
 		}
+		projectDir, err := mcpProjectDir(ctx, state, target, server)
+		if err != nil {
+			return mcppkg.ResolvedServer{}, err
+		}
 		return mcppkg.ResolvedServer{
 			ReadOnlyOverrideOrigin: new(toolspkg.MCPReadOnlyOverrideOperatorConfig),
 			ConsentScope: mcpauth.ConsentScope{
@@ -112,9 +116,10 @@ func resolveDaemonMCPResource(
 				WorkspaceID: source.WorkspaceID,
 				ResourceID:  source.ResourceID,
 			},
-			Server:    server,
-			Target:    target,
-			HealthKey: extensionMCPHealthKey(ctx, state, record),
+			Server:     server,
+			Target:     target,
+			HealthKey:  extensionMCPHealthKey(ctx, state, record),
+			ProjectDir: projectDir,
 		}, nil
 	}
 	return mcppkg.ResolvedServer{}, fmt.Errorf("daemon: MCP resource %q is unavailable", resourceID)

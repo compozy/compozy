@@ -2367,6 +2367,9 @@ func TestSessionMCPReadModel(t *testing.T) {
 				Args:             []string{"-y", "token=super-secret", "--token", "opaque-credential"},
 				URL:              "https://alice:password@example.test/mcp?custom=private-value",
 				DefinitionSource: "/project/.compozy/mcp.json",
+				Launch: &settingspkg.MCPLaunch{
+					Folder: "/project", Home: settingspkg.MCPLaunchHomeOperator, HomeFolder: "/srv/home",
+				},
 				SourceMetadata: settingspkg.SourceMetadata{
 					EffectiveSource: settingspkg.SourceRef{
 						Kind:  settingspkg.SourceKindWorkspaceMCPSidecar,
@@ -2393,6 +2396,8 @@ func TestSessionMCPReadModel(t *testing.T) {
 			len(row.Args) != 4 || row.Args[3] != "[REDACTED]" ||
 			row.Source.Path != "/project/.compozy/mcp.json" ||
 			row.Source.Kind != string(settingspkg.SourceKindWorkspaceMCPSidecar) ||
+			row.Launch == nil ||
+			*row.Launch != (session.MCPServerLaunch{Folder: "/project", Home: "operator", HomeFolder: "/srv/home"}) ||
 			row.Approval == nil ||
 			row.Approval.Reason != "changed" ||
 			row.Approval.DefinitionDigest != "sha256:definition" {

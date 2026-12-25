@@ -51,6 +51,9 @@ var mcpStdioConfigSegments = []string{"mcp", "stdio"}
 // mcpStatusProbeTimeoutSegments names the boot-scoped MCP status probe deadline.
 var mcpStatusProbeTimeoutSegments = []string{"mcp", "status_probe_timeout"}
 
+// mcpToolCallTimeoutSegments names the boot-scoped default limit of one MCP tool call.
+var mcpToolCallTimeoutSegments = []string{"mcp", "tool_call_timeout"}
+
 var sessionAuthRecoverySegments = []string{sessionConfigKey, "auth_recovery"}
 
 // sessionSpawnSegments prefixes the boot-scoped default spawn budget keys.

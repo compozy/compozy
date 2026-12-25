@@ -75,6 +75,13 @@ max_active_executions_per_workspace = 16
 
 O padrão é `16`. Use `0` para desativar o limite. O limite de um workspace de projeto vale para todos os perfis. O escopo do usuário (`@user`) é isento. Se uma camada de configuração omitir `loops.max_active_executions_per_workspace`, mas ainda tiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.9.0, o carregador usa a chave antiga nessa camada sem reescrever o arquivo.
 
+O limite conta apenas os executores de nós e os segmentos de metas que trabalham:
+
+- Um coordenador planeja e finaliza a própria execução. Ele não ocupa uma vaga. Por isso, um projeto cheio não o impede de avançar.
+- Uma [meta que aguarda trabalho externo](/docs/loops/goals#goals-waiting-for-external-work) não ocupa uma vaga. Quando a espera termina, ela continua imediatamente. Nesse caso, o projeto pode ultrapassar o limite até que uma execução termine.
+
+Uma execução que não encontra vaga permanece em `queued` e começa quando houver uma vaga livre. O log do daemon registra essa espera uma única vez, com o ID da execução do nó, o ID da execução do Loop e o ID do workspace.
+
 Use `compozy scheduler` para pausar ou retomar as reivindicações de execução de Loops ou aguardar o fim das execuções ativas.
 
 ```bash

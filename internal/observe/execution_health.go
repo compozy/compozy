@@ -21,7 +21,8 @@ const (
 	executionHealthStatusWarn = "warn"
 )
 
-// StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold.
+// StuckLoopExecution reports one open Loop execution that exceeded its stuck threshold. AgeMillis is
+// the time since its last sign of life.
 type StuckLoopExecution struct {
 	ExecutionID string           `json:"execution_id"`
 	LoopRunID   string           `json:"loop_run_id"`
@@ -220,23 +221,27 @@ func executionStuckAge(
 		}
 		return cfg.ClaimedStuckAfter, safeSince(now, base), true
 	case execution.StatusStarting:
-		base := exec.ClaimedAt
-		if base.IsZero() {
-			base = exec.QueuedAt
-		}
-		return cfg.StartingStuckAfter, safeSince(now, base), true
+		return cfg.StartingStuckAfter, safeSince(now, executionLastSignOfLife(exec)), true
 	case execution.StatusRunning:
-		base := exec.StartedAt
-		if base.IsZero() {
-			base = exec.ClaimedAt
-		}
-		if base.IsZero() {
-			base = exec.QueuedAt
-		}
-		return cfg.RunningStuckAfter, safeSince(now, base), true
+		return cfg.RunningStuckAfter, safeSince(now, executionLastSignOfLife(exec)), true
 	default:
 		return 0, 0, false
 	}
+}
+
+// executionLastSignOfLife returns the newest time at which the owner proved that it held the
+// execution. The owner renews the heartbeat for as long as it works, so a long step is not stuck.
+func executionLastSignOfLife(exec *execution.Execution) time.Time {
+	latest := exec.ClaimedAt
+	for _, at := range []time.Time{exec.StartedAt, exec.HeartbeatAt} {
+		if at.After(latest) {
+			latest = at
+		}
+	}
+	if latest.IsZero() {
+		return exec.QueuedAt
+	}
+	return latest
 }
 
 func sortStuckExecutions(rows []StuckLoopExecution) {
@@ -251,26 +256,26 @@ func sortStuckExecutions(rows []StuckLoopExecution) {
 	})
 }
 
+// countActiveOrphanExecutions counts the started executions whose bound session is not live. An
+// execution without a session is normal: a Goal binds one per turn, and commands never bind one. The
+// stuck age covers an execution that lost its owner.
 func (o *Observer) countActiveOrphanExecutions(
 	ctx context.Context,
 	execs []execution.Execution,
 	liveSessions map[string]struct{},
 ) (int, error) {
-	count := 0
-	needsLiveLookup := false
+	boundSessions := make([]string, 0, len(execs))
 	for i := range execs {
 		status := execs[i].Status.Normalize()
 		if status != execution.StatusStarting && status != execution.StatusRunning {
 			continue
 		}
-		if strings.TrimSpace(execs[i].SessionID) == "" {
-			count++
-			continue
+		if sessionID := strings.TrimSpace(execs[i].SessionID); sessionID != "" {
+			boundSessions = append(boundSessions, sessionID)
 		}
-		needsLiveLookup = true
 	}
-	if !needsLiveLookup {
-		return count, nil
+	if len(boundSessions) == 0 {
+		return 0, nil
 	}
 	if liveSessions == nil {
 		var err error
@@ -279,16 +284,8 @@ func (o *Observer) countActiveOrphanExecutions(
 			return 0, err
 		}
 	}
-	for i := range execs {
-		item := &execs[i]
-		status := item.Status.Normalize()
-		if status != execution.StatusStarting && status != execution.StatusRunning {
-			continue
-		}
-		sessionID := strings.TrimSpace(item.SessionID)
-		if sessionID == "" {
-			continue
-		}
+	count := 0
+	for _, sessionID := range boundSessions {
 		if _, ok := liveSessions[sessionID]; !ok {
 			count++
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
@@ -17,12 +18,17 @@ type ResolvedServer struct {
 	listingBinding          string
 	authRevision            uint64
 	requireResourceMetadata bool
+	// toolCallLimit marks a connection for a tool call, which gets its limit from its context.
+	toolCallLimit time.Duration
 
 	ConsentScope           mcpauth.ConsentScope
 	ReadOnlyOverrideOrigin *toolspkg.MCPReadOnlyOverrideOrigin
 	Server                 compozyconfig.MCPServer
 	Target                 mcpauth.Target
 	HealthKey              RuntimeHealthKey
+	// ProjectDir is the root folder of the project that owns a stdio server. It is empty for a user or
+	// profile server. It stays out of Server.CWD, because the definition digest includes that field.
+	ProjectDir string
 }
 
 // ServerResolver returns the daemon-visible MCP server selected by one source.

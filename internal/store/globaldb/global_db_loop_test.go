@@ -6825,6 +6825,129 @@ func TestGlobalDBLoopWaitDueShouldUsePinnedAdmissionAttempts(t *testing.T) {
 	}
 }
 
+// Invariant: a due scan isolates the failure of one run. Every later row of the page still fires, and
+// a wait whose schedule cannot be evaluated stays parked and asks for attention one time.
+func TestGlobalDBLoopDueScansShouldIsolateOneBrokenRow(t *testing.T) {
+	t.Parallel()
+
+	seedWaits := func(
+		t *testing.T, globalDB *GlobalDB, now time.Time, prefix string, timer bool,
+	) (first, broken, last looppkg.Run) {
+		t.Helper()
+		created := make([]looppkg.Run, 0, 3)
+		for index, nodeID := range []string{"wait_for_ack", "absent_wait", "wait_for_ack"} {
+			run, err := globalDB.CreateLoopRunForStart(
+				testutil.Context(t),
+				waitEscalationTestLoopRun(fmt.Sprintf("looprun-%s-%d", prefix, index), now, false, 3),
+				dsl.ConcurrencyAllow,
+			)
+			if err != nil {
+				t.Fatalf("CreateLoopRunForStart(%d) error = %v", index, err)
+			}
+			completeInitialCoordinatorForParkedFixture(t, globalDB, run, now)
+			dueAt := now.Add(time.Duration(index-3) * time.Minute)
+			resumeAt, escalationAt := &dueAt, (*time.Time)(nil)
+			if !timer {
+				future := now.Add(24 * time.Hour)
+				resumeAt, escalationAt = &future, &dueAt
+			}
+			seedLoopWaitCellForTest(t, globalDB, run, nodeID, 0, "timer", 3,
+				json.RawMessage(`{"type":"object"}`), resumeAt, escalationAt, now)
+			created = append(created, run)
+		}
+		return created[0], created[1], created[2]
+	}
+	assertBlocked := func(t *testing.T, globalDB *GlobalDB, run looppkg.Run) {
+		t.Helper()
+		var claimState, flag string
+		var events int
+		if err := globalDB.db.QueryRowContext(testutil.Context(t), `SELECT wait.claim_state,
+			control.attention_flag, (SELECT COUNT(*) FROM loop_run_events AS event
+			 WHERE event.loop_run_id = wait.loop_run_id AND event.kind = ?)
+			FROM loop_node_waits AS wait JOIN loop_node_controls AS control
+			ON control.loop_run_id = wait.loop_run_id AND control.node_id = wait.node_id
+			WHERE wait.loop_run_id = ?`, loopRunEventNodeAttentionFlagged, run.ID).
+			Scan(&claimState, &flag, &events); err != nil {
+			t.Fatalf("read blocked wait error = %v", err)
+		}
+		if claimState != string(looppkg.WaitClaimWaiting) || flag != looppkg.AttentionWaitIntervention || events != 1 {
+			t.Fatalf("blocked wait = %s/%s/%d, want waiting/wait_intervention/1", claimState, flag, events)
+		}
+	}
+
+	t.Run("Should resume the timers after a wait that cannot be evaluated", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 4, 11, 0, 0, 0, time.UTC)
+		first, broken, last := seedWaits(t, globalDB, now, "due-timer", true)
+
+		execs, _, err := globalDB.ResumeDueLoopWaitsPage(ctx, now, looppkg.WaitDueCursor{}, 100)
+		if err == nil || !strings.Contains(err.Error(), string(broken.ID)) {
+			t.Fatalf("ResumeDueLoopWaitsPage() error = %v, want the failure of %s", err, broken.ID)
+		}
+		if len(execs) != 2 || execs[0].LoopRunID != string(first.ID) || execs[1].LoopRunID != string(last.ID) {
+			t.Fatalf("ResumeDueLoopWaitsPage() = %#v, want the coordinators of the first and last run", execs)
+		}
+		assertBlocked(t, globalDB, broken)
+
+		execs, _, err = globalDB.ResumeDueLoopWaitsPage(ctx, now, looppkg.WaitDueCursor{}, 100)
+		if err != nil || len(execs) != 0 {
+			t.Fatalf("ResumeDueLoopWaitsPage(second scan) = %#v, %v, want no new failure", execs, err)
+		}
+		assertBlocked(t, globalDB, broken)
+	})
+
+	t.Run("Should escalate the waits after a wait that cannot be evaluated", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 4, 11, 10, 0, 0, time.UTC)
+		first, broken, last := seedWaits(t, globalDB, now, "due-escalation", false)
+
+		_, err := globalDB.EscalateDueLoopWaitsPage(ctx, now, looppkg.WaitEscalationCursor{}, 100)
+		if err == nil || !strings.Contains(err.Error(), string(broken.ID)) {
+			t.Fatalf("EscalateDueLoopWaitsPage() error = %v, want the failure of %s", err, broken.ID)
+		}
+		for _, run := range []looppkg.Run{first, last} {
+			waits, listErr := globalDB.ListNodeWaits(ctx, run.WorkspaceID, run.ID)
+			if listErr != nil || len(waits) != 1 ||
+				waits[0].ClaimState != looppkg.WaitClaimInterventionRequired {
+				t.Fatalf("ListNodeWaits(%s) = %#v, %v, want an expired wait", run.ID, waits, listErr)
+			}
+		}
+		assertBlocked(t, globalDB, broken)
+	})
+
+	t.Run("Should wake the retries after a retry that cannot be reserved", func(t *testing.T) {
+		t.Parallel()
+
+		globalDB := openLoopTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		now := time.Date(2026, time.August, 4, 11, 20, 0, 0, time.UTC)
+		seedLoopRetryDueCell(t, globalDB, "looprun-due-retry-0", now, now.Add(-3*time.Second), false, false)
+		seedLoopRetryDueCell(t, globalDB, "looprun-due-retry-1", now, now.Add(-2*time.Second), false, false)
+		seedLoopRetryDueCell(t, globalDB, "looprun-due-retry-2", now, now.Add(-time.Second), false, false)
+		if _, err := globalDB.db.ExecContext(ctx,
+			`UPDATE loop_generation_outputs SET epoch = 0 WHERE loop_run_id = 'looprun-due-retry-1'`); err != nil {
+			t.Fatalf("break retry identity error = %v", err)
+		}
+
+		execs, _, err := globalDB.EnqueueDueLoopRetryWakesPage(
+			ctx, coordinatorActorContextForTest().Origin, now, looppkg.RetryDueCursor{}, 100,
+		)
+		if !errors.Is(err, looppkg.ErrValidation) || !strings.Contains(err.Error(), "looprun-due-retry-1") {
+			t.Fatalf("EnqueueDueLoopRetryWakesPage() error = %v, want the failure of the second run", err)
+		}
+		if len(execs) != 2 || execs[0].LoopRunID != "looprun-due-retry-0" ||
+			execs[1].LoopRunID != "looprun-due-retry-2" {
+			t.Fatalf("EnqueueDueLoopRetryWakesPage() = %#v, want the wakes of the first and last run", execs)
+		}
+	})
+}
+
 // Invariant: one normalized watch delivery identity creates one run even under contention;
 // every loser receives the durable winner and increments the same loud tombstone counter.
 // This store suite owns admission claims inside run-start transactions.

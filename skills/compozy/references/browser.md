@@ -64,13 +64,18 @@ If the engine needs installation or host setup, report the status and operator a
    Use Back and Forward for saved history after a wake. Saved entries use GET. Page scripts see only live history on streamed pages.
 2. Call `compozy__browser_snapshot` for the accessibility tree, visible text and generation. Check `omitted` for missing content.
    With `omitted: ["tree"]`, wrappers and text go before controls. A very long page can still lose controls at the end.
+   An entry such as `frame:https://pay.example.com` names an embedded page that the snapshot could not read. Do not report that content as absent.
 3. Select the target by role and name. Pass its current `ref` to `compozy__browser_act` with the intended action.
 4. Use `compozy__browser_wait` for a bounded condition such as visible text, a selector or a URL fragment.
 5. Confirm the result with a new snapshot. Never repeat a submission solely because its response timed out.
 
 References belong to the caller and page generation. After `browser_stale_ref`, obtain a new snapshot and identify the target again.
 For `browser_navigation_blocked`, report the denied destination and stop that navigation.
+A denied request of a loaded page does not return this error. It is a failed `net::ERR_BLOCKED_BY_CLIENT` entry in `compozy__browser_logs`.
+For `browser_page_crashed` or a `load_error` with code `renderer_crashed`, use `compozy__browser_navigate` with `reload: true`. The tab stays open.
+If a tab closed after a browser failure, read `cause` in the `browser_tab_not_found` error. Open the page again one time, then report the cause.
 Use `compozy__browser_evaluate` only when the task requires JavaScript. It requires approval by default.
+If its result contains `load_error`, the script ran, but Browser denied the navigation that it started.
 
 A click can open a new tab in the background without a prompt.
 Check `human_action_required` even when `ok` is true. If true, stop input and request operator assistance.

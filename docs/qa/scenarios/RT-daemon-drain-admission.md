@@ -116,3 +116,5 @@ Smaller WALs must request passive backfill at different times, within two idle s
 Resume a session between those deadlines. Confirm that the pending request stops and the next periodic checkpoint retains the prior write count.
 See the [shared pause comparison](../reports/2026-12-17-bugfix-verification.md#session-checkpoints-after-a-shared-pause).
 The [checkpoint measurements](../reports/2026-12-17-bugfix-verification.md#session-checkpoint-timing-under-synchronized-writes) include the original failure and both local comparisons.
+
+QA impact 2026-12-24: queued Loop worker steps start again after undrain and after a required sign-in, without a daemon restart. Drain while a Loop has a queued worker step, undrain, and confirm that the step starts within one minute.

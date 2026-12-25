@@ -140,5 +140,6 @@ func toConfigMCPServer(decl MCPServerDecl) compozyconfig.MCPServer {
 		Args:      append([]string(nil), decl.Args...),
 		Env:       cloneStringMap(decl.Env),
 		SecretEnv: cloneStringMap(decl.SecretEnv),
+		CWD:       decl.CWD, HomePolicy: decl.HomePolicy, ToolTimeout: decl.ToolTimeout,
 	}
 }

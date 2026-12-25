@@ -130,6 +130,29 @@ func parseSummaryTimestamp(raw string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unsupported summary timestamp %q", raw)
 }
 
+// LoopExecutionClaimable reports whether the claim of a queued execution can succeed now. A paused
+// scheduler, run, node or profile keeps the execution queued without a claim.
+func (g *LoopExecutionRepo) LoopExecutionClaimable(
+	ctx context.Context,
+	executionID string,
+	cellEpoch int64,
+) (bool, error) {
+	if err := g.checkReady(ctx, "read loop execution claim eligibility"); err != nil {
+		return false, err
+	}
+	claimable, err := g.readQueries.CheckLoopExecutionClaimEligibility(
+		ctx,
+		sqlcgen.CheckLoopExecutionClaimEligibilityParams{
+			ID:        strings.TrimSpace(executionID),
+			CellEpoch: sql.NullInt64{Int64: cellEpoch, Valid: true},
+		},
+	)
+	if err != nil {
+		return false, fmt.Errorf("store: read claim eligibility for %q: %w", executionID, err)
+	}
+	return claimable, nil
+}
+
 // ListExecutionsByStatus returns executions matching any of the supplied statuses.
 func (g *LoopExecutionRepo) ListExecutionsByStatus(
 	ctx context.Context,
@@ -254,7 +277,8 @@ func (g *LoopExecutionRepo) ListLoopRunExecutions(
 	return out, nil
 }
 
-// CountActiveWorkspaceExecutionLeases counts active leases in one project workspace across profiles.
+// CountActiveWorkspaceExecutionLeases counts the actions that work in one project workspace across
+// profiles. Coordinators and Goals in a verified wait hold a lease but do not use a place.
 // User scope ("") is exempt from workspace caps and always returns 0.
 func (g *LoopExecutionRepo) CountActiveWorkspaceExecutionLeases(
 	ctx context.Context,

@@ -123,6 +123,10 @@ profiles within a project workspace, and leaves User scope (`@user`) exempt. `re
 defaults to `1m`, must be a positive duration, and requires a daemon restart; the daemon also runs
 the same repair once during startup before lease recovery begins.
 
+The limit counts only the executions that work. See
+[Workspace capacity](/docs/loops/executions#workspace-capacity-and-scheduler-controls) for the
+executions that do not use a place.
+
 The current Configure sheet does not edit lifecycle policy. Set these operator defaults under both
 `[loops.defaults.delivery]` and `[loops.defaults.watch]` in `config.toml`:
 

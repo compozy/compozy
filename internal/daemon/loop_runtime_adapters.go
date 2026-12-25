@@ -1,7 +1,6 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -245,10 +244,10 @@ func (r loopGateCommandRunner) RunCommand(
 	cmd.Dir = rootDir
 	// The check runs project code. The filter keeps the credentials of the daemon out of it.
 	cmd.Env = acp.DaemonMatchedEnv(procutil.FilteredDaemonEnv(cmd.Environ()))
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdout := newLoopGateCommandOutput(loopGateCommandOutputLimit, req.Contains)
+	stderr := newLoopGateCommandOutput(loopGateCommandOutputLimit, "")
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan struct{})
@@ -260,24 +259,22 @@ func (r loopGateCommandRunner) RunCommand(
 		return registerErr
 	})
 	r.completeCommand(ctx, handle, err)
-	exitCode := 0
+	var result gate.CommandResult
+	result.Stdout, result.StdoutTruncated, result.StdoutContained = stdout.snapshot()
+	result.Stderr, result.StderrTruncated, _ = stderr.snapshot()
 	if err != nil {
 		// A process-group cleanup failure is not the command's exit status, so it is reported before
 		// the nested exit error is matched.
 		if _, cleanupFailed := errors.AsType[*loopGateCommandCleanupError](err); cleanupFailed {
-			return gate.CommandResult{}, err
+			return result, err
 		}
-		if exitErr, ok := errors.AsType[*loopGateCommandExitError](err); ok {
-			exitCode = exitErr.code
-		} else {
-			return gate.CommandResult{}, err
+		exitErr, ok := errors.AsType[*loopGateCommandExitError](err)
+		if !ok {
+			return result, err
 		}
+		result.ExitCode = exitErr.code
 	}
-	return gate.CommandResult{
-		ExitCode: exitCode,
-		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
-	}, nil
+	return result, nil
 }
 
 type lazyToolRegistry struct {

@@ -488,7 +488,8 @@ cell advances to the linked execution attempt and next epoch. Explicit cancellat
 paused/quarantined cells, and borrowed Goal bindings are not automatically requeued. Confirmed
 process/transport death may resume from progress through the bounded death-streak authority; parked
 nodes are never death-resumed. Paused nodes, durable waits, approval waits, and quarantined cells
-suspend node clocks and the run wall-clock work budget; token spend still counts.
+suspend node clocks and the run wall-clock work budget; token spend still counts. The run token total
+and `budget_tokens` include the judges of gates and of the definition of done.
 
 When a failure or `v0.8.x` -> `v0.9.0` upgrade quarantines a node cell, inspect its latest execution
 with `compozy loop executions --run-id <run-id> --node <node-id> -o json`, repair the cause, and
@@ -622,6 +623,12 @@ through Loop status, the node roster, and `route_causes`. A `wait` declares exac
 `until`, `event`, or `monitor`, with optional `expect`, `ahead_arrival`, and `expires`. Source kinds: `input`,
 `file-import`, `watch-source`, `watch-events`.
 
+An `event` wait reads the event ledger of the project, and all runs of the project write to it. Always
+add a `filter` that names the run or the execution, for example
+`event.loop_run_id == nodes.start_build.output.loop_run_id` after a detached `run-loop`. With
+`consume_on_entry`, the wait looks back only to the start of its own run. An event that does not
+satisfy `expect` is ignored, and the wait stays parked.
+
 `monitor` observes native external work in the daemon instead of spending an agent or Goal turn. Its
 `kind` is one of `terminal`, `timer`, `pull_request`, or `session`, and `expires.after` is required:
 
@@ -691,6 +698,12 @@ Gate `on_result` keys are `pass`, `approval`, `fail`, `blocked`, `error`, `timeo
 in-body direct target written as `{route: node_id}`, or a terminal override written as
 `{action: halt, terminal_status: <state>}`. The old `branch` action is invalid. An
 `approval` outcome may only `escalate` or `halt`; an object route cannot bypass approval.
+
+The node field `timeout` limits one evaluation of all gate criteria together. At the limit, CompozyOS
+stops the running command, judge, or extension tool, and the criterion gets the `timeout` verdict.
+Without an `on_result.timeout` route, the run halts as `failed` with reason `gate_timeout`. A `human`
+criterion does not use this limit. A command result keeps the last 1 MiB of each output stream and
+adds the warning `command_output_truncated`; `stdout_contains` still reads the complete output.
 
 Use the object form to choose the status a `halt` settles with instead of the default `failed`:
 
@@ -951,6 +964,11 @@ window `stalled` (reason `watch_source_silence`). Watch sources are extension-de
 `spec-cycle` extension does not publish one. Every `watch/poll` response must carry a stable
 `event_key`; missing, invalid UTF-8, or values over 256 bytes fail before admission, with no fallback.
 
+The daemon polls a waiting source each 60 seconds and gives one poll 30 seconds. A failed poll keeps
+the run `watching` and doubles the delay (1, 2, 4, 8 minutes). The fifth failure in sequence ends the
+run `failed` with `watch_poll_failed`. A `ready: false` answer 30 minutes after the last progress ends
+the run `stalled`.
+
 ## Agent-led spec delivery
 
 `spec-cycle` ships no Loops. Its extension process provides the Spec Cycle panel tools `ext__spec_cycle__attach` and `ext__spec_cycle__panel_read` (see `references/session-panels.md`) and the spec page tool `ext__spec_cycle__render_overview` (see `references/tools-and-skills-skills.md`). Use `spec_conductor` for spec delivery, `orchestrator` for small work, and `reviewer` followed by `code_implementer` for remediation. Removed Loop/tool references fail where invoked; existing task files and saved overrides remain intact. Agent procedures own session monitoring and recovery.
@@ -1047,6 +1065,9 @@ no new work prompt, compaction, or judge call. A work turn that registers the wa
 one started turn; if it ends without an explicit `complete` or `blocked` claim, it settles without
 a judge verdict. The count then stays flat until the wait ends. A model's claim that it is waiting
 is insufficient: the daemon checks its own monitor and child state.
+
+A waiting Goal does not use a place in `loops.max_active_executions_per_workspace`. It checks its
+wait every five seconds, so its next turn can start a few seconds after the wait ends.
 
 A delivered wake runs through the ordinary session input queue before the next Goal prompt and
 consumes no Goal turn. A delegated child keeps the Goal waiting through result delivery, including

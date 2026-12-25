@@ -20,6 +20,7 @@ type MCPConfig struct {
 	OAuth              MCPOAuthConfig `toml:"oauth"`
 	Stdio              MCPStdioConfig `toml:"stdio"`
 	StatusProbeTimeout time.Duration  `toml:"status_probe_timeout"`
+	ToolCallTimeout    time.Duration  `toml:"tool_call_timeout"`
 }
 
 // MCPOAuthConfig controls the Compozy MCP OAuth client identity.

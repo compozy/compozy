@@ -371,5 +371,17 @@
     "settings_mcp_status_failed": "Failed",
     "settings_mcp_no_oauth_configured": "no OAuth configuration",
     "settings_mcp_runtime_unreported": "no runtime status reported",
-    "settings_mcp_provider_ended_detail": "The provider ended this sign-in ({ended}). Sign in again."
+    "settings_mcp_provider_ended_detail": "The provider ended this sign-in ({ended}). Sign in again.",
+    "settings_mcp_start_folder": "Start folder",
+    "settings_mcp_start_folder_default": "Leave it empty to start in the project folder. A server for all projects then starts in its own home folder.",
+    "settings_mcp_home_folder": "Home folder",
+    "settings_mcp_home_private": "A private folder of this server",
+    "settings_mcp_home_yours": "Your home folder",
+    "settings_mcp_home_from_definition": "Selected by the server definition",
+    "settings_mcp_home_folder_when_yours": "Choose your home folder if the server needs the files or the sign-ins that you keep there.",
+    "settings_mcp_tool_time_limit": "Time limit for each tool call",
+    "settings_mcp_tool_time_limit_format": "Use a duration like 90s or 10m. Leave it empty to use the general limit.",
+    "settings_mcp_it_starts_in": "It starts in",
+    "settings_mcp_it_cannot_start_in_its_folder": "It cannot start in its folder",
+    "settings_mcp_its_home_folder": "Its home folder"
 }

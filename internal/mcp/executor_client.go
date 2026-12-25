@@ -10,11 +10,9 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
-	"github.com/compozy/compozy/internal/mcp/securehttp"
 	"github.com/compozy/compozy/internal/mcppolicy"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
@@ -31,49 +29,15 @@ type managedMCPClient struct {
 	// release returns a pooled session instead of closing it.
 	release  func(stdioExchangeOutcome)
 	exchange stdioExchangeOutcome
+	// ping asks a pooled stdio child for a sign of life.
+	ping func(context.Context) error
+	// progress restarts the limit of a tool call when the server reports progress on it.
+	progress *toolProgressRouter
+	// pooled describes the use of a remote session that stays open for the next call.
+	pooled *remoteSessionLease
 }
 
 const maxAuthorizationChallengeDrainBytes = int64(64 << 10)
-const minStdioDiscoveryResponseBudget = 3 * time.Second
-
-var errStdioResponseDeadline = errors.New("mcp: stdio server response deadline exceeded")
-
-// exchangeContext starts the stdio response timer only after preparation and pool admission.
-func exchangeContext(
-	ctx context.Context, client *managedMCPClient, responseBudget time.Duration,
-) (context.Context, context.CancelFunc) {
-	if client.release == nil || ctx.Err() != nil || responseBudget < minStdioDiscoveryResponseBudget {
-		return ctx, func() {}
-	}
-	return context.WithTimeoutCause(ctx, responseBudget, errStdioResponseDeadline)
-}
-
-func (c *managedMCPClient) observeExchange(ctx context.Context, err error) {
-	if c.release == nil {
-		return
-	}
-	switch {
-	case err == nil:
-		c.exchange = stdioExchangeSucceeded
-	case errors.Is(err, context.DeadlineExceeded) && context.Cause(ctx) == errStdioResponseDeadline:
-		c.exchange = stdioExchangeTimedOut
-	}
-}
-
-// observeToolExchange attributes the existing total deadline only when the RPC had a fair response window.
-func (e *CallExecutor) observeToolExchange(
-	ctx context.Context, client *managedMCPClient, startedAt time.Time, err error,
-) {
-	client.observeExchange(ctx, err)
-	if client.release == nil || !errors.Is(err, context.DeadlineExceeded) ||
-		context.Cause(ctx) != errMCPExecutorDeadline {
-		return
-	}
-	// A local setup or pool wait that spent over half the budget must not penalize the child.
-	if deadline, ok := ctx.Deadline(); ok && deadline.Sub(startedAt) >= e.timeout/2 {
-		client.exchange = stdioExchangeTimedOut
-	}
-}
 
 func (e *CallExecutor) openClient(
 	ctx context.Context,
@@ -105,26 +69,33 @@ func (e *CallExecutor) openRenderedClient(
 		if err != nil {
 			return nil, err
 		}
-		session, err := e.connectClient(ctx, &mcpsdk.CommandTransport{Command: launch.command})
+		// The context of the caller owns the child, so only the start gets this limit.
+		connectCtx, cancel := context.WithTimeout(ctx, DefaultStdioConnectTimeout)
+		defer cancel()
+		progress := &toolProgressRouter{}
+		session, err := e.connectClient(
+			connectCtx, &mcpsdk.CommandTransport{Command: launch.command}, progress.receive,
+		)
 		if err != nil {
 			return nil, errors.Join(err, launch.cleanup())
 		}
-		return &managedMCPClient{session: session, cleanup: launch.cleanup}, nil
+		return &managedMCPClient{session: session, cleanup: launch.cleanup, progress: progress}, nil
 	case compozyconfig.MCPServerTransportHTTP:
 		httpClient, err := e.httpClientWithAuthorization(ctx, resolved, authorizationHeader)
 		if err != nil {
 			return nil, err
 		}
+		progress := &toolProgressRouter{}
 		session, err := e.connectClient(ctx, &mcpsdk.StreamableClientTransport{
 			Endpoint:             strings.TrimSpace(server.URL),
 			HTTPClient:           httpClient,
 			DisableStandaloneSSE: true,
 			MaxRetries:           -1,
-		})
+		}, progress.receive)
 		if err != nil {
 			return nil, err
 		}
-		return &managedMCPClient{session: session}, nil
+		return &managedMCPClient{session: session, progress: progress}, nil
 	default:
 		return nil, toolspkg.NewValidationError(
 			"mcp_server.transport",
@@ -161,12 +132,10 @@ func (e *CallExecutor) renderHTTPServer(ctx context.Context, resolved *ResolvedS
 	return nil
 }
 
-func (e *CallExecutor) connectClient(ctx context.Context, transport mcpsdk.Transport) (*mcpsdk.ClientSession, error) {
-	return connectMCPClient(ctx, transport)
-}
-
-func connectMCPClient(ctx context.Context, transport mcpsdk.Transport) (*mcpsdk.ClientSession, error) {
-	return connectMCPClientWithCatalogChanges(ctx, transport, nil)
+func (e *CallExecutor) connectClient(
+	ctx context.Context, transport mcpsdk.Transport, receiving ...mcpsdk.Middleware,
+) (*mcpsdk.ClientSession, error) {
+	return connectMCPClientWithCatalogChanges(ctx, transport, nil, receiving...)
 }
 
 func connectMCPClientWithCatalogChanges(
@@ -213,16 +182,20 @@ func (e *CallExecutor) openPooledStdioClient(ctx context.Context, resolved *Reso
 	if err != nil {
 		return nil, err
 	}
-	lease, err := e.stdioPool.acquire(ctx, spec)
+	lease, err := e.stdioPool.acquire(ctx, spec, resolved.toolCallLimit)
 	if err != nil {
 		return nil, err
 	}
-	return &managedMCPClient{session: lease.session.session, release: lease.release}, nil
+	session := lease.session.session
+	return &managedMCPClient{
+		session: session, release: lease.release, progress: &lease.session.progress,
+		ping: func(ctx context.Context) error { return session.Ping(ctx, nil) },
+	}, nil
 }
 
 func (e *CallExecutor) clientStdioSpec(ctx context.Context, resolved *ResolvedServer) (mcpStdioSpec, error) {
 	if resolved.listingSpec == nil {
-		return e.mcpStdioSpec(ctx, resolved.Server, resolved.Target)
+		return e.mcpStdioSpec(ctx, resolved)
 	}
 	if err := e.prepareMCPDataDir(resolved.Server); err != nil {
 		return mcpStdioSpec{}, err
@@ -337,16 +310,6 @@ func (e *CallExecutor) resolveMCPRequestHeaders(
 	return headers, nil
 }
 
-func (e *CallExecutor) httpClientForServer(resolved *ResolvedServer) *http.Client {
-	if strings.TrimSpace(resolved.Server.CatalogEntry) != "" {
-		return securehttp.NewClient(
-			securehttp.WithTimeout(e.timeout),
-			securehttp.WithMaxResponseBodyBytes(mcpTransportResponseBodySize),
-		).HTTPClient()
-	}
-	return e.httpClientForCall()
-}
-
 type authorizationRoundTripper struct {
 	next            http.RoundTripper
 	header          string
@@ -366,6 +329,8 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 	if t.header != "" {
 		cloned.Header.Set("Authorization", t.header)
 	}
+	exchange := remoteCallExchangeFrom(request)
+	exchange.observeRequest()
 	response, err := t.next.RoundTrip(cloned)
 	discoveryStatus := mcpDiscoveryHTTPStatus(request.Context())
 	if discoveryStatus == nil {
@@ -377,6 +342,7 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 	if err != nil {
 		return nil, err
 	}
+	exchange.observeResponse(response.StatusCode)
 	if authErr := authorizationChallengeError(response); authErr != nil {
 		if errors.Is(authErr, ErrAuthorizationRequired) {
 			switch {
@@ -434,14 +400,6 @@ func insufficientScopeError(response *http.Response) error {
 		return &InsufficientScopeError{Scopes: trimStrings(strings.Fields(challenge.Params["scope"]))}
 	}
 	return nil
-}
-
-func (e *CallExecutor) httpClientForCall() *http.Client {
-	cloned := *e.httpClient
-	if cloned.Timeout <= 0 || cloned.Timeout > e.timeout {
-		cloned.Timeout = e.timeout
-	}
-	return &cloned
 }
 
 func (e *CallExecutor) resolveSecretRef(ctx context.Context, ref string) (string, error) {

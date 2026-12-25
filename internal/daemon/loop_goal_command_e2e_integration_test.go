@@ -1553,8 +1553,9 @@ model = "goal-e2e-judge"
 				waitForRuntimeCondition(t, "bound session revived", 30*time.Second, func() bool {
 					return bindingState() == session.StateActive
 				})
-				// The executor rechecks each second; three rechecks must leave every Goal counter untouched.
-				deadline := time.Now().Add(3 * time.Second)
+				// The executor rechecks every five seconds; the start check and at least two
+				// rechecks must leave every Goal counter untouched.
+				deadline := time.Now().Add(11 * time.Second)
 				for time.Now().Before(deadline) {
 					requireGoalWaitSpentNothing(ctx, t, client, restarted, parent.ID, runID, child)
 					time.Sleep(100 * time.Millisecond)

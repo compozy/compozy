@@ -66,11 +66,17 @@ type loopWaitEventStore interface {
 		context.Context,
 		string,
 	) ([]looppkg.ParkedWatchEventSubscription, error)
+	ListParkedLoopEventWaitsPage(
+		context.Context,
+		int64,
+		int,
+	) ([]looppkg.ParkedWatchEventSubscription, int64, error)
 	ResumeWait(context.Context, looppkg.WaitResumeMutation) (looppkg.WaitResumeResult, error)
 }
 
 type loopWatchEventsObserver struct {
 	store    loopWatchEventsStore
+	waits    parkedEventWaitMatcher
 	backstop loopCoordinatorBackstopRunner
 	actor    actorpkg.Context
 	now      func() time.Time
@@ -79,6 +85,9 @@ type loopWatchEventsObserver struct {
 	mu        sync.RWMutex
 	byKind    map[hookspkg.HookEvent][]looppkg.ParkedWatchEventSubscription
 	byLoopRun map[string]map[hookspkg.HookEvent]struct{}
+
+	waitPositions parkedEventWaitPositions
+	waitScan      parkedEventWaitScan
 }
 
 var _ loopTerminalObserver = (*loopWatchEventsObserver)(nil)
@@ -88,11 +97,15 @@ var _ eventRecordWatchObserver = (*loopWatchEventsObserver)(nil)
 
 func newLoopWatchEventsObserver(
 	store loopWatchEventsStore,
+	waits parkedEventWaitMatcher,
 	backstop loopCoordinatorBackstopRunner,
 	now func() time.Time,
 ) (*loopWatchEventsObserver, error) {
 	if store == nil {
 		return nil, fmt.Errorf("daemon: loop watch-events observer requires store")
+	}
+	if waits == nil {
+		return nil, fmt.Errorf("daemon: loop watch-events observer requires an event wait matcher")
 	}
 	if backstop == nil {
 		return nil, fmt.Errorf("daemon: loop watch-events observer requires coordinator backstop")
@@ -110,6 +123,7 @@ func newLoopWatchEventsObserver(
 	}
 	return &loopWatchEventsObserver{
 		store:     store,
+		waits:     waits,
 		backstop:  backstop,
 		actor:     actor,
 		now:       now,
@@ -165,6 +179,10 @@ func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppk
 			!o.subscriptionMatchesEvent(subscription, &event) {
 			continue
 		}
+		if subscription.Wait != nil {
+			errs = append(errs, o.resumeParkedEventWait(ctx, subscription))
+			continue
+		}
 		if err := o.writeObserverEvent(
 			ctx,
 			loopWatchEventsMatchedEvent,
@@ -175,10 +193,6 @@ func (o *loopWatchEventsObserver) matchAndWake(ctx context.Context, event looppk
 			nil,
 		); err != nil {
 			errs = append(errs, err)
-		}
-		if subscription.Wait != nil {
-			errs = append(errs, o.resumeEventWait(ctx, subscription, &event))
-			continue
 		}
 		wake, added, err := o.store.EnqueueLoopCoordinatorWake(
 			ctx,
@@ -263,8 +277,10 @@ func (o *loopWatchEventsObserver) subscriptionMatchesEvent(
 	if subscription == nil || event == nil {
 		return false
 	}
+	// A hook event of the Loop and automation streams has no ledger sequence. For a wait it is only
+	// the signal to read the ledger.
 	cursor, found := subscription.Cursors[strings.TrimSpace(event.Stream)]
-	if subscription.Wait != nil && found && event.Seq <= cursor {
+	if subscription.Wait != nil && found && event.Seq > 0 && event.Seq <= cursor {
 		return false
 	}
 	for _, ref := range subscription.Subscriptions {

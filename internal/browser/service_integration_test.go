@@ -38,7 +38,7 @@ import (
 
 func chromiumService(t *testing.T) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
-	return chromiumServiceWithSiteIsolation(t, false)
+	return chromiumServiceAtDensity(t, 0)
 }
 
 func chromiumInstaller(t *testing.T) *headless.Installer {
@@ -53,11 +53,7 @@ func chromiumInstaller(t *testing.T) *headless.Installer {
 	return installer
 }
 
-func chromiumServiceWithSiteIsolation(t *testing.T, sitePerProcess bool) (*Manager, Actor, *workspacedb.DB) {
-	t.Helper()
-	return chromiumServiceAtDensity(t, sitePerProcess, 0)
-}
-func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*Manager, Actor, *workspacedb.DB) {
+func chromiumServiceAtDensity(t *testing.T, density int) (*Manager, Actor, *workspacedb.DB) {
 	t.Helper()
 	ctx := t.Context()
 	actor := Actor{
@@ -78,7 +74,7 @@ func chromiumServiceAtDensity(t *testing.T, sitePerProcess bool, density int) (*
 		Installer:      installer,
 		ProfileRoot:    t.TempDir(),
 		DisableSandbox: os.Getenv("GITHUB_ACTIONS") == "true",
-		SitePerProcess: sitePerProcess, RenderDensity: density,
+		RenderDensity:  density,
 	})
 	m := NewService(
 		&ServiceConfig{
@@ -1720,8 +1716,7 @@ func TestBrowserInteractions(t *testing.T) {
 	})
 	t.Run("Should pick and click inside scrolled frames and reject an overlay in the parent", func(t *testing.T) {
 		t.Parallel()
-		// Headless Shell needs --site-per-process to give the cross-site frame its own CDP session.
-		m, a, _ := chromiumServiceWithSiteIsolation(t, true)
+		m, a, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/" {
 				fmt.Fprintf(w, `<!doctype html><style>
@@ -1788,6 +1783,113 @@ func TestBrowserInteractions(t *testing.T) {
 		requireOK(t, err)
 		_, err = m.Act(ctx, a, id, ActRequest{Action: actionClick, Ref: formRef(t, snap, `button "remote"`)})
 		requireCode(t, err, ErrorCodeStaleRef)
+	})
+	t.Run("Should isolate the frames of another site and give them the appearance of the page", func(t *testing.T) {
+		t.Parallel()
+		m, a, _ := chromiumService(t)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" {
+				fmt.Fprintf(w, `<!doctype html><body><script>
+				onmessage = e => document.body.setAttribute("data-" + e.data, "")
+				const embed = name => {
+					const frame = document.createElement("iframe")
+					frame.src = "http://%s/" + name
+					document.body.append(frame)
+				}
+				embed("first")</script>`, strings.Replace(r.Host, "127.0.0.1", "localhost", 1))
+				return
+			}
+			fmt.Fprintf(w, `<!doctype html><script>
+			const dark = matchMedia("(prefers-color-scheme: dark)")
+			const tell = () => parent.postMessage(%q + (dark.matches ? "-dark" : "-light"), "*")
+			dark.onchange = tell
+			tell()</script>`, strings.TrimPrefix(r.URL.Path, "/"))
+		}))
+		defer site.Close()
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		appearance := func(scheme, frame string) {
+			t.Helper()
+			_, err := m.Act(ctx, a, tab.TabID, ActRequest{Action: actionSetAppearance, ColorScheme: scheme})
+			requireOK(t, err)
+			_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "body[data-" + frame + "-" + scheme + "]"})
+			requireOK(t, err)
+		}
+		appearance("dark", "first")
+		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `embed("second")`})
+		requireOK(t, err)
+		appearance("dark", "second")
+		appearance("light", "second")
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		live.mu.Lock()
+		defer live.mu.Unlock()
+		if len(live.frames) != 3 {
+			t.Fatalf("The page and its two frames have %d sessions.", len(live.frames))
+		}
+	})
+	t.Run("Should keep a page with workers open and guard the requests of its workers", func(t *testing.T) {
+		t.Parallel()
+		const script = `const probe = name => Promise.all(["/allowed", "/denied"].map(path =>
+			fetch(path + "?" + name).then(r => r.ok, () => false))).then(r => r.join())
+		const kind = self.constructor.name
+		if (kind === "SharedWorkerGlobalScope") onconnect = e => probe("shared").then(r => e.ports[0].postMessage(r))
+		else if (kind === "ServiceWorkerGlobalScope")
+			onmessage = e => e.waitUntil(probe("service").then(r => e.ports[0].postMessage(r)))
+		else probe("dedicated").then(r => postMessage(r))`
+		var mu sync.Mutex
+		passed := make(map[string]bool)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/worker.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				fmt.Fprint(w, script)
+			case "/denied":
+				mu.Lock()
+				passed[r.URL.RawQuery] = true
+				mu.Unlock()
+			case "/":
+				fmt.Fprint(w, `<!doctype html><title>Workers</title><body><script>
+				const got = {}
+				const answer = (name, value) => {
+					got[name] = value
+					if (Object.keys(got).length === 3) document.body.append(document.createElement("output"))
+				}
+				new Worker("/worker.js").onmessage = e => answer("dedicated", e.data)
+				new SharedWorker("/worker.js").port.onmessage = e => answer("shared", e.data)
+				navigator.serviceWorker.register("/worker.js").then(async () => {
+					const channel = new MessageChannel()
+					channel.port1.onmessage = e => answer("service", e.data)
+					const { active } = await navigator.serviceWorker.ready
+					active.postMessage("probe", [channel.port2])
+				})</script>`)
+			}
+		}))
+		defer site.Close()
+		m, a, _ := chromiumService(t)
+		m.cfg.PreNavigate = func(_ context.Context, req NavigationRequest, _ bool) error {
+			if strings.Contains(req.URL, "/denied") {
+				return navigationBlocked()
+			}
+			return nil
+		}
+		ctx := t.Context()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Wait(ctx, a, tab.TabID, WaitRequest{Selector: "output", TimeoutMS: 30000})
+		requireOK(t, err)
+		result, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `[got.dedicated, got.service]`})
+		requireOK(t, err)
+		if string(result.Value) != `["true,false","true,false"]` {
+			t.Fatalf("Worker answers = %s", result.Value)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		// The page session does not attach a shared worker, so this page cannot hold its requests.
+		if passed["dedicated"] || passed["service"] {
+			t.Fatalf("A denied worker request reached the server: %v", passed)
+		}
 	})
 	t.Run(
 		"Should keep observations separate from persisted artifacts and mutations",

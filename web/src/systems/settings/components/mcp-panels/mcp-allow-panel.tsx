@@ -1,11 +1,11 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
 import { useLocale } from "@compozy/i18n/react";
-import { FileText, Globe, ShieldCheck, Terminal } from "@compozy/ui/icons";
+import { FileText, FolderOpen, Globe, Home, ShieldCheck, Terminal } from "@compozy/ui/icons";
 
 import { Button, PopoverPanel } from "@compozy/ui";
 
-import type { MCPAllowPanelLaunch } from "../../lib/mcp-allow-launch";
+import type { MCPAllowPanelLaunch, MCPAllowPanelStart } from "../../lib/mcp-allow-launch";
 import type { MCPApprovalReason } from "../../lib/mcp-runtime-view-model";
 import { MCPCommandBlock, MCPPanelFact } from "./mcp-panel-parts";
 
@@ -42,9 +42,47 @@ function allowPanelSubtitle(
     : m.settings_mcp_added_by_a_file_in_this_project({}, { locale });
 }
 
+function homeKindLabel(home: string, locale: Locale = getLocale()): string {
+  if (home === "operator") return m.settings_mcp_home_yours({}, { locale });
+  if (home === "custom") return m.settings_mcp_home_from_definition({}, { locale });
+  return m.settings_mcp_home_private({}, { locale });
+}
+
+/** The folder a local server starts in and the home folder it gets. */
+function MCPStartFacts({ start }: { start: MCPAllowPanelStart }) {
+  const locale = useLocale();
+
+  return (
+    <>
+      <MCPPanelFact
+        label={
+          start.folder_error
+            ? m.settings_mcp_it_cannot_start_in_its_folder({}, { locale })
+            : m.settings_mcp_it_starts_in({}, { locale })
+        }
+        icon={FolderOpen}
+      >
+        <MCPCommandBlock testId="mcp-allow-panel-folder">
+          {start.folder_error || start.folder}
+        </MCPCommandBlock>
+      </MCPPanelFact>
+      <MCPPanelFact label={m.settings_mcp_its_home_folder({}, { locale })} icon={Home}>
+        <span data-testid="mcp-allow-panel-home" className="text-meta text-muted-foreground">
+          {homeKindLabel(start.home, locale)}
+        </span>
+        {start.home_folder ? (
+          <MCPCommandBlock testId="mcp-allow-panel-home-folder">
+            {start.home_folder}
+          </MCPCommandBlock>
+        ) : null}
+      </MCPPanelFact>
+    </>
+  );
+}
+
 /**
  * Review a server a project file added (or changed) before allowing it: the one fact needed to
- * decide is what it runs on this computer.
+ * decide is what it runs on this computer, in which folder and with which home folder.
  */
 export function MCPAllowPanel({
   server,
@@ -100,6 +138,7 @@ export function MCPAllowPanel({
           <MCPCommandBlock testId="mcp-allow-panel-launch">{launch.value}</MCPCommandBlock>
         </MCPPanelFact>
       ) : null}
+      {launch?.start ? <MCPStartFacts start={launch.start} /> : null}
       {source ? (
         <MCPPanelFact label={m.settings_mcp_defined_in({}, { locale })} icon={FileText}>
           <span

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 type mockPage struct {
@@ -295,6 +297,60 @@ func TestFormatSnapshot(t *testing.T) {
 				t.Fatalf("ref %s = %+v, want %+v", ref, node, wantNode)
 			}
 		}
+	})
+	t.Run("Should read the page and name the frames that stalled or went away", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			driver := mockPage{call: func(
+				ctx context.Context, session string, _ uint64, method string, params, result any,
+			) error {
+				switch session {
+				case "stalled":
+					<-ctx.Done()
+					return ctx.Err()
+				case "ended":
+					return cdp.ErrTargetDetached
+				}
+				switch method {
+				case cdpGetFrameTree:
+					return json.Unmarshal([]byte(`{"frameTree":{"frame":{"id":"top"},
+						"childFrames":[{"frame":{"id":"local"}},{"frame":{"id":"removed"}}]}}`), result)
+				case cdpDescribeNode:
+					frame := map[int64]string{
+						5: `{"node":{"frameId":"pay","attributes":["src","https://pay.example/card?key=private"]}}`,
+						6: `{"node":{"frameId":"ad","attributes":["id","banner"]}}`,
+						7: `{"node":{"frameId":"local","attributes":["src","/local"]}}`,
+					}[params.(map[string]int64)["backendNodeId"]]
+					return json.Unmarshal([]byte(frame), result)
+				}
+				switch params.(map[string]string)["frameId"] {
+				case "top":
+					return json.Unmarshal([]byte(`{"nodes":[
+						{"nodeId":"1","role":{"value":"RootWebArea"},"backendDOMNodeId":1},
+						{"nodeId":"5","parentId":"1","role":{"value":"Iframe"},"backendDOMNodeId":5},
+						{"nodeId":"6","parentId":"1","role":{"value":"Iframe"},"backendDOMNodeId":6},
+						{"nodeId":"7","parentId":"1","role":{"value":"Iframe"},"backendDOMNodeId":7}
+					]}`), result)
+				case "local":
+					return json.Unmarshal([]byte(
+						`{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Send"},"backendDOMNodeId":9}]}`,
+					), result)
+				}
+				return errors.New("frame not found")
+			}}
+			source := &DriverSnapshotSource{
+				Driver: driver,
+				Frames: []FrameSession{{"", ""}, {"ended", "ad"}, {"stalled", "pay"}},
+				State:  func(context.Context) (SnapshotPage, error) { return SnapshotPage{}, nil },
+			}
+			started := time.Now()
+			out, err := NewRefRegistry().Snapshot(t.Context(), Actor{}, source, SnapshotRequest{}, nil)
+			requireOK(t, err)
+			if !slices.Equal(out.Omitted, []string{"frame:https://pay.example", "frame"}) ||
+				!strings.Contains(out.Tree, `button "Send"`) || time.Since(started) >= SnapshotTimeout {
+				t.Fatalf("Snapshot after %v omits %v:\n%s", time.Since(started), out.Omitted, out.Tree)
+			}
+		})
 	})
 	t.Run("Should place each node once under its parent when Chromium replies level by level", func(t *testing.T) {
 		t.Parallel()

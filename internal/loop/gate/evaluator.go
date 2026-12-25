@@ -32,6 +32,8 @@ func (e *Evaluator) Evaluate(ctx context.Context, gate Gate, in GateInput) (Verd
 	if err := e.validateGate(gate, in); err != nil {
 		return Verdict{}, err
 	}
+	ctx, cancel := contextWithGateTimeout(ctx, gate)
+	defer cancel()
 	results := make([]CriterionResult, 0, len(gate.Criteria))
 	for _, criterion := range gate.Criteria {
 		result := e.evaluateCriterion(ctx, gate, criterion, in)
@@ -139,6 +141,9 @@ func (e *Evaluator) evaluateCriterion(
 	criterion dsl.GateCriterion,
 	in GateInput,
 ) CriterionResult {
+	if criterion.Type != dsl.CriterionHuman && gateTimedOut(ctx) {
+		return timeoutResult(gate, criterion, nil)
+	}
 	switch criterion.Type {
 	case dsl.CriterionCommand:
 		return e.evaluateCommand(ctx, gate, criterion, in)
@@ -309,7 +314,7 @@ func defaultAggregateIssueID(verdict Verdict) string {
 	case VerdictOutcomeBlocked:
 		return "gate_blocked"
 	case VerdictOutcomeTimeout:
-		return "gate_timeout"
+		return blockerGateTimeout
 	case VerdictOutcomeInvalidOutput:
 		return "gate_invalid_output"
 	default:

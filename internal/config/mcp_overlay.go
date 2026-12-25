@@ -10,6 +10,9 @@ type mcpServerOverlay struct {
 	Transport        *MCPServerTransport `toml:"transport"`
 	Command          *string             `toml:"command"`
 	Args             *[]string           `toml:"args"`
+	CWD              *string             `toml:"cwd"`
+	HomePolicy       *MCPHomePolicy      `toml:"home_policy"`
+	ToolTimeout      *string             `toml:"tool_timeout"`
 	Env              *map[string]string  `toml:"env"`
 	SecretEnv        *map[string]string  `toml:"secret_env"`
 	Headers          *map[string]string  `toml:"headers"`
@@ -39,6 +42,15 @@ func (o mcpServerOverlay) Apply(dst *MCPServer) {
 	}
 	if o.Args != nil {
 		dst.Args = append([]string(nil), (*o.Args)...)
+	}
+	if o.CWD != nil {
+		dst.CWD = strings.TrimSpace(*o.CWD)
+	}
+	if o.HomePolicy != nil {
+		dst.HomePolicy = MCPHomePolicy(strings.TrimSpace(string(*o.HomePolicy)))
+	}
+	if o.ToolTimeout != nil {
+		dst.ToolTimeout = strings.TrimSpace(*o.ToolTimeout)
 	}
 	if o.Env != nil {
 		dst.Env = mergeStringMaps(dst.Env, *o.Env)

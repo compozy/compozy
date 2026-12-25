@@ -54,7 +54,12 @@ func writeGenerationOutput(
 				AND loop_generation_outputs.execution_id IS excluded.execution_id
 				AND loop_generation_outputs.child_loop_run_id IS NULL AND excluded.child_loop_run_id IS NOT NULL
 			)
-		  )`,
+		) AND NOT (
+			loop_generation_outputs.epoch = excluded.epoch
+			AND loop_generation_outputs.status = 'control_pending'
+			AND excluded.status IN ('enqueued', 'running')
+			AND loop_generation_outputs.execution_id IS excluded.execution_id
+		)`,
 		loopRunID,
 		generation,
 		output.NodeID,
@@ -79,12 +84,57 @@ func writeGenerationOutput(
 	if err != nil {
 		return fmt.Errorf("loop: inspect generation output %s/%d write: %w", output.NodeID, output.ItemIndex, err)
 	}
-	if affected == 0 {
-		return staleGenerationOutputError{
-			nodeID:        output.NodeID,
-			itemIndex:     output.ItemIndex,
-			expectedEpoch: expectedEpoch,
-		}
+	if affected > 0 {
+		return nil
 	}
-	return nil
+	settled, err := workerSettledObservedOutput(ctx, tx, loopRunID, generation, &output, expectedEpoch)
+	if err != nil {
+		return err
+	}
+	if settled {
+		return nil
+	}
+	return staleGenerationOutputError{
+		nodeID:        output.NodeID,
+		itemIndex:     output.ItemIndex,
+		expectedEpoch: expectedEpoch,
+	}
+}
+
+// workerSettledObservedOutput reports whether the worker that the planner saw in flight settled its own
+// cell before the plan was committed. A gate can take many minutes, so this is normal. The plan did not
+// change that cell, and it keeps the generation in flight. The settled row stays and the verdict is kept.
+func workerSettledObservedOutput(
+	ctx context.Context,
+	tx Tx,
+	loopRunID string,
+	generation int,
+	output *GenerationOutput,
+	expectedEpoch int64,
+) (bool, error) {
+	inFlight := output.Status == generationOutputEnqueued || output.Status == generationOutputRunning
+	if !inFlight || output.ExecutionID == "" || output.Epoch != expectedEpoch {
+		return false, nil
+	}
+	var settled bool
+	if err := tx.QueryRowContext(
+		ctx,
+		`SELECT EXISTS (
+			SELECT 1 FROM loop_generation_outputs
+			WHERE loop_run_id = ? AND generation = ? AND node_id = ? AND item_index = ?
+			  AND epoch = ? AND execution_id = ?
+			  AND status IN ('succeeded', 'partial', 'failed', 'canceled', 'quarantined', 'control_pending')
+		)`,
+		loopRunID,
+		generation,
+		output.NodeID,
+		output.ItemIndex,
+		expectedEpoch,
+		output.ExecutionID,
+	).Scan(&settled); err != nil {
+		return false, fmt.Errorf(
+			"loop: read settled generation output %s/%d: %w", output.NodeID, output.ItemIndex, err,
+		)
+	}
+	return settled, nil
 }

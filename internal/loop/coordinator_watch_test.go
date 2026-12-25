@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -57,6 +58,13 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		}
 		if digest != "sha256:current" {
 			t.Fatalf("pending digest = %q, want sha256:current", digest)
+		}
+		schedule, err := watchpkg.PollScheduleFromOutputRef(outputs["watch_reviews"].OutputRef)
+		if err != nil {
+			t.Fatalf("PollScheduleFromOutputRef() error = %v", err)
+		}
+		if !schedule.NextPollAt.After(now) {
+			t.Fatalf("NextPollAt = %v, want a time after %v", schedule.NextPollAt, now)
 		}
 		if len(plan.NodeExecutions) != 0 {
 			t.Fatalf("NodeRuns = %#v, want none while watching", plan.NodeExecutions)
@@ -132,7 +140,10 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
 		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
 		coordinatorRun := watchCoordinatorRun(loopRun)
-		pendingRef, err := watchpkg.PendingOutputRef(watchpkg.PollResponse{StateDigest: "sha256:previous"})
+		pendingRef, err := watchpkg.PendingOutputRef(
+			watchpkg.PollResponse{StateDigest: "sha256:previous"},
+			watchpkg.PollSchedule{NextPollAt: now},
+		)
 		if err != nil {
 			t.Fatalf("PendingOutputRef() error = %v", err)
 		}
@@ -184,6 +195,96 @@ func TestCoordinatorRunnerWatchSource(t *testing.T) {
 		post := outputsByNodeForTest(coordinatorPostReservePayloadForTest(t, plan).Outputs)
 		if got, want := post["fix_review"].Status, generationOutputEnqueued; got != want {
 			t.Fatalf("fix output status = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should wait for the stored time before the next poll", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-time.Minute))
+		coordinatorRun := watchCoordinatorRun(loopRun)
+		pendingRef, err := watchpkg.PendingOutputRef(
+			watchpkg.PollResponse{StateDigest: "sha256:previous"},
+			watchpkg.PollSchedule{NextPollAt: now.Add(time.Second)},
+		)
+		if err != nil {
+			t.Fatalf("PendingOutputRef() error = %v", err)
+		}
+		runner := newWatchCoordinatorRunnerForTest(
+			t, loopRun, &coordinatorRun, nil, watchSourceOutputsForTest(pendingRef),
+			watchPollerFunc(func(context.Context, watchpkg.PollRequest) (watchpkg.PollResponse, error) {
+				t.Error("Poll() ran before its stored time")
+				return watchpkg.PollResponse{}, nil
+			}),
+		)
+		runner.now = func() time.Time { return now }
+
+		plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if !plan.Yield || plan.Terminal != nil {
+			t.Fatalf("plan Yield = %v, Terminal = %#v; want a yield", plan.Yield, plan.Terminal)
+		}
+	})
+
+	t.Run("Should back off failed polls and end the run after the last one", func(t *testing.T) {
+		t.Parallel()
+
+		providerErr := errors.New("provider down")
+		now := time.Date(2026, 7, 5, 12, 0, 0, 0, time.UTC)
+		loopRun := watchLoopRun(StatusWatching, 1, now.Add(-24*time.Hour))
+		coordinatorRun := watchCoordinatorRun(loopRun)
+		ref, err := watchpkg.PendingOutputRef(
+			watchpkg.PollResponse{StateDigest: "sha256:previous"}, watchpkg.PollSchedule{},
+		)
+		if err != nil {
+			t.Fatalf("PendingOutputRef() error = %v", err)
+		}
+		poll := func() (CoordinatorCompletionPlan, error) {
+			runner := newWatchCoordinatorRunnerForTest(
+				t, loopRun, &coordinatorRun, nil, watchSourceOutputsForTest(ref),
+				watchPollerFunc(func(
+					ctx context.Context,
+					req watchpkg.PollRequest,
+				) (watchpkg.PollResponse, error) {
+					if _, bounded := ctx.Deadline(); !bounded {
+						t.Error("Poll() context has no deadline")
+					}
+					if req.ExpectedStateDigest != "sha256:previous" {
+						t.Errorf("ExpectedStateDigest = %q, want the last observed digest", req.ExpectedStateDigest)
+					}
+					return watchpkg.PollResponse{}, providerErr
+				}),
+			)
+			runner.now = func() time.Time { return now }
+			return runner.Run(t.Context(), coordinatorRun.ID)
+		}
+
+		for failure, wantDelay := range []time.Duration{
+			time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute,
+		} {
+			plan, err := poll()
+			if err != nil {
+				t.Fatalf("Run(failure %d) error = %v, want the run to keep watching", failure+1, err)
+			}
+			if !plan.Yield || plan.Terminal != nil {
+				t.Fatalf("failure %d: Yield = %v, Terminal = %#v; want a yield", failure+1, plan.Yield, plan.Terminal)
+			}
+			ref = outputsByNodeForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)["watch_reviews"].OutputRef
+			schedule, err := watchpkg.PollScheduleFromOutputRef(ref)
+			if err != nil {
+				t.Fatalf("PollScheduleFromOutputRef() error = %v", err)
+			}
+			if schedule.Failures != failure+1 || !schedule.NextPollAt.Equal(now.Add(wantDelay)) ||
+				!strings.Contains(schedule.LastError, providerErr.Error()) {
+				t.Fatalf("schedule after failure %d = %+v, want a delay of %s", failure+1, schedule, wantDelay)
+			}
+			now = schedule.NextPollAt
+		}
+		if _, err := poll(); !errors.Is(err, providerErr) {
+			t.Fatalf("Run(last failure) error = %v, want %v", err, providerErr)
 		}
 	})
 
@@ -688,15 +789,214 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimWaiting {
 			t.Fatalf("ahead reject waits = %#v, want one waiting intent", payload.Waits)
 		}
-		cursors, rejected, err := DecodeWaitAheadRejectCursors(payload.Waits[0].AheadPayload)
-		if err != nil || !rejected || cursors[WatchEventsLoopStream] != 8 {
-			t.Fatalf("ahead reject fence = %#v/%v/%v, want task cursor 8", cursors, rejected, err)
+		fence, found, err := DecodeWaitEventFence(payload.Waits[0].AheadPayload)
+		if err != nil || !found || fence.Policy != dsl.WaitAheadReject ||
+			fence.Cursors[WatchEventsLoopStream] != 8 {
+			t.Fatalf("ahead reject fence = %#v/%v/%v, want reject cursor 8", fence, found, err)
 		}
 		if len(payload.Events) != 1 || payload.Events[0].AheadArrival != string(dsl.WaitAheadReject) ||
 			payload.Events[0].AheadCursors[WatchEventsLoopStream] != 8 {
 			t.Fatalf("ahead reject event = %#v, want durable diagnostic fence", payload.Events)
 		}
 	})
+
+	t.Run("Should read past the first page and skip an event that does not satisfy expect", func(t *testing.T) {
+		t.Parallel()
+
+		runStart := time.Date(2026, time.August, 4, 18, 0, 0, 0, time.UTC)
+		rows := make([]WatchEvent, 0, LoopWatchEventPageLimit+2)
+		for seq := range LoopWatchEventPageLimit {
+			rows = append(rows, watchTaskStatusEventForTest(int64(seq+1), "task-other", "ready"))
+		}
+		rows = append(rows,
+			watchTaskStatusEventForTest(LoopWatchEventPageLimit+1, "task-42", "ready"),
+			watchTaskStatusEventForTest(LoopWatchEventPageLimit+2, "task-42", "blocked"),
+		)
+		ledger := &watchEventsLedgerForTest{rows: rows, honorCursors: true}
+		payload := runEventWaitForTest(t, eventWaitForBlockedTaskForTest(), runStart, ledger)
+
+		wantClaim := fmt.Sprintf("%s:%d", WatchEventsLoopStream, LoopWatchEventPageLimit+2)
+		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimResumed ||
+			payload.Waits[0].ClaimedByID != wantClaim {
+			t.Fatalf("wait intent = %#v, want a resume by %s", payload.Waits, wantClaim)
+		}
+		if len(ledger.matchQueries) != 2 {
+			t.Fatalf("ledger reads = %d, want 2 pages", len(ledger.matchQueries))
+		}
+		for idx := range ledger.matchQueries {
+			if got := ledger.matchQueries[idx].Since; !got.Equal(runStart) {
+				t.Fatalf("ledger read %d starts at %v, want the run start %v", idx, got, runStart)
+			}
+		}
+	})
+
+	t.Run("Should store the last read position when no event satisfies the wait", func(t *testing.T) {
+		t.Parallel()
+
+		runStart := time.Date(2026, time.August, 4, 19, 0, 0, 0, time.UTC)
+		ledger := &watchEventsLedgerForTest{honorCursors: true, rows: []WatchEvent{
+			watchTaskStatusEventForTest(7, "task-other", "blocked"),
+			watchTaskStatusEventForTest(9, "task-42", "ready"),
+		}}
+		payload := runEventWaitForTest(t, eventWaitForBlockedTaskForTest(), runStart, ledger)
+
+		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimWaiting {
+			t.Fatalf("wait intent = %#v, want one parked wait", payload.Waits)
+		}
+		fence, found, err := DecodeWaitEventFence(payload.Waits[0].AheadPayload)
+		if err != nil || !found || fence.Policy != dsl.WaitAheadConsumeOnEntry ||
+			fence.Cursors[WatchEventsLoopStream] != 9 {
+			t.Fatalf("wait fence = %#v/%v/%v, want the read position 9", fence, found, err)
+		}
+	})
+}
+
+// Invariant: the event ledger decides when a parked event wait resumes, with the same filter
+// namespace as the wait entry. Owning layer: CoordinatorRunner. Canonical suite: this file.
+func TestCoordinatorRunnerShouldMatchParkedEventWait(t *testing.T) {
+	t.Parallel()
+
+	const childFilter = `event.execution_id == nodes.start_child.output.task_id`
+
+	t.Run("Should evaluate a node output filter for each event after the stored position", func(t *testing.T) {
+		t.Parallel()
+
+		match := matchParkedEventWaitForTest(t, childFilter, 5, []WatchEvent{
+			watchTaskStatusEventForTest(4, "task-42", "blocked"),
+			watchTaskStatusEventForTest(6, "task-other", "blocked"),
+			watchTaskStatusEventForTest(7, "task-42", "blocked"),
+		})
+		if match.Event == nil || match.Event.Seq != 7 || match.Cursors[WatchEventsLoopStream] != 6 {
+			t.Fatalf("parked wait match = %#v, want event 7 after position 6", match)
+		}
+	})
+
+	t.Run("Should stay parked when only events of other tasks arrive", func(t *testing.T) {
+		t.Parallel()
+
+		match := matchParkedEventWaitForTest(t, childFilter, 5, []WatchEvent{
+			watchTaskStatusEventForTest(6, "task-other", "blocked"),
+		})
+		if match.Event != nil || match.Cursors[WatchEventsLoopStream] != 6 {
+			t.Fatalf("parked wait match = %#v, want no event and position 6", match)
+		}
+	})
+
+	t.Run("Should continue after an event that the filter cannot evaluate", func(t *testing.T) {
+		t.Parallel()
+
+		withDetails := watchTaskStatusEventForTest(7, "task-42", "blocked")
+		withDetails.Payload["details"] = "ready for review"
+		match := matchParkedEventWaitForTest(t, `event.payload.details == "ready for review"`, 5, []WatchEvent{
+			watchTaskStatusEventForTest(6, "task-42", "blocked"),
+			withDetails,
+		})
+		if match.Event == nil || match.Event.Seq != 7 {
+			t.Fatalf("parked wait match = %#v, want event 7", match)
+		}
+	})
+}
+
+func matchParkedEventWaitForTest(
+	t *testing.T,
+	filter string,
+	position int64,
+	rows []WatchEvent,
+) ParkedEventWaitMatch {
+	t.Helper()
+	definition := eventWaitDefinitionForTest(dsl.WaitAheadConsumeOnEntry)
+	definition.Graph.Nodes[0].Params["event"] = map[string]any{
+		"kind": string(hooks.HookLoopExecutionCompleted), "filter": filter,
+	}
+	definition.Graph.Nodes = append(definition.Graph.Nodes, dsl.Node{
+		ID: "start_child", Class: dsl.NodeClassAction, Kind: string(dsl.ActionTransform),
+		Params: dsl.NodeParams{"map": map[string]any{"task_id": map[string]any{"value": "task-42"}}},
+	})
+	definition.Graph.Edges = append(definition.Graph.Edges, dsl.Edge{From: "start_child", To: "wait_for_task"})
+	resolved, err := NewCompiler().Compile(definition)
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	loopRun := controlLoopRun("looprun-parked-event-wait", nil)
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newWatchEventsCoordinatorRunnerForTest(
+		t,
+		loopRun,
+		&coordinatorRun,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{
+				Generation: 1,
+				NodeID:     "start_child",
+				Status:     generationOutputSucceeded,
+				OutputRef:  `{"task_id":"task-42"}`,
+			},
+			{Generation: 1, NodeID: "wait_for_task", Status: generationOutputWaiting, Epoch: 1},
+			{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
+		}}},
+		resolved,
+		&watchEventsLedgerForTest{rows: rows, honorCursors: true},
+	)
+	match, err := runner.MatchParkedEventWait(t.Context(), &ParkedWatchEventSubscription{
+		WorkspaceID: string(loopRun.WorkspaceID), LoopRunID: string(loopRun.ID), NodeID: "wait_for_task",
+		Generation: 1,
+		Subscriptions: []watchpkg.EventSubscriptionRef{{
+			Kind: string(hooks.HookLoopExecutionCompleted), Filter: filter,
+		}},
+		Cursors:   map[string]int64{WatchEventsLoopStream: position},
+		Contracts: resolved.WatchEventsContracts,
+		Wait:      &ParkedNodeWaitEvent{IssuedEpoch: 1, AdmissionAttempts: 3},
+	})
+	if err != nil {
+		t.Fatalf("MatchParkedEventWait() error = %v", err)
+	}
+	return match
+}
+
+// eventWaitForBlockedTaskForTest waits for task-42 and accepts only its blocked state.
+func eventWaitForBlockedTaskForTest() dsl.Definition {
+	definition := eventWaitDefinitionForTest(dsl.WaitAheadConsumeOnEntry)
+	definition.Graph.Nodes[0].Params["expect"] = map[string]any{
+		"type":     "object",
+		"required": []any{"payload"},
+		"properties": map[string]any{"payload": map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"to_status": map[string]any{"const": "blocked"}},
+		}},
+	}
+	return definition
+}
+
+func runEventWaitForTest(
+	t *testing.T,
+	definition dsl.Definition,
+	runStart time.Time,
+	ledger WatchEventsLedger,
+) GenerationSnapshotPayload {
+	t.Helper()
+	resolved, err := NewCompiler().Compile(definition)
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	loopRun := controlLoopRun("looprun-event-wait", nil)
+	loopRun.CreatedAt = runStart
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newWatchEventsCoordinatorRunnerForTest(
+		t,
+		loopRun,
+		&coordinatorRun,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{Generation: 1, NodeID: "wait_for_task", Status: generationOutputPending, Attempt: 1},
+			{Generation: 1, NodeID: "summarize", Status: generationOutputPending, Attempt: 1},
+		}}},
+		resolved,
+		ledger,
+	)
+	runner.now = func() time.Time { return runStart.Add(time.Minute) }
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	return coordinatorSnapshotPayloadForTest(t, plan)
 }
 
 func eventWaitDefinitionForTest(ahead dsl.WaitAheadArrival) dsl.Definition {
@@ -773,6 +1073,13 @@ type watchPollerFunc func(context.Context, watchpkg.PollRequest) (watchpkg.PollR
 
 func (f watchPollerFunc) Poll(ctx context.Context, req watchpkg.PollRequest) (watchpkg.PollResponse, error) {
 	return f(ctx, req)
+}
+
+func watchSourceOutputsForTest(pendingRef string) coordinatorRunnerOutputs {
+	return coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+		{Generation: 1, NodeID: "watch_reviews", Status: generationOutputPending, OutputRef: pendingRef},
+		{Generation: 1, NodeID: "fix_review", Status: generationOutputPending},
+	}}}
 }
 
 func watchLoopRun(status Status, generation int, lastProgressAt time.Time) Run {
@@ -874,6 +1181,8 @@ type watchEventsLedgerForTest struct {
 	rows          []WatchEvent
 	cursorQueries []WatchEventsQuery
 	matchQueries  []WatchEventsQuery
+	// honorCursors returns one page of the rows after the cursors, as the durable ledger does.
+	honorCursors bool
 }
 
 func (l *watchEventsLedgerForTest) ReadCursors(
@@ -889,7 +1198,16 @@ func (l *watchEventsLedgerForTest) ReadMatches(
 	query WatchEventsQuery,
 ) ([]WatchEvent, error) {
 	l.matchQueries = append(l.matchQueries, cloneWatchEventsQueryForTest(query))
-	return append([]WatchEvent(nil), l.rows...), nil
+	if !l.honorCursors {
+		return append([]WatchEvent(nil), l.rows...), nil
+	}
+	page := make([]WatchEvent, 0, query.Limit)
+	for idx := range l.rows {
+		if len(page) < query.Limit && l.rows[idx].Seq > query.Streams[l.rows[idx].Stream] {
+			page = append(page, l.rows[idx])
+		}
+	}
+	return page, nil
 }
 
 func cloneWatchEventsQueryForTest(query WatchEventsQuery) WatchEventsQuery {
@@ -899,6 +1217,7 @@ func cloneWatchEventsQueryForTest(query WatchEventsQuery) WatchEventsQuery {
 		Streams:     cloneInt64Map(query.Streams),
 		Kinds:       append([]string(nil), query.Kinds...),
 		Limit:       query.Limit,
+		Since:       query.Since,
 	}
 }
 

@@ -280,6 +280,17 @@ it("shows one action for each download and keeps files in progress when it clear
   expect(screen.getByText("e.pdf")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Cancel the download of e.pdf" })).toBeNull();
 });
+it("offers no action for a file that only its page can start again", async () => {
+  const actions = { onSave: vi.fn(), onRetry: vi.fn() };
+  const items = [
+    { id: "a", name: "a.csv", size: 2048, status: "progress", transfer: true },
+    { id: "b", name: "b.csv", status: "failed", transfer: true },
+  ] as const;
+  render(<BrowserDownloads items={items} {...actions} defaultOpen />);
+  expect(await screen.findByText("2 KB · Waiting to download")).toBeInTheDocument();
+  expect(screen.getByText("Download failed.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Retry|Save|Cancel/ })).toBeNull();
+});
 it("names the tab that could not close, or counts them, and tries again", async () => {
   const actions = { onRetry: vi.fn(), onDismiss: vi.fn() };
   const { rerender } = render(<BrowserCloseNotice titles={["Cart"]} {...actions} />);

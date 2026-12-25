@@ -70,6 +70,7 @@ func (d *Daemon) syncExtensionRuntimeConsumers(ctx context.Context, state *bootS
 	if err := syncExtensionResourcePublishers(ctx, state); err != nil {
 		return err
 	}
+	sweepUnusedMCPHomes(ctx, state)
 	if state.hookBindings != nil {
 		return nil
 	}

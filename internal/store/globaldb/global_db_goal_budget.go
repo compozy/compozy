@@ -42,6 +42,35 @@ func (g *GoalRepo) FlushAndCheck(
 	return decision, nil
 }
 
+// BudgetAllows answers whether FlushAndCheck would allow the boundary with the usage that is
+// recorded now. It reads only, so a waiting Goal does not take the writer lock or advance the
+// budget version that fences the decisions of the other Goals in its run.
+func (g *GoalRepo) BudgetAllows(ctx context.Context, snapshot goal.BudgetBoundarySnapshot) (bool, error) {
+	if err := g.checkReady(ctx, "read Goal budget"); err != nil {
+		return false, err
+	}
+	if err := validateGoalBudgetSnapshot(snapshot); err != nil {
+		return false, err
+	}
+	if err := validateGoalRunWorkspace(ctx, g.readDB, snapshot.Key); err != nil {
+		return false, err
+	}
+	run, err := getLoopRunByIDWithExecutor(ctx, g.readDB, snapshot.Key.LoopRunID)
+	if err != nil {
+		return false, err
+	}
+	now, err := goalBudgetDatabaseNow(ctx, g.readDB)
+	if err != nil {
+		return false, err
+	}
+	exceeded := goalBudgetExceeded(run.TokensUsed, run.BudgetTokens, now, run.StartedAt, run.BudgetWallSec)
+	_, granted, err := goalBudgetGrantForBoundary(ctx, g.readDB, snapshot, exceeded)
+	if err != nil {
+		return false, err
+	}
+	return !exceeded || granted, nil
+}
+
 func flushAndCheckGoalBudgetWithExecutor(
 	ctx context.Context,
 	exec globalSQLExecutor,

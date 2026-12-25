@@ -127,7 +127,7 @@ func (h *BaseHandlers) CreateAutomationJob(c *gin.Context) {
 		return
 	}
 
-	job := jobFromCreateRequest(req)
+	job := contract.AutomationJobFromCreateRequest(req)
 	job.ProfileID = mutationScope.ProfileID
 	if err := job.Validate("job"); err != nil {
 		err = NewAutomationValidationError(err)

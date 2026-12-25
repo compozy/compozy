@@ -68,7 +68,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[tools.clarify]`                                            | Timeout for one live agent clarification question.                                        | No automatic expiration (omitted or `0s`); `5m` restores the previous bound                           |
 | `[tools.policy]`                                             | Policy for MCP sources without consent, approval timeout, and trusted sources.            | unapproved project servers disabled, 120 second approval timeout, no trusted sources                  |
 | `[mcp.oauth]`                                                | Global MCP OAuth client metadata and callback identity.                                   | CompozyOS public CIMD; loopback callback on port `2123`                                               |
-| `[mcp]`                                                      | MCP status probe deadline.                                                                | `status_probe_timeout = "15s"`                                                                        |
+| `[mcp]`                                                      | Limits of an MCP status probe and of an MCP tool call.                                    | `status_probe_timeout = "15s"`, `tool_call_timeout = "5m"`                                            |
 | `[mcp.stdio]`                                                | Reuse and launch bounds for local stdio MCP server processes.                             | `10m` idle, `60s` launch, 8 concurrent calls                                                          |
 | `[[mcp_servers]]`                                            | Top-level MCP servers passed to agents.                                                   | empty list                                                                                            |
 | `[providers.<name>]`                                         | Built-in provider override or custom provider definition.                                 | empty map plus built-ins                                                                              |
@@ -492,6 +492,8 @@ trusted_sources = []
 [mcp]
 # Deadline for one settings or compozy__mcp_status probe.
 status_probe_timeout = "15s"
+# Limit of one MCP tool call. A progress notification of the server starts it again.
+tool_call_timeout = "5m"
 
 [mcp.stdio]
 # Keep one stdio MCP server process per target; close it after 10 idle minutes.
@@ -2009,12 +2011,19 @@ and hosted MCP bind nonces are transient session launch state.
 
 ## `[mcp]`
 
-| Field                  | Type     | Default | Valid values | Description                                                                                                                                                                          |
-| ---------------------- | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `status_probe_timeout` | duration | `15s`   | Positive.    | Bound one status probe and the shared runtime catalog discovery budget (capped at half the hosted bind window). Tool-call deadlines are separate. Restart-required; user scope only. |
+| Field                  | Type     | Default | Valid values             | Description                                                                                                                                                                          |
+| ---------------------- | -------- | ------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `status_probe_timeout` | duration | `15s`   | Positive.                | Bound one status probe and the shared runtime catalog discovery budget (capped at half the hosted bind window). Tool-call deadlines are separate. Restart-required; user scope only. |
+| `tool_call_timeout`    | duration | `5m`    | Positive, at most `24h`. | Limit of one MCP tool call. A progress notification of the server starts it again. Restart-required; user scope only.                                                                |
 
-A stdio server that is slower than this deadline on its first launch keeps starting in the
+A stdio server that is slower than the probe deadline on its first launch keeps starting in the
 background, bounded by `mcp.stdio.connect_timeout`; the next probe reuses the started process.
+
+`tool_call_timeout` starts when the request goes to the server, so a slow start or a slow sign-in takes
+no time from the tool. Each MCP progress notification starts the limit again. One call can take 24 hours
+at most. A server can have its own limit in [`tool_timeout`](#mcp_servers). When a call reaches its limit,
+the agent reads the name of the server, the limit, and the setting that changes it. The call may still run
+on the server.
 
 ## `[mcp.oauth]`
 
@@ -2033,8 +2042,8 @@ When the active callback is not listed, CompozyOS skips CIMD and may use the pro
 ## `[mcp.stdio]`
 
 The daemon keeps one stdio MCP server process for each MCP target (owner, scope, workspace, and
-server name) and launch definition (command, arguments, resolved environment, and working
-directory). Tool discovery, `compozy__mcp_status` probes, and tool calls share that process instead
+server name) and launch definition (command, arguments, resolved environment, and start
+folder). Tool discovery, `compozy__mcp_status` probes, and tool calls share that process instead
 of starting a new one per request. A changed definition replaces the process; an unused one closes
 after `idle_timeout`; daemon shutdown closes every process.
 
@@ -2043,37 +2052,47 @@ so on up to 60 seconds. Requests during that window fail fast with a `mcp_unreac
 instead of starting another process. Status diagnostics include the last 2 KiB of the server's
 stderr, with resolved `secret_env` values and secret-like text redacted.
 
-Each process gets an isolated `HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` under
-`$COMPOZY_HOME/cache/mcp/homes/`, removed when the process ends. Package caches are shared and
-persistent: `npm_config_cache` points to `$COMPOZY_HOME/cache/mcp/npm` and `UV_CACHE_DIR` to
-`$COMPOZY_HOME/cache/mcp/uv`, so `npx` and `uvx` servers do not reinstall on every launch. Daemon
-startup removes homes left by an earlier daemon generation.
+Each server gets its own `HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` under
+`$COMPOZY_HOME/mcp/homes/`. This home stays when the process ends, so a sign-in or a cache of the server is
+there at the next start. CompozyOS removes the home when you delete the server in **Settings → MCP
+servers**. Daemon startup removes a home that had no use for 30 days when no definition names its server.
+Set `home_policy = "operator"` on a server that needs the files or the sign-ins in your own home folder.
+
+Package caches are shared and persistent: `npm_config_cache` points to `$COMPOZY_HOME/cache/mcp/npm` and
+`UV_CACHE_DIR` to `$COMPOZY_HOME/cache/mcp/uv`, so `npx` and `uvx` servers do not reinstall on every launch.
+
+The tool calls of one CompozyOS session also share one MCP session on each remote server, so the server
+keeps its state between two calls. The session closes when the CompozyOS session stops, or after
+`idle_timeout` without a call. A new sign-in or a changed definition opens a new one.
 
 These keys are read once at daemon boot from the user config, so they are restart-required and
 rejected at workspace and profile scope.
 
-| Field                  | Type     | Default | Valid values      | Description                                                                                             |
-| ---------------------- | -------- | ------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
-| `idle_timeout`         | duration | `10m`   | Positive.         | Close a stdio MCP server process after this long without requests.                                      |
-| `connect_timeout`      | duration | `60s`   | Positive.         | Bound one process launch plus MCP handshake. A slower first start keeps running past a caller deadline. |
-| `max_concurrent_calls` | integer  | `8`     | `1` through `64`. | In-flight requests allowed on one stdio MCP server process; more requests wait.                         |
+| Field                  | Type     | Default | Valid values      | Description                                                                                                |
+| ---------------------- | -------- | ------- | ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `idle_timeout`         | duration | `10m`   | Positive.         | Close a stdio MCP server process, or the session on a remote MCP server, after this long without requests. |
+| `connect_timeout`      | duration | `60s`   | Positive.         | Bound one process launch plus MCP handshake. A slower first start keeps running past a caller deadline.    |
+| `max_concurrent_calls` | integer  | `8`     | `1` through `64`. | In-flight requests allowed on one stdio MCP server process; more requests wait.                            |
 
 ## `[[mcp_servers]]`
 
 Top-level MCP servers are merged with provider, agent, and skill MCP servers during session startup.
 They can point at local stdio processes or remote Streamable HTTP MCP endpoints.
 
-| Field        | Type         | Default             | Valid values                       | Description                                                                                                                 |
-| ------------ | ------------ | ------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string       | required            | Non-empty after trimming.          | Stable server key used for merge and replacement.                                                                           |
-| `disabled`   | boolean      | `false`             | `true`, `false`.                   | Turns the server off. An explicit `false` in a narrower TOML layer turns it back on.                                        |
-| `transport`  | string       | inferred            | `stdio`, `http`.                   | Transport kind. Command servers default to `stdio`; URL servers default to `http`.                                          |
-| `command`    | string       | required for stdio  | Non-empty command.                 | Executable command for a local stdio MCP server. Invalid for remote transports.                                             |
-| `url`        | string URL   | required for remote | Absolute URL.                      | Remote MCP endpoint for `http`. Invalid for `stdio`.                                                                        |
-| `auth`       | object       | empty               | OAuth 2.1 PKCE settings.           | Remote auth metadata and client settings. Invalid for `stdio`.                                                              |
-| `args`       | string array | empty               | Strings.                           | Process arguments passed to the command.                                                                                    |
-| `env`        | string map   | empty               | String keys and values.            | Literal environment values passed to the MCP server. CompozyOS does not perform shell expansion.                            |
-| `secret_env` | string map   | empty               | `env:NAME` or `vault:mcp/**` refs. | Scope-qualified secret environment bindings for stdio servers. Values are resolved at launch and redacted from diagnostics. |
+| Field          | Type         | Default                 | Valid values                                    | Description                                                                                                                 |
+| -------------- | ------------ | ----------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | string       | required                | Non-empty after trimming.                       | Stable server key used for merge and replacement.                                                                           |
+| `disabled`     | boolean      | `false`                 | `true`, `false`.                                | Turns the server off. An explicit `false` in a narrower TOML layer turns it back on.                                        |
+| `transport`    | string       | inferred                | `stdio`, `http`.                                | Transport kind. Command servers default to `stdio`; URL servers default to `http`.                                          |
+| `command`      | string       | required for stdio      | Non-empty command.                              | Executable command for a local stdio MCP server. Invalid for remote transports.                                             |
+| `url`          | string URL   | required for remote     | Absolute URL.                                   | Remote MCP endpoint for `http`. Invalid for `stdio`.                                                                        |
+| `auth`         | object       | empty                   | OAuth 2.1 PKCE settings.                        | Remote auth metadata and client settings. Invalid for `stdio`.                                                              |
+| `args`         | string array | empty                   | Strings.                                        | Process arguments passed to the command.                                                                                    |
+| `env`          | string map   | empty                   | String keys and values.                         | Literal environment values passed to the MCP server. CompozyOS does not perform shell expansion.                            |
+| `secret_env`   | string map   | empty                   | `env:NAME` or `vault:mcp/**` refs.              | Scope-qualified secret environment bindings for stdio servers. Values are resolved at launch and redacted from diagnostics. |
+| `cwd`          | string path  | project root            | An absolute path, or a path inside the project. | Folder in which a stdio server starts. See [Start folder and home](/docs/configuration/mcp-json#start-folder-and-home).     |
+| `home_policy`  | string       | `isolated`              | `isolated`, `operator`.                         | Home folder of a stdio server: its own folder or yours.                                                                     |
+| `tool_timeout` | duration     | `mcp.tool_call_timeout` | Positive, at most `24h`.                        | Limit of one tool call on this server.                                                                                      |
 
 OAuth-enabled remote servers store only metadata in config. Token material is encrypted in the CompozyOS
 Vault and is exposed through API, settings, CLI, logs, and the agent-callable `compozy__mcp_status` /

@@ -75,8 +75,19 @@ func (e *Executor) flushBudget(
 	operationID string,
 	operationBase int64,
 ) (BudgetDecision, error) {
+	return e.budget.FlushAndCheck(ctx, budgetSnapshot(segment, boundary, phase, turn, operationID, operationBase))
+}
+
+func budgetSnapshot(
+	segment *segmentState,
+	boundary BudgetBoundary,
+	phase string,
+	turn int,
+	operationID string,
+	operationBase int64,
+) BudgetBoundarySnapshot {
 	liveTokens, reported := segment.usage.snapshot()
-	return e.budget.FlushAndCheck(ctx, BudgetBoundarySnapshot{
+	return BudgetBoundarySnapshot{
 		Key:                  segment.key,
 		ExecutionID:          segment.input.CorrelationID,
 		ExpectedControlEpoch: segment.checkpoint.ControlEpoch,
@@ -91,5 +102,5 @@ func (e *Executor) flushBudget(
 		OperationBaseTokens:  operationBase,
 		LiveTokensUsed:       liveTokens,
 		TokensReported:       reported,
-	})
+	}
 }

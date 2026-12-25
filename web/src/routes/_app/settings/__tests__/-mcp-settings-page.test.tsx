@@ -698,6 +698,7 @@ describe("MCP Settings page", () => {
           scope: "workspace",
           workspace_id: "ws-platform",
           args: ["-y", "@modelcontextprotocol/server-github", "--root", "/work/my repo"],
+          launch: { folder: "/work/platform", home: "operator", home_folder: "/home/operator" },
           callable_in_sessions: false,
           approval: { required: true, state: "waiting", definition_digest: "sha256:seen" },
           definition_source: "/work/platform/.mcp.json",
@@ -732,6 +733,15 @@ describe("MCP Settings page", () => {
       const review = await screen.findByRole("dialog", { name: "Allow github?" });
       expect(within(review).getByTestId("mcp-allow-panel-launch")).toHaveTextContent(
         "npx -y @modelcontextprotocol/server-github --root '/work/my repo'"
+      );
+      expect(within(review).getByTestId("mcp-allow-panel-folder")).toHaveTextContent(
+        "/work/platform"
+      );
+      expect(within(review).getByTestId("mcp-allow-panel-home")).toHaveTextContent(
+        "Your home folder"
+      );
+      expect(within(review).getByTestId("mcp-allow-panel-home-folder")).toHaveTextContent(
+        "/home/operator"
       );
       expect(review).toHaveTextContent("Added by .mcp.json in this project");
       expect(within(review).getByTestId("mcp-allow-panel-source")).toHaveTextContent(

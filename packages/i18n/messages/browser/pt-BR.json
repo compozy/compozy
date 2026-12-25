@@ -487,6 +487,8 @@
     "browser_the_site_redirected_the_browser_too_many_times": "O site redirecionou o navegador muitas vezes.",
     "browser_the_browser_stopped_loading_the_page_before_it": "O navegador parou de carregar a página antes de concluir.",
     "browser_the_browser_could_not_open_this_address_check": "O navegador não conseguiu abrir este endereço. Verifique o endereço e tente novamente.",
+    "browser_this_page_stopped_unexpectedly": "Esta página parou inesperadamente",
+    "browser_the_page_process_ended_reload_the_page": "O processo da página terminou. Selecione Tentar novamente para carregá-la outra vez.",
     "browser_this_tab_is_asleep": "Esta aba está suspensa",
     "browser_this_tab_closed": "Esta aba foi fechada",
     "browser_this_page_could_not_load": "Não foi possível carregar esta página",
@@ -602,5 +604,10 @@
     "browser_another_person_drives": "Outra pessoa está no controle",
     "browser_count_waiting": "{count} aguardando",
     "browser_still_loading_host": "Ainda carregando {host}",
-    "browser_still_loading_this_page": "Ainda carregando esta página"
+    "browser_still_loading_this_page": "Ainda carregando esta página",
+    "browser_waiting_to_download": "Aguardando para baixar",
+    "browser_the_site_stopped_sending_the_file": "O site parou de enviar o arquivo. Inicie o download novamente.",
+    "browser_the_file_is_too_large_to_download": "O arquivo é grande demais. O limite é 1 GiB, ou 64 MiB em uma aba anônima.",
+    "browser_the_page_changed_before_the_download_ended": "A página mudou antes do fim do download. Inicie o download novamente.",
+    "browser_too_many_files_wait_for_download": "Há arquivos demais aguardando o download. Inicie este novamente mais tarde."
 }

@@ -76,6 +76,7 @@ export function useBrowserTabStream({
   });
   const tabMissing = useEffectEvent(() => onTabMissing?.());
   const reconnected = useEffectEvent(() => onReconnect?.());
+  const attached = useEffectEvent(() => page?.attached?.());
   const report = useEffectEvent((connection: BrowserWireClient) => {
     connection.setLoading(loading);
     connection.setDialogOpen(dialogOpen);
@@ -92,11 +93,17 @@ export function useBrowserTabStream({
     if (!enabled) return;
     let started = false;
     let lost = false;
+    let fresh = true;
     const connection = new BrowserWireClient({
       scope: { workspaceId, computerId, profile },
       tabId,
       readOnly,
       onEvent: message => {
+        // The first message of each stream comes before the state that the daemon repeats.
+        if (fresh && message.type === "control") {
+          fresh = false;
+          attached();
+        }
         event(message);
         if (!lost || message.type !== "control") return;
         lost = false;
@@ -105,7 +112,10 @@ export function useBrowserTabStream({
       onTabMissing: () => tabMissing(),
       onFrame: (jpeg, signal, viewport) => frame(jpeg, signal, viewport),
       onStatus: (state, reason) => {
-        if (state === "connecting" || state === "reconnecting") setFeatures(undefined);
+        if (state === "connecting" || state === "reconnecting") {
+          fresh = true;
+          setFeatures(undefined);
+        }
         if (started && state !== "live" && state !== "degraded") lost = true;
         started = true;
         setStatus(previous =>
