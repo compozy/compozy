@@ -134,6 +134,7 @@ export { BrowserSignInCard } from "./components/browser-sign-in-card";
 export { BrowserLoginImportSites } from "./components/browser-login-import-sites";
 export {
   canRetryImport,
+  currentLoginBrowser,
   loginBrowserName,
   loginImportFailureText,
 } from "./lib/browser-login-import";

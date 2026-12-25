@@ -648,6 +648,54 @@ describe("BrowserSettingsPage", () => {
     await waitFor(() => expect(writes[0]?.body).toMatchObject({ source: "dia" }));
   });
 
+  it("Should ask for the access to the current import after an import from a different browser failed", async () => {
+    // The answer keeps the import from Chrome, the same as after a failure.
+    const { user, writes } = renderPage({
+      logins: importedLoginStatusFixture({
+        sources: LOGIN_BROWSERS,
+        state: "paused",
+        paused_reason: "key_access",
+        needs_macos_prompt: true,
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Choose sites" }));
+    const dialog = await screen.findByRole("dialog", { name: "Choose sites" });
+    await within(dialog).findByRole("button", { name: "Import 3 sites" });
+    await user.click(within(dialog).getByRole("combobox", { name: "Source browser" }));
+    await user.click(await screen.findByRole("option", { name: "Dia" }));
+    await user.click(await within(dialog).findByRole("button", { name: "Import 3 sites" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(writes.at(-1)).toMatchObject({ path: loginsPath + "/import", body: { source: "dia" } });
+
+    expect(screen.getByText(/^macOS will ask once for access to Chrome/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Allow sync" }));
+    await waitFor(() =>
+      expect(writes.at(-1)).toMatchObject({ method: "PATCH", body: { source: "chrome" } })
+    );
+  });
+
+  it.each([
+    ["key_access", "Allow sync"],
+    ["key_lost", "Import from Chrome"],
+  ] as const)(
+    "Should name no browser to a daemon that lists none when the sync is paused for %s",
+    async (paused_reason, action) => {
+      const { user, writes } = renderPage({
+        logins: importedLoginStatusFixture({
+          sources: undefined,
+          state: "paused",
+          paused_reason,
+          needs_macos_prompt: true,
+        }),
+      });
+      await user.click(await screen.findByRole("button", { name: action }));
+      await waitFor(() =>
+        expect(writes.at(-1)).toMatchObject({ body: { prompt_announced: true } })
+      );
+      expect(writes.at(-1)?.body).not.toHaveProperty("source");
+    }
+  );
+
   it("Should open with the current import again after a different browser was not imported", async () => {
     const { user, writes } = renderPage({
       logins: importedLoginStatusFixture({ sources: LOGIN_BROWSERS }),

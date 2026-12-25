@@ -38,7 +38,9 @@ interface LoginOrigin {
 
 interface StartInput {
   target: BrowserLoginImportTarget;
-  origin: LoginOrigin;
+  /** The daemon rejects this field if its status has no list of browsers. It then imports from Chrome. */
+  source?: string;
+  profile: string;
   keepInSync: boolean | null;
   announced: boolean;
 }
@@ -60,13 +62,14 @@ function useWindowProof() {
 
 function startBody({
   target,
-  origin,
+  source,
+  profile,
   keepInSync,
   announced,
 }: StartInput): BrowserLoginImportRequest {
   return {
-    source: origin.browser,
-    source_profile: origin.profile,
+    source,
+    source_profile: profile,
     sites: target.kind === "sites" ? target.sites : null,
     keep_in_sync: keepInSync,
     prompt_announced: announced,
@@ -383,6 +386,8 @@ export function useBrowserLoginImport(
   });
   const notice = needsNotice(browser.needsPrompt, failure, run.changeFailure);
 
+  const named = (id: string) => (status?.sources ? id : undefined);
+
   function reset() {
     run.clear();
     setTarget(null);
@@ -407,7 +412,8 @@ export function useBrowserLoginImport(
     run.start(
       {
         target: next,
-        origin: { browser: browser.id, profile },
+        source: named(browser.id),
+        profile,
         keepInSync: imported ? null : keepInSync,
         announced: notice,
       },
@@ -471,8 +477,13 @@ export function useBrowserLoginImport(
     dismiss: () => run.change({ offer_dismissed: true }, { onSuccess: reset }),
     /** It opens no prompt. Without access to the key of the browser the sync pauses with `key_access`. */
     setSync: (keep_in_sync: boolean) => run.change({ keep_in_sync }),
-    /** Call it only from a control beside the macOS notice. */
-    allowSync: () => run.change({ keep_in_sync: true, prompt_announced: true, source: browser.id }),
+    /** Call it only from a control beside the macOS notice for the browser of the current import. */
+    allowSync: () =>
+      run.change({
+        keep_in_sync: true,
+        prompt_announced: true,
+        source: named(currentLoginBrowser(status)),
+      }),
     removal: {
       ...removal,
       run: (onRemoved?: (result: BrowserLoginRemoval) => void) =>

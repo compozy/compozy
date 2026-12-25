@@ -29,6 +29,7 @@ import {
   BrowserLoginMacosNotice,
   browserProfileName,
   canRetryImport,
+  currentLoginBrowser,
   loginBrowserName,
   loginImportFailureText,
   useBrowserLoginImport,
@@ -200,7 +201,10 @@ function SyncState({
         <BrowserLoginImportFailureAlert failure={login.failure} browser={login.browser} />
       )}
       {!asksForAccess && (
-        <BrowserLoginImportFailureAlert failure={login.changeFailure} browser={login.browser} />
+        <BrowserLoginImportFailureAlert
+          failure={login.changeFailure}
+          browser={currentLoginBrowser(status)}
+        />
       )}
       {(asksForAccess || status.state === "paused") && (
         <>
@@ -283,7 +287,7 @@ function PausedAction({
   if (asksForAccess)
     return (
       <>
-        <BrowserLoginMacosNotice browser={login.browser} />
+        <BrowserLoginMacosNotice browser={currentLoginBrowser(status)} />
         <div className="flex justify-end">
           <Button size="sm" disabled={disabled} onClick={login.allowSync}>
             {m.web_routes_chrome_logins_allow_sync({}, { locale })}
