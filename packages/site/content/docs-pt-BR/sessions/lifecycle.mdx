@@ -618,7 +618,7 @@ compozy session remove sess-1234
 curl -X DELETE http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234
 ```
 
-A remoção primeiro para a sessão ativa. Depois exclui a linha persistente do catálogo e o diretório da sessão e emite um sinal de exclusão do catálogo no workspace. Após a remoção, consultas de status ou detalhes informam que a sessão não existe. Se a exclusão falhar antes da remoção do diretório, o CompozyOS preserva ou restaura o estado correto do catálogo para evitar indicar uma sessão parcialmente excluída.
+A remoção primeiro para a sessão ativa. Depois exclui a linha persistente do catálogo e o diretório da sessão e emite um sinal de exclusão do catálogo no workspace. Após a remoção, consultas de status ou detalhes informam que a sessão não existe. Se a exclusão falhar antes da remoção do diretório, o CompozyOS preserva ou restaura o estado correto do catálogo para evitar indicar uma sessão parcialmente excluída. Um layout de desktop que o CompozyOS não consegue atualizar não retém a sessão: o conteúdo é removido, e o daemon termina a limpeza em segundo plano, mesmo após uma reinicialização.
 
 Ao remover uma sessão, suas filhas permanecem como sessões de nível superior. Acrescente `--with-children` (`with_children=true` em HTTP e UDS) para removê-las também, começando pelas mais profundas. A remoção não é atômica. Se houver falha, as sessões ainda não processadas permanecem e o erro identifica a filha que falhou.
 
