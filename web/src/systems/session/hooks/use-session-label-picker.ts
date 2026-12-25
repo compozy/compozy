@@ -198,7 +198,7 @@ export function useSessionLabelPicker({
       return;
     }
     setApplyFailure(null);
-    try {
+    const save = async () => {
       const result = await mutations.patchRoot(
         { workspaceId: first.workspace_id ?? "", sessionId: first.id, profile: resolvedProfile },
         body,
@@ -220,6 +220,9 @@ export function useSessionLabelPicker({
         setAnnouncement(msg);
         onApplied?.(msg);
       }
+    };
+    try {
+      await save();
     } catch (err) {
       const stale = err instanceof SessionLabelApiError && err.labelCode === "session_label_stale";
       if (stale) {

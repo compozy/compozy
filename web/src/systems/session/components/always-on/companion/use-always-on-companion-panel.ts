@@ -87,6 +87,23 @@ function resolveEffectivePreview(
   return previewState;
 }
 
+/** The state after the daemon answers: a running occurrence, or the gate that held the preview. */
+function answeredPreview(
+  response: Awaited<ReturnType<typeof runAgentInstanceReadPreview>>,
+  label: string | undefined,
+  locale: Locale
+): CompanionReadPreviewState {
+  if (response.occurrence_id) {
+    return { phase: "running", label, occurrenceId: response.occurrence_id };
+  }
+  return {
+    phase: "gated",
+    label,
+    gate: response.gate ?? "skipped",
+    message: checkInReason(response.gate, locale),
+  };
+}
+
 function activeProposalError(
   pick: ReturnType<typeof useProposalPick>,
   dispositions: ReturnType<typeof useProposalDispositions>,
@@ -190,22 +207,10 @@ function useCompanionReadPreview(instance: AgentInstancePayload | null, computer
   const startPreview = async (params: RunReadPreviewParams = {}, label?: string) => {
     if (!instance) return;
     setPreviewState({ phase: "running", label });
+    const targetComputer = remote ? computerId : undefined;
     try {
-      const response = await runAgentInstanceReadPreview(
-        instance,
-        params,
-        remote ? computerId : undefined
-      );
-      if (response.occurrence_id) {
-        setPreviewState({ phase: "running", label, occurrenceId: response.occurrence_id });
-      } else {
-        setPreviewState({
-          phase: "gated",
-          label,
-          gate: response.gate ?? "skipped",
-          message: checkInReason(response.gate, locale),
-        });
-      }
+      const response = await runAgentInstanceReadPreview(instance, params, targetComputer);
+      setPreviewState(answeredPreview(response, label, locale));
       void queryClient.invalidateQueries({
         queryKey: agentKeys.forComputer(computerId).instanceCheckIns(instance.id),
       });

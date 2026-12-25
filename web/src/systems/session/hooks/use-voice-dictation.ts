@@ -115,7 +115,8 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
   const queueRef = useRef<VoicePartQueue | null>(null);
   /** The dictation's parts; created on first use and kept for the hook's lifetime. */
   const partQueue = useCallback(() => {
-    queueRef.current ??= new VoicePartQueue({
+    if (queueRef.current !== null) return queueRef.current;
+    const queue = new VoicePartQueue({
       transcribe: (recording, signal) => optionsRef.current.transcribe(recording, signal),
       onProgress: (shown, parts) => {
         // Text only reaches the draft while the operator is still recording this dictation.
@@ -124,7 +125,8 @@ export function useVoiceDictation(options: VoiceDictationOptions): VoiceDictatio
       },
       onDone: result => finishRef.current(result),
     });
-    return queueRef.current;
+    queueRef.current = queue;
+    return queue;
   }, [callbacksRef]);
   useLayoutEffect(() => {
     optionsRef.current = { transcribe };

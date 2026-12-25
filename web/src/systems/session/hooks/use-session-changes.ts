@@ -210,13 +210,12 @@ export function useSessionChanges(input: UseSessionChangesInput): SessionChanges
 
   const loadContents = async (item: SessionChangeItem): Promise<DiffViewerContents> => {
     if (!request) throw new Error(m.session_actions_changes_are_not_loaded({}, { locale }));
+    const target = { path: item.path, ...(item.prevPath ? { oldPath: item.prevPath } : {}) };
     let contents;
     try {
-      contents = await getSessionChangeContents(
-        request,
-        { path: item.path, ...(item.prevPath ? { oldPath: item.prevPath } : {}) },
-        { reveal: revealed.has(item.path) }
-      );
+      contents = await getSessionChangeContents(request, target, {
+        reveal: revealed.has(item.path),
+      });
     } catch (error) {
       const code = sessionChangesErrorCode(error);
       if (code === "changes_stale") markStale(item.id);

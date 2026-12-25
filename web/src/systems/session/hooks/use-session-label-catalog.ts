@@ -81,7 +81,7 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
   );
 
   const update = useCallback(
-    (computer: LabelCatalogComputer, before = reachable.current) => {
+    (computer: LabelCatalogComputer, before: Map<string, LabelCatalogComputer> | null) => {
       const known = reachable.current;
       if (!known) return;
       const { id } = computer;
@@ -113,7 +113,7 @@ export function useSessionLabelCatalogRecovery(computers: readonly LabelCatalogC
     (change: ComputerChangePayload) => {
       const { computer, computer_id: id, removed } = change;
       if (removed && id) reachable.current?.delete(id);
-      else if (computer?.enabled) update(computer);
+      else if (computer?.enabled) update(computer, reachable.current);
       else if (computer) reachable.current?.delete(computer.id);
     },
     [update]
@@ -214,32 +214,28 @@ export function useSessionRootLabelsMutation() {
   const [isPending, setIsPending] = useState(false);
   const pendingCountRef = useRef(0);
 
-  const beginPending = useCallback(() => {
+  /** Counts one write as pending until it settles. */
+  const whilePending = useCallback(<Result>(write: () => Promise<Result>): Promise<Result> => {
     pendingCountRef.current += 1;
     setIsPending(true);
-  }, []);
-
-  const endPending = useCallback(() => {
-    pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
-    if (pendingCountRef.current === 0) setIsPending(false);
+    return write().finally(() => {
+      pendingCountRef.current = Math.max(0, pendingCountRef.current - 1);
+      if (pendingCountRef.current === 0) setIsPending(false);
+    });
   }, []);
 
   const patchRoot = useCallback(
-    async (
+    (
       scope: SessionRootLabelsScope,
       body: SessionRootLabelsPatchRequest,
       computerId: ComputerId = LOCAL_COMPUTER_ID
-    ): Promise<SessionRootLabelsResponse> => {
-      beginPending();
-      try {
+    ): Promise<SessionRootLabelsResponse> =>
+      whilePending(async () => {
         const result = await patchSessionRootLabels(scope, body, computerId);
         await invalidateSessionRootLabels(queryClient, scope, computerId);
         return result;
-      } finally {
-        endPending();
-      }
-    },
-    [beginPending, endPending, queryClient]
+      }),
+    [whilePending, queryClient]
   );
 
   /**
@@ -248,7 +244,7 @@ export function useSessionRootLabelsMutation() {
    * the caller retains the created label and retries only the assignment.
    */
   const createAndApply = useCallback(
-    async (input: {
+    (input: {
       scope: SessionRootLabelsScope;
       computerId: ComputerId;
       expectedCatalogRevision: string;
@@ -257,10 +253,9 @@ export function useSessionRootLabelsMutation() {
       color: string;
       groupId: string | null;
       shouldContinue?: () => boolean;
-    }): Promise<QuickCreateAndApplyResult> => {
-      beginPending();
-      let created: SessionLabelCatalogEditResponse | null = null;
-      try {
+    }): Promise<QuickCreateAndApplyResult> =>
+      whilePending(async () => {
+        let created: SessionLabelCatalogEditResponse | null = null;
         try {
           created = await editSessionLabelCatalog(
             {
@@ -366,11 +361,8 @@ export function useSessionRootLabelsMutation() {
                 : new Error(m.session_actions_failed_to_apply_label({}, { locale })),
           };
         }
-      } finally {
-        endPending();
-      }
-    },
-    [beginPending, endPending, queryClient, locale]
+      }),
+    [whilePending, queryClient, locale]
   );
 
   /**
@@ -378,20 +370,19 @@ export function useSessionRootLabelsMutation() {
    * Never stops early on a single root failure so partial recovery reports exact per-root outcomes.
    */
   const patchBulkRoots = useCallback(
-    async (
+    (
       targets: readonly {
         scope: SessionRootLabelsScope;
         title: string;
         body: SessionRootLabelsPatchRequest;
       }[],
       computerId: ComputerId = LOCAL_COMPUTER_ID
-    ): Promise<BulkRootLabelOutcome> => {
-      beginPending();
-      const succeededIds: string[] = [];
-      const failures: BulkRootLabelFailure[] = [];
-      const invalidatedWorkspaces = new Set<string>();
-      const invalidatedRoots = new Map<string, { workspaceId: string; sessionId: string }>();
-      try {
+    ): Promise<BulkRootLabelOutcome> =>
+      whilePending(async () => {
+        const succeededIds: string[] = [];
+        const failures: BulkRootLabelFailure[] = [];
+        const invalidatedWorkspaces = new Set<string>();
+        const invalidatedRoots = new Map<string, { workspaceId: string; sessionId: string }>();
         for (const target of targets) {
           try {
             // react-doctor-disable-next-line react-doctor/async-await-in-loop -- sequential per-root guarded PATCHes avoid SQLite lock contention and preserve deterministic failure order
@@ -436,11 +427,8 @@ export function useSessionRootLabelsMutation() {
           ),
         ]);
         return { succeededIds, failures };
-      } finally {
-        endPending();
-      }
-    },
-    [beginPending, endPending, queryClient, locale]
+      }),
+    [whilePending, queryClient, locale]
   );
 
   return {

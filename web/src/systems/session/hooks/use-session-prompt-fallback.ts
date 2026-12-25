@@ -114,7 +114,7 @@ export function useSessionPromptFallback({
       const operation = createDialog.getSnapshot().context.operation;
       if (operation.status !== "submitting") return "ignored";
       const attempt = operation.attempt;
-      try {
+      const create = async () => {
         const session = await createSession.mutateAsync({
           agent_name: agentName,
           workspace: workspaceId,
@@ -128,6 +128,9 @@ export function useSessionPromptFallback({
         });
         onCreated({ ...session, workspace_id: session.workspace_id ?? workspaceId });
         createDialog.trigger.fallbackCompleted({ attempt });
+      };
+      try {
+        await create();
         return "created";
       } catch (error) {
         const reason =

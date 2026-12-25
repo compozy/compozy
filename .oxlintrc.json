@@ -388,6 +388,15 @@
         },
         {
             "files": [
+                "web/src/components/assistant-ui/**/*.{ts,tsx}",
+                "web/src/systems/session/**/*.{ts,tsx}"
+            ],
+            "rules": {
+                "react/todo": "error"
+            }
+        },
+        {
+            "files": [
                 "**/*_test.{js,ts,tsx}",
                 "**/*.test.{js,ts,tsx}",
                 "**/test/**/*.{js,ts,tsx}",
@@ -402,6 +411,7 @@
                 "compozy-react-hooks/no-mixed-hooks-and-components": "off",
                 "compozy-react-hooks/hooks-in-hooks-folder": "off",
                 "typescript/unbound-method": "off",
+                "react/todo": "off",
                 "typescript/await-thenable": "off",
                 "react-doctor/only-export-components": "off"
             }
