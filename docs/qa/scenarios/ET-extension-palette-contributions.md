@@ -84,3 +84,8 @@ report's session matrix in a future QA cycle.
 QA impact 2026-12-25: not walked. Step 8 is changed. Commands, views and session panels accept these new
 icon names: `archive`, `archive-restore`, `blocks`, `git-branch`, `package`, `panel-right`, `tag`,
 `user-round-check`, `users` and `users-round`.
+
+Install a marketplace view with `view/patch` consent. Reject a published frame, then accept a newer frame.
+Confirm that the view recovers and another extension cannot patch it.
+Trigger a render failure and reopen the view. Verify that other views remain active.
+Refresh a cached list and close it during a request. Confirm cancellation and updated data after reopening.

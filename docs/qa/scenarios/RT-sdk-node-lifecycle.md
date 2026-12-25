@@ -27,3 +27,7 @@ whose SIGTERM handler delays shutdown; the owning close must wait for that child
 to exit within its deadline, with no late writes after the home is released. The existing Node
 lifecycle unit suite covers delayed exit and a replacement between ownership and CLI discovery, and TestDaemonE2EAppSDK runs the public
 package against a real daemon. Preserve the foreign-PID and reused-client checks.
+
+Start a daemon that needs more than 30 seconds for a migration. Omit `timeoutMs` and expect a successful connection.
+Repeat with an explicit short deadline and with an aborted signal. Confirm that each launch ends.
+Set an invalid `binaryPath` while a working binary is on PATH. Expect a configuration error before startup.
