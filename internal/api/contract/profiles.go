@@ -28,10 +28,8 @@ type ProfileCredentialRequirement struct {
 // ProfileSelectionScope identifies the lens whose profile selection is stored.
 type ProfileSelectionScope string
 
-const (
-	ProfileSelectionScopeGlobal    ProfileSelectionScope = "global"
-	ProfileSelectionScopeWorkspace ProfileSelectionScope = "workspace"
-)
+// ProfileSelectionScopeGlobal is the one remembered choice, which every workspace shares.
+const ProfileSelectionScopeGlobal ProfileSelectionScope = "global"
 
 // ProfileSelection describes one remembered profile selection for a lens.
 type ProfileSelection struct {

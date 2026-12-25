@@ -24,15 +24,7 @@ Você não pode selecionar um perfil arquivado. Se o perfil salvo estiver arquiv
 
 Nesse caso, as consultas de seleção por HTTP e UDS (`GET /api/profiles/selection`) mantêm `profile` com o valor efetivo `default` e incluem `note: "archived_remembered_fallback"`. Desarquivar o perfil restaura a escolha salva. Consultar o valor alternativo preserva essa escolha.
 
-### Escolhas salvas por workspace
-
-Versões anteriores guardavam uma escolha por workspace. A atualização preserva essas escolhas e usa a mais recente como seleção compartilhada. Assim, você continua de onde parou. Até a v0.5.0, um comando da CLI executado em um workspace com escolha própria usa essa escolha e exibe um aviso.
-
-```text
-warning: profile "marketing" is remembered only for workspace "my-saas"; per-workspace profile choices are deprecated and stop applying in v0.5.0. Run "compozy profile use <name>" to set the choice for every workspace
-```
-
-Ao escolher um perfil com `compozy profile use`, `compozy profile create` ou o seletor do app web, você define a escolha compartilhada e limpa as escolhas individuais. Scripts que chamam `PUT /api/profiles/selection` com `scope: "workspace"` recebem um cabeçalho `Warning`. Passe a enviar `scope: "global"` antes da v0.5.0.
+Versões anteriores à v0.5.0 guardavam uma escolha por workspace. A atualização usa a mais recente como escolha compartilhada e ignora as outras. `/api/profiles/selection` aceita apenas `scope: "global"` e responde `400` a `scope: "workspace"`.
 
 ## Seleção no app web
 
