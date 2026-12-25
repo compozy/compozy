@@ -46,7 +46,7 @@ O CompozyOS cria a worktree e aguarda o estado `ready` antes de criar a sessão.
 
 ## Altere o ambiente de uma sessão existente
 
-Abra o controle de ambiente no campo de mensagem da sessão e escolha **Usar worktree…**. Se a sessão já tiver um vínculo, escolha **Alterar worktree…** ou **Usar raiz do workspace**. A sessão precisa estar ociosa e a worktree de destino precisa estar pronta no mesmo workspace e perfil. **Nova worktree…** cria primeiro o checkout. Quando estiver pronto, confirme em **Usar worktree**.
+Abra o controle de ambiente no campo de mensagem da sessão e escolha **Usar worktree…**. Se a sessão já tiver um vínculo, escolha **Trocar de worktree…** ou **Usar raiz do projeto**. A sessão precisa estar ociosa e a worktree de destino precisa estar pronta no mesmo workspace e perfil. **Nova worktree…** cria primeiro o checkout. Quando estiver pronto, confirme em **Usar worktree**.
 
 A sessão mantém o ID, a transcrição, a janela e a linha na lista de sessões. A branch, o pull request, o status da worktree e os controles de entrega passam a refletir o ambiente selecionado. Arquivos e alterações sem commit permanecem nos checkouts originais. Antes de aceitar o novo diretório de execução, o daemon confirma o encerramento do processo anterior do provider. O próximo turno retoma a conversa nessa raiz. Ele usa a retomada nativa do provider quando disponível ou reproduz um trecho limitado da transcrição. Um aviso informa uma única vez que o diretório de trabalho mudou.
 
@@ -60,7 +60,7 @@ compozy session worktree unbind <session>
 
 HTTP e UDS retornam a mesma sessão por `PUT /api/workspaces/{ws}/sessions/{id}/worktree` com `{ "worktree": "feature-auth", "expected_worktree_id": "" }` ou por `DELETE` nesse caminho com o parâmetro de consulta opcional `expected_worktree_id`. Tokens de app não podem executar essas operações.
 
-Se a transição persistente de vínculo for interrompida, a reinicialização a recupera. Um checkout ausente nunca causa retorno silencioso à raiz do workspace. Para sair dele, escolha **Usar raiz do workspace** explicitamente.
+Se a transição persistente de vínculo for interrompida, a reinicialização a recupera. Um checkout ausente nunca causa retorno silencioso à raiz do workspace. Para sair dele, escolha **Usar raiz do projeto** explicitamente.
 
 ## Crie uma sessão derivada em outra worktree
 
