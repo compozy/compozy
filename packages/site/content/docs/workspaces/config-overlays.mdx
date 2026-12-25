@@ -217,16 +217,18 @@ chosen for one provider never reaches another. A layer that repeats the same pro
 
 ## `.env` And `COMPOZY_HOME`
 
-If a workspace root contains `.env`, CompozyOS loads it before resolving the CompozyOS home layout for that
-config load. That means a workspace can set `COMPOZY_HOME` for sessions that resolve that workspace:
+The daemon takes `COMPOZY_HOME` from its own process environment. A `COMPOZY_HOME` in the `.env` file
+of a workspace does not change the home of the daemon or of its sessions. Set the variable before you
+start the daemon, and use the same value in each shell that runs the CLI:
 
-```dotenv
-COMPOZY_HOME=/Users/you/.compozy-checkout
+```bash
+export COMPOZY_HOME="$HOME/.compozy-checkout"
+compozy daemon start
 ```
 
-Use this carefully. It changes the global config, agents, skills, sessions, logs, socket,
-and database locations for that resolved workspace config load. Most projects should prefer
-`<workspace>/.compozy/config.toml` for project-specific behavior and keep `COMPOZY_HOME` stable.
+The `compozy config` commands still read `COMPOZY_HOME` from a workspace `.env` when the shell does not
+set it. They then print a warning, because the daemon uses a different home. They ignore the file from
+v0.9.0. Use `<workspace>/.compozy/config.toml` for project-specific behavior.
 
 ## Failure Behavior
 

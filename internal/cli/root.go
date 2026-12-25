@@ -145,6 +145,7 @@ func newRootCommand(deps commandDeps) *cobra.Command {
 	}
 	deps.windowManagerWarning = windowManagerWarningOutput(cmd)
 	deps = deps.withDefaults()
+	deps.resolveHomeForWorkspace = projectHomeWarning(cmd, deps)
 	cmd.SetVersionTemplate("compozy {{.Version}}\n")
 	cmd.InitDefaultVersionFlag()
 	if deps.commandContext == nil {

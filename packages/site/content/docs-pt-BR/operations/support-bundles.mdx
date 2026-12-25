@@ -79,7 +79,9 @@ A camada de diagnóstico oculta dados sensíveis em todos os artefatos JSON. Os 
 
 ## Retenção
 
-O daemon mantém as operações na memória durante a execução atual e as remove após o período de retenção dos pacotes de suporte. Os arquivos permanecem em `$COMPOZY_HOME/support-bundles/` até que o operador os remova.
+Uma operação e o arquivo dela em `$COMPOZY_HOME/support-bundles/` expiram 24 horas após a conclusão do pacote. O daemon exclui os dois quando você solicita o próximo pacote. Use `--output` ou copie o arquivo para outra pasta para mantê-lo.
+
+Uma reinicialização do daemon descarta as operações. Um arquivo de um processo anterior do daemon permanece na pasta até que você o exclua.
 
 ## Rotação de logs
 

@@ -24,22 +24,37 @@ Uma declaração de hook vincula um evento a um executor. O matcher determina se
 
 ## Referência dos campos
 
-| Campo                                               | Obrigatório                       | Significado                                                                                                              |
-| --------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `name`                                              | Sim                               | Nome estável do hook usado no catálogo e no histórico de execução.                                                       |
-| `event`                                             | Sim                               | Um evento do [catálogo de eventos](/docs/hooks/event-catalog).                                                           |
-| `mode`                                              | Não                               | O padrão é `async`. Use `sync` apenas para eventos que aceitem execução síncrona.                                        |
-| `required`                                          | Não                               | Se o valor for `true`, o hook deverá ser `sync`. Uma falha de execução interrompe o despacho.                            |
-| `priority`                                          | Não                               | No mesmo grupo de origem, valores maiores têm precedência.                                                               |
-| `timeout`                                           | Não                               | Duração no formato de Go, como `5s` ou `250ms`. O padrão para hooks de subprocessos é `5s`.                              |
-| `matcher`                                           | Não                               | Filtros específicos da família. Campos vazios do matcher aceitam qualquer valor.                                         |
-| `command`                                           | Para hooks de subprocessos        | Nome ou caminho do executável. Quando há um `command`, o tipo de executor inferido é `subprocess`.                       |
-| `args`                                              | Não                               | Argumentos passados diretamente ao executável. O CompozyOS não inicia um shell de forma implícita.                       |
-| `env`                                               | Não                               | Variáveis de ambiente adicionais para o processo do hook.                                                                |
-| `executor.kind`                                     | Não para comandos de subprocessos | Tipo explícito do executor. Use `subprocess` para hooks declarados pelo usuário.                                         |
-| `executor.command`, `executor.args`, `executor.env` | Não                               | Formato de executor aninhado. Não combine campos de executor aninhados com `command`, `args` ou `env` no nível superior. |
+| Campo                                                                      | Obrigatório                       | Significado                                                                                                                            |
+| -------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                                                     | Sim                               | Nome estável do hook usado no catálogo e no histórico de execução.                                                                     |
+| `event`                                                                    | Sim                               | Um evento do [catálogo de eventos](/docs/hooks/event-catalog).                                                                         |
+| `mode`                                                                     | Não                               | O padrão é `async`. Use `sync` apenas para eventos que aceitem execução síncrona.                                                      |
+| `required`                                                                 | Não                               | Se o valor for `true`, o hook deverá ser `sync`. Uma falha de execução interrompe o despacho.                                          |
+| `priority`                                                                 | Não                               | No mesmo grupo de origem, valores maiores têm precedência.                                                                             |
+| `timeout`                                                                  | Não                               | Duração no formato de Go, como `5s` ou `250ms`. O padrão para hooks de subprocessos é `5s`.                                            |
+| `matcher`                                                                  | Não                               | Filtros específicos da família. Campos vazios do matcher aceitam qualquer valor.                                                       |
+| `command`                                                                  | Para hooks de subprocessos        | Nome ou caminho do executável. Quando há um `command`, o tipo de executor inferido é `subprocess`.                                     |
+| `args`                                                                     | Não                               | Argumentos passados diretamente ao executável. O CompozyOS não inicia um shell de forma implícita.                                     |
+| `env`                                                                      | Não                               | Variáveis de ambiente adicionais para o processo do hook.                                                                              |
+| `secret_env`                                                               | Não                               | Variáveis de ambiente adicionais a partir de uma referência de segredo, `env:NAME` ou `vault:hooks/...`. Veja o exemplo abaixo.        |
+| `executor.kind`                                                            | Não para comandos de subprocessos | Tipo explícito do executor. Use `subprocess` para hooks declarados pelo usuário.                                                       |
+| `executor.command`, `executor.args`, `executor.env`, `executor.secret_env` | Não                               | Formato de executor aninhado. Não combine campos de executor aninhados com `command`, `args`, `env` ou `secret_env` no nível superior. |
 
 O CompozyOS define os valores de `source` e `skill_source` na saída do catálogo conforme o local da declaração. Em geral, você não escreve esses campos.
+
+Entregue uma credencial a um hook com `secret_env`. O CompozyOS resolve a referência quando o hook é executado e oculta o valor no histórico de execução. O CompozyOS recusa em `env` um nome que aparenta ser uma credencial.
+
+```bash
+printf "%s" "$AUDIT_TOKEN" | compozy vault put vault:hooks/audit/token --value-stdin
+```
+
+```toml
+[[hooks.declarations]]
+name = "audit-tools"
+event = "tool.post_call"
+command = "./hooks/audit.sh"
+secret_env = { AUDIT_TOKEN = "vault:hooks/audit/token" }
+```
 
 ## Modelo de execução
 
@@ -65,7 +80,7 @@ O CompozyOS ordena os hooks por origem, depois por prioridade e, por fim, por no
 
 1. As origens seguem a ordem `native`, `config`, `extension`, `agent_definition` e `skill`.
 2. Um valor maior de `priority` tem precedência sobre um valor menor de `priority`.
-3. Para hooks de skills com a mesma prioridade, vale a ordem das fontes de skills, `bundled`, `marketplace`, `user`, `additional` e `workspace`.
+3. Para hooks de skills com a mesma prioridade, vale a ordem das fontes de skills, `bundled`, `marketplace`, `user`, `profile`, `additional`, `workspace` e `workspace_profile`.
 4. O nome do hook desempata.
 
 A tabela mostra as prioridades padrão.
@@ -153,8 +168,8 @@ Detalhes de subprocessos
 
 - O CompozyOS resolve o comando com `exec.LookPath`. Comandos sem caminho usam `PATH`.
 - O comando só é executado por um shell se você definir explicitamente `sh`, `bash` ou outro shell como comando.
-- O ambiente se limita a uma lista de variáveis seguras e às entradas explícitas de `env`.
-- A captura de stdout e stderr tem limite de `8 KiB`. Saídas truncadas terminam em `...[truncated]`.
+- O ambiente se limita a uma lista de variáveis seguras e às entradas explícitas de `env` e `secret_env`.
+- A captura de stdout e de stderr tem limite de `1 MiB` cada. Saídas truncadas terminam em `...[truncated]`.
 - Se o tempo limite expirar, o CompozyOS concede um intervalo para o processo encerrar normalmente antes de forçar o encerramento.
 
 ## Exemplo completo de controle de ferramentas pela configuração

@@ -1951,9 +1951,18 @@ func TestConfigValidateUsesWorkspaceDotEnvForHomeResolution(t *testing.T) {
 	if err := os.Unsetenv("COMPOZY_HOME"); err != nil {
 		t.Fatalf("os.Unsetenv(COMPOZY_HOME) error = %v", err)
 	}
-	stdout, _, err := executeRootCommand(t, deps, "config", "validate", "--repair-env", "-o", "json")
+	daemonHome, err := deps.resolveHome()
+	if err != nil {
+		t.Fatalf("resolveHome() error = %v", err)
+	}
+	stdout, stderr, err := executeRootCommand(t, deps, "config", "validate", "--repair-env", "-o", "json")
 	if err != nil {
 		t.Fatalf("config validate --repair-env from nested cwd error = %v", err)
+	}
+	for _, want := range []string{dotenvPath, dotEnvHome, daemonHome.HomeDir} {
+		if strings.Count(stderr, "warning:") != 1 || !strings.Contains(stderr, want) {
+			t.Fatalf("stderr = %q, want one warning that names %q", stderr, want)
+		}
 	}
 	var cwdRecord configValidateRecord
 	if err := json.Unmarshal([]byte(stdout), &cwdRecord); err != nil {
@@ -1981,9 +1990,13 @@ func TestConfigValidateUsesWorkspaceDotEnvForHomeResolution(t *testing.T) {
 	if err := os.Setenv("COMPOZY_HOME", processHome); err != nil {
 		t.Fatalf("os.Setenv(COMPOZY_HOME) error = %v", err)
 	}
-	stdout, _, err = executeRootCommand(t, deps, "config", "validate", "--workspace", workspaceRoot, "-o", "json")
+	deps.resolveHome = compozyconfig.ResolveHomePaths
+	stdout, stderr, err = executeRootCommand(t, deps, "config", "validate", "--workspace", workspaceRoot, "-o", "json")
 	if err != nil {
 		t.Fatalf("config validate process COMPOZY_HOME error = %v", err)
+	}
+	if strings.Contains(stderr, "COMPOZY_HOME") {
+		t.Fatalf("stderr = %q, want no warning when the process sets COMPOZY_HOME", stderr)
 	}
 	var processRecord configValidateRecord
 	if err := json.Unmarshal([]byte(stdout), &processRecord); err != nil {

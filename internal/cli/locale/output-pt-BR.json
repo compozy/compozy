@@ -2712,6 +2712,7 @@
     "Clear browser.executable_path to import logins": "Limpe browser.executable_path para importar logins",
     "Install or update the CompozyOS desktop app to import logins": "Instale ou atualize o app CompozyOS para desktop para importar logins",
     "--workspace is deprecated. Omit it before v0.8.15. Browser data belongs to the CompozyOS profile.": "A opção --workspace está obsoleta. Omita essa opção antes da v0.8.15. Os dados do navegador pertencem ao perfil do CompozyOS.",
+    "warning: %s sets COMPOZY_HOME to %s, but the daemon uses %s. Set COMPOZY_HOME in your shell before v0.9.0.\n": "aviso: %s define COMPOZY_HOME como %s, mas o daemon usa %s. Defina COMPOZY_HOME no seu shell antes da v0.9.0.\n",
     "warning: command %q is deprecated; %s Remove before %s.\n": "aviso: o comando %q está obsoleto. %s Remova-o antes da versão %s.\n",
     "warning: command %q is deprecated and will be removed in %s; use %q\n": "aviso: o comando %q está obsoleto e será removido na versão %s. Use %q.\n",
     "Minimize was removed. The window remains open; close it when finished.": "A opção de minimizar foi removida. A janela continua aberta. Feche-a quando terminar.",

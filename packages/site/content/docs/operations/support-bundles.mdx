@@ -99,9 +99,12 @@ downloaded file.
 
 ## Retention
 
-Operations are retained in the daemon's in-memory operation store for the current daemon lifetime
-and cleaned up after the support-bundle retention window. Archive files remain under
-`$COMPOZY_HOME/support-bundles/` until the operator removes them.
+An operation and its archive in `$COMPOZY_HOME/support-bundles/` expire 24 hours after the bundle
+completes. The daemon deletes both when you request the next bundle. Use `--output` or copy the
+archive to another folder to keep it.
+
+A daemon restart forgets the operations. An archive from an earlier daemon process stays in the folder
+until you delete it.
 
 ## Log Rotation
 

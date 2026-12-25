@@ -25,23 +25,39 @@ agent definitions, skills, and extension manifests into one deterministic pipeli
 
 ## Field Reference
 
-| Field                                               | Required                  | Meaning                                                                                             |
-| --------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `name`                                              | yes                       | Stable hook name used in catalog and run history.                                                   |
-| `event`                                             | yes                       | One event from the [event catalog](/docs/hooks/event-catalog).                                      |
-| `mode`                                              | no                        | `async` by default; set `sync` only for sync-eligible events.                                       |
-| `required`                                          | no                        | If `true`, the hook must be `sync`; execution failure aborts the dispatch.                          |
-| `priority`                                          | no                        | Higher values run earlier inside the same source group.                                             |
-| `timeout`                                           | no                        | Go duration such as `5s` or `250ms`. Subprocess hooks default to `5s`.                              |
-| `matcher`                                           | no                        | Family-specific filters. Empty matcher fields match all values.                                     |
-| `command`                                           | subprocess hooks          | Executable name or path. Inferred executor kind is `subprocess` when `command` is set.              |
-| `args`                                              | no                        | Arguments passed directly to the executable. CompozyOS does not implicitly run a shell.             |
-| `env`                                               | no                        | Extra environment variables for the hook process.                                                   |
-| `executor.kind`                                     | no for subprocess command | Explicit executor kind. Use `subprocess` for user-declared hooks.                                   |
-| `executor.command`, `executor.args`, `executor.env` | no                        | Nested executor form. Do not mix nested executor fields with top-level `command`, `args`, or `env`. |
+| Field                                                                      | Required                  | Meaning                                                                                                           |
+| -------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `name`                                                                     | yes                       | Stable hook name used in catalog and run history.                                                                 |
+| `event`                                                                    | yes                       | One event from the [event catalog](/docs/hooks/event-catalog).                                                    |
+| `mode`                                                                     | no                        | `async` by default; set `sync` only for sync-eligible events.                                                     |
+| `required`                                                                 | no                        | If `true`, the hook must be `sync`; execution failure aborts the dispatch.                                        |
+| `priority`                                                                 | no                        | Higher values run earlier inside the same source group.                                                           |
+| `timeout`                                                                  | no                        | Go duration such as `5s` or `250ms`. Subprocess hooks default to `5s`.                                            |
+| `matcher`                                                                  | no                        | Family-specific filters. Empty matcher fields match all values.                                                   |
+| `command`                                                                  | subprocess hooks          | Executable name or path. Inferred executor kind is `subprocess` when `command` is set.                            |
+| `args`                                                                     | no                        | Arguments passed directly to the executable. CompozyOS does not implicitly run a shell.                           |
+| `env`                                                                      | no                        | Extra environment variables for the hook process.                                                                 |
+| `secret_env`                                                               | no                        | Extra environment variables from a secret reference, `env:NAME` or `vault:hooks/...`. See the example below.      |
+| `executor.kind`                                                            | no for subprocess command | Explicit executor kind. Use `subprocess` for user-declared hooks.                                                 |
+| `executor.command`, `executor.args`, `executor.env`, `executor.secret_env` | no                        | Nested executor form. Do not mix nested executor fields with top-level `command`, `args`, `env`, or `secret_env`. |
 
 The `source` and `skill_source` values in catalog output are assigned by CompozyOS from the declaration
 location. They are not fields you normally write.
+
+Give a hook a credential through `secret_env`. CompozyOS resolves the reference when the hook runs and
+hides the value in the run history. A name that looks like a credential is refused in `env`.
+
+```bash
+printf "%s" "$AUDIT_TOKEN" | compozy vault put vault:hooks/audit/token --value-stdin
+```
+
+```toml
+[[hooks.declarations]]
+name = "audit-tools"
+event = "tool.post_call"
+command = "./hooks/audit.sh"
+secret_env = { AUDIT_TOKEN = "vault:hooks/audit/token" }
+```
 
 ## Execution Model
 
@@ -68,7 +84,7 @@ CompozyOS orders hooks by source, then priority, then name:
 1. Source order: `native`, `config`, `extension`, `agent_definition`, `skill`.
 2. Higher `priority` runs before lower `priority`.
 3. Skill hooks with the same priority are ordered by skill source: `bundled`, `marketplace`,
-   `user`, `additional`, `workspace`.
+   `user`, `profile`, `additional`, `workspace`, `workspace_profile`.
 4. Ties sort by hook name.
 
 Default priorities are:
@@ -183,8 +199,8 @@ Subprocess details:
 - CompozyOS resolves the command with `exec.LookPath`; bare commands use `PATH`.
 - The command is not run through a shell unless you explicitly use `sh`, `bash`, or another shell as
   the command.
-- Environment is restricted to a safe allowlist plus explicit `env` entries.
-- Stdout and stderr capture is capped at `8 KiB`; truncated output ends with `...[truncated]`.
+- Environment is restricted to a safe allowlist plus explicit `env` and `secret_env` entries.
+- Stdout and stderr capture is capped at `1 MiB` each; truncated output ends with `...[truncated]`.
 - A timed-out process gets a graceful termination window before CompozyOS kills it.
 
 ## Complete Example: Config Tool Gate
