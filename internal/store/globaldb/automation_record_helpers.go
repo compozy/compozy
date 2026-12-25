@@ -133,6 +133,10 @@ func buildAutomationRunClauses(query automation.RunQuery) ([]string, []any) {
 		store.TimeClause("started_at", ">=", query.Since),
 		store.TimeClause("started_at", "<=", query.Until),
 	)
+	if query.MetadataKey != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM json_each(metadata_json) WHERE key = ?)")
+		args = append(args, query.MetadataKey)
+	}
 	if !query.ReadScope.AllProfiles {
 		where = append(where, automationRunProfileIDSQL+` = ?`)
 		args = append(args, query.ReadScope.ProfileID)

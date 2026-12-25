@@ -52,12 +52,19 @@ func (m *Manager) applyFailureLimit(ctx context.Context, runID string) error {
 	if !pause {
 		limit = DefaultFailureLimit()
 	}
-	streak, marked, err := m.failureStreak(ctx, run, limit)
-	if err != nil {
+	query := RunQuery{AllWorkspaces: true, ReadScope: store.ReadScope{AllProfiles: true}, JobID: run.JobID}
+	if query.Since, err = m.lastSuccessfulRunAt(ctx, query); err != nil {
 		return err
 	}
-	if streak < limit || (!pause && marked) {
-		return nil
+	query.Status = RunFailed
+	streak, err := m.failureStreak(ctx, query, limit)
+	if err != nil || streak < limit {
+		return err
+	}
+	if !pause {
+		if marked, err := m.failureSeriesMarked(ctx, query); err != nil || marked {
+			return err
+		}
 	}
 	if run.Metadata == nil {
 		run.Metadata = make(map[string]any, 2)
@@ -77,31 +84,35 @@ func (m *Manager) applyFailureLimit(ctx context.Context, runID string) error {
 	return nil
 }
 
-// failureStreak counts the failed scheduled runs of a job since its last success or its last pause, and
-// reports if one of them has the mark. A manual run and a run that a daemon restart interrupted do not count.
-func (m *Manager) failureStreak(ctx context.Context, run Run, limit int) (streak int, marked bool, err error) {
-	query := RunQuery{AllWorkspaces: true, ReadScope: store.ReadScope{AllProfiles: true}, JobID: run.JobID}
-	since, err := m.lastSuccessfulRunAt(ctx, query)
-	if err != nil {
-		return 0, false, err
-	}
-	query.Status, query.Since, query.Limit = RunFailed, since, max(failureStreakRunLimit, 2*limit)
+// failureStreak counts the failed scheduled runs that the query selects, back to the last pause of the job. A
+// manual run and a run that a daemon restart interrupted do not count.
+func (m *Manager) failureStreak(ctx context.Context, query RunQuery, limit int) (int, error) {
+	query.Limit = max(failureStreakRunLimit, 2*limit)
 	failed, err := m.store.ListRuns(ctx, query)
 	if err != nil {
-		return 0, false, err
+		return 0, err
 	}
+	streak := 0
 	for i := range failed {
 		if failed[i].Metadata[RunPausedJobMetadataKey] == true {
 			break
-		}
-		if _, found := failed[i].Metadata[RunFailureStreakMetadataKey]; found {
-			marked = true
 		}
 		if failed[i].FireID != "" && failed[i].Error != runOrphanedAfterRestart {
 			streak++
 		}
 	}
-	return streak, marked, nil
+	return streak, nil
+}
+
+// failureSeriesMarked reports if a run since the last success or the last pause has the mark. It reads the
+// newest mark itself, because a long series moves that run out of the runs that failureStreak reads.
+func (m *Manager) failureSeriesMarked(ctx context.Context, query RunQuery) (bool, error) {
+	query.MetadataKey, query.Limit = RunFailureStreakMetadataKey, 1
+	marked, err := m.store.ListRuns(ctx, query)
+	if err != nil || len(marked) == 0 {
+		return false, err
+	}
+	return marked[0].Metadata[RunPausedJobMetadataKey] != true, nil
 }
 
 func (m *Manager) lastSuccessfulRunAt(ctx context.Context, query RunQuery) (time.Time, error) {

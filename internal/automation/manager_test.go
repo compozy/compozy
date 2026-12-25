@@ -1467,7 +1467,8 @@ func TestManagerFailureLimit(t *testing.T) {
 	t.Run("Should keep a job without a limit on and mark one run of its series", func(t *testing.T) {
 		t.Parallel()
 
-		count := DefaultFailureLimit() + 2
+		// The marked run leaves the page of runs that the limit reads.
+		count := failureStreakRunLimit + DefaultFailureLimit() + 2
 		f := newFixture(t, 0, slices.Repeat([]sessionAttemptPlan{failed}, count)...)
 		for range count {
 			fire(t, f)
