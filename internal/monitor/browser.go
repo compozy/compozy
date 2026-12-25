@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"github.com/compozy/compozy/internal/retry"
+
 	"context"
 	"errors"
 	"fmt"
@@ -110,13 +112,18 @@ func (s *Service) subscribeBrowser(ctx context.Context, spec Spec) (Watch, func(
 	}
 	return func(ctx context.Context) (Outcome, error) {
 		defer release()
-		timer := time.NewTimer(spec.Timeout)
+		deadline := time.Now().UTC().Add(spec.Timeout)
+		timer := time.NewTimer(min(spec.Timeout, retry.WallClockInterval))
 		defer timer.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return Outcome{}, ctx.Err()
 			case <-timer.C:
+				if left := time.Until(deadline); left > 0 {
+					timer.Reset(min(left, retry.WallClockInterval))
+					continue
+				}
 				return Outcome{Reason: ReasonTimeout}, nil
 			case event, ok := <-events:
 				if !ok {

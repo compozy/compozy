@@ -20,7 +20,7 @@ type scheduledJobClaimResult struct {
 func (s *Scheduler) claimScheduledJob(
 	ctx context.Context,
 	registration *scheduledRegistration,
-	claimedAt time.Time,
+	claimedAt, firstAttemptAt time.Time,
 ) (scheduledJobClaimResult, error) {
 	job := registration.definition
 	state := registration.state
@@ -47,10 +47,10 @@ func (s *Scheduler) claimScheduledJob(
 	if state.DeferredUntil != nil {
 		scheduledAt = *state.LastScheduledAt
 	} else if skipReason == "" && job.Schedule.Mode != ScheduleModeAt &&
-		claimedAt.Sub(scheduledAt) > schedulerCatchUpJitterGrace &&
+		firstAttemptAt.Sub(scheduledAt) > schedulerCatchUpJitterGrace &&
 		(state.LastMisfireAt == nil || scheduledAt.After(*state.LastMisfireAt)) {
 		// A reconciled backlog keeps its original recovery boundary while replay drains it.
-		state, skipReason = reconcileMissedSchedulerCursor(job, state, claimedAt, s.location)
+		state, skipReason = reconcileMissedSchedulerCursor(job, state, firstAttemptAt, s.location)
 		misfire = true
 		if skipReason == "" {
 			scheduledAt = *state.NextRunAt
@@ -73,7 +73,7 @@ func (s *Scheduler) claimScheduledJob(
 		ScheduleHash:        registration.state.ScheduleHash,
 		CatchUpPolicy:       registration.state.CatchUpPolicy,
 		MisfireGraceSeconds: registration.state.MisfireGraceSeconds,
-		CatchUp:             !state.HeldForSignIn && scheduledFireIsCatchUp(scheduledAt, claimedAt, state),
+		CatchUp:             !state.HeldForSignIn && scheduledFireIsCatchUp(scheduledAt, firstAttemptAt, state),
 		Misfire:             misfire,
 		SkipReason:          skipReason,
 	}

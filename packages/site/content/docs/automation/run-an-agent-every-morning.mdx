@@ -180,7 +180,7 @@ compozy automation jobs update "$job_id" --enabled=true
 | "Automations aren't available right now"                              | Choose **Open Settings**, turn on **Run automation**, and restart CompozyOS.                                            |
 | The row reads "Last run failed …"                                     | Open the automation and select the failed run to read the cause. **Set up retries** opens the editor at Options.        |
 | The row reads "Last run skipped — the one before was still going"     | The previous run was still going at the start time. It runs again at the next time.                                     |
-| The row reads "Last run missed — CompozyOS was off at the start time" | Leave CompozyOS running, or choose **Run once to catch up** under **Options → If CompozyOS was off at the start time**. |
+| The row reads "Last run missed — The start window expired" | Leave CompozyOS running, or choose **Run once to catch up** under **Options → If a run misses its start time**. |
 | The run starts at the wrong hour                                      | Set the time zone in **Settings → Automation**. Every scheduled automation uses it.                                     |
 
 ## Next steps

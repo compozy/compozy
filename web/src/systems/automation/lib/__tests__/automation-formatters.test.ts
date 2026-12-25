@@ -146,7 +146,7 @@ describe("automation formatter helpers", () => {
     });
     expect(
       automationLastRunMeta({ status: "canceled", skipReason: "misfire_grace_exceeded" })?.text
-    ).toBe("Last run missed — CompozyOS was off at the start time");
+    ).toBe("Last run missed — The start window expired");
     expect(automationLastRunMeta({ status: "canceled", skipReason: "no inputs" })?.text).toBe(
       "Last run skipped — the input command found no work"
     );

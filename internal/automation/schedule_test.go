@@ -8,12 +8,56 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/jonboulle/clockwork"
 )
+
+func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error {
+	return s.executeScheduleAttempt(ctx, jobID, &scheduleAttempt{})
+}
+
+type suspendedSchedulerClock struct {
+	*clockwork.FakeClock
+	asleep atomic.Int64
+}
+
+func (c *suspendedSchedulerClock) Now() time.Time {
+	return c.FakeClock.Now().Add(time.Duration(c.asleep.Load()))
+}
+
+func TestSchedulerWallTime(t *testing.T) {
+	t.Parallel()
+	t.Run("Should recompute a long delay when only the wall clock advances", func(t *testing.T) {
+		t.Parallel()
+		base := time.Date(2026, 4, 10, 12, 0, 0, 0, time.UTC)
+		clock := &suspendedSchedulerClock{FakeClock: clockwork.NewFakeClockAt(base)}
+		dispatcher := newStubScheduleDispatcher()
+		scheduler := newTestScheduler(t, dispatcher, WithSchedulerClock(clock))
+		job := testJob(AutomationScopeGlobal, "sleep-before-fire", "")
+		job.Schedule = &ScheduleSpec{Mode: ScheduleModeEvery, Interval: "1h"}
+		if _, err := scheduler.Register(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if err := scheduler.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitForTimers(t, clock.FakeClock, 1)
+		clock.asleep.Store(int64(time.Hour - 2*time.Second))
+		clock.Advance(time.Second)
+		waitForTimers(t, clock.FakeClock, 1)
+		dispatcher.assertDispatchCount(t, 0)
+		clock.Advance(time.Second)
+		dispatcher.waitForDispatchCount(t, 1, time.Second)
+		if call := dispatcher.callSnapshot()[0]; call.CatchUp || call.ScheduledAt == nil ||
+			!call.ScheduledAt.Equal(base.Add(time.Hour)) {
+			t.Fatalf("dispatch after wake = %+v, want the on-time fire", call)
+		}
+	})
+}
 
 func TestSchedulerCronStateUsesDeterministicNextRun(t *testing.T) {
 	t.Parallel()

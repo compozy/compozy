@@ -31,7 +31,7 @@ A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota 
 
 Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation jobs`](/docs/cli/automation/jobs).
 
-Cada job na lista e o job individual retornado por `get` incluem a execução mais recente em `last_run` (`id`, `status`, `started_at`, `ended_at` e, para um disparo ignorado, `skip_reason`). O campo fica ausente se o job nunca foi executado. A tabela para leitura mostra o resultado na coluna **Last Run**, como `failed 7h ago`. Um disparo ignorado aparece como `skipped` ou, se o CompozyOS estava desligado no início, `missed`. Consulte [Confira se uma automação funcionou](/docs/automation#check-whether-an-automation-worked).
+Cada job na lista e o job individual retornado por `get` incluem a execução mais recente em `last_run` (`id`, `status`, `started_at`, `ended_at` e, para um disparo ignorado, `skip_reason`). O campo fica ausente se o job nunca foi executado. A tabela para leitura mostra o resultado na coluna **Last Run**, como `failed 7h ago`. Um disparo ignorado aparece como `skipped` ou, se o prazo para iniciar terminou, `missed`. Consulte [Confira se uma automação funcionou](/docs/automation#check-whether-an-automation-worked).
 
 ## Fluxo de execução
 

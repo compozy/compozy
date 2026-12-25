@@ -69,6 +69,7 @@ func (s *Scheduler) startJobLoopLocked(jobID string) {
 func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, jobID string) {
 	defer cancel()
 	retryDelay := time.Duration(0)
+	var attempt scheduleAttempt
 
 	for {
 		registration, ok := s.registrationSnapshot(jobID)
@@ -90,7 +91,8 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 				capacityAvailable = notifier.CapacityAvailable()
 			}
 		}
-		timer := s.clock.NewTimer(delay)
+		// A monotonic timer can stop during sleep. Recompute the wall deadline after each interval.
+		timer := s.clock.NewTimer(min(delay, schedulerCatchUpJitterGrace))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -98,9 +100,12 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 		case <-capacityAvailable:
 			timer.Stop()
 		case <-timer.Chan():
+			if s.now().Before(due) {
+				continue
+			}
 		}
 
-		if err := s.executeScheduledJob(ctx, jobID); err != nil {
+		if err := s.executeScheduleAttempt(ctx, jobID, &attempt); err != nil {
 			if ctx.Err() != nil {
 				return
 			}
@@ -120,12 +125,12 @@ func (s *Scheduler) runJobLoop(ctx context.Context, cancel context.CancelFunc, j
 				"retry_after",
 				retryDelay,
 			)
-			retry := s.clock.NewTimer(retryDelay)
+			backoff := s.clock.NewTimer(retryDelay)
 			select {
 			case <-ctx.Done():
-				retry.Stop()
+				backoff.Stop()
 				return
-			case <-retry.Chan():
+			case <-backoff.Chan():
 			}
 		} else {
 			retryDelay = 0
@@ -140,7 +145,12 @@ func (s *Scheduler) registrationSnapshot(jobID string) (scheduledRegistration, b
 	return registration, ok
 }
 
-func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error {
+type scheduleAttempt struct {
+	due     time.Time
+	firstAt time.Time
+}
+
+func (s *Scheduler) executeScheduleAttempt(ctx context.Context, jobID string, attempt *scheduleAttempt) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -157,14 +167,17 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 	if isJobExpired(job, claimedAt) {
 		return s.expireRegistration(ctx, job, claimedAt)
 	}
-	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt)
+	if due := *schedulerDueAt(registration.state); !attempt.due.Equal(due) {
+		*attempt = scheduleAttempt{due: due, firstAt: claimedAt}
+	}
+	claimed, err := s.claimScheduledJob(ctx, &registration, claimedAt, attempt.firstAt)
 	if err != nil {
 		if errors.Is(err, ErrScheduledFireAlreadyClaimed) {
-			s.updateRegistrationState(job.ID, registration.state)
-			return nil
+			return s.refreshClaimedSchedule(ctx, registration.state)
 		}
 		return err
 	}
+	*attempt = scheduleAttempt{}
 	if claimed.skipped {
 		s.updateRegistrationState(job.ID, claimed.state)
 		s.logScheduledSkip(job, claimed.claim, claimed.skipReason)
@@ -181,7 +194,9 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 		CatchUp:       claimed.claim.CatchUp,
 		CatchUpPolicy: claimed.state.CatchUpPolicy,
 	})
-	if errors.Is(err, ErrConcurrencyLimitReached) || errors.Is(err, errScheduledAdmissionDeferred) {
+	// A refused retry can return the previous failed attempt. Its fire already ran.
+	if (run == nil || run.Status == RunScheduled || (run.Status == RunRunning && run.SessionID == "")) &&
+		(errors.Is(err, ErrConcurrencyLimitReached) || errors.Is(err, errScheduledAdmissionDeferred)) {
 		s.setCapacityWaiting(job.ID, claimed.state.ScheduleHash, errors.Is(err, ErrConcurrencyLimitReached))
 		return s.setScheduledDeferral(ctx, claimed, new(s.now().Add(time.Second)))
 	}

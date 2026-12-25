@@ -199,6 +199,9 @@ func (d *Dispatcher) finishUnstartedSessionRun(
 	runErr error,
 ) (*Run, error) {
 	if scheduledAdmissionInterrupted(ctx, req, runErr) {
+		if req.ReservedRun.Status == RunFailed {
+			return d.finishRun(ctx, run, RunFailed, runErr)
+		}
 		return cloneRun(run), errors.Join(errScheduledAdmissionDeferred, runErr)
 	}
 	status := classifyDispatchError(runErr)
