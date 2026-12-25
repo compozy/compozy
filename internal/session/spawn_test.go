@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2047,6 +2049,193 @@ func TestManagerSpawnNamesTheRefusedPermission(t *testing.T) {
 			}
 		})
 	}
+}
+
+// gatedStartDriver holds provider starts outside the fake driver lock, as separate provider processes do.
+type gatedStartDriver struct {
+	*fakeDriver
+	gated   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (d *gatedStartDriver) Start(ctx context.Context, opts acp.StartOpts) (*AgentProcess, error) {
+	if d.gated.Load() {
+		d.entered <- struct{}{}
+		select {
+		case <-d.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return d.fakeDriver.Start(ctx, opts)
+}
+
+func (d *gatedStartDriver) waitForStarts(ctx context.Context, t *testing.T, count int) {
+	t.Helper()
+	for index := range count {
+		select {
+		case <-d.entered:
+		case <-ctx.Done():
+			t.Fatalf("provider start %d of %d did not begin while the others were open", index+1, count)
+		}
+	}
+}
+
+// Invariant: spawn admission covers the limits and the registration of a child, and not its provider
+// start. Owner: session spawn admission.
+func TestManagerSpawnAdmissionReleasesBeforeProviderStart(t *testing.T) {
+	t.Parallel()
+
+	type outcome struct {
+		child *Session
+		err   error
+	}
+	newGatedHarness := func(t *testing.T) (*harness, *gatedStartDriver, *Session) {
+		t.Helper()
+		h := newHarness(t)
+		driver := &gatedStartDriver{
+			fakeDriver: h.driver, entered: make(chan struct{}, 4), release: make(chan struct{}),
+		}
+		h.manager = newManagerWithHarness(t, h, WithDriver(driver))
+		parent := createSpawnParent(t, h, store.SessionPermissionPolicy{}, store.SessionSpawnBudget{
+			MaxChildren: 2,
+			MaxDepth:    1,
+		})
+		cleanupSessionStop(t, h, parent.ID)
+		return h, driver, parent
+	}
+
+	t.Run("Should start two children together and still refuse a third over the cap", func(t *testing.T) {
+		t.Parallel()
+
+		h, driver, parent := newGatedHarness(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		var workers sync.WaitGroup
+		defer func() {
+			cancel()
+			workers.Wait()
+		}()
+		spawn := func() (*Session, error) {
+			return h.manager.Spawn(ctx, &SpawnOpts{ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Minute})
+		}
+		driver.gated.Store(true)
+		results := make(chan outcome, 2)
+		for range 2 {
+			workers.Go(func() {
+				child, err := spawn()
+				results <- outcome{child: child, err: err}
+			})
+		}
+		driver.waitForStarts(ctx, t, 2)
+
+		_, err := spawn()
+		if limit, ok := errors.AsType[*SpawnLimitError](err); !ok || limit.Live != 2 {
+			t.Fatalf("Spawn(third) error = %v, want the cap with two starting children", err)
+		}
+		close(driver.release)
+		for range 2 {
+			result := <-results
+			if result.err != nil {
+				t.Fatalf("Spawn() error = %v", result.err)
+			}
+			cleanupSessionStop(t, h, result.child.ID)
+			if state := result.child.Info().State; state != StateActive {
+				t.Fatalf("child state = %q, want active", state)
+			}
+		}
+	})
+
+	t.Run("Should keep a repeated delegation waiting for the child that starts", func(t *testing.T) {
+		t.Parallel()
+
+		h, driver, parent := newGatedHarness(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		var workers sync.WaitGroup
+		defer func() {
+			cancel()
+			workers.Wait()
+		}()
+		source := make(chan acp.AgentEvent)
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+		output, err := h.manager.Prompt(ctx, parent.ID, "delegate while active")
+		if err != nil {
+			t.Fatalf("Prompt(parent) error = %v", err)
+		}
+		defer func() { close(source); collectEvents(t, output) }()
+		opts := SpawnOpts{
+			ParentSessionID: parent.ID, AgentName: "coder", SpawnRole: store.SubagentSpawnRole,
+			IdempotencyKey: "sub-repeat",
+			Subagent:       &hookspkg.SubagentSpawnPayload{Title: "Review", Role: "review", TaskChars: 7},
+		}
+		driver.gated.Store(true)
+		first := make(chan outcome, 1)
+		workers.Go(func() {
+			child, err := h.manager.Spawn(ctx, &opts)
+			first <- outcome{child: child, err: err}
+		})
+		driver.waitForStarts(ctx, t, 1)
+
+		waitCtx, stopWaiting := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer stopWaiting()
+		if child, err := h.manager.Spawn(waitCtx, &opts); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Spawn(repeat) = %v, %v before the child started, want it to wait", child, err)
+		}
+		close(driver.release)
+		result := <-first
+		if result.err != nil {
+			t.Fatalf("Spawn() error = %v", result.err)
+		}
+		cleanupSessionStop(t, h, result.child.ID)
+		repeated, err := h.manager.Spawn(ctx, &opts)
+		if err != nil || repeated.ID != result.child.ID {
+			t.Fatalf("Spawn(repeat) = %v, %v, want child %s", repeated, err, result.child.ID)
+		}
+	})
+
+	t.Run("Should resume two workers together after a restart", func(t *testing.T) {
+		t.Parallel()
+
+		h, driver, parent := newGatedHarness(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		var workers sync.WaitGroup
+		defer func() {
+			cancel()
+			workers.Wait()
+		}()
+		bindings := make(map[string]string, 2)
+		for range 2 {
+			worker, err := h.manager.Spawn(ctx, &SpawnOpts{
+				ParentSessionID: parent.ID, AgentName: "coder", TTL: time.Hour, AutoStopOnParent: true,
+			})
+			if err != nil {
+				t.Fatalf("Spawn(worker) error = %v", err)
+			}
+			t.Cleanup(func() { reportSessionStop(t, h, worker.ID) })
+			binding, err := h.manager.MonitorOwnerBinding(ctx, worker.ID)
+			if err != nil {
+				t.Fatalf("MonitorOwnerBinding() error = %v", err)
+			}
+			bindings[worker.ID] = binding
+		}
+		for id := range bindings {
+			if err := h.manager.StopWithCause(ctx, id, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatalf("StopWithCause() error = %v", err)
+			}
+		}
+		driver.gated.Store(true)
+		results := make(chan error, len(bindings))
+		for id, binding := range bindings {
+			workers.Go(func() { results <- h.manager.ResumeMonitorOwner(ctx, id, binding) })
+		}
+		driver.waitForStarts(ctx, t, len(bindings))
+		close(driver.release)
+		for range bindings {
+			if err := <-results; err != nil {
+				t.Fatalf("ResumeMonitorOwner() error = %v", err)
+			}
+		}
+	})
 }
 
 func TestManagerSpawnReportsTheExhaustedBudget(t *testing.T) {

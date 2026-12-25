@@ -34,8 +34,12 @@ func (d *Daemon) bootSpawnReaper(
 		cleanup.add(reaper.shutdown)
 	}
 	report, err := reaper.Sweep(ctx)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return errors.Join(ctxErr, reaper.shutdown(context.WithoutCancel(ctx)))
+	}
 	if err != nil {
-		return errors.Join(err, reaper.shutdown(context.WithoutCancel(ctx)))
+		// One damaged session must not stop the daemon. The periodic sweep tries again.
+		logger.WarnContext(ctx, "daemon: spawn reaper boot sweep incomplete", "error", err)
 	}
 	if report.Reaped > 0 {
 		logger.Info(

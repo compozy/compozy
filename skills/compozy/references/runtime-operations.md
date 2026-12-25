@@ -787,6 +787,11 @@ When a user session's turn fails as `rate_limited` or `not_authenticated`, the e
 <name>`. It is an offer only; nothing continues automatically. Spawned and system
 sessions keep `retry` / `login`.
 
+A `provider_rate_limited` error has `provider_error.retry_at` when the provider gives its reset time.
+Do not prompt the same account and model before that time, because the provider refuses each attempt.
+Daemon-written wakes wait for it in the queue with `held_reason: "provider_limit"` and `held_until`.
+Select another model or provider, or continue with another agent, when the work cannot wait.
+
 `session fork` (`POST …/sessions/<id>/fork`, `compozy__session_fork`) starts a new session with the
 **same** agent, runtime, and account (a source running on an accepted `fallback_chain` route is forked
 onto that route when the agent still declares it compatibly). Without `--message-id` it carries the
@@ -1056,6 +1061,11 @@ transcript message identity. A `409` means the key or message ID conflicts with 
 the earlier dispatch is indeterminate. For an indeterminate dispatch, inspect the session and obtain
 an operator decision before doing anything else; do not blindly retry, and use new identities only
 for an intentional new command after that decision.
+
+Three `409` codes mean that the agent did not receive the message, so the same identities stay valid:
+`provider_start_failed` (`retryable: true`, read `provider_error`, then retry or select another
+provider), `session_mcp_reload_failed` (`retryable: true`), and `command_unavailable` (a named command
+or skill left the session: restore it, or send a changed message with new identities).
 
 At a prompt boundary, a same-provider change uses live configuration when the provider supports it.
 If that is unavailable or fails, or the provider changes, CompozyOS replaces the ACP process and

@@ -3062,6 +3062,68 @@ func TestLoadSessionRequiresFreshThread(t *testing.T) {
 			}),
 		},
 		{
+			name: "Should classify the mismatch reason of the current Codex adapter as permanent",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    -32600,
+				Message: "Invalid request: This chat uses model provider `openai` and cannot continue on `proxy`.",
+				Data:    map[string]any{"reason": "model_provider_mismatch"},
+			}),
+			wantMismatch: true,
+			wantFresh:    true,
+		},
+		{
+			name: "Should classify a stored model provider that the user removed as permanent",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    -32600,
+				Message: "Invalid request",
+				Data:    map[string]any{"reason": "model_provider_not_configured"},
+			}),
+			wantMismatch: true,
+			wantFresh:    true,
+		},
+		{
+			name: "Should classify the mismatch sentence of the Codex app server as permanent",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Internal error", Data: map[string]any{
+					"details": "Cannot change this thread's model provider from `openai` to `proxy` on resume",
+				},
+			}),
+			wantMismatch: true,
+			wantFresh:    true,
+		},
+		{
+			name: "Should replace a Codex thread without a rollout",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"details": "no rollout found for thread id sess-existing"},
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should replace a Codex thread that the app server does not know",
+			err: loadFailure(&acpsdk.RequestError{
+				Code:    -32603,
+				Message: "Internal error",
+				Data:    map[string]any{"details": "thread not loaded: sess-existing"},
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should replace a Claude conversation that no longer exists",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"details": "No conversation found with session ID: sess-existing"},
+			}),
+			wantFresh: true,
+		},
+		{
+			name: "Should keep a thread that another Codex client uses",
+			err: loadFailure(&acpsdk.RequestError{
+				Code: -32600, Message: "Invalid request: another client writes to this thread",
+				Data: map[string]any{"reason": "thread_active_writer"},
+			}),
+		},
+		{
 			name: "Should ignore the mismatch wording outside a session load failure",
 			err:  &acpsdk.RequestError{Code: -32603, Message: "Internal error", Data: mismatch},
 		},

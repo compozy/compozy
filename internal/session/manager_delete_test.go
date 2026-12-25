@@ -976,6 +976,35 @@ func TestManagerDelete(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should forget the rate state of a deleted session", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		active := createSession(t, h)
+		if err := h.manager.Stop(t.Context(), active.ID); err != nil {
+			t.Fatal(err)
+		}
+		at := h.manager.now()
+		h.manager.sessionHealthHookMu.Lock()
+		h.manager.sessionHealthHookLast[active.ID] = at
+		h.manager.sessionHealthHookMu.Unlock()
+		h.manager.notifyMu.Lock()
+		h.manager.notifyLastBySession[active.ID] = at
+		h.manager.notifyMu.Unlock()
+		h.manager.missingAncestorWarned.Store(active.ID, "missing-parent")
+
+		if err := h.manager.Delete(t.Context(), active.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.manager.sessionHealthHookMu.Lock()
+		_, keptHook := h.manager.sessionHealthHookLast[active.ID]
+		h.manager.sessionHealthHookMu.Unlock()
+		h.manager.notifyMu.Lock()
+		_, keptNotice := h.manager.notifyLastBySession[active.ID]
+		h.manager.notifyMu.Unlock()
+		if _, keptWarning := h.manager.missingAncestorWarned.Load(active.ID); keptHook || keptNotice || keptWarning {
+			t.Fatalf("deleted session kept hook=%v notice=%v warning=%v", keptHook, keptNotice, keptWarning)
+		}
+	})
 	t.Run("Should reject stop requests after deleting a previously stopped session", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

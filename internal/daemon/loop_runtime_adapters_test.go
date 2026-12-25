@@ -2358,6 +2358,38 @@ func TestCollectLoopPromptResultProviderFailures(t *testing.T) {
 		}
 	})
 
+	for _, tc := range []struct{ name, text, code string }{
+		{
+			"Should report a session limit as an exhausted quota",
+			"You've hit your session limit · resets 9:50pm (UTC)", "quota_exceeded",
+		},
+		{
+			"Should trust the class of the ACP layer over the text",
+			"Too much traffic; provider_failure_kind=rate_limited; next_action=retry; retry_at=2026-11-10T21:50:00Z",
+			"quota_exceeded",
+		},
+		{
+			"Should report the sign-in class of the ACP layer as an auth failure",
+			"Session needs a person; provider_failure_kind=not_authenticated; next_action=login",
+			"provider_auth_failure",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sessions := &loopActionBinderSessionManager{events: []acp.AgentEvent{{
+				Type: acp.EventTypeError, Error: tc.text,
+				Failure: &store.SessionFailure{Kind: store.FailurePrompt, Summary: tc.text},
+			}}}
+			_, err := collectLoopPromptResult(
+				t.Context(), sessions, "sess-limited", looppkg.ActionPromptRequest{Message: "hello"},
+			)
+			safe, ok := errors.AsType[looppkg.SafeActionFailureProvider](err)
+			if !ok || safe.SafeActionFailure().Code != tc.code {
+				t.Fatalf("collectLoopPromptResult() error = %v, want code %s", err, tc.code)
+			}
+		})
+	}
+
 	t.Run("Should preserve prompt failure for model token limit errors", func(t *testing.T) {
 		t.Parallel()
 		const diagnostic = "maximum token count exceeded for the model context window"

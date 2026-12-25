@@ -288,6 +288,39 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should poll less while catch-up waits and still deliver a late terminal", func(t *testing.T) {
+		t.Parallel()
+		// The fake clock measures the pauses without real waits.
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t)
+			session := createSession(t, h)
+			t.Cleanup(func() { reportSessionStop(t, h, session.ID) })
+			recorder := &promptDeliveryQueryRecorder{EventRecorder: session.recorderHandle()}
+			session.setRecorder(recorder)
+			out := make(chan acp.AgentEvent, 1)
+			go func() {
+				defer close(out)
+				h.manager.catchUpDurablePromptDelivery(t.Context(), session, "turn-slow-reader", 0, 0,
+					&transcript.SessionMessageCards{}, nil, false, out)
+			}()
+			time.Sleep(10 * promptDeliveryCatchUpMaxInterval)
+			if queries := recorder.queries.Load(); queries > 20 {
+				t.Fatalf("idle catch-up made %d queries in 10 maximum pauses, want at most 20", queries)
+			}
+			if err := h.manager.recordEvent(t.Context(), session, acp.AgentEvent{
+				Type: acp.EventTypeDone, TurnID: "turn-slow-reader",
+			}); err != nil {
+				t.Fatal(err)
+			}
+			recorded := time.Now()
+			if event := <-out; event.Type != acp.EventTypeDone {
+				t.Fatalf("late event = %#v, want the terminal", event)
+			}
+			if waited := time.Since(recorded); waited > promptDeliveryCatchUpMaxInterval {
+				t.Fatalf("terminal arrived after %s, want at most %s", waited, promptDeliveryCatchUpMaxInterval)
+			}
+		})
+	})
 	t.Run("Should deliver a contiguous live terminal without catch-up queries", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -336,7 +369,7 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 			})
 		}
 		session.setRecorder(recorder)
-		delivery, err := h.manager.openDurablePromptDelivery(ctx, session, "subscription-turn")
+		delivery, err := h.manager.openDurablePromptDelivery(ctx, ctx, session, "subscription-turn")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -381,7 +414,7 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 			})
 		}
 		session.setRecorder(recorder)
-		delivery, err := h.manager.openDurablePromptDelivery(ctx, session, "terminal-window")
+		delivery, err := h.manager.openDurablePromptDelivery(ctx, ctx, session, "terminal-window")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -491,7 +524,7 @@ func TestPromptStreamsToRecorderAndNotifier(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		delivery, err := h.manager.openDurablePromptDelivery(ctx, session, "later-turn")
+		delivery, err := h.manager.openDurablePromptDelivery(ctx, ctx, session, "later-turn")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1904,6 +1937,54 @@ func TestCancelPrompt(t *testing.T) {
 		requireTranscriptMarker(t, h.manager, session.ID, transcript.MarkerPromptCancel)
 	})
 
+	t.Run("Should report a message stopped after its dispatch commit as not received", func(t *testing.T) {
+		t.Parallel()
+
+		preparing := make(chan struct{})
+		queueStore := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(queueStore), WithHookSet(fullHookSet(&spyHookDispatcher{
+			dispatchInputPreSubmitFn: func(
+				ctx context.Context,
+				payload hookspkg.InputPreSubmitPayload,
+			) (hookspkg.InputPreSubmitPayload, error) {
+				close(preparing)
+				<-ctx.Done()
+				return payload, ctx.Err()
+			},
+		})))
+		registerManagerInputQueueWorkspace(t, queueStore, h)
+		session := createSession(t, h)
+		registerManagerInputQueueSession(t, queueStore, h, session)
+		t.Cleanup(func() { reportSessionStop(t, h, session.ID) })
+
+		promptResult := make(chan error, 1)
+		go func() {
+			_, promptErr := h.manager.SendPrompt(testutil.Context(t), session.ID, SendPromptOpts{
+				Message: "stop me", MessageID: "stopped-message", IdempotencyKey: "stopped-key",
+			})
+			promptResult <- promptErr
+		}()
+		select {
+		case <-preparing:
+		case <-testutil.Context(t).Done():
+			t.Fatal("prompt preparation did not start")
+		}
+		canceled, err := h.manager.CancelPrompt(testutil.Context(t), session.ID)
+		if err != nil {
+			t.Fatalf("CancelPrompt() error = %v", err)
+		}
+		if promptErr := <-promptResult; !errors.Is(promptErr, store.ErrSessionPromptDispatchIndeterminate) {
+			t.Fatalf("SendPrompt() error = %v, want the committed message to stay settled", promptErr)
+		}
+		if _, err := h.manager.AwaitTurnQuiesced(testutil.Context(t), session.ID, canceled.TurnID); err != nil {
+			t.Fatal(err)
+		}
+		marker := requireTranscriptMarker(t, h.manager, session.ID, transcript.MarkerPromptDropped)
+		if marker.Summary != promptStoppedSummary {
+			t.Fatalf("dropped marker summary = %q, want %q", marker.Summary, promptStoppedSummary)
+		}
+	})
+
 	t.Run("Should no-op when a prompting session loses its process handle", func(t *testing.T) {
 		t.Parallel()
 
@@ -2790,9 +2871,53 @@ func TestPromptSkillCommandsPreserveAuthoredTextAndExpandOnlyOperatorIngress(t *
 	}
 }
 
+// A refusal before the at-most-once boundary leaves the identity reserved, so a retry reaches the agent.
+func TestPromptSkillExpansionFailureKeepsMessageRetryable(t *testing.T) {
+	t.Parallel()
+
+	service := &promptCommandServiceStub{expandErr: commandpkg.ErrUnavailable}
+	queueStore := openManagerInputQueueStore(t)
+	h := newHarness(t, WithCommandService(service), WithSessionInputQueueStore(queueStore))
+	registerManagerInputQueueWorkspace(t, queueStore, h)
+	sess := createSession(t, h)
+	registerManagerInputQueueSession(t, queueStore, h, sess)
+	t.Cleanup(func() {
+		reportSessionStop(t, h, sess.ID)
+	})
+	opts := SendPromptOpts{
+		Message: "Please /review this change", MessageID: "skill-message", IdempotencyKey: "skill-key",
+		AllowCommands: true, Caller: PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+	}
+
+	_, err := h.manager.SendPrompt(testutil.Context(t), sess.ID, opts)
+	if !errors.Is(err, commandpkg.ErrUnavailable) || errors.Is(err, store.ErrSessionPromptDispatchIndeterminate) {
+		t.Fatalf("SendPrompt(missing skill) error = %v, want a refusal before the dispatch commit", err)
+	}
+	if got := len(managerPromptCalls(h)); got != 0 {
+		t.Fatalf("driver prompt calls after the refusal = %d, want 0", got)
+	}
+	for _, event := range readStoredEvents(t, sess) {
+		if strings.Contains(event.Content, transcript.MarkerPromptDropped) {
+			t.Fatalf("refused message left a dropped marker: %s", event.Content)
+		}
+	}
+
+	service.expandErr = nil
+	result, err := h.manager.SendPrompt(testutil.Context(t), sess.ID, opts)
+	if err != nil {
+		t.Fatalf("SendPrompt(retry) error = %v", err)
+	}
+	collectEvents(t, result.Events)
+	calls := managerPromptCalls(h)
+	if len(calls) != 1 || !strings.HasSuffix(calls[0].Message, opts.Message) {
+		t.Fatalf("driver prompt calls after the retry = %#v, want the message once", calls)
+	}
+}
+
 type promptCommandServiceStub struct {
 	catalogCalls int
 	expanded     []commandpkg.Invocation
+	expandErr    error
 }
 
 func (s *promptCommandServiceStub) Catalog(
@@ -2814,6 +2939,9 @@ func (s *promptCommandServiceStub) Expand(
 	invocations []commandpkg.Invocation,
 	message string,
 ) (string, error) {
+	if s.expandErr != nil {
+		return "", s.expandErr
+	}
 	s.expanded = append(s.expanded, invocations...)
 	return "VERIFIED REVIEW INSTRUCTIONS\n\n" + message, nil
 }
@@ -3567,7 +3695,7 @@ func TestCreateUsesConfiguredPermissionsForUserSessions(t *testing.T) {
 
 func TestCancelTurn(t *testing.T) {
 	t.Parallel()
-	t.Run("Should retain stopping when verified turn completion cannot be persisted", func(t *testing.T) {
+	t.Run("Should stop the session when verified turn completion cannot be persisted", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		session := createSession(t, h)
@@ -3601,13 +3729,58 @@ func TestCancelTurn(t *testing.T) {
 		if !errors.Is(err, writeErr) || !outcome.Quiesced {
 			t.Fatalf("physical quiescence and persistence failure = %#v, %v", outcome, err)
 		}
-		collectEvents(t, stream)
-		if session.Info().State != StateStopping ||
-			countEventType(readStoredEvents(t, session), eventspkg.SessionTurnQuiesced) != 0 {
-			t.Fatal("failed receipt released admission or claimed durable completion")
+		if state := session.Info().State; state == StateActive {
+			t.Fatal("failed receipt released admission")
 		}
-		if _, err := h.manager.Prompt(ctx, session.ID, "must not dispatch"); !errors.Is(err, ErrSessionNotActive) {
-			t.Fatalf("new work after receipt failure = %v", err)
+		collectEvents(t, stream)
+		waitForCondition(t, "a stop run ends the session", func() bool {
+			return session.Info().State == StateStopped
+		})
+		if got := countEventType(readStoredEvents(t, session), eventspkg.SessionTurnQuiesced); got != 0 {
+			t.Fatalf("durable turn completions = %d, want none after the failed receipt", got)
+		}
+	})
+
+	t.Run("Should keep the session active when the turn receipt fails once", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		session := createSession(t, h)
+		source := make(chan acp.AgentEvent)
+		closeSource := sync.OnceFunc(func() { close(source) })
+		h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+		h.driver.cancelHook = func(*fakeProcess) error { closeSource(); return nil }
+		var fail atomic.Bool
+		fail.Store(true)
+		session.setRecorder(&terminalWriteFailingRecorder{
+			EventRecorder: session.recorderHandle(), fail: &fail, once: true,
+			writeErr: errors.New("database is locked"), eventType: eventspkg.SessionTurnQuiesced,
+		})
+		t.Cleanup(func() {
+			closeSource()
+			reportSessionStop(t, h, session.ID)
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		stream, err := h.manager.Prompt(ctx, session.ID, "cancel with one failed receipt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		turnID := session.CurrentTurnID()
+		if err := h.manager.CancelTurn(ctx, session.ID, turnID, CauseUserRequested); err != nil {
+			t.Fatal(err)
+		}
+		if outcome, err := h.manager.AwaitTurnQuiesced(ctx, session.ID, turnID); err != nil || !outcome.Quiesced {
+			t.Fatalf("AwaitTurnQuiesced() = %#v, %v, want a recorded completion", outcome, err)
+		}
+		collectEvents(t, stream)
+		if fail.Load() {
+			t.Fatal("the first receipt write did not fail")
+		}
+		if state := session.Info().State; state != StateActive {
+			t.Fatalf("session state = %q, want %q", state, StateActive)
+		}
+		if got := countEventType(readStoredEvents(t, session), eventspkg.SessionTurnQuiesced); got != 1 {
+			t.Fatalf("durable turn completions = %d, want 1", got)
 		}
 	})
 

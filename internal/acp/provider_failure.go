@@ -5,6 +5,7 @@ import (
 	"fmt"
 	execpkg "os/exec"
 	"strings"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -23,7 +24,13 @@ const (
 	ProviderFailurePermissionDenied ProviderFailureKind = "permission_denied"
 	ProviderFailureRateLimited      ProviderFailureKind = "rate_limited"
 	ProviderFailureTransient        ProviderFailureKind = "transient"
+	// ProviderFailureContentPolicy reports a request that the provider refused for its content.
+	ProviderFailureContentPolicy ProviderFailureKind = "content_policy"
 )
+
+// requestErrorQuotaExceededCode is the ACP code of a refused request over an exhausted quota. The
+// extension protocol uses the same number with another meaning.
+const requestErrorQuotaExceededCode = -32003
 
 // ProviderFailureAction is the stable next action paired with a provider
 // failure classification.
@@ -54,6 +61,8 @@ type ProviderFailureDiagnostic struct {
 	Kind     ProviderFailureKind
 	Action   ProviderFailureAction
 	Guidance string
+	// RetryAt is the reset time that the provider gave with a rate limit. Zero means unknown.
+	RetryAt time.Time
 }
 
 type providerFailurePattern struct {
@@ -86,6 +95,7 @@ var providerFailurePatterns = []providerFailurePattern{
 			"model is unavailable",
 			"model not available",
 			"model is not available",
+			"unknown provider for model",
 			"not available for this provider",
 			"not available in your region",
 		},
@@ -95,6 +105,27 @@ var providerFailurePatterns = []providerFailurePattern{
 // ProviderFailureDiagnosticFromError returns stable provider recovery metadata
 // for known ACP/native-provider failure signals.
 func ProviderFailureDiagnosticFromError(err error) (ProviderFailureDiagnostic, bool) {
+	return providerFailureDiagnosticAt(err, time.Now())
+}
+
+// providerFailureDiagnosticAt classifies a failure that the provider reported at now. A relative
+// reset time counts from now.
+func providerFailureDiagnosticAt(err error, now time.Time) (ProviderFailureDiagnostic, bool) {
+	diagnostic, ok := classifyProviderFailure(err)
+	if !ok || diagnostic.Kind != ProviderFailureRateLimited {
+		return diagnostic, ok
+	}
+	data, text := providerFailureEvidence(err)
+	// The Codex CLI writes the reset time in the zone of its host, which is the host of the daemon.
+	if at, known := authproviders.RetryAt(data, text, now.In(time.Local)); known {
+		diagnostic.RetryAt = at
+	}
+	return diagnostic, true
+}
+
+// classifyProviderFailure uses this order: typed errors and codes, structured data that names the
+// cause, the text, and last the structured data that only says that the request failed.
+func classifyProviderFailure(err error) (ProviderFailureDiagnostic, bool) {
 	if err == nil {
 		return ProviderFailureDiagnostic{}, false
 	}
@@ -108,6 +139,12 @@ func ProviderFailureDiagnosticFromError(err error) (ProviderFailureDiagnostic, b
 			Action: authproviders.ProviderFailureActionLogin,
 		})
 	}
+	if isQuotaExceededError(err) {
+		return providerFailureDiagnosticFromClassification(authproviders.Classification{
+			Kind:   authproviders.ProviderFailureRateLimited,
+			Action: authproviders.ProviderFailureActionRetry,
+		})
+	}
 	if negotiation, ok := errors.AsType[*NegotiationError](err); ok &&
 		negotiation.Code == NegotiationCodeModelUnavailable && IsConfigurationRejection(err) {
 		return providerFailureDiagnostic(
@@ -116,9 +153,9 @@ func ProviderFailureDiagnosticFromError(err error) (ProviderFailureDiagnostic, b
 			"choose an available model or refresh the provider model catalog",
 		), true
 	}
-	text := err.Error()
-	if reqErr, ok := errors.AsType[*acpsdk.RequestError](err); ok {
-		text = requestErrorDiagnosticText(reqErr)
+	data, text := providerFailureEvidence(err)
+	if classification, matched := authproviders.ClassifyRefusalData(data); matched {
+		return providerFailureDiagnosticFromClassification(classification)
 	}
 	if diagnostic, matched := providerFailureDiagnosticFromText(text); matched {
 		return diagnostic, true
@@ -126,17 +163,30 @@ func ProviderFailureDiagnosticFromError(err error) (ProviderFailureDiagnostic, b
 	if diagnostic, matched := providerAuthFailureDiagnosticFromText(text); matched {
 		return diagnostic, true
 	}
+	if classification, matched := authproviders.ClassifyGeneralRefusalData(data); matched {
+		return providerFailureDiagnosticFromClassification(classification)
+	}
 	return ProviderFailureDiagnostic{}, false
+}
+
+func isQuotaExceededError(err error) bool {
+	reqErr, ok := errors.AsType[*acpsdk.RequestError](err)
+	return ok && reqErr != nil && reqErr.Code == requestErrorQuotaExceededCode
+}
+
+// providerFailureEvidence returns the structured data of a provider error and its complete text.
+func providerFailureEvidence(err error) (any, string) {
+	if reqErr, ok := errors.AsType[*acpsdk.RequestError](err); ok && reqErr != nil {
+		return reqErr.Data, requestErrorDiagnosticText(reqErr)
+	}
+	return nil, err.Error()
 }
 
 func providerAuthFailureDiagnosticFromError(err error) (ProviderFailureDiagnostic, bool) {
 	if errors.Is(err, execpkg.ErrNotFound) {
 		return providerFailureDiagnosticFromClassification(authproviders.ClassifyError(err))
 	}
-	text := err.Error()
-	if reqErr, ok := errors.AsType[*acpsdk.RequestError](err); ok {
-		text = requestErrorDiagnosticText(reqErr)
-	}
+	_, text := providerFailureEvidence(err)
 	classification := authproviders.ClassifyProbeResult(
 		compozyconfig.ProviderConfig{AuthMode: compozyconfig.ProviderAuthModeNativeCLI, Command: "provider"},
 		authproviders.ProbeOutcome{ExitCode: 1, Stderr: text},
@@ -171,7 +221,12 @@ func providerFailureDiagnosticFromClassification(
 }
 
 func providerFailureGuidance(classification authproviders.Classification) string {
+	if classification.Kind == authproviders.ProviderFailureContentPolicy {
+		return "the provider refused the content of this message, so change the message before you send it again"
+	}
 	switch classification.Action {
+	case authproviders.ProviderFailureActionChangeModel:
+		return "choose a model configured for this provider"
 	case authproviders.ProviderFailureActionInstallCLI:
 		return "install the provider CLI and retry"
 	case authproviders.ProviderFailureActionLogin:
@@ -215,8 +270,8 @@ func providerFailureDiagnostic(
 	}
 }
 
-func providerFailureDiagnosticSummary(err error, summary string) string {
-	diagnostic, ok := ProviderFailureDiagnosticFromError(err)
+func providerFailureDiagnosticSummary(err error, summary string, now time.Time) string {
+	diagnostic, ok := providerFailureDiagnosticAt(err, now)
 	if !ok {
 		return summary
 	}
@@ -234,6 +289,9 @@ func (d ProviderFailureDiagnostic) Summary(summary string) string {
 		strings.TrimSpace(string(d.Kind)),
 		strings.TrimSpace(string(d.Action)),
 	)
+	if !d.RetryAt.IsZero() {
+		metadata += "; " + providerFailureRetryAtKey + d.RetryAt.UTC().Format(time.RFC3339)
+	}
 	if guidance := strings.TrimSpace(d.Guidance); guidance != "" {
 		metadata += "; guidance=" + guidance
 	}

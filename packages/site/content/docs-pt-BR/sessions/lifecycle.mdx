@@ -328,6 +328,7 @@ O próximo prompt de qualquer origem (editor, CLI, HTTP/UDS, entrega de resposta
 
 - O CompozyOS recarrega a mesma sessão ACP com `session/load`, cujo prazo padrão é de 90 segundos.
 - Se o carregamento falhar, ele inicia outra sessão ACP e reproduz a transcrição dentro do limite de `session.derive.max_replay_bytes`. Se o carregamento exceder o prazo e a reprodução também falhar, HTTP e UDS retornam `504 session_rebind_timeout` com `retryable: true`. O editor da Web mantém seu rascunho. Tente enviar o prompt de novo ou use Continuar ou Fork para levar a conversa a uma nova sessão do provider.
+- Se o próprio provider não iniciar, HTTP e UDS retornam `409 provider_start_failed` com `retryable: true`. O agente não recebeu a mensagem, e o editor da Web mantém seu rascunho.
 - Se o prompt escolher outro provider ou modelo, o sistema vincula a rota escolhida e leva a transcrição, como em uma troca de runtime em execução.
 
 Se o daemon encerrar de modo inesperado com o runtime liberado, a recuperação na inicialização encerra a sessão em `stopped` com `stop_reason: "shutdown"` e o detalhe `daemon exited while the idle session runtime was released`. O sistema não registra uma falha. Um prompt posterior retoma a sessão com `session/load`.

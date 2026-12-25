@@ -1421,6 +1421,19 @@ func TestDaemonNativeTools(t *testing.T) {
 		}
 	})
 
+	t.Run("Should return a retryable refusal when the provider does not start", func(t *testing.T) {
+		t.Parallel()
+		err := nativeSessionOrchestrationError(toolspkg.ToolIDSessionPrompt, &session.ProviderStartError{
+			Provider: "codex", Cause: errors.New("initialize timed out"),
+		})
+		refusal, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || string(refusal.Code) != session.ProviderStartFailedCode || !refusal.Retryable ||
+			refusal.HTTPStatus != http.StatusConflict || refusal.ProviderError != "initialize timed out" ||
+			!strings.Contains(refusal.PublicMessage, "Retry, or select another provider.") {
+			t.Fatalf("native prompt error = %+v, want the retryable provider refusal", err)
+		}
+	})
+
 	t.Run("Should return a retryable rebind timeout from a native session prompt", func(t *testing.T) {
 		t.Parallel()
 		const secret = "sk-live-0123456789abcdefghijklmnopqrstuv"

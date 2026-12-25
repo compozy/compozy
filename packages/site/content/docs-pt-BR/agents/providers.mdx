@@ -300,7 +300,7 @@ Sessões registradas por versões anteriores podem conter o modo efetivo do prov
 
 ### Recuperação após um erro do provider durante um turno
 
-A cadeia de rotas alternativas não entra em ação após o início do turno. Se a sessão perder o login, o CompozyOS aguarda a recuperação da autenticação e repete o turno automaticamente em intervalos crescentes por até `session.auth_recovery.window` (10 minutos por padrão). Consulte [Quando o login do provider expira durante um prompt](/docs/sessions/lifecycle#when-the-provider-sign-in-goes-missing-during-a-prompt). A falha só encerra o turno afetado quando esse prazo termina ou quando o provider atinge o limite de requisições. A sessão permanece disponível. Após restaurar a autenticação ou aguardar a recuperação do provider, envie outro prompt na mesma sessão. O CompozyOS não repete automaticamente prompts recusados por limite de requisições.
+A cadeia de rotas alternativas não entra em ação após o início do turno. Se a sessão perder o login, o CompozyOS aguarda a recuperação da autenticação e repete o turno automaticamente em intervalos crescentes por até `session.auth_recovery.window` (10 minutos por padrão). Consulte [Quando o login do provider expira durante um prompt](/docs/sessions/lifecycle#when-the-provider-sign-in-goes-missing-during-a-prompt). A falha só encerra o turno afetado quando esse prazo termina ou quando o provider atinge o limite de requisições. A sessão permanece disponível. Após restaurar a autenticação ou aguardar a recuperação do provider, envie outro prompt na mesma sessão. O CompozyOS não repete automaticamente prompts recusados por limite de requisições. Consulte [Aguardar o fim do limite do provider](#wait-for-a-provider-limit-to-reset).
 
 Em uma sessão de usuário, uma falha por limite de requisições em `session/prompt` recomenda `handoff`. Falhas de autenticação da CLI nativa mantêm a orientação `login` e recuperam a mesma conversa após o login. Em uma transferência, o campo `provider_error.next_action` do evento de erro recebe `handoff` e a orientação indica o comando para continuar.
 
@@ -317,7 +317,22 @@ Em uma sessão de usuário, uma falha por limite de requisições em `session/pr
 
 `handoff` é uma sugestão. O CompozyOS nunca cria outra sessão por conta própria. Continue a sessão com outro agente ou outra rota declarada (consulte [Como continuar e bifurcar uma sessão](/docs/sessions/lifecycle#continuing-and-forking-a-session)). A sessão de origem permanece intacta. Sessões filhas, de coordenação e de sistema mantêm `retry` ou `login`. Falhas de inicialização ou vínculo usam as ações anteriores à aceitação descritas acima (`use_fallback`). Clientes que não reconhecem `handoff` tratam esse valor como `inspect`.
 
-Eventos de erro incluem `provider_error` com os campos `code` (`provider_auth_required` ou `provider_rate_limited`), `provider`, `next_action` e `guidance`. Erros de autenticação sugerem `login` para autenticação nativa por CLI, `bind_secret` para credenciais vinculadas ou `inspect` quando o provider declara que dispensa autenticação. Limites de requisições sugerem `retry`. Os campos `occurrence_count`, `first_seen_at` e `last_seen_at` agrupam ocorrências do mesmo código em um processo do provider. Eventos armazenados na transcrição preservam as contagens originais. Um processo substituto inicia uma nova contagem. Eventos antigos podem omitir esse objeto.
+Eventos de erro incluem `provider_error` com os campos `code` (`provider_auth_required` ou `provider_rate_limited`), `provider`, `next_action` e `guidance`. Erros de autenticação sugerem `login` para autenticação nativa por CLI, `bind_secret` para credenciais vinculadas ou `inspect` quando o provider declara que dispensa autenticação. Limites de requisições sugerem `retry` e incluem `retry_at` quando o provider informa a hora em que volta a aceitar solicitações. Os campos `occurrence_count`, `first_seen_at` e `last_seen_at` agrupam ocorrências do mesmo código em um processo do provider. Eventos armazenados na transcrição preservam as contagens originais. Um processo substituto inicia uma nova contagem. Eventos antigos podem omitir esse objeto.
+
+### Aguardar o fim do limite do provider
+
+Quando um provider recusa um turno por limite de uso ou de requisições, ele costuma informar a hora em que volta a aceitar solicitações. O erro na sessão mostra essa hora.
+
+Seus prompts, as mensagens de outras sessões, os comandos e os prompts de Goals e Loops sempre seguem para o provider. Assim, quem escreveu vê a recusa imediatamente. As ativações que o próprio CompozyOS escreve, como eventos de monitores e ativações de heartbeat, aguardam essa hora:
+
+- Uma ativação que o provider recusou antes de qualquer trabalho volta para a fila.
+- Uma ativação em espera mostra **Aguarda o provedor até** e a hora na caixa de mensagem. As consultas da fila informam `held_reason: "provider_limit"` e `held_until`.
+- As ativações são executadas depois dessa hora. Elas são executadas antes quando um turno posterior na mesma conta e no mesmo modelo é concluído ou quando você seleciona outro modelo ou provider para a sessão.
+- Se o provider recusar de novo depois da hora informada, a próxima espera dura no mínimo um minuto. Ela dobra a cada recusa, até uma hora.
+
+Quando o provider não informa a hora, nada aguarda. A espera não sobrevive à reinicialização do daemon. As ativações permanecem na fila, e a próxima recusa inicia a espera novamente.
+
+Uma automação com política de novas tentativas não inicia uma tentativa que ocorreria antes dessa hora. Ela também não inicia outra tentativa quando o provider exige um novo login. Nesses casos, a execução falha com o erro do provider.
 
 ## Como substituir configurações de um provider integrado
 
@@ -576,6 +591,13 @@ command = "reviewer-acp --profile $HOME"
 ```
 
 Use valores literais. O sistema mantém os tokens `NAME=value` no início do comando como variáveis privadas de ambiente do subprocesso. Esses valores também não passam por expansão.
+
+No Windows, uma barra invertida fora das aspas é um separador de caminho. Coloque entre aspas um caminho que contém um espaço, um caractere de shell como `(` ou um compartilhamento de rede. Uma string literal do TOML dispensa um segundo escape.
+
+```toml
+[providers.reviewer]
+command = '"C:\Program Files\Reviewer\reviewer-acp.exe" --profile team'
+```
 
 ## Modelos e autenticação
 

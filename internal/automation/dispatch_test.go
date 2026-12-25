@@ -1580,6 +1580,70 @@ func TestDispatchBackoffRetryRecordsAttemptMetadata(t *testing.T) {
 	}
 }
 
+// Invariant: a backoff attempt starts only when the provider can give another answer.
+func TestDispatchRetriesRefusedPromptOnlyAfterReset(t *testing.T) {
+	t.Parallel()
+
+	refusedAt := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name         string
+		refusal      acp.ProviderErrorDiagnostic
+		wantAttempts int
+	}{
+		{
+			name: "Should not retry before the reset of the provider",
+			refusal: acp.ProviderErrorDiagnostic{
+				Code: acp.ProviderErrorRateLimited, RetryAt: new(refusedAt.Add(5 * time.Hour)),
+			},
+			wantAttempts: 1,
+		},
+		{
+			name: "Should retry when the delay passes the reset",
+			refusal: acp.ProviderErrorDiagnostic{
+				Code: acp.ProviderErrorRateLimited, RetryAt: new(refusedAt.Add(time.Second)),
+			},
+			wantAttempts: 2,
+		},
+		{
+			name:         "Should retry a limit without a known reset",
+			refusal:      acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorRateLimited},
+			wantAttempts: 2,
+		},
+		{
+			name:         "Should not retry a missing sign-in",
+			refusal:      acp.ProviderErrorDiagnostic{Code: acp.ProviderErrorAuthRequired},
+			wantAttempts: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			creator := newRecordingSessionCreator(
+				sessionAttemptPlan{events: []acp.AgentEvent{{
+					Type: acp.EventTypeError, Timestamp: refusedAt, Error: "refused", ProviderError: &tc.refusal,
+				}}},
+				sessionAttemptPlan{},
+			)
+			dispatcher := newTestDispatcher(t, creator, newMemoryRunStore(),
+				WithDispatcherSleep(func(context.Context, time.Duration) error { return nil }))
+			job := testJob(AutomationScopeGlobal, "job-refused", "")
+			job.Retry = RetryConfig{Strategy: RetryStrategyBackoff, MaxRetries: 1, BaseDelay: "2s"}
+
+			run, err := dispatcher.Dispatch(testutil.Context(t), DispatchRequest{Kind: DispatchKindSchedule, Job: &job})
+			if got := len(creator.createCalls()); got != tc.wantAttempts {
+				t.Fatalf("attempts = %d, want %d", got, tc.wantAttempts)
+			}
+			if tc.wantAttempts == 1 && (err == nil || run == nil || run.Status != RunFailed ||
+				!strings.Contains(run.Error, "refused")) {
+				t.Fatalf("Dispatch() = %#v, %v, want the refusal", run, err)
+			}
+			if tc.wantAttempts == 2 && err != nil {
+				t.Fatalf("Dispatch() error = %v, want a completed retry", err)
+			}
+		})
+	}
+}
+
 func TestNewDispatcherRejectsMissingDependencies(t *testing.T) {
 	t.Run("Should require runtime dependencies without a workspace fallback", func(t *testing.T) {
 		t.Parallel()

@@ -314,20 +314,23 @@ func (s *subagentService) interruptSteerBatches(
 }
 
 func (s *subagentService) finalizeCanceled(ctx context.Context, row *store.SessionSubagent) error {
-	settled, changed, err := s.store.FinalizeSubagent(ctx, store.SubagentFinalize{
+	settled, changed, err := s.finalizeSubagentWithRetry(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusCanceled,
 		WorkState: store.SubagentWorkStateResultAvailable, SettledAt: s.now().UTC(),
 	})
-	if err == nil && changed {
-		if s.deferSettledHookForFacts(ctx, &settled) {
-			s.publish(ctx, &settled)
-			s.runtime.PublishParent(ctx, settled.ParentSessionID)
-		} else {
-			s.publishTerminal(ctx, &settled)
-		}
-		s.logError(ctx, "cancel_parent_settle", s.settleParent(ctx, row.ParentSessionID))
+	if err != nil || !changed {
+		return err
 	}
-	return err
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
+	defer cancel()
+	if s.deferSettledHookForFacts(settleCtx, &settled) {
+		s.publish(settleCtx, &settled)
+		s.runtime.PublishParent(settleCtx, settled.ParentSessionID)
+	} else {
+		s.publishTerminal(settleCtx, &settled)
+	}
+	s.logError(settleCtx, "cancel_parent_settle", s.settleParent(settleCtx, row.ParentSessionID))
+	return nil
 }
 
 func (s *subagentService) cancelDescendants(ctx context.Context, parent string) error {

@@ -29,6 +29,7 @@ type memorySubagents struct {
 	orphans              []string
 	committedAdmission   bool
 	finalizeFailures     int
+	markFailures         int
 	finalizeCalls        int
 	finalizeErrIDs       map[string]error
 	worktreeFactsErrIDs  map[string]error
@@ -65,9 +66,16 @@ func (d *memorySubagents) LinkChild(_ context.Context, id, child string, at time
 	d.rows[id] = row
 	return row, nil
 }
-func (d *memorySubagents) MarkFirstPromptAdmitted(_ context.Context, id string) error {
+func (d *memorySubagents) MarkFirstPromptAdmitted(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.markFailures > 0 {
+		d.markFailures--
+		return fmt.Errorf("store: wait for local sqlite writer admission: %w", context.DeadlineExceeded)
+	}
 	row := d.rows[id]
 	row.PendingTask = nil
 	d.rows[id] = row
@@ -535,6 +543,8 @@ type subagentTestRuntime struct {
 	steerErr                        error
 	spawnBlock                      chan struct{}
 	queueFull                       int
+	queueErrs                       []error
+	afterAdmit                      func()
 	completedWakeTurns              map[string]bool
 	nativeTasks                     []store.SessionEvent
 	nativeTurnReads                 int
@@ -611,6 +621,9 @@ func (r *subagentTestRuntime) Admit(_ context.Context, row *store.SessionSubagen
 		return ErrSessionNotActive
 	}
 	r.admitted[row.ID] = text
+	if r.afterAdmit != nil {
+		r.afterAdmit()
+	}
 	return nil
 }
 func (r *subagentTestRuntime) HasAdmission(_ context.Context, row *store.SessionSubagent) (bool, error) {
@@ -701,6 +714,11 @@ func (r *subagentTestRuntime) QueueWake(
 	if r.queueFull > 0 {
 		r.queueFull--
 		return "", store.ErrSessionInputQueueFull
+	}
+	if len(r.queueErrs) > 0 {
+		err := r.queueErrs[0]
+		r.queueErrs = r.queueErrs[1:]
+		return "", err
 	}
 	r.queues[wake.WakeMessageID] = subagentWakeText(rows)
 	return "input-" + wake.WakeMessageID, nil

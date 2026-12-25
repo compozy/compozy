@@ -138,6 +138,23 @@ describe("transcriptRows", () => {
     ]);
   });
 
+  it("shows the cause of a provider failure without its JSON and its metadata", () => {
+    const parts = [
+      event({
+        type: "error",
+        failure: {
+          kind: "prompt_failure",
+          summary:
+            '{"code":-32603,"message":"Internal error","data":{"details":"Selected model is at capacity"}}; provider_failure_kind=transient; next_action=retry',
+        },
+      }),
+    ];
+
+    expect(rowsOf(parts, "Mac Studio")).toEqual([
+      expect.objectContaining({ tone: "error", text: "Selected model is at capacity" }),
+    ]);
+  });
+
   it("puts the work of a finished turn behind one line and keeps its answer and files", () => {
     const rows = transcriptRows(fixtureChangesTranscript, false, "en");
 

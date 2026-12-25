@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/sessioncheckpoint"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -175,6 +176,35 @@ func TestCheckpointBootIsolation(t *testing.T) {
 		filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
 		if !errors.Is(err, failure) || filter == nil || !filter.blocks(ctx, s.ID) {
 			t.Fatalf("receipt guard returned filter %+v, error %v", filter, err)
+		}
+	})
+	// Invariant: the move journal owns a session that continues on another computer, so that session
+	// says nothing about the recovery of its checkout.
+	t.Run("Should not hold the checkout of a session that moved to another computer", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newIsolationHarness(t)
+		initIsolationCheckout(t, h.workspace)
+		moved, other := createSession(t, h.harness), createSession(t, h.harness)
+		for _, id := range []string{moved.ID, other.ID} {
+			if err := h.manager.Stop(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.db.InsertSessionMove(ctx, &store.SessionMove{
+			MoveID: "mv_boot", Protocol: remoteproto.SessionMoveProtocol, SessionID: moved.ID,
+			WorkspaceID: h.workspaceID, Role: store.MoveRoleSource, Phase: store.MoveMoved,
+			TargetComputerName: "devbox", DecisionToken: "receipt-fixture",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		filter, err := h.manager.RecoverCheckpointRewinds(ctx, nil)
+		if err != nil || filter == nil {
+			t.Fatalf("boot recovery with a moved session = %+v, %v", filter, err)
+		}
+		if !filter.blocks(ctx, moved.ID) || filter.blocks(ctx, other.ID) {
+			t.Fatalf("blocked moved = %t, other = %t; want only the moved session withheld",
+				filter.blocks(ctx, moved.ID), filter.blocks(ctx, other.ID))
 		}
 	})
 	t.Run("Should scope a decode failure only when the checkout is known", func(t *testing.T) {

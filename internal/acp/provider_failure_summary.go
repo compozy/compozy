@@ -1,10 +1,14 @@
 package acp
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	providerFailureKindMetadataKey   = "provider_failure_kind="
 	providerFailureActionMetadataKey = "next_action="
+	providerFailureRetryAtKey        = "retry_at="
 	providerFailureGuidanceKey       = "guidance="
 )
 
@@ -30,6 +34,11 @@ func ProviderFailureDiagnosticFromSummary(summary string) (ProviderFailureDiagno
 			diagnostic.Kind = ProviderFailureKind(strings.TrimPrefix(field, providerFailureKindMetadataKey))
 		case strings.HasPrefix(field, providerFailureActionMetadataKey):
 			diagnostic.Action = ProviderFailureAction(strings.TrimPrefix(field, providerFailureActionMetadataKey))
+		case strings.HasPrefix(field, providerFailureRetryAtKey):
+			at, err := time.Parse(time.RFC3339, strings.TrimPrefix(field, providerFailureRetryAtKey))
+			if err == nil {
+				diagnostic.RetryAt = at.UTC()
+			}
 		}
 		rest = strings.TrimSpace(next)
 	}

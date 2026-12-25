@@ -14,10 +14,37 @@ import (
 // Each resume starts a provider process, so the pool trades restart time against host load.
 const restartResumeConcurrency = 4
 
+// restartWithheldLogLimit bounds the session IDs of the line that reports withheld restarts.
+const restartWithheldLogLimit = 5
+
 // restartResumeItem is one interrupted session and the earlier items that must settle first.
 type restartResumeItem struct {
 	id    string
 	after []int
+}
+
+// admitRestartResumes drops the sessions that this boot must not resume. A stopped session without a
+// reason looks like lost work, so one line names the withheld sessions.
+func (m *Manager) admitRestartResumes(ctx context.Context, infos []*Info, blocked *CheckpointResumeFilter) []*Info {
+	var withheld []string
+	resumable := slices.DeleteFunc(slices.Clone(infos), func(info *Info) bool {
+		if info == nil || !blocked.blocks(ctx, info.ID) {
+			return false
+		}
+		if info.StopReason == store.StopShutdown {
+			blocked.markUnrecovered(info.ID)
+			if !blocked.moved[info.ID] && !blocked.restartSettled(info.ID) {
+				withheld = append(withheld, info.ID)
+			}
+		}
+		return true
+	})
+	if len(withheld) > 0 {
+		m.logger.WarnContext(ctx, "session: restart recovery withheld", "sessions", len(withheld),
+			"session_ids", withheld[:min(len(withheld), restartWithheldLogLimit)],
+			"reason", "checkpoint_recovery_incomplete")
+	}
+	return resumable
 }
 
 // planRestartResumes orders interrupted public sessions for the bounded resume pool. Parents come

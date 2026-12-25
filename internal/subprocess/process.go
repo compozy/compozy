@@ -16,10 +16,13 @@ import (
 )
 
 const (
-	defaultMaxMessageBytes     = 10 << 20
-	defaultShutdownTimeout     = 10 * time.Second
-	defaultPostSignalGrace     = 250 * time.Millisecond
-	defaultProcessGroupWait    = time.Second
+	defaultMaxMessageBytes  = 10 << 20
+	defaultShutdownTimeout  = 10 * time.Second
+	defaultPostSignalGrace  = 250 * time.Millisecond
+	defaultProcessGroupWait = time.Second
+	// defaultStderrDrainWait bounds Wait after the leader exits and a child still holds its stderr.
+	// It is below the last wait of a shutdown, so such a child cannot fail the shutdown.
+	defaultStderrDrainWait     = 500 * time.Millisecond
 	defaultHealthFailureThresh = 2
 
 	initializeMethod = "initialize"
@@ -301,6 +304,7 @@ func startManagedCommand(
 	stderr := &boundedBuffer{limit: 128 * 1024}
 	stderrPipeline := newStderrPipeline(stderr, cfg.StderrSink, cfg.StderrTransform)
 	cmd.Stderr = stderrPipeline
+	cmd.WaitDelay = defaultStderrDrainWait
 	start := func() error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -340,7 +344,7 @@ func cleanupStartedManagedCommand(cmd *exec.Cmd) error {
 	if err := killManagedProcess(cmd); err != nil {
 		errs = append(errs, fmt.Errorf("subprocess: kill after start cleanup: %w", err))
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := waitManagedCommand(cmd); err != nil {
 		errs = append(errs, fmt.Errorf("subprocess: wait after start cleanup: %w", err))
 	}
 	if err := forceManagedProcessGroupExit(cmd, defaultProcessGroupWait); err != nil {

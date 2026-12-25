@@ -21,6 +21,7 @@ import (
 const (
 	npmStopTimeout    = 5 * time.Second
 	npmCleanupTimeout = 10 * time.Second
+	npmDrainTimeout   = time.Second
 	npmOutputLimit    = 8 << 20
 )
 
@@ -164,7 +165,7 @@ func (n npmCLI) run(ctx context.Context, dir string, niceness int, args ...strin
 		defer cancel()
 		err = errors.Join(ctx.Err(), process.Shutdown(stopCtx))
 	}
-	readErr := <-read
+	readErr := drainNPMOutput(process.Stdout(), read)
 	if closeErr := process.Stdout().Close(); closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
 		readErr = errors.Join(readErr, closeErr)
 	}
@@ -178,6 +179,19 @@ func (n npmCLI) run(ctx context.Context, dir string, niceness int, args ...strin
 		return nil, fmt.Errorf("acpadapter: npm %s output is too large", args[0])
 	}
 	return output.Bytes(), nil
+}
+
+// drainNPMOutput waits for the reader after npm ended. An install script can leave a detached child that
+// keeps the output open, so the wait has a limit.
+func drainNPMOutput(stdout io.Closer, read <-chan error) error {
+	timer := time.NewTimer(npmDrainTimeout)
+	defer timer.Stop()
+	select {
+	case err := <-read:
+		return err
+	case <-timer.C:
+		return errors.Join(stdout.Close(), <-read)
+	}
 }
 
 // localNPMEnvironment removes the settings that move an install out of its

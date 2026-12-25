@@ -716,6 +716,8 @@ reports a retryable `queue_full` error, the card is still pending. Retry when th
 
 ACP elicitation and Antigravity interaction questions follow `[tools.clarify] timeout`. Canceling
 the active turn clears its pending provider question.
+The form of an MCP server reaches the operator in the same way. A form that no operator answered
+returns `cancel` to the server, not `decline`.
 
 `compozy__session_list` accepts `board_column: ["needs_you", "working", "waiting", "in_review", "done"]`
 and `children: "exclude"` (default `include`). Columns filter before pagination/counting;
@@ -1361,7 +1363,8 @@ live in `references/tools-and-skills.md`.
   not confirmed; report the warning instead of retrying.
 
 There is no reload tool. The next `compozy__session_prompt` applies a pending change; a prompt refused
-with `session_mcp_reload_failed` (`retryable: true`) was not accepted and can be sent again unchanged.
+with `session_mcp_reload_failed` or `provider_start_failed` (`retryable: true`) was not accepted and can
+be sent again unchanged.
 
 ## Case Statements
 
@@ -1619,6 +1622,9 @@ reaching it replaces the definition pause with `unattended` and holds the lineag
 `session_prompt` returns `held_reason` and `held_instance_id` when delivery is held;
 `session_inputs_list` exposes the same fields with `held: true`. Session status adds
 an attention `held_input` work signal carrying those fields and the instance reference.
+A daemon-written wake that waits for a provider limit has `held_reason: "provider_limit"` and
+`held_until`, with no instance and no attention signal. It runs after that time. Do not
+send the same work again, and do not resume or cancel it to start it earlier.
 An explicit manual pause replaces a definition pause and holds the whole lineage;
 other safety pauses retain their reason. An archived hold reports `instance_archived`.
 Use `compozy__agent_instance_unarchive` to restore the instance. Archive overrides the definition-pause

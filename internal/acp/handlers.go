@@ -20,6 +20,10 @@ const (
 	// the Claude Code ACP adapter (@agentclientprotocol/claude-agent-acp) when
 	// a session starts. The pinned ACP SDK does not model this method yet.
 	authStatusUpdateMethod = "auth/status_update"
+	// quotaStatusUpdateMethod is the notification with which the Claude and Codex adapters report
+	// the state of each quota pool. A refused prompt carries the reset time of the exhausted pool
+	// itself, so the daemon needs nothing from this frame.
+	quotaStatusUpdateMethod = "quota/status_update"
 )
 
 type wireSessionNotification struct {
@@ -33,9 +37,11 @@ type wireSessionNotification struct {
 // default makes the ACP SDK log an ERROR for every frame (compozy/compozy
 // #2173). The method name is logged at debug level through the process logger
 // so unexpected protocol additions stay diagnosable. Unknown methods that
-// carry an id still return -32601.
+// carry an id still return -32601. notificationLogHandler covers the
+// notifications that this list does not know yet.
 var ignoredInboundNotificationMethods = map[string]struct{}{
-	authStatusUpdateMethod: {},
+	authStatusUpdateMethod:  {},
+	quotaStatusUpdateMethod: {},
 }
 
 type wireSessionUpdateEnvelope struct {
@@ -127,7 +133,7 @@ func (p *AgentProcess) handleInboundRequest(
 		return nil, nil
 	}
 	if _, ignored := ignoredInboundNotificationMethods[method]; ignored {
-		p.usageLogger().DebugContext(ctx, "acp.inbound_notification_ignored", "method", method)
+		p.usageLogger().DebugContext(ctx, inboundNotificationIgnoredLog, "method", method)
 		return nil, nil
 	}
 	if reqErr := p.rejectNonBoundSessionCallback(method, params); reqErr != nil {

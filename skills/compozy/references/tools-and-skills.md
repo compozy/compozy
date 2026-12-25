@@ -367,6 +367,8 @@ interrupted. Health-only failures never trigger a reload. Each attempt emits
 The same refusal applies if hosted MCP misses its bind deadline or cannot project tools while
 starting a session's first or idle-released runtime. The message was never accepted, and sending it
 again retries the bind. A bind without a pending MCP change does not emit `session.mcp_reloaded`.
+If the provider itself does not start, the refusal is `409 provider_start_failed` (`retryable: true`,
+`provider_error`). Retry the same message, or select another provider.
 
 `session.mcp_changed` carries the new `mcp_summary{usable,attention,pending_reload}` for open
 sessions; the single-session payload has the same `mcp_summary`.

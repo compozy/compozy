@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
-	shellquote "github.com/kballard/go-shellquote"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 func terminalArgv(request acpsdk.CreateTerminalRequest) ([]string, error) {
@@ -17,7 +17,7 @@ func terminalArgv(request acpsdk.CreateTerminalRequest) ([]string, error) {
 		return nil, errors.New("acp: terminal command is required")
 	}
 
-	argv, err := shellquote.Split(command)
+	argv, err := compozyconfig.SplitCommand(command)
 	if err != nil {
 		return nil, fmt.Errorf("acp: parse terminal command %q: %w", request.Command, err)
 	}

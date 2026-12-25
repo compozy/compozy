@@ -122,6 +122,7 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	m.remove(entry.info.ID)
 	m.forgetInventoryMetadata(entry.info.ID)
 	m.settledStatus.forget(entry.info.ID)
+	m.forgetSessionRateState(entry.info.ID)
 	m.mu.Lock()
 	delete(m.stopRuns, entry.info.ID)
 	delete(m.turnStopRuns, entry.info.ID)
@@ -131,6 +132,17 @@ func (m *Manager) publishCommittedSessionDelete(ctx context.Context, entry *stag
 	event.DeletedSession = entry.info
 	m.publishSessionCatalogEvent(event)
 	entry.logicalRemovalPublished = true
+}
+
+// forgetSessionRateState drops the hook, notification and warning limits of a deleted session.
+func (m *Manager) forgetSessionRateState(sessionID string) {
+	m.sessionHealthHookMu.Lock()
+	delete(m.sessionHealthHookLast, sessionID)
+	m.sessionHealthHookMu.Unlock()
+	m.notifyMu.Lock()
+	delete(m.notifyLastBySession, sessionID)
+	m.notifyMu.Unlock()
+	m.missingAncestorWarned.Delete(sessionID)
 }
 
 func (m *Manager) restoreReplacementAfterDelete(ctx context.Context, entry *stagedSessionDelete) {

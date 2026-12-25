@@ -133,7 +133,7 @@ func (m *Manager) warnMissingAncestor(ctx context.Context, child, parent string,
 	if m.logger == nil {
 		return
 	}
-	if _, warned := m.missingAncestorWarned.LoadOrStore(child+"\x00"+parent, struct{}{}); warned {
+	if previous, warned := m.missingAncestorWarned.Swap(child, parent); warned && previous == parent {
 		return
 	}
 	m.logger.WarnContext(

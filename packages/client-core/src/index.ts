@@ -55,6 +55,7 @@ export {
   type ToolRowStatus,
   type ToolRowStatusInput,
 } from "./messages/message-parts";
+export { parseProviderFailure, type ProviderFailureText } from "./messages/provider-failure";
 export {
   PERMISSION_DECISIONS,
   normalizePermissionDecision,

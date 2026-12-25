@@ -218,6 +218,15 @@ func (m *Manager) refreshAcceptedStartAuthority(
 	if err := m.applyInstanceCeiling(acceptCtx, spec, &runtime.agent); err != nil {
 		return err
 	}
+	// The launch checks the paths again after the hooks. This check refuses a create before it leaves
+	// a failed session behind.
+	if spec.instancePermissionCeiling != nil && spec.startAction == sessionStartActionCreate {
+		if err := validateInstancePaths(
+			*spec.instancePermissionCeiling, spec.cwd, spec.executionAdditionalDirs(acceptCtx),
+		); err != nil {
+			return err
+		}
+	}
 	// Refresh reads persisted lineage on resume; materialize afterwards so legacy
 	// derived sessions are repaired without treating computed grants as create input.
 	if err := spec.materializeRootDelegationPolicy(

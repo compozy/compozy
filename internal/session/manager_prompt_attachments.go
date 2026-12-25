@@ -46,32 +46,24 @@ func (m *Manager) preparePromptRequestAttachments(
 	if err := validatePromptAttachmentCaps(req.attachments, proc.CapsSnapshot()); err != nil {
 		return nil, err
 	}
-	attachments, err := m.resolvePromptAttachments(
+	return m.resolvePromptAttachments(
 		ctx,
 		session.WorkspaceID,
 		session.ID,
 		req.attachments,
 		proc.CapsSnapshot(),
 	)
-	if err != nil {
-		return nil, err
-	}
-	if !defersPromptDispatchCommit(req) {
-		if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
-			return nil, err
-		}
-	}
-	return attachments, nil
 }
 
-// defersPromptDispatchCommit reports that the pre-submit hook must accept the
-// message before the durable dispatch commit. Ordinary prompts, including
-// agent commands detected from plain text, keep their last-before-driver commit
-// so the reply watch survives a hook fault. Forced commands and maintenance
-// own exact command text, so a hook refusal must surface before the at-most-once
-// boundary.
+// defersPromptDispatchCommit reports that the daemon can still refuse the
+// message after the attachments resolve, so the durable dispatch commit must
+// follow the prepared message. Ordinary prompts, including agent commands
+// detected from plain text, keep their last-before-driver commit so the reply
+// watch survives a hook fault. Forced commands and maintenance own exact command
+// text, and a skill can leave the workspace after admission: these refusals must
+// surface before the at-most-once boundary.
 func defersPromptDispatchCommit(req promptRequest) bool {
-	return req.forceAgentCommand || req.delivery == PromptDeliveryMaintenance
+	return req.forceAgentCommand || req.delivery == PromptDeliveryMaintenance || len(req.skillInvocations) > 0
 }
 
 func (m *Manager) canonicalizePromptRequestAttachments(

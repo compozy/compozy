@@ -89,6 +89,15 @@ is indeterminate. For an indeterminate dispatch, do not blindly resend with eith
 identities. Inspect the session and decide with the operator whether the original work happened;
 only then submit a deliberate new command with new identities if that is the chosen action.
 
+A `409` with one of these codes is different. CompozyOS refused the message before the agent received
+it, so the same message can be sent again with the same identities:
+
+| Code                        | What to do                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_start_failed`     | The provider did not start. Read `provider_error`, then retry or select another provider.                                               |
+| `session_mcp_reload_failed` | No runtime started with the current MCP servers. Correct the server, then retry.                                                        |
+| `command_unavailable`       | The message uses a command or a skill that the session does not have now. Restore it and retry, or send a changed message as a new one. |
+
 ## Outer persisted event envelope
 
 Every stored event row is returned as `SessionEventPayload`:

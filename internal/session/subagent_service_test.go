@@ -3343,7 +3343,7 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 			if deferred.Delivery != store.SubagentDeliveryPending || queued != 0 {
 				t.Fatal(deferred, queued)
 			}
-			time.Sleep(subagentWakeRetryDelay * subagentQueueFullRetrySteps)
+			time.Sleep(subagentWakeRetryDelay * subagentWakeDeferRetrySteps)
 			synctest.Wait()
 			unlock = s.lock("parent")
 			current, queued := db.rows[row.ID], len(r.queues)
@@ -3351,6 +3351,26 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 			unlock()
 			if current.Delivery != store.SubagentDeliveryClaimed || queued != 1 || attempts != 0 {
 				t.Fatal(current, queued, attempts)
+			}
+		})
+	})
+	t.Run("Should deliver a result again after the store refused its wake", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			r.queueErrs = []error{errors.New("disk I/O error"), errors.New("disk I/O error")}
+			row := requireSubagent(t, s, subagentTestRequest())
+			snap := r.snapshots["parent"]
+			snap.Active, snap.TurnID = false, ""
+			r.snapshots["parent"] = snap
+			settleTestChild(t, s, r, &row)
+			time.Sleep(2 * subagentWakeRetryDelay * subagentWakeDeferRetrySteps)
+			synctest.Wait()
+			unlock := s.lock("parent")
+			current, queued := db.rows[row.ID], len(r.queues)
+			unlock()
+			if current.Delivery != store.SubagentDeliveryClaimed || queued != 1 {
+				t.Fatalf("delivery = %q with %d queued wakes, want the retried wake", current.Delivery, queued)
 			}
 		})
 	})
@@ -6015,6 +6035,55 @@ func TestFinalizeSubagentRetriesWriterContention(t *testing.T) {
 		if want := 3; db.finalizeCalls != want {
 			t.Fatalf("finalize calls = %d, want %d after two contention failures", db.finalizeCalls, want)
 		}
+	})
+}
+
+// Invariant: each transition that ends a delegation outlives one refused write and the caller.
+// Owner: session subagent settlement.
+func TestSubagentSettlementOutlivesRefusedWrites(t *testing.T) {
+	t.Run("Should settle a child whose tool call ended after its first prompt", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r.afterAdmit = cancel
+			db.markFailures = 1
+			row, err := s.Delegate(ctx, subagentTestRequest())
+			if err != nil {
+				t.Fatalf("Delegate() error = %v, want the running child", err)
+			}
+			settleTestChild(t, s, r, &row)
+			if status := db.rows[row.ID].Status; status != store.SubagentStatusCompleted {
+				t.Fatalf("status = %q, want the settled child", status)
+			}
+		})
+	})
+	t.Run("Should settle an available result after a refused terminal write", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			db.finalizeFailures = 1
+			settleTestChild(t, s, r, &row)
+			if status := db.rows[row.ID].Status; status != store.SubagentStatusCompleted {
+				t.Fatalf("status = %q, want the settled child", status)
+			}
+		})
+	})
+	t.Run("Should cancel a delegation after a refused terminal write", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			s, db, _ := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			db.finalizeFailures = 1
+			if _, err := s.Cancel(t.Context(), SubagentActor{Kind: SubagentActorOperator}, row.ID, ""); err != nil {
+				t.Fatalf("Cancel() error = %v", err)
+			}
+			if status := db.rows[row.ID].Status; status != store.SubagentStatusCanceled {
+				t.Fatalf("status = %q, want canceled", status)
+			}
+		})
 	})
 }
 

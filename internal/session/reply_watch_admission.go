@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
@@ -13,6 +14,10 @@ const (
 	// promptDispatchIndeterminateCode matches the public prompt_dispatch_indeterminate error code.
 	promptDispatchIndeterminateCode = "prompt_dispatch_indeterminate"
 	promptEvidenceMessageIDKey      = "message_id"
+
+	promptUnconfirmedSummary = "Prompt delivery could not be confirmed."
+	promptUnsentSummary      = "The agent did not receive this message. Send it again."
+	promptStoppedSummary     = "This message was stopped before the agent received it."
 )
 
 func bindReplyWatchResult(admission store.SessionPromptAdmission, result *SendPromptResult) error {
@@ -44,11 +49,14 @@ func (m *Manager) replyWatchSendResult(ctx context.Context, admission store.Sess
 	service.OnSendResult(cleanupCtx, result.ReplyWatch.ID, sendErr)
 }
 
+// completePromptAdmission stores the receipt of a dispatched prompt. The agent already has the message, so
+// the write must not depend on a caller that can leave.
 func (m *Manager) completePromptAdmission(
 	ctx context.Context,
 	admission store.SessionPromptAdmission,
 	result SendPromptResult,
 ) (SendPromptResult, error) {
+	ctx = context.WithoutCancel(ctx)
 	if err := bindReplyWatchResult(admission, &result); err != nil {
 		return SendPromptResult{}, err
 	}
@@ -76,9 +84,32 @@ func (m *Manager) promptDispatchIndeterminate(
 	admission store.SessionPromptAdmission,
 	cause error,
 ) error {
+	return m.failCommittedPrompt(ctx, admission, cause, promptUnconfirmedSummary)
+}
+
+// directPromptDropSummary tells what is known about a direct prompt that failed after its commit. Only the
+// provider call makes the delivery uncertain. An earlier failure proves that the agent has no message.
+func directPromptDropSummary(cause error) string {
+	if _, handedOff := errors.AsType[*promptHandoffError](cause); handedOff {
+		return promptUnconfirmedSummary
+	}
+	if errors.Is(cause, context.Canceled) {
+		return promptStoppedSummary
+	}
+	return promptUnsentSummary
+}
+
+// failCommittedPrompt settles an admission that failed after its at-most-once commit. summary is the text
+// that the conversation shows.
+func (m *Manager) failCommittedPrompt(
+	ctx context.Context,
+	admission store.SessionPromptAdmission,
+	cause error,
+	summary string,
+) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	reason := "dispatch failed after the at-most-once boundary: " + cause.Error()
+	reason := summary + " Cause: " + cause.Error()
 	markErr := m.promptAdmissionStore.MarkSessionPromptAdmissionIndeterminate(
 		cleanupCtx,
 		admission.WorkspaceID,
@@ -88,7 +119,7 @@ func (m *Manager) promptDispatchIndeterminate(
 		m.now(),
 	)
 	indeterminate := fmt.Errorf("%w: %s", store.ErrSessionPromptDispatchIndeterminate, reason)
-	m.reportPromptDispatchIndeterminate(cleanupCtx, admission, cause)
+	m.reportPromptDispatchIndeterminate(cleanupCtx, admission, cause, summary)
 	return errors.Join(indeterminate, markErr)
 }
 
@@ -99,6 +130,7 @@ func (m *Manager) reportPromptDispatchIndeterminate(
 	ctx context.Context,
 	admission store.SessionPromptAdmission,
 	cause error,
+	summary string,
 ) {
 	session, _ := m.Get(admission.SessionID)
 	attrs := []any{promptEvidenceMessageIDKey, admission.MessageID, "turn_id", admission.TurnID, "error", cause}
@@ -115,11 +147,12 @@ func (m *Manager) reportPromptDispatchIndeterminate(
 		session,
 		admission.TurnID,
 		transcript.MarkerPromptDropped,
-		"Prompt delivery could not be confirmed: "+cause.Error(),
+		summary,
 		map[string]any{
 			reportEvidenceCodeKey:      promptDispatchIndeterminateCode,
 			promptEvidenceMessageIDKey: admission.MessageID,
 			"operation":                admission.Operation,
+			jsonReasonFieldReason:      diagnostics.RedactAndBound(cause.Error(), 2048),
 		},
 	)
 }

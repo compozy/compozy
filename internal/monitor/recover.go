@@ -149,8 +149,9 @@ func (s *Service) recoverOwners(ctx context.Context, items []*entry, retryCtxs m
 	}
 	recoverOwner := func(ctx context.Context, sessionID string) {
 		verdicts := make(map[string]error)
+		attempts := newOwnerAttempts()
 		for _, item := range owned[sessionID] {
-			s.recoverOne(ctx, retryCtxs[item], item, verdicts)
+			s.recoverOne(ctx, retryCtxs[item], item, verdicts, attempts)
 		}
 	}
 	if scheduler, ok := s.owners.(OwnerScheduler); ok && len(sessionIDs) > 1 {
@@ -163,13 +164,13 @@ func (s *Service) recoverOwners(ctx context.Context, items []*entry, retryCtxs m
 }
 
 func (s *Service) recoverOne(
-	ctx, retryCtx context.Context, item *entry, verdicts map[string]error,
+	ctx, retryCtx context.Context, item *entry, verdicts map[string]error, attempts *ownerAttempts,
 ) {
 	if s.applyOwnerOutcome(item, s.ownerVerdict(ctx, item, verdicts)) {
 		return
 	}
 	s.noteOwnerCheckFailed(item)
-	s.wg.Go(func() { s.retryOwnerResume(retryCtx, item) })
+	s.wg.Go(func() { s.retryOwnerResume(retryCtx, item, attempts) })
 }
 
 // noteOwnerCheckFailed persists the first transient owner-check failure, which anchors the retry horizon
@@ -230,47 +231,6 @@ func (s *Service) applyOwnerOutcome(item *entry, err error) bool {
 		s.closeRecovered(item, StatusInterrupted, ReasonOwnerPrefix+ineligible.Reason)
 	}
 	return true
-}
-
-// Transient owner-resume failures (a store read, a provider hiccup) are retried with backoff for as
-// long as the monitor itself would have lived (at least deliveryRetryWindow), so an outage at boot
-// does not drop a wake; only then is the monitor recorded as interrupted.
-const (
-	ownerResumeBackoff    = 2 * time.Second
-	ownerResumeBackoffMax = 30 * time.Second
-)
-
-func (s *Service) retryOwnerResume(ctx context.Context, item *entry) {
-	// The window is anchored on the first persisted failure, so restarts cannot extend it.
-	s.mu.Lock()
-	horizon := item.state.DeadlineAt
-	if floor := item.ownerCheckFailedAt.Add(deliveryRetryWindow); floor.After(horizon) {
-		horizon = floor
-	}
-	s.mu.Unlock()
-	backoff := ownerResumeBackoff
-	for s.now().Before(horizon) {
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
-		backoff = min(backoff*2, ownerResumeBackoffMax)
-		resumeCtx, cancel := context.WithTimeout(ctx, storeTimeout*6)
-		err := s.owners.Resume(resumeCtx, item.state.SessionID, item.binding)
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		if s.applyOwnerOutcome(item, err) {
-			s.notify(item.state.SessionID)
-			return
-		}
-	}
-	s.closeRecovered(item, StatusInterrupted, ReasonOwnerPrefix+"resume_failed")
-	s.notify(item.state.SessionID)
 }
 
 // ownerVerdict resumes each distinct owner binding once per recovery.

@@ -6,6 +6,23 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+// elicitationIsQuestionTool reports a form that the provider's own question tool
+// sent. The adapters name the tool call, mark the form as a Codex form, or pair
+// a select field with a custom-answer field. An MCP server's form has none.
+func elicitationIsQuestionTool(request wireElicitationCreateParams) bool {
+	properties := request.RequestedSchema.Properties
+	if strings.TrimSpace(request.ToolCallID) != "" || elicitationIsCodexForm(request.Meta, properties) {
+		return true
+	}
+	for key := range properties {
+		if companion, ok := properties[key+elicitationCustomSuffix].(map[string]any); ok &&
+			isPlainStringProperty(companion) {
+			return true
+		}
+	}
+	return false
+}
+
 // elicitationNoteCompanions maps a parent select property key to its optional
 // Codex user_note property key (`_meta.codex.{questionId, role: "user_note"}`).
 func elicitationNoteCompanions(

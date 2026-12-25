@@ -34,7 +34,7 @@ func BenchmarkTransportWriteJSONRequest(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		if err := transport.writeJSON(request); err != nil {
+		if err := transport.writeJSON(b.Context(), request); err != nil {
 			b.Fatalf("writeJSON() error = %v", err)
 		}
 	}

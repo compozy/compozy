@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/subprocess"
-	shellquote "github.com/kballard/go-shellquote"
 )
 
 const noDiscoveryDiagnostic = "no diagnostic output"
@@ -98,7 +98,7 @@ func (s *LiveProviderSource) listCommand(
 }
 
 func parseDiscoveryCommand(command string) (string, []string, error) {
-	parts, err := shellquote.Split(command)
+	parts, err := compozyconfig.SplitCommand(command)
 	if err != nil {
 		return "", nil, fmt.Errorf("model catalog: parse discovery command %q: %w", command, err)
 	}

@@ -138,6 +138,45 @@ func TestSessionCommandServiceProjectionParity(t *testing.T) {
 		},
 	)
 
+	t.Run("Should expand an admitted skill after the agent advertises the same name", func(t *testing.T) {
+		t.Parallel()
+
+		skill := &skillspkg.Skill{
+			Meta:     skillspkg.SkillMeta{Name: "deploy", Description: "Deploy app"},
+			FilePath: "/ws/deploy/SKILL.md",
+			Enabled:  true,
+		}
+		registry := &stubSessionCommandSkills{
+			candidates: []skillspkg.CommandCandidate{{
+				Skill: skill, SourceKind: "workspace", SourceID: "agents",
+				SourceKey: "root_ws", Scope: "workspace", Origin: "agents", Available: true,
+			}},
+			content: map[string]string{skill.FilePath: "Deploy carefully."},
+		}
+		service := newSessionCommandService(registry, nil, nil, nil)
+		info := &session.Info{ID: "sess-homonym", AgentName: "coder"}
+		agent := compozyconfig.AgentDef{Name: "coder"}
+		catalog, err := service.Catalog(t.Context(), info, agent)
+		if err != nil {
+			t.Fatalf("Catalog() error = %v", err)
+		}
+		const prompt = "Run /deploy now"
+		invocations, err := commandpkg.ParseSkillInvocations(prompt, catalog)
+		if err != nil || len(invocations) != 1 {
+			t.Fatalf("ParseSkillInvocations() = %#v, %v; want one admitted invocation", invocations, err)
+		}
+
+		// The provider starts after admission and its command takes the bare name in the catalog.
+		info.AdvertisedCommands = []store.SessionAdvertisedCommand{{Name: "deploy", Description: "Agent deploy"}}
+		expanded, err := service.Expand(t.Context(), info, agent, invocations, prompt)
+		if err != nil {
+			t.Fatalf("Expand(agent homonym) error = %v, want the admitted skill expanded", err)
+		}
+		if !strings.Contains(expanded, "Deploy carefully.") || !strings.HasSuffix(expanded, prompt) {
+			t.Fatalf("Expand(agent homonym) = %q, want the skill instructions and the prompt", expanded)
+		}
+	})
+
 	t.Run("Should preserve skill validation and duplicate errors from BuildCatalog", func(t *testing.T) {
 		t.Parallel()
 

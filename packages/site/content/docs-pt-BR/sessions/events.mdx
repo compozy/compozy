@@ -62,6 +62,14 @@ Prompts comuns enfileirados, preparados ou reproduzidos usam `202 Accepted`. Rep
 
 `409 Conflict` indica que não é seguro reutilizar a identidade. A chave de idempotência pode estar vinculada a outra requisição, o ID da mensagem pode estar vinculado a outra chave ou o envio anterior pode ter resultado indeterminado. Nesse último caso, evite reenviar automaticamente com identidades antigas ou novas. Inspecione a sessão e avalie com o operador se o trabalho original ocorreu. Só então, se essa for a decisão, envie deliberadamente um novo comando com novas identidades.
 
+Um `409` com um destes códigos é diferente. O CompozyOS recusou a mensagem antes que ela chegasse ao agente. Por isso, você pode enviar a mesma mensagem de novo com as mesmas identidades.
+
+| Código                      | O que fazer                                                                                                                                  |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_start_failed`     | O provider não iniciou. Leia `provider_error` e tente de novo ou selecione outro provider.                                                   |
+| `session_mcp_reload_failed` | Nenhum runtime iniciou com os servidores MCP atuais. Corrija o servidor e tente de novo.                                                     |
+| `command_unavailable`       | A mensagem usa um comando ou uma skill que a sessão não tem agora. Restaure o item e tente de novo ou envie uma mensagem alterada como nova. |
+
 ## Estrutura externa do evento persistente
 
 Cada linha de evento armazenada retorna como `SessionEventPayload`.

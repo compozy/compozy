@@ -4,9 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
 	"os"
-
+	"os/exec"
 	"sync"
 	"time"
 
@@ -28,8 +27,17 @@ func (p *Process) checkpointShutdownRequested(ctx context.Context) error {
 	return nil
 }
 
+// waitManagedCommand joins the leader. A child that still holds its stderr does not change the result
+// of the leader, and the exit of the process group ends that child.
+func waitManagedCommand(cmd *exec.Cmd) error {
+	if err := cmd.Wait(); !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	return nil
+}
+
 func (p *Process) waitForExit(ctx context.Context) {
-	waitErr := p.cmd.Wait()
+	waitErr := waitManagedCommand(p.cmd)
 	p.captureExitStatus(p.cmd.ProcessState)
 	if p.stderrPipeline != nil {
 		if flushErr := p.stderrPipeline.Flush(); flushErr != nil {
