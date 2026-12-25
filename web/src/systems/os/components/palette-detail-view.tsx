@@ -1,9 +1,14 @@
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, Markdown, MetadataList } from "@compozy/ui";
+import { Button, MetadataList } from "@compozy/ui";
+import { deferComponent } from "@/lib/defer-component";
 
 import type { CmdPaletteViewAction, CmdPaletteViewDetail } from "../lib/cmd-palette-types";
 import { OsPaletteDetailSkeleton } from "./os-palette-skeletons";
+
+const PaletteDetailMarkdown = deferComponent(() =>
+  import("@compozy/ui/components/custom/markdown").then(module => module.Markdown)
+);
 
 export function PaletteDetailView({
   detail,
@@ -36,7 +41,9 @@ export function PaletteDetailView({
       data-testid="palette-detail-pane"
       aria-label={m.shell_item_details({}, { locale })}
     >
-      {detail.markdown ? <Markdown compact>{detail.markdown}</Markdown> : null}
+      {detail.markdown ? (
+        <PaletteDetailMarkdown compact>{detail.markdown}</PaletteDetailMarkdown>
+      ) : null}
       {detail.metadata && detail.metadata.length > 0 ? (
         <MetadataList className="not-first:mt-4">
           {detail.metadata.map(field => (

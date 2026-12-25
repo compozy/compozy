@@ -13,7 +13,7 @@ import {
 } from "@/systems/workspace";
 import type { WindowCloseGuard } from "./window-close-targets";
 
-type TerminalApi = typeof import("@/systems/terminal");
+type TerminalApi = typeof import("@/systems/terminal/adapters/terminal-api");
 
 interface CloseTarget {
   computerId: ComputerId;
@@ -243,7 +243,7 @@ export class TerminalWindowClose {
         }
         if (scopes.size === 0) return true;
         // Keep the terminal bundle lazy until an operator actually closes one.
-        const api = await import("@/systems/terminal");
+        const api = await import("@/systems/terminal/adapters/terminal-api");
         const readTargets = async () => {
           const groups = await Promise.all(
             [...scopes.values()].map(async ({ computerId, workspaceId: target, ids }) => {

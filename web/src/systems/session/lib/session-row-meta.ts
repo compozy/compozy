@@ -5,7 +5,7 @@ import * as m from "@compozy/i18n/messages/session_status";
 import { formatAbsoluteTime } from "@compozy/ui";
 
 import type { sessionBadgeSignal } from "./session-badge";
-import { sessionLaterDetails, sessionLaterSpoken } from "./session-later";
+import { type SessionLaterDetails, sessionLaterSpoken } from "./session-later";
 import { maskedAttentionNote } from "./session-pending-interactions";
 import { sessionAttentionReason, type SessionAttentionReason } from "./session-attention-reason";
 import type { SessionPayload } from "../types";
@@ -39,6 +39,7 @@ export function rowMeta(
     orphanedSubagent,
     archiveShelf = false,
     laterShelf = false,
+    details = null,
   }: {
     /** What the row calls the agent; `agent_name` stays its id. */
     agentLabel?: string;
@@ -50,6 +51,7 @@ export function rowMeta(
     archiveShelf?: boolean;
     /** The Later list says that a row is in Later by itself; every other list says it on the row. */
     laterShelf?: boolean;
+    details?: SessionLaterDetails | null;
   },
   locale: Locale = getLocale()
 ): RowMeta {
@@ -69,7 +71,6 @@ export function rowMeta(
   else if (archiveShelf) {
     if (session.archived_at === null) notes.push(m.session_status_not_archived({}, { locale }));
   } else if (session.archived_at !== null) notes.push(m.session_status_archived({}, { locale }));
-  const details = sessionLaterDetails(session);
   const later = sessionLaterSpoken(details, formatAbsoluteTime, locale);
   // The spoken details already open with "In Later", so this note is for the eye alone.
   const shownNotes =

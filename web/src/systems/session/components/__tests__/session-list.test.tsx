@@ -3341,7 +3341,7 @@ describe("SessionList Later", () => {
   });
 
   // #1086: reasons are Markdown; the one-line row reads them as plain text.
-  it("Should read a Markdown reason as one plain line", () => {
+  it("Should read a Markdown reason as one plain line", async () => {
     const markdown = {
       ...parked,
       later: {
@@ -3361,7 +3361,7 @@ describe("SessionList Later", () => {
     // their label; nested block markers and underscore emphasis drop.
     const plain =
       "Waiting on the vendor · rerun make **gate** · see spec *now* · check docs at d **go** · run fix_this · step · owner · gate · me · AT&T a&amp;b &amp; &copy; &copy first · second";
-    expect(reason.textContent).toBe(plain);
+    await waitFor(() => expect(reason.textContent).toBe(plain));
     // Table rows keep their cells on one line of the title.
     expect(reason).toHaveAttribute(
       "title",

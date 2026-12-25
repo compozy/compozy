@@ -1,3 +1,4 @@
+import { readActingProfile } from "@/systems/profiles";
 import { CancelledError, type QueryClient } from "@tanstack/react-query";
 
 import {
@@ -86,10 +87,7 @@ function loadWorkspaceSelection(queryClient: QueryClient) {
 }
 
 export async function preloadBrowserRoute(queryClient: QueryClient, workspaceId: string) {
-  const [{ browserQueries }, { readActingProfile }] = await Promise.all([
-    import("@/systems/browser"),
-    import("@/systems/profiles"),
-  ]);
+  const { browserQueries } = await import("@/systems/browser/lib/query-options");
   const scope = { workspaceId, profile: readActingProfile(queryClient) };
   return settleRouteQueries([
     queryClient.prefetchQuery(browserQueries.engine(scope)),

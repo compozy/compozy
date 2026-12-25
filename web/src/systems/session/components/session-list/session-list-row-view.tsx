@@ -1,3 +1,4 @@
+import { useSessionLaterDetails } from "../../hooks/use-session-later-details";
 import { useLocale } from "@compozy/i18n/react";
 import { sessionSelectionGesture } from "../../lib/session-selection-gesture";
 import { useContext, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
@@ -312,6 +313,7 @@ function SessionListRowBody({
   const location = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
+  const details = useSessionLaterDetails(session);
   if (isAlwaysOnSession(session)) {
     return (
       <SessionListAlwaysOnRowBody
@@ -343,6 +345,7 @@ function SessionListRowBody({
   }
   const meta = rowMeta(
     {
+      details,
       session,
       agentLabel: session.agent_name ? agent.label : "",
       runtime,

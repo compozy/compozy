@@ -1,3 +1,5 @@
+import { useEffect, useLayoutEffect, useState } from "react";
+import { useDeferredComponent } from "@/hooks/use-deferred-component";
 import { useSelector } from "@xstate/store-react";
 
 import { deferComponent } from "@/lib/defer-component";
@@ -27,7 +29,40 @@ const DeferredOsWorkspacesOverview = deferComponent(() =>
   import("./os-workspaces-overview").then(module => module.OsWorkspacesOverview)
 );
 
+// Keys belong to the palette as soon as it opens, even if its code still has to cross the network.
+function OpeningPalette(props: OsCommandPaletteProps) {
+  const { component: Palette } = useDeferredComponent(DeferredOsCommandPalette);
+  const [text, setText] = useState("");
+  const { open, onOpenChange } = props;
+  useLayoutEffect(() => {
+    if (!open || Palette) return;
+    const capture = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const key = event.key;
+      if (key === "Escape") onOpenChange(false);
+      else if (key === "Backspace") setText(value => Array.from(value).slice(0, -1).join(""));
+      else if (Array.from(key).length === 1) setText(value => value + key);
+    };
+    window.addEventListener("keydown", capture, true);
+    return () => window.removeEventListener("keydown", capture, true);
+  }, [Palette, open, onOpenChange]);
+  return Palette ? <Palette {...props} initialQuery={text} /> : null;
+}
+
 export function DesktopCommandPaletteHost(props: OsCommandPaletteProps) {
+  useEffect(() => {
+    const warm = () => {
+      void DeferredOsCommandPalette.load().catch(() => undefined);
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 2_000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(warm, 0);
+    return () => window.clearTimeout(id);
+  }, []);
   const hasExecution = useSelector(
     cmdPaletteExecutionStore,
     snapshot => snapshot.context.entry !== null
@@ -35,7 +70,7 @@ export function DesktopCommandPaletteHost(props: OsCommandPaletteProps) {
   if (!props.open && !hasExecution) return null;
   return (
     <ShellOverlayBoundary open={props.open} onClose={() => props.onOpenChange(false)}>
-      <DeferredOsCommandPalette {...props} />
+      <OpeningPalette {...props} />
     </ShellOverlayBoundary>
   );
 }

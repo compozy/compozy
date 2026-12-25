@@ -1,7 +1,8 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { deferComponent } from "@/lib/defer-component";
+import { useState, type ReactNode } from "react";
 
 import {
   ResizableDrawer,
@@ -34,8 +35,8 @@ import { SessionCaseSection } from "@/systems/cases";
 import { loadSessionInspector } from "./session-window-module-loader";
 import { useMeasuredWidth } from "@/hooks/use-measured-width";
 
-const SessionInspector = lazy(() =>
-  loadSessionInspector().then(module => ({ default: module.SessionInspector }))
+const SessionInspector = deferComponent(() =>
+  loadSessionInspector().then(module => module.SessionInspector)
 );
 
 const MAIN_PANEL_ID = "session-main";
@@ -175,15 +176,13 @@ function InspectorDrawer({
 }) {
   if (!inspector.open) return null;
   return (
-    <Suspense fallback={null}>
-      <SessionWindowInspector
-        {...inspectorProps}
-        drawerOpen
-        onDrawerOpenChange={open => {
-          if (!open) inspector.close();
-        }}
-      />
-    </Suspense>
+    <SessionWindowInspector
+      {...inspectorProps}
+      drawerOpen
+      onDrawerOpenChange={open => {
+        if (!open) inspector.close();
+      }}
+    />
   );
 }
 

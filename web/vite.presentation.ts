@@ -44,6 +44,12 @@ export default defineConfig({
               test: reactRuntimePattern,
               priority: 10,
             },
+            {
+              name: "icons",
+              test: /[\\/]lucide-react[\\/]/,
+              minShareCount: 2,
+              priority: 5,
+            },
           ],
         },
       },

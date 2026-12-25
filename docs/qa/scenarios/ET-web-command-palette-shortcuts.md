@@ -122,3 +122,8 @@ QA impact 2026-12-25: this section is new and is not walked.
 In English and Brazilian Portuguese, search for each Settings page with the command palette.
 Confirm all 22 names match the sidebar. Open each page and verify the destination.
 Find Project picker by name. Confirm the existing shortcut still opens it.
+
+## First use
+
+1. Reload with an empty browser cache. Open the command palette from a draft and type immediately.
+2. Confirm that the palette gets the complete search text. Confirm that the draft and terminal stay unchanged.

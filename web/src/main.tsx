@@ -36,6 +36,11 @@ const router = createRouter({
 // Not a `createRouter` option: there it would track scroll on shell routes, which never restore.
 restoreScrollOutsideShell(router);
 
+// Resolve static code in parallel with the account and profile guards. Only the router can enter the shell.
+if (!/^\/(?:sign-in|design-system)(?:\/|$)/.test(window.location.pathname)) {
+  void router.routesById["/_app"].options.component?.preload?.()?.catch(() => undefined);
+}
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
