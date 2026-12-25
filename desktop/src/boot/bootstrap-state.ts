@@ -98,7 +98,8 @@ function failureCode(event: BootstrapEvent): string {
       return "provision_permission";
     }
     if (/no space|disk full/iu.test(event.message)) return "provision_disk_space";
-    return "provision_network";
+    // The app brings the runtime, so no other failure of this phase is about the network. An
+    // older CLI refuses an app record with a new code, so the failure keeps a known one.
   }
   if (event.phase === "attach" || event.phase === "ready") return "runtime_unhealthy";
   return "runtime_start_failed";

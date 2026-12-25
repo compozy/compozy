@@ -2891,6 +2891,7 @@
     "cli: daemon data upgrade %q stopped progressing at %s of %s rows for %s": "cli: a atualização de dados %q do daemon está parada em %s de %s linhas há %s",
     "daemon did not drain before timeout": "o tempo limite de esvaziamento do daemon expirou",
     "cli: daemon restart did not complete before timeout": "cli: o daemon não reiniciou dentro do tempo limite",
+    "cli: the wait for the daemon restart was canceled": "cli: a espera pela reinicialização do daemon foi cancelada",
     "cli: bundled runtime did not become ready before the update deadline": "cli: o runtime incluído não ficou pronto antes do prazo da atualização",
     "cli: desktop app update did not complete before its deadline": "cli: a atualização do aplicativo para desktop não terminou dentro do prazo",
     "cli: update recovery has not completed; inspect `compozy update --check` before restarting the daemon": "cli: a recuperação da atualização ainda não terminou. Consulte `compozy update --check` antes de reiniciar o daemon",

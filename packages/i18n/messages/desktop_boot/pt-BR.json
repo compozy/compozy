@@ -144,6 +144,7 @@
     "desktop_boot_window_timeout": "A janela do app não carregou dentro do prazo.",
     "desktop_boot_window_load_failed": "A janela do app não carregou.",
     "desktop_boot_startup_failed": "Não foi possível iniciar o CompozyOS.",
+    "desktop_boot_start_failure": "{cause}\n\nO log tem os detalhes: {path}",
     "desktop_boot_runtime_start_failed": "Não foi possível iniciar o runtime do CompozyOS.",
     "desktop_boot_streams_unavailable": "Os fluxos de dados do processo de inicialização estão indisponíveis.",
     "desktop_boot_invalid_event": "A inicialização do runtime retornou um evento inválido.",

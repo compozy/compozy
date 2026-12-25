@@ -144,6 +144,7 @@
     "desktop_boot_window_timeout": "The product window did not load before its deadline.",
     "desktop_boot_window_load_failed": "The product window did not load.",
     "desktop_boot_startup_failed": "CompozyOS could not start.",
+    "desktop_boot_start_failure": "{cause}\n\nThe log has the details: {path}",
     "desktop_boot_runtime_start_failed": "The CompozyOS runtime could not start.",
     "desktop_boot_streams_unavailable": "The bootstrap process streams are unavailable.",
     "desktop_boot_invalid_event": "The runtime bootstrap returned an invalid event.",

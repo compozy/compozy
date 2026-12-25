@@ -962,6 +962,17 @@ func TestSettingsRestartTimeout(t *testing.T) {
 			t.Fatalf("settingsRestartTimeout() = %s, want 55s", timeout)
 		}
 	})
+
+	t.Run("Should report a stopped wait as canceled and not as a timeout", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := waitForSettingsRestart(ctx, commandDeps{pollInterval: time.Hour}, &stubClient{}, "restart", nil)
+		if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "timeout") {
+			t.Fatalf("waitForSettingsRestart() error = %v, want a canceled wait", err)
+		}
+	})
 }
 
 func assertOrderedSubstrings(t *testing.T, output string, values []string) {
