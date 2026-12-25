@@ -20,6 +20,11 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { computersListOptions } from "@/systems/computers/lib/query-options";
+import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
+
 import { primarySessionFixture, sessionTranscriptFixture } from "../../mocks/fixtures";
 import {
   SessionWindowPresentationContext,
@@ -34,9 +39,11 @@ import {
 import { sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { sessionUsageOptions } from "../../lib/query-options";
 import { isSessionStreamLive } from "../../lib/session-stream-liveness";
+import { isSessionTransportDisconnected } from "../../lib/session-transport";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
 import type {
   NormalizedSessionTranscriptResponse,
+  SessionEventPayload,
   SessionMessage,
   SessionPayload,
   SessionState,
@@ -47,7 +54,12 @@ import {
   resetSessionDebugTelemetry,
   SESSION_DEBUG_EVENTS,
 } from "../../lib/session-observability";
-import { MAX_RECONNECT_ATTEMPTS } from "../session-live-tail-store-contract";
+import {
+  FAILED_RECONNECT_RETRY_MS,
+  MAX_RECONNECT_ATTEMPTS,
+  RECONNECT_BASE_DELAY_MS,
+  RECONNECT_MAX_DELAY_MS,
+} from "../session-live-tail-store-contract";
 import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { useSessionLiveTail } from "../use-session-live-tail";
 import type { SessionStreamEventSource } from "../use-session-live-tail";
@@ -236,8 +248,22 @@ function clarifyDeltaFrame(message: SessionMessage) {
   };
 }
 
+/** The daemon sends the stop of a session with no sequence and no event ID. */
+function emitStop(
+  source: FakeSessionEventSource | undefined,
+  stop: Pick<SessionEventPayload, "failure" | "stop_detail" | "stop_reason">
+) {
+  source?.emit("session_stopped", {
+    session_id: SESSION_ID,
+    timestamp: "2026-07-07T12:00:00Z",
+    type: "session_stopped",
+    ...stop,
+  });
+}
+
 function renderLiveTail(
   options: {
+    computerId?: ComputerId;
     enabled?: boolean;
     queryClient?: QueryClient;
     presentation?: SessionWindowPresentation;
@@ -262,13 +288,33 @@ function renderLiveTail(
     {
       wrapper: ({ children }: { children: ReactNode }) =>
         createElement(
-          SessionWindowPresentationContext,
-          { value: options.presentation ?? "window" },
-          createElement(QueryWrapper, null, children)
+          ComputerScopeContext,
+          { value: options.computerId ?? LOCAL_COMPUTER_ID },
+          createElement(
+            SessionWindowPresentationContext,
+            { value: options.presentation ?? "window" },
+            createElement(QueryWrapper, null, children)
+          )
         ),
     }
   );
   return { ...rendered, queryClient, sources: opened.events, waitForSource: opened.waitForCount };
+}
+
+/** Drops the stream after each reopen until the view says that it gave up. */
+async function exhaustReconnects({
+  result,
+  sources,
+  waitForSource,
+}: Pick<ReturnType<typeof renderLiveTail>, "result" | "sources" | "waitForSource">) {
+  await act(async () => waitForSource(1));
+  for (let attempt = 1; attempt <= MAX_RECONNECT_ATTEMPTS; attempt += 1) {
+    act(() => sources.at(-1)?.onerror?.(new Event("error")));
+    await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_MAX_DELAY_MS));
+  }
+  act(() => sources.at(-1)?.onerror?.(new Event("error")));
+  expect(sources).toHaveLength(MAX_RECONNECT_ATTEMPTS + 1);
+  expect(result.current.transport.phase).toBe("failed");
 }
 
 function seedActiveSession(queryClient: QueryClient) {
@@ -1441,6 +1487,72 @@ describe("useSessionLiveTail", () => {
     await waitFor(() => expect(queryClient.getQueryState(inputKey)?.isInvalidated).toBe(true));
   });
 
+  // Invariant: an event wakes its reader once. A delta carries the complete running turn, so each
+  // later frame of the turn has the same event, and each wake restarts the read.
+  it("Should reread the session's MCP servers once for each new event of a turn", async () => {
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(
+      transcriptResponse([textMessage("m1", "hi")])
+    );
+    const { result, sources, queryClient, waitForSource } = renderLiveTail();
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    const read = vi.fn(async () => "servers");
+    const observer = new QueryObserver(queryClient, {
+      queryKey: sessionKeys.mcp(WORKSPACE_ID, SESSION_ID),
+      queryFn: read,
+      initialData: "cached",
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const emitTurn = (
+      source: FakeSessionEventSource | undefined,
+      sequence: number,
+      changedAt: readonly string[]
+    ) => {
+      const events = changedAt.map(timestamp => ({
+        type: "data-compozy-event",
+        data: { type: "session.mcp_changed", turn_id: "turn-2", timestamp },
+      }));
+      const message = {
+        id: "turn-2",
+        role: "assistant",
+        parts: [...events, { type: "text", text: `Answer ${sequence}` }],
+      } as unknown as SessionMessage;
+      act(() =>
+        source?.emit(
+          "transcript_delta",
+          {
+            ...clarifyDeltaFrame(message),
+            cursor: sequence,
+            entries: [{ message, sequence, start_sequence: 2 }],
+            max_sequence: sequence,
+          },
+          String(sequence)
+        )
+      );
+    };
+    const first = "2026-07-07T12:00:01Z";
+    const second = "2026-07-07T12:00:05Z";
+    const third = "2026-07-07T12:00:09Z";
+
+    emitTurn(sources[0], 2, [first]);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    emitTurn(sources[0], 3, [first]);
+    emitTurn(sources[0], 4, [first, second]);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+
+    // A reconnect sends the running turn again.
+    act(() => sources[0]?.onerror?.(new Event("error")));
+    await act(async () => waitForSource(2));
+    emitTurn(sources[1], 5, [first, second]);
+    emitTurn(sources[1], 6, [first, second, third]);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(JSON.stringify(result.current.messages.at(-1))).toContain("Answer 6")
+    );
+    expect(read).toHaveBeenCalledTimes(3);
+    unsubscribe();
+  });
+
   it.each(["upserted", "deleted"])(
     "Should reconcile the User catalog on a workspace-less %s wake",
     kind => {
@@ -1873,6 +1985,84 @@ describe("useSessionLiveTail", () => {
     );
   });
 
+  // Invariant: the notice of a failed stop is last only until the session continues.
+  it("Should remove the failure notice when the session continues", async () => {
+    vi.mocked(fetchSession).mockResolvedValue(sessionWithState("stopped"));
+    const history = sessionTranscriptFixture.slice(0, 2);
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(transcriptResponse(history));
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const { result, sources, waitForSource } = renderLiveTail({ queryClient });
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    act(() =>
+      emitStop(sources[0], {
+        failure: { kind: "process_exit", summary: "provider exited before response" },
+        stop_detail: "provider exited before response",
+        stop_reason: "agent_crashed",
+      })
+    );
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.id).toBe(`session-stopped-${SESSION_ID}`)
+    );
+
+    await waitFor(() => {
+      expect(result.current.transport.phase).toBe("disabled");
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    // The next prompt makes the session active again, and the tail reopens.
+    vi.mocked(fetchSession).mockResolvedValue(sessionWithState("active"));
+    act(() => seedActiveSession(queryClient));
+    await act(async () => waitForSource(2));
+    act(() => {
+      sources[1]?.emit(
+        "transcript_delta",
+        {
+          cursor: 3,
+          entries: [{ message: sessionTranscriptFixture[2]!, sequence: 3, start_sequence: 3 }],
+          epoch: 1,
+          generation: 1,
+          has_more: false,
+          max_sequence: 3,
+          session_id: SESSION_ID,
+        },
+        "3"
+      );
+    });
+
+    await waitFor(() =>
+      expect(result.current.messages.map(message => message.id)).toEqual(
+        sessionTranscriptFixture.slice(0, 3).map(message => message.id)
+      )
+    );
+  });
+
+  it("Should add no transcript notice for a stop that is not a failure", async () => {
+    const stopped = { stop_detail: "inactivity", stop_reason: "timeout" } as const;
+    vi.mocked(fetchSession).mockResolvedValue({ ...sessionWithState("stopped"), ...stopped });
+    const history = sessionTranscriptFixture.slice(0, 2);
+    vi.mocked(fetchSessionTranscript).mockResolvedValue(transcriptResponse(history));
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const { result, sources } = renderLiveTail({ queryClient });
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+
+    act(() => emitStop(sources[0], stopped));
+
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<SessionPayload>(sessionKeys.detail(WORKSPACE_ID, SESSION_ID))
+      ).toMatchObject({ state: "stopped", ...stopped })
+    );
+    const transcript = queryClient.getQueryData<SessionTranscriptData>(
+      sessionKeys.transcript(WORKSPACE_ID, SESSION_ID)
+    );
+    expect(transcript?.pages[0]?.entries.map(entry => entry.message.id)).toEqual(
+      history.map(message => message.id)
+    );
+  });
+
   it("Should apply accepted transcript frames before closing on a terminal frame", async () => {
     const queryClient = createQueryClient();
     seedActiveSession(queryClient);
@@ -1948,10 +2138,89 @@ describe("useSessionLiveTail", () => {
     expect(sources).toHaveLength(0);
   });
 
+  // Invariant: a drop never waits for a timer when a sign says that the connection is back.
+  it("Should reopen a dropped stream at once when the window comes back", async () => {
+    vi.useFakeTimers();
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const { sources, waitForSource } = renderLiveTail({ queryClient });
+    await act(async () => waitForSource(1));
+
+    act(() => sources[0]?.onerror?.(new Event("error")));
+    expect(sources).toHaveLength(1);
+    act(() => void window.dispatchEvent(new Event("pageshow")));
+    expect(sources).toHaveLength(2);
+    // The wake replaced the pending retry.
+    await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_MAX_DELAY_MS));
+    expect(sources).toHaveLength(2);
+  });
+
+  // Invariant: a transport that gave up comes back without the operator, and its stated failure
+  // stays until an update arrives, also when the first automatic attempt fails.
+  it.each([
+    ["the network returns", async () => void window.dispatchEvent(new Event("online"))],
+    [
+      "the slow retry elapses",
+      async () => void (await vi.advanceTimersByTimeAsync(FAILED_RECONNECT_RETRY_MS)),
+    ],
+  ])("Should reopen a stream that gave up when %s", async (_case, comeBack) => {
+    vi.useFakeTimers();
+    const queryClient = createQueryClient();
+    seedActiveSession(queryClient);
+    const rendered = renderLiveTail({ queryClient });
+    const { result, sources, waitForSource } = rendered;
+    await exhaustReconnects(rendered);
+
+    await act(async () => {
+      await comeBack();
+      await waitForSource(MAX_RECONNECT_ATTEMPTS + 2);
+    });
+    expect(result.current.transport).toMatchObject({
+      failure: { attempts: MAX_RECONNECT_ATTEMPTS },
+      phase: "failed",
+    });
+    act(() => sources.at(-1)?.onerror?.(new Event("error")));
+    expect(result.current.transport.phase).toBe("failed");
+    await act(async () => vi.advanceTimersByTimeAsync(RECONNECT_BASE_DELAY_MS));
+    expect(sources).toHaveLength(MAX_RECONNECT_ATTEMPTS + 3);
+    expect(isSessionTransportDisconnected(result.current.transport)).toBe(true);
+
+    act(() =>
+      sources.at(-1)?.emit("transcript_delta", clarifyDeltaFrame(textMessage("m-1", "one")), "2")
+    );
+    await act(async () => {
+      await vi.waitFor(() => expect(result.current.transport.phase).toBe("live"));
+    });
+    expect(result.current.transport.failure).toBeNull();
+    // The composer accepts a send again.
+    expect(isSessionTransportDisconnected(result.current.transport)).toBe(false);
+  });
+
+  it("Should reopen a remote session's stream when its computer connects again", async () => {
+    vi.useFakeTimers();
+    const queryClient = createQueryClient();
+    const computer = DEFAULT_COMPUTERS_LIST.computers[0]!;
+    const setComputerStatus = (status: "connected" | "offline") =>
+      queryClient.setQueryData(computersListOptions().queryKey, {
+        ...DEFAULT_COMPUTERS_LIST,
+        computers: [{ ...computer, status }],
+      });
+    setComputerStatus("offline");
+    const rendered = renderLiveTail({ computerId: computer.id, queryClient });
+    await exhaustReconnects(rendered);
+
+    await act(async () => {
+      setComputerStatus("connected");
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await act(async () => rendered.waitForSource(MAX_RECONNECT_ATTEMPTS + 2));
+    expect(rendered.sources).toHaveLength(MAX_RECONNECT_ATTEMPTS + 2);
+  });
+
   // Invariant: retries are bounded (US-018.AC-2). Past the cap the transport reads
-  // `failed` with the count, arms no timer, and only the operator's Try again rereads
+  // `failed` with the count and waits, and the operator's Try again at once rereads
   // the transcript and reopens the stream from the durable cursor with a fresh budget.
-  it("Should give up visibly after the reconnect cap and reopen only on Try again", async () => {
+  it("Should give up visibly after the reconnect cap and reopen at once on Try again", async () => {
     vi.useFakeTimers();
     const queryClient = createQueryClient();
     seedActiveSession(queryClient);
@@ -1977,7 +2246,7 @@ describe("useSessionLiveTail", () => {
     expect(sources).toHaveLength(MAX_RECONNECT_ATTEMPTS + 1);
     expect(result.current.transport.phase).toBe("connecting");
 
-    // One more failure crosses the cap: no new source, no timer, a stated failure.
+    // One more failure crosses the cap: no new source for now, a stated failure.
     act(() => sources.at(-1)?.onerror?.(new Event("error")));
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(sources).toHaveLength(MAX_RECONNECT_ATTEMPTS + 1);
