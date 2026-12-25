@@ -108,7 +108,12 @@ describe("BrowserDeviceToolbar", () => {
     expect(wide.width).toBe(640 * dpr);
     expect(wide.height).toBe(320 * dpr);
     const tall = browserCanvasSize({ width: 320.5, height: 480 }, viewport, dpr);
-    expect(tall.frame).toEqual({ left: 0, top: 159.875, width: 320.5, height: 160.25 });
+    expect(tall.frame).toEqual({
+      left: 0,
+      top: Math.round(159.875 * dpr) / dpr,
+      width: Math.round(320.5 * dpr) / dpr,
+      height: Math.round(160.25 * dpr) / dpr,
+    });
     expect(tall.width).toBe(Math.round(320.5 * dpr));
     expect(tall.height).toBe(Math.round(160.25 * dpr));
     const pane = { width: 1239, height: 689 };
@@ -320,7 +325,7 @@ describe("BrowserDeviceToolbar", () => {
     expect(drawImage).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(2);
   });
-  it.each([1, 2])("keeps the page origin when a picture loses a pixel at DPR %i", async dpr => {
+  it.each([1, 2, 3])("keeps the page origin when a picture loses a pixel at DPR %i", async dpr => {
     const { container } = render(
       <div>
         <canvas />
@@ -352,16 +357,29 @@ describe("BrowserDeviceToolbar", () => {
         1,
         wrapper
       );
-      expect(wrapper).toHaveStyle({ width: "640px", height: "320px" });
-      expect(canvas.style.width).toBe(width / dpr + "px");
-      expect(canvas.style.height).toBe(height / dpr + "px");
-      expect([canvas.width, canvas.height]).toEqual([width, height]);
+      expect(wrapper).toHaveStyle({ left: "80px", top: "40px", width: "640px", height: "320px" });
+      expect(canvas).toHaveStyle({ width: "640px", height: "320px" });
+      expect([canvas.width, canvas.height]).toEqual([viewport.width * dpr, viewport.height * dpr]);
+      expect(context.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, width, height);
+      if (delta < 0) {
+        expect(context.drawImage).toHaveBeenLastCalledWith(
+          expect.anything(),
+          width - 1,
+          height - 1,
+          1,
+          1,
+          width,
+          height,
+          -delta,
+          -delta
+        );
+      }
     }
   });
 
   it.each([
     // The daemon rounds the page, so its picture has up to two pixels more or less than the pane.
-    { picture: { width: 1441, height: 861 }, canvas: [1441, 861], smoothing: "low" },
+    { picture: { width: 1441, height: 861 }, canvas: [1440, 861], smoothing: "low" },
     { picture: { width: 720, height: 430 }, canvas: [1440, 861], smoothing: "high" },
   ])(
     "paints $picture on a canvas of $canvas with $smoothing smoothing (UT-015)",
@@ -380,7 +398,12 @@ describe("BrowserDeviceToolbar", () => {
         { cssWidth: 1440.4, cssHeight: 860.6, deviceWidth: 1440, deviceHeight: 861, dpr: 1 }
       );
       expect([canvas.width, canvas.height]).toEqual(size);
-      expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(bitmap, 0, 0, ...size);
+      expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(
+        bitmap,
+        0,
+        0,
+        ...(smoothing === "low" ? [picture.width, picture.height] : size)
+      );
       expect(context.imageSmoothingQuality).toBe(smoothing);
     }
   );

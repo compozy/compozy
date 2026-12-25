@@ -42,10 +42,11 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
   return (
     <div
       ref={setSurface}
+      data-slot="headless-browser-surface"
       className="relative flex size-full items-center justify-center overflow-hidden bg-sunken"
     >
       {!redacted && (
-        <div ref={wrapper} className="relative shrink-0">
+        <div ref={wrapper} className="absolute">
           <canvas
             ref={canvas}
             aria-label={m.browser_browser_page({}, { locale })}

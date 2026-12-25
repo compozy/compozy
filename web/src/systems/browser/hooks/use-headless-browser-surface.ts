@@ -41,14 +41,16 @@ export interface BrowserSurfaceProps {
 function sizePage(
   canvas: HTMLCanvasElement,
   wrapper: HTMLDivElement | null,
-  { frame, css }: ReturnType<typeof browserCanvasSize>
+  { frame }: ReturnType<typeof browserCanvasSize>
 ) {
   if (wrapper) {
+    wrapper.style.left = frame.left + "px";
+    wrapper.style.top = frame.top + "px";
     wrapper.style.width = frame.width + "px";
     wrapper.style.height = frame.height + "px";
   }
-  canvas.style.width = css.width + "px";
-  canvas.style.height = css.height + "px";
+  canvas.style.width = frame.width + "px";
+  canvas.style.height = frame.height + "px";
 }
 
 /** Fits the canvas to the pane and keeps its pixels. */
@@ -86,8 +88,21 @@ export async function renderFrame(
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     sizePage(canvas, wrapper, size);
-    if (!exact) context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, 0, 0, width, height);
+    if (!exact) {
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, width, height);
+    } else {
+      // Keep text at 1:1. Clip extra pixels and extend the last row and column into any gap.
+      const w = bitmap.width,
+        h = bitmap.height;
+      context.imageSmoothingEnabled = false;
+      context.drawImage(bitmap, 0, 0, w, h);
+      if (w < width) context.drawImage(bitmap, w - 1, 0, 1, h, w, 0, width - w, h);
+      if (h < height) context.drawImage(bitmap, 0, h - 1, w, 1, 0, h, w, height - h);
+      if (w < width && h < height)
+        context.drawImage(bitmap, w - 1, h - 1, 1, 1, w, h, width - w, height - h);
+    }
     return page;
   } finally {
     bitmap.close();
