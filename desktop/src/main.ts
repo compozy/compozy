@@ -24,7 +24,9 @@ import type { RuntimeHealthMonitor } from "./bootstrap/runtime-health-monitor";
 import { monitorProductRuntime } from "./bootstrap/runtime-reconnect";
 import { bootstrapSnapshot } from "./boot/bootstrap-state";
 import { createBootControl } from "./boot/boot-control";
+import { refuseClientCertificates } from "./browser/client-certificate";
 import { cookieEncryptionActive } from "./browser/cookie-encryption";
+import { onDownloadError } from "./browser/native-download";
 import { createControlHandler } from "./control/control-handler";
 import { ControlMethodError } from "./control/control-contract";
 import { ControlServer } from "./control/control-server";
@@ -105,6 +107,8 @@ if (app.isPackaged && !__COMPOZY_DESKTOP_E2E_BUILD__) {
 
 app.setPath("userData", join(paths.home, "electron"));
 configureDiskCache(app.commandLine);
+refuseClientCertificates(app);
+onDownloadError(error => logger.error("browser download", error));
 app.on("open-url", (event, url) => {
   event.preventDefault();
   links.push(url);

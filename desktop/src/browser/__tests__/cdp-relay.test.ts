@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { rootCertificates } from "node:tls";
-import { session, dialog } from "electron";
+import { session, dialog, systemPreferences } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CdpRelay } from "../cdp-relay";
@@ -15,6 +15,7 @@ vi.mock("electron", () => ({
   session: { fromPartition: vi.fn() },
   dialog: { showMessageBox: vi.fn() },
   screen: { getAllDisplays: () => [{ scaleFactor: 1 }] },
+  systemPreferences: { askForMediaAccess: vi.fn(async () => true) },
 }));
 
 const identity = { tab_id: grant.tab_id, driver_gen: grant.driver_gen, guest_wc_id: 42 };
@@ -421,13 +422,76 @@ it("forwards permitted popups and denies a permission dialog if its window close
   answer.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
   expect(await f.request("media")).toBe(true);
   answer.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
-  const pending = f.request("geolocation");
+  const pending = f.request("clipboard-read");
   f.window.isDestroyed.mockReturnValue(true);
   expect(await pending).toBe(false);
   f.product.send.mockClear();
   f.popup(site);
   f.receive({ ...identity, type: "pointer" });
   expect(f.product.send).not.toHaveBeenCalled();
+});
+
+it("asks macOS for a device after the operator, and names the setting that blocks it", async () => {
+  const f = await attached();
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+  const message = vi.mocked(dialog.showMessageBox).mockReset();
+  const system = vi.mocked(systemPreferences.askForMediaAccess).mockReset();
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", platform);
+    message.mockReset();
+    system.mockReset().mockResolvedValue(true);
+  });
+  message.mockResolvedValue({ response: 1, checkboxChecked: false });
+  system.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValue(true);
+  const call = { mediaTypes: ["audio", "video"] };
+  expect(await f.request("media", call)).toBe(false);
+  expect(system.mock.calls).toEqual([["microphone"], ["camera"]]);
+  expect(message).toHaveBeenCalledTimes(2);
+  expect(message).toHaveBeenLastCalledWith(
+    f.browserWindow,
+    expect.objectContaining({
+      message: "macOS does not let CompozyOS use the camera",
+      detail: expect.stringContaining("Privacy & Security > Camera"),
+    })
+  );
+  // The refusal stored nothing, so the next request asks the operator again.
+  expect(await f.request("media", call)).toBe(true);
+  expect(message).toHaveBeenCalledTimes(3);
+});
+
+it("shows the client certificates to the operator, and sends none after a refusal", async () => {
+  const f = await attached();
+  const message = vi.mocked(dialog.showMessageBox).mockReset();
+  onTestFinished(() => {
+    message.mockReset();
+  });
+  const certificates = [certificateOf("1", "work.invalid"), certificateOf("2", "home.invalid")];
+  const select = () => {
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    const event = { preventDefault: vi.fn() };
+    f.guest.emit("select-client-certificate", event, "a.invalid:443", certificates, resolve);
+    return promise;
+  };
+  message.mockResolvedValueOnce({ response: 2, checkboxChecked: false });
+  expect(await select()).toBe(certificates[1]);
+  expect(message).toHaveBeenCalledExactlyOnceWith(
+    f.browserWindow,
+    expect.objectContaining({
+      buttons: [
+        "Deny",
+        expect.stringContaining("work.invalid"),
+        expect.stringContaining("home.invalid"),
+      ],
+      defaultId: 0,
+      cancelId: 0,
+    })
+  );
+  message.mockResolvedValueOnce({ response: 0, checkboxChecked: false });
+  expect(await select()).toBeUndefined();
+  f.window.isVisible.mockReturnValue(false);
+  expect(await select()).toBeUndefined();
+  expect(message).toHaveBeenCalledTimes(2);
 });
 
 // UT-034, the desktop part.

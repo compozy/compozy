@@ -60,6 +60,13 @@
     "desktop_dialog_executable": "the executable cannot contain a placeholder",
     "desktop_dialog_invalid_reason": "It {reason}.",
     "desktop_dialog_allow_media": "Allow {site} to use your camera and microphone?",
-    "desktop_dialog_allow_location": "Allow {site} to access your location?",
-    "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?"
+    "desktop_dialog_allow_microphone": "Allow {site} to use your microphone?",
+    "desktop_dialog_allow_camera": "Allow {site} to use your camera?",
+    "desktop_dialog_microphone_blocked": "macOS does not let CompozyOS use the microphone",
+    "desktop_dialog_microphone_blocked_detail": "Open System Settings > Privacy & Security > Microphone. Turn on CompozyOS, then try again.",
+    "desktop_dialog_camera_blocked": "macOS does not let CompozyOS use the camera",
+    "desktop_dialog_camera_blocked_detail": "Open System Settings > Privacy & Security > Camera. Turn on CompozyOS, then try again.",
+    "desktop_dialog_allow_read_clipboard": "Allow {site} to read the clipboard?",
+    "desktop_dialog_client_certificate": "{site} asks for a certificate that identifies you. Select the certificate to send.",
+    "desktop_dialog_client_certificate_choice": "{subject}, from {issuer}, valid until {date}"
 }

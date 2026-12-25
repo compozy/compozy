@@ -60,6 +60,13 @@
     "desktop_dialog_executable": "o executável não pode conter um parâmetro",
     "desktop_dialog_invalid_reason": "Motivo: {reason}.",
     "desktop_dialog_allow_media": "Permitir que {site} use sua câmera e seu microfone?",
-    "desktop_dialog_allow_location": "Permitir que {site} acesse sua localização?",
-    "desktop_dialog_allow_read_clipboard": "Permitir que {site} leia a área de transferência?"
+    "desktop_dialog_allow_microphone": "Permitir que {site} use seu microfone?",
+    "desktop_dialog_allow_camera": "Permitir que {site} use sua câmera?",
+    "desktop_dialog_microphone_blocked": "O macOS não permite que o CompozyOS use o microfone",
+    "desktop_dialog_microphone_blocked_detail": "Abra Ajustes do Sistema > Privacidade e Segurança > Microfone. Ative o CompozyOS e tente de novo.",
+    "desktop_dialog_camera_blocked": "O macOS não permite que o CompozyOS use a câmera",
+    "desktop_dialog_camera_blocked_detail": "Abra Ajustes do Sistema > Privacidade e Segurança > Câmera. Ative o CompozyOS e tente de novo.",
+    "desktop_dialog_allow_read_clipboard": "Permitir que {site} leia a área de transferência?",
+    "desktop_dialog_client_certificate": "{site} pede um certificado que identifica você. Selecione o certificado que deseja enviar.",
+    "desktop_dialog_client_certificate_choice": "{subject}, emitido por {issuer}, válido até {date}"
 }
