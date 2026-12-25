@@ -447,4 +447,29 @@ func TestSubprocessProcessEnvPassesCATrustBundles(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("Should pass a proxy without credentials and let hook env replace it", func(t *testing.T) {
+		t.Parallel()
+
+		daemon := map[string]string{
+			"HTTP_PROXY":  "http://operator:hidden@proxy.example:3128",
+			"HTTPS_PROXY": "http://proxy.example:3128",
+			"https_proxy": "http://proxy.example:3128",
+			"ALL_PROXY":   "http://proxy.example:3128",
+		}
+		lookup := func(key string) (string, bool) {
+			value, ok := daemon[key]
+			return value, ok
+		}
+		got := subprocessProcessEnvWith(map[string]string{"HTTPS_PROXY": "http://hook.example:8080"}, lookup)
+		want := []string{
+			"ALL_PROXY=http://proxy.example:3128",
+			"HTTPS_PROXY=http://hook.example:8080",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("subprocessProcessEnvWith() = %#v, want %#v", got, want)
+		}
+	})
 }

@@ -1,8 +1,11 @@
 package procutil
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,6 +203,76 @@ printf clean
 		}
 		if string(output) != "clean" {
 			t.Fatalf("child output = %q, want clean", output)
+		}
+	})
+}
+
+// not parallel: reads the warnings of the default logger.
+func TestChildNetworkEnv(t *testing.T) {
+	const proxy = "http://proxy.example:3128"
+	for _, tc := range []struct {
+		name     string
+		env      []string
+		explicit map[string]string
+		want     map[string]string
+	}{
+		{
+			name: "Should pass the proxy and keep loopback addresses direct",
+			env:  []string{"HTTPS_PROXY=" + proxy, "http_proxy=", "NO_PROXY=.corp.example, 127.0.0.1"},
+			want: map[string]string{
+				"HTTPS_PROXY": proxy,
+				"NO_PROXY":    ".corp.example,127.0.0.1,localhost,::1",
+				"no_proxy":    ".corp.example,127.0.0.1,localhost,::1",
+			},
+		},
+		{
+			name: "Should keep a rule that bypasses the proxy for each host",
+			env:  []string{"all_proxy=" + proxy, "no_proxy=*"},
+			want: map[string]string{"all_proxy": proxy, "NO_PROXY": "*", "no_proxy": "*"},
+		},
+		{
+			name:     "Should leave out each letter case of a variable that the definition sets",
+			env:      []string{"HTTPS_PROXY=" + proxy, "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "no_proxy=a.example"},
+			explicit: map[string]string{"https_proxy": "http://own.example:8080", "NO_PROXY": "b.example"},
+			want:     map[string]string{"HTTP_PROXY": proxy},
+		},
+		{
+			name: "Should pass a certificate path with an at sign and add no proxy rule",
+			env:  []string{"SSL_CERT_FILE=/opt/etc/openssl@3/cert.pem", "UNLISTED_SETTING=value"},
+			want: map[string]string{"SSL_CERT_FILE": "/opt/etc/openssl@3/cert.pem"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ChildNetworkEnv(LookupIn(tc.env), tc.explicit)
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("ChildNetworkEnv() = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+
+	t.Run("Should withhold a proxy address with credentials and warn with the name only", func(t *testing.T) {
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		withheldProxyWarnings.Clear()
+		env := []string{
+			"HTTP_PROXY=user:hidden@proxy.example:3128",
+			"HTTPS_PROXY=http://user:hid%den@proxy.example:3128",
+			"all_proxy=socks5://user@proxy.example:1080",
+		}
+		for range 2 {
+			if got := IsolatedDaemonEnv(env); len(got) != 0 {
+				t.Fatalf("IsolatedDaemonEnv() = %#v, want no variable", got)
+			}
+		}
+		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "all_proxy"} {
+			if count := strings.Count(logs.String(), "variable="+name+" "); count != 1 {
+				t.Fatalf("warnings for %s = %d, want 1: %s", name, count, logs.String())
+			}
+		}
+		if strings.Contains(logs.String(), "proxy.example") {
+			t.Fatalf("warning contains the proxy address: %s", logs.String())
 		}
 	})
 }

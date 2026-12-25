@@ -602,7 +602,8 @@ instance env bindings in the Vault, non-secret values included. At launch the su
 bound value as its env name, or the input default when nothing is bound. If a server also references
 the input, the server receives it as well.
 
-The daemon's own environment is never copied into the extension process. An input used only by the
+The extension process receives only the basic system variables and the
+[proxy and certificate variables](/docs/operations/networks) of the daemon. An input used only by the
 subprocess is satisfied by a stored value or a default, not by a daemon environment variable. An
 input that a server also consumes stays ready when only the daemon environment provides it, as
 before, but the extension process does not receive that value until one is stored for the instance.

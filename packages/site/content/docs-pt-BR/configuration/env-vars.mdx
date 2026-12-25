@@ -17,7 +17,7 @@ O CompozyOS lê um conjunto pequeno de variáveis de ambiente essenciais, fornec
 
 ## PATH do daemon gerenciado pelo aplicativo para desktop
 
-No macOS e no Linux, o daemon iniciado pelo aplicativo para desktop obtém `PATH` do shell de login do operador antes de iniciar os serviços do runtime. O daemon importa apenas `PATH`. As outras variáveis do shell não substituem o ambiente do processo do aplicativo. Se o shell falhar ou exceder o tempo limite, a inicialização continua com `PATH` herdado e registra um aviso.
+No macOS e no Linux, o daemon iniciado pelo aplicativo para desktop obtém `PATH` do shell de login do operador antes de iniciar os serviços do runtime. O daemon importa apenas `PATH`. As outras variáveis do shell não substituem o ambiente do processo do aplicativo. Se o shell falhar ou exceder o tempo limite, a inicialização continua com `PATH` herdado e registra um aviso. Para definir um proxy ou um certificado no aplicativo, consulte [Redes e proxies](/docs/operations/networks).
 
 Esse comportamento só se aplica enquanto o registro persistente da instalação identificar o aplicativo para desktop como responsável pelo runtime. Um daemon iniciado ou instalado pelo operador mantém o ambiente do processo que o iniciou. No Windows, o daemon mantém o ambiente herdado do aplicativo.
 
@@ -108,13 +108,17 @@ Os subprocessos de hooks herdam apenas as variáveis permitidas do ambiente do d
 
 | Variável              | Tipo              | Padrão                  | Valores válidos                                          | Descrição                                                                                              |
 | --------------------- | ----------------- | ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `ALL_PROXY`           | URL               | herdada quando definida | URL do proxy sem senha.                                  | Proxy para programas que leem este nome.                                                               |
 | `COMSPEC`             | string            | herdada quando definida | Qualquer string.                                         | Ambiente do interpretador de comandos do Windows.                                                      |
 | `HOME`                | caminho           | herdada quando definida | Caminho.                                                 | Diretório pessoal do usuário.                                                                          |
+| `HTTPS_PROXY`         | URL               | herdada quando definida | URL do proxy sem senha.                                  | Proxy para endereços HTTPS.                                                                            |
+| `HTTP_PROXY`          | URL               | herdada quando definida | URL do proxy sem senha.                                  | Proxy para endereços HTTP.                                                                             |
 | `LANG`                | string            | herdada quando definida | String de localidade.                                    | Localidade.                                                                                            |
 | `LC_ALL`              | string            | herdada quando definida | String de localidade.                                    | Substituição da localidade.                                                                            |
 | `LC_CTYPE`            | string            | herdada quando definida | String de localidade.                                    | Localidade usada na classificação de caracteres.                                                       |
 | `LOGNAME`             | string            | herdada quando definida | Nome do usuário.                                         | Nome de login.                                                                                         |
 | `NODE_EXTRA_CA_CERTS` | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Certificados adicionais de autoridades certificadoras para processos filhos do Node.js.                |
+| `NO_PROXY`            | lista de hosts    | herdada quando definida | Hosts separados por vírgulas.                            | Hosts que dispensam o proxy.                                                                           |
 | `PATH`                | lista de caminhos | herdada quando definida | Lista de caminhos.                                       | Caminho de busca de executáveis para comandos de hooks.                                                |
 | `PATHEXT`             | string            | herdada quando definida | Lista de extensões do Windows.                           | Busca de extensões de executáveis no Windows.                                                          |
 | `REQUESTS_CA_BUNDLE`  | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Pacote de certificados de autoridades certificadoras para processos filhos Python que usam `requests`. |
@@ -131,9 +135,11 @@ Os subprocessos de hooks herdam apenas as variáveis permitidas do ambiente do d
 
 Valores explícitos de `env` do hook substituem valores herdados com a mesma chave.
 
-### Confiança em autoridades certificadoras nas redes com inspeção TLS
+### Variáveis de proxy e de certificados
 
-Em redes que assinam novamente o tráfego TLS, como Netskope, Zscaler e proxies corporativos, os processos filhos precisam confiar na autoridade certificadora da organização. Hooks, subprocessos de extensões, servidores MCP via stdio e execuções de provedores isolados herdam `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_DIR` e `SSL_CERT_FILE` quando essas variáveis estão definidas no ambiente do daemon. Os valores são caminhos de pacotes de certificados e não contêm segredos. As extensões só recebem valores não vazios. Se a definição de uma extensão, servidor MCP ou hook definir a mesma chave, esse valor substitui o herdado.
+Hooks, subprocessos de extensões, servidores MCP via stdio e execuções de provedores isolados herdam as variáveis de proxy e de certificados do daemon quando elas estão definidas e não estão vazias. Com um proxy, o CompozyOS adiciona `localhost`, `127.0.0.1` e `::1` a `NO_PROXY`. Um endereço de proxy com nome de usuário ou senha não é repassado. Uma definição que inclui a variável substitui o valor herdado.
+
+[Redes e proxies](/docs/operations/networks) mostra como definir essas variáveis para um shell, o serviço do usuário e o aplicativo para desktop. A página também lista os hosts que cada recurso usa.
 
 ## Variáveis que não substituem configurações
 

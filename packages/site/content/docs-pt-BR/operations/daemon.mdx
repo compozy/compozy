@@ -194,6 +194,8 @@ Se você instalou o daemon com `compozy service install`, o systemd ou o launchd
 
 Executar `compozy service install` novamente substitui a unidade ou o arquivo LaunchAgent existente pelo arquivo gerado, mesmo que o modo seja `0644` ou `0664`. O comando também substitui um link simbólico no caminho do serviço pelo arquivo gerado.
 
+O comando copia as variáveis de proxy e de certificados do seu shell para o serviço. `compozy service status` mostra os nomes delas. Consulte [Redes e proxies](/docs/operations/networks).
+
 O app desktop usa o serviço do usuário se ele estiver ativo para o mesmo diretório inicial. Durante uma atualização coordenada, o daemon salva os turnos ativos para que possam continuar após o reinício. Alguns daemons antigos não permitem reinício pelo gerenciador de serviços. O app mantém esses daemons em execução. Para atualizar um serviço antigo, execute `compozy drain` e aguarde o fim dos turnos ativos. Execute `compozy daemon stop` e reabra o app para instalar o runtime incluído. Na v0.8.17 ou em uma versão anterior, pare o serviço do usuário pelo gerenciador de serviços.
 
 - No Linux, execute `systemctl --user stop compozy.service`.

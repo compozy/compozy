@@ -251,6 +251,9 @@ Running `compozy service install` again replaces the existing unit or LaunchAgen
 the generated file, including files with modes `0644` or `0664`.
 The command also replaces a symbolic link at the service path with the generated file.
 
+The command copies the proxy and certificate variables of your shell into the service.
+`compozy service status` shows their names. See [Networks and proxies](/docs/operations/networks).
+
 The desktop app uses the user service when it is enabled for the same home.
 During a coordinated upgrade, the daemon saves active turns so they can resume after restart.
 Some older daemons cannot restart through the service manager. The app leaves those daemons running.

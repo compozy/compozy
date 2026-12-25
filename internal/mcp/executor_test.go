@@ -4472,6 +4472,31 @@ func TestMCPStdioServerEnvPassesCATrustBundles(t *testing.T) {
 			t.Fatalf("mcpServerEnvWith() passed a non-allowlisted variable: %#v", env)
 		}
 	})
+
+	t.Run("Should pass a proxy without credentials and let the server definition replace it", func(t *testing.T) {
+		t.Parallel()
+
+		daemon := map[string]string{
+			"HTTP_PROXY":  "http://operator:hidden@proxy.example:3128",
+			"HTTPS_PROXY": "http://proxy.example:3128",
+			"https_proxy": "http://proxy.example:3128",
+			"ALL_PROXY":   "http://proxy.example:3128",
+		}
+		lookup := func(key string) (string, bool) {
+			value, ok := daemon[key]
+			return value, ok
+		}
+		got := mcpServerEnvWith(map[string]string{" HTTPS_PROXY ": "http://server.example:8080"}, lookup)
+		want := []string{
+			"ALL_PROXY=http://proxy.example:3128",
+			"HTTPS_PROXY=http://server.example:8080",
+			"NO_PROXY=localhost,127.0.0.1,::1",
+			"no_proxy=localhost,127.0.0.1,::1",
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("mcpServerEnvWith() = %#v, want %#v", got, want)
+		}
+	})
 }
 
 func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {

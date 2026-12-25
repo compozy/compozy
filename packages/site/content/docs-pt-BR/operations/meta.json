@@ -3,6 +3,7 @@
     "icon": "Wrench",
     "pages": [
         "daemon",
+        "networks",
         "desktop-app",
         "desktop-release",
         "mcp-serve",
