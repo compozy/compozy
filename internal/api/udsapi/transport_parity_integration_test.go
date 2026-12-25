@@ -1978,50 +1978,65 @@ func assertTransportSessionProvenanceParity(
 		t.Fatalf("explicit child lineage = %#v, want no governance coupling", explicitChild.Session.Lineage)
 	}
 
-	inferredBody, err := json.Marshal(compozycontract.CreateSessionRequest{
-		AgentName:     parent.AgentName,
-		WorkspacePath: runtimeHarness.WorkspaceRoot,
-	})
-	if err != nil {
-		t.Fatalf("marshal inferred create request error = %v", err)
-	}
-	inferredResp := mustUnixRequest(
-		t,
-		runtimeHarness.UDSClient,
-		http.MethodPost,
-		runtimeHarness.UDSURL("/api/sessions"),
-		inferredBody,
-		map[string]string{
-			agentidentity.HeaderSessionID: parent.ID,
-			agentidentity.HeaderAgent:     parent.AgentName,
-		},
-	)
-	inferredPayload, readErr := io.ReadAll(inferredResp.Body)
-	closeErr := inferredResp.Body.Close()
-	if readErr != nil {
-		t.Fatalf("read inferred create response error = %v", readErr)
-	}
-	if closeErr != nil {
-		t.Errorf("close inferred create response error = %v", closeErr)
-	}
-	if inferredResp.StatusCode != http.StatusCreated {
-		t.Fatalf(
-			"inferred create status = %d, want %d; body=%s",
-			inferredResp.StatusCode,
-			http.StatusCreated,
-			strings.TrimSpace(string(inferredPayload)),
+	createAsParent := func(workspacePath string) compozycontract.SessionResponse {
+		t.Helper()
+		body, err := json.Marshal(compozycontract.CreateSessionRequest{
+			AgentName:     parent.AgentName,
+			WorkspacePath: workspacePath,
+		})
+		if err != nil {
+			t.Fatalf("marshal inferred create request error = %v", err)
+		}
+		response := mustUnixRequest(
+			t,
+			runtimeHarness.UDSClient,
+			http.MethodPost,
+			runtimeHarness.UDSURL("/api/sessions"),
+			body,
+			map[string]string{
+				agentidentity.HeaderSessionID: parent.ID,
+				agentidentity.HeaderAgent:     parent.AgentName,
+			},
 		)
+		payload, readErr := io.ReadAll(response.Body)
+		closeErr := response.Body.Close()
+		if readErr != nil {
+			t.Fatalf("read inferred create response error = %v", readErr)
+		}
+		if closeErr != nil {
+			t.Errorf("close inferred create response error = %v", closeErr)
+		}
+		if response.StatusCode != http.StatusCreated {
+			t.Fatalf(
+				"inferred create status = %d, want %d; body=%s",
+				response.StatusCode,
+				http.StatusCreated,
+				strings.TrimSpace(string(payload)),
+			)
+		}
+		var created compozycontract.SessionResponse
+		if err := json.Unmarshal(payload, &created); err != nil {
+			t.Fatalf("decode inferred create response error = %v", err)
+		}
+		return created
 	}
-	var inferredChild compozycontract.SessionResponse
-	if err := json.Unmarshal(inferredPayload, &inferredChild); err != nil {
-		t.Fatalf("decode inferred create response error = %v", err)
-	}
+	inferredChild := createAsParent(runtimeHarness.WorkspaceRoot)
 	if inferredChild.Session.Lineage == nil ||
 		inferredChild.Session.Lineage.ParentSessionID != parent.ID {
 		t.Fatalf(
 			"identity-inferred child lineage = %#v, want caller parent %q",
 			inferredChild.Session.Lineage,
 			parent.ID,
+		)
+	}
+	// Invariant: an inferred parent never refuses a creation in another workspace, and never crosses it.
+	elsewhere := createAsParent(t.TempDir())
+	if elsewhere.Session.WorkspaceID == parent.WorkspaceID ||
+		(elsewhere.Session.Lineage != nil && elsewhere.Session.Lineage.ParentSessionID != "") {
+		t.Fatalf(
+			"session in another workspace = %q with lineage %#v, want no parent",
+			elsewhere.Session.WorkspaceID,
+			elsewhere.Session.Lineage,
 		)
 	}
 

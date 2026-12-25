@@ -56,6 +56,7 @@ import (
 	"github.com/compozy/compozy/internal/transcript"
 	"github.com/compozy/compozy/internal/vault"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
@@ -8375,6 +8376,62 @@ func TestCreateSessionLineageKind(t *testing.T) {
 				if opts == nil || opts.Lineage == nil || opts.Lineage.ParentSessionID != "sess-p" ||
 					opts.Lineage.Kind != tt.want {
 					t.Fatalf("CreateAccepted opts = %#v, want parent sess-p with kind %q", opts, tt.want)
+				}
+			})
+		}
+	})
+
+	// Invariant: a parent that the request names stays authoritative. A parent that comes from the caller
+	// identity is only a proposal for the session manager, and the origin names the caller in both cases.
+	t.Run("Should mark only the parent of the caller identity as inferred", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tt := range []struct {
+			name         string
+			body         string
+			wantParent   string
+			wantInferred bool
+		}{
+			{
+				name:         "Should infer the calling session",
+				body:         `{"agent_name":"coder","workspace":"alpha"}`,
+				wantParent:   "sess-caller",
+				wantInferred: true,
+			},
+			{
+				name:       "Should keep the named parent",
+				body:       `{"agent_name":"coder","workspace":"alpha","parent_session_id":"sess-p"}`,
+				wantParent: "sess-p",
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				var captured atomic.Pointer[session.CreateOpts]
+				fixture := newFixture(t, &captured)
+				request := httptest.NewRequestWithContext(
+					t.Context(), http.MethodPost, "/sessions", strings.NewReader(tt.body),
+				)
+				request.Header.Set("Content-Type", "application/json")
+				request.Header.Set(agentidentity.HeaderSessionID, "sess-caller")
+				request.Header.Set(agentidentity.HeaderAgent, "coder")
+				response := httptest.NewRecorder()
+				fixture.Engine.ServeHTTP(response, request)
+				if response.Code != http.StatusCreated {
+					t.Fatalf("create = %d %s, want %d", response.Code, response.Body, http.StatusCreated)
+				}
+				opts := captured.Load()
+				if opts == nil || opts.Lineage == nil || opts.Lineage.ParentSessionID != tt.wantParent ||
+					opts.ParentInferred != tt.wantInferred {
+					t.Fatalf(
+						"CreateAccepted opts = %#v, want parent %q inferred=%t",
+						opts,
+						tt.wantParent,
+						tt.wantInferred,
+					)
+				}
+				if opts.Origin.Kind != workspaceaccess.ActorAgentSession || opts.Origin.ID != "sess-caller" {
+					t.Fatalf("origin = %#v, want the agent session sess-caller", opts.Origin)
 				}
 			})
 		}

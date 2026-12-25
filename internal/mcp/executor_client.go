@@ -73,9 +73,7 @@ func (e *CallExecutor) openRenderedClient(
 		connectCtx, cancel := context.WithTimeout(ctx, DefaultStdioConnectTimeout)
 		defer cancel()
 		progress := &toolProgressRouter{}
-		session, err := e.connectClient(
-			connectCtx, &mcpsdk.CommandTransport{Command: launch.command}, progress.receive,
-		)
+		session, err := e.connectClient(connectCtx, mcpStdioTransport{command: launch.command}, progress.receive)
 		if err != nil {
 			return nil, errors.Join(err, launch.cleanup())
 		}

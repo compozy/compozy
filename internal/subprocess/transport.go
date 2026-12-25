@@ -216,6 +216,9 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 		t.pendingMu.Lock()
 		delete(t.pending, requestID.key)
 		t.pendingMu.Unlock()
+		if errors.Is(err, errFrameStarted) {
+			t.sendCancel(ctx, method, requestID.raw)
+		}
 		return err
 	}
 
@@ -242,15 +245,7 @@ func (t *transport) call(ctx context.Context, method string, params, result any)
 		delete(t.pending, requestID.key)
 		t.pendingMu.Unlock()
 		callErr := fmt.Errorf("subprocess: call %q: %w", method, ctx.Err())
-		if err := t.sendCancel(ctx, method, requestID.raw); err != nil {
-			t.process.logger.Debug(
-				"subprocess cancellation notification failed",
-				transportMethodKey,
-				method,
-				transportErrorKey,
-				err,
-			)
-		}
+		t.sendCancel(ctx, method, requestID.raw)
 		return callErr
 	case <-t.process.Done():
 		return t.process.Wait()

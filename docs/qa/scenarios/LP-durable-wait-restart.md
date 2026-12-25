@@ -16,7 +16,7 @@ last_report: docs/qa/reports/2026-08-03-loop-node-lifecycle.md
 overlaps: LP-duplicate-event-suppressed
 ---
 
-acceptance-walk: Park separate timer and event waits, restart the isolated daemon, deliver one event at or behind the stored cursor and one valid ahead event, and inspect the timer due scan. Confirm each wait resumes exactly once, the stale event is ignored, and workspace-scoped native, CLI, and HTTP reads agree after refresh. Repeat with a monitor wait whose terminal or pull request settles while the daemon is down: confirm boot lists it from the parked monitor set, observes current state rather than the pre-restart value, resumes exactly once, and routes to its declared node when `expires.after` is already due.
+acceptance-walk: Park separate timer and event waits, restart the isolated daemon, deliver one event at or behind the stored cursor and one valid ahead event, and inspect the timer due scan. Confirm each wait resumes exactly once, the stale event is ignored, and workspace-scoped native, CLI, and HTTP reads agree after refresh. Repeat with a monitor wait whose terminal or pull request settles while the daemon is down: confirm boot lists it from the parked monitor set, observes current state rather than the pre-restart value, resumes exactly once, and routes to its declared node when `expires.after` is already due. Push a commit to a branch whose previous commit has green checks, and start a `checks_settled` wait at once: confirm the wait does not settle on the previous commit or on the new commit before its checks exist, and settles with the `head_sha` of the new commit.
 
 QA impact 2026-12-24: the event ledger now decides for each event wait. Walk these cases:
 

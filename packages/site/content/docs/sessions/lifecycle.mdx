@@ -121,10 +121,21 @@ A session created from inside another session records that origin in its `lineag
 - `compozy__session_create` (native tool) links the calling session automatically. The link is
   server-derived from the bound caller, never a tool input, and is recorded only when the new
   session lands in the caller's workspace.
+- `compozy session new` inside a managed session links that session, because the agent that runs the
+  command is the creator. `--from-session none` creates the session as the operator, with no parent.
+  `--from-session <session-id>` names another active session as the creator. Outside a managed session
+  the operator is the creator.
 - `compozy session new --parent <session-id>` and `parent_session_id` on `POST /api/sessions` link
-  explicitly. The parent must exist in the target workspace; it does not need to be active.
+  explicitly. The parent must exist in the target workspace; it does not need to be active. CompozyOS
+  refuses the creation when the parent is in another workspace.
 - An HTTP/UDS create carrying validated agent identity headers and no explicit parent infers the
   caller's session as the parent.
+
+An inferred parent never refuses the creation. When the creator is in another workspace or profile, or
+is a side chat, the new session has no parent. CompozyOS still records the creator, and each entry of
+`GET /api/permissions` for that session names it in `initiator_kind` and `initiator_id`. A session
+with a parent keeps the initiator of its root, so use `lineage.kind` to find the sessions that an agent
+created below a conversation of yours.
 
 Provenance sets `lineage.parent_session_id`, inherits `root_session_id` from the parent's tree, and
 computes `spawn_depth` server-side. The session stays `type: "user"` with no TTL, auto-stop, spawn

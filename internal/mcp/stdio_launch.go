@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -39,6 +40,8 @@ type mcpStdioSpec struct {
 
 type mcpStdioLaunch struct {
 	command *exec.Cmd
+	// cleanup stops the processes that the server left behind and removes its isolated home. Call it
+	// after the session ended or the connection failed.
 	cleanup func() error
 }
 
@@ -136,10 +139,14 @@ func newMCPStdioProcess(
 	command := mcpStdioCommandWithExactEnv(ctx, spec.command, withHomeEnv(spec.env, home.env), spec.args)
 	command.Dir = cmp.Or(spec.dir, home.dir)
 	command.WaitDelay = mcpStdioWaitDelay
+	ownMCPStdioGroup(command)
 	if stderr != nil {
 		command.Stderr = stderr
 	}
-	return mcpStdioLaunch{command: command, cleanup: home.cleanup}, nil
+	cleanup := func() error {
+		return errors.Join(stopMCPStdioGroup(command), home.cleanup())
+	}
+	return mcpStdioLaunch{command: command, cleanup: cleanup}, nil
 }
 
 func mcpStdioCommandWithExactEnv(ctx context.Context, command string, env []string, args []string) *exec.Cmd {

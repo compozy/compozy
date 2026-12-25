@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -42,6 +43,8 @@ const (
 	stdioPoolSocketEnv       = "COMPOZY_MCP_STDIO_POOL_SOCKET"
 	stdioPoolSocketName      = "service.sock"
 	stdioPoolSocketFailure   = "fixture could not connect to its socket"
+	stdioPoolChildEnv        = "COMPOZY_MCP_STDIO_POOL_CHILD"
+	stdioPoolChildArg        = "--child"
 )
 
 func TestStdioSessionPool(t *testing.T) {
@@ -611,6 +614,65 @@ func TestStdioSessionPool(t *testing.T) {
 		}
 	})
 
+	// Invariant: the stop of a stdio server leaves no process that the server started.
+	// Owner: stdio launch; canonical suite: TestStdioSessionPool.
+	for _, tc := range []struct {
+		name string
+		stop func(*testing.T, *stdioPoolFixture)
+	}{
+		{
+			name: "Should stop the child that a pooled server leaves behind",
+			stop: func(t *testing.T, fixture *stdioPoolFixture) {
+				requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+				if err := fixture.pool.Close(testContext(t)); err != nil {
+					t.Fatalf("Close() error = %v", err)
+				}
+			},
+		},
+		{
+			name: "Should stop the child that a server for one call leaves behind",
+			stop: func(t *testing.T, fixture *stdioPoolFixture) {
+				executor := newTestMCPExecutor(t, fixture.server, WithSecretLookup(stdioPoolSecretLookup))
+				requireMCPDescriptor(t, executor, fixture.server.Name, "mcp__pooled__echo")
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("listen for the child: %v", err)
+			}
+			t.Cleanup(func() {
+				if err := listener.Close(); err != nil {
+					t.Errorf("close child listener: %v", err)
+				}
+			})
+			fixture := newStdioPoolFixture(t, StdioPoolConfig{}, map[string]string{
+				stdioPoolChildEnv: listener.Addr().String(),
+			})
+			tc.stop(t, fixture)
+
+			// The server waited for this connection before it served its first request.
+			child, err := listener.Accept()
+			if err != nil {
+				t.Fatalf("accept the child: %v", err)
+			}
+			t.Cleanup(func() {
+				if err := child.Close(); err != nil {
+					t.Errorf("close child connection: %v", err)
+				}
+			})
+			if err := child.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				t.Fatalf("set child deadline: %v", err)
+			}
+			if _, err := child.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatal("the child still runs after its server stopped")
+			}
+		})
+	}
+
 	t.Run("Should point package caches at the persistent pool root", func(t *testing.T) {
 		t.Parallel()
 
@@ -689,6 +751,14 @@ func TestMCPStdioPoolHelperProcess(t *testing.T) {
 		if os.Getenv(stdioPoolHelperEnv) != "1" {
 			return
 		}
+		if address := os.Getenv(stdioPoolChildEnv); address != "" {
+			if flag.Arg(0) == stdioPoolChildArg {
+				os.Exit(holdStdioPoolChild(t.Context(), address))
+			}
+			if err := startStdioPoolChild(t.Context()); err != nil {
+				os.Exit(26)
+			}
+		}
 		if path := os.Getenv(stdioPoolLaunchLogEnv); path != "" {
 			file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 			if err != nil {
@@ -753,6 +823,38 @@ func TestMCPStdioPoolHelperProcess(t *testing.T) {
 		}
 		os.Exit(0)
 	})
+}
+
+// startStdioPoolChild starts a child that ignores the end of the input of its server. It returns
+// after the child connected to the test.
+func startStdioPoolChild(ctx context.Context) error {
+	child := exec.CommandContext(
+		ctx, os.Args[0], "-test.run=^TestMCPStdioPoolHelperProcess$", "--", stdioPoolChildArg,
+	)
+	stdout, err := child.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := child.Start(); err != nil {
+		return err
+	}
+	_, err = stdout.Read(make([]byte, 1))
+	return err
+}
+
+// holdStdioPoolChild keeps one connection open until the test closes it.
+func holdStdioPoolChild(ctx context.Context, address string) int {
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return 27
+	}
+	if _, err := os.Stdout.WriteString("+"); err != nil {
+		return 28
+	}
+	if _, err := conn.Read(make([]byte, 1)); err != nil {
+		return 0
+	}
+	return 29
 }
 
 type stdioPoolFixture struct {

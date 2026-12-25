@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -419,8 +420,161 @@ func requireActiveTurnCheckpoint(t *testing.T, s *Session) *turnCheckpoint {
 	return capture
 }
 
+// endTurnBeforeRecord edits a file in one turn and ends that turn while the checkout is busy. The
+// output closes and the slot is free, but the files of the turn are not on record until release.
+func endTurnBeforeRecord(t *testing.T, h *harness, s *Session, root string) (release func()) {
+	t.Helper()
+	cfg := config.DefaultSessionCheckpointsConfig()
+	cfg.CaptureTimeout = 30 * time.Second
+	if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+		t.Fatal(err)
+	}
+	source := make(chan acp.AgentEvent, 2)
+	h.driver.promptHook = func(*fakeProcess, acp.PromptRequest) (<-chan acp.AgentEvent, error) { return source, nil }
+	stream, err := h.manager.Prompt(t.Context(), s.ID, "edit a file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := requireActiveTurnCheckpoint(t, s).turnID
+	checkpointWrite(t, root, "tracked.txt", "during\n")
+	unlock, err := h.manager.checkpoints.shadow.AcquireCheckoutLock(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release = sync.OnceFunc(unlock)
+	t.Cleanup(release)
+	emitDonePromptEvents(source, s.Info().ACPSessionID, turn)
+	close(source)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for range stream {
+		}
+	}()
+	select {
+	case <-ended:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the snapshot held the end of the turn")
+	}
+	if active := s.CurrentTurnID(); active != "" {
+		t.Fatalf("active turn after the output closed = %q", active)
+	}
+	h.driver.promptHook = nil
+	return release
+}
+
+// requireRecordWait proves that a reader does not get a turn without its files.
+func requireRecordWait(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	waiting, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	if _, err := m.ListCheckpoints(waiting, id, ListCheckpointsOptions{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("list before the turn is on record = %v", err)
+	}
+}
+
 func TestCheckpointQueueOrdering(t *testing.T) {
 	t.Parallel()
+	t.Run("Should end the turn before its snapshot and hold the next dispatch for it", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		release := endTurnBeforeRecord(t, h, s, root)
+		// Without a baseline of its own, only the previous turn can hold the next dispatch.
+		cfg := config.DefaultSessionCheckpointsConfig()
+		cfg.Enabled = false
+		if err := h.manager.SetSessionCheckpoints(cfg); err != nil {
+			t.Fatal(err)
+		}
+		type dispatchSnapshot struct {
+			rows []store.SessionCheckpoint
+			err  error
+		}
+		dispatched := make(chan dispatchSnapshot, 1)
+		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+			rows, err := h.manager.checkpointRefs(t.Context(), s.ID)
+			dispatched <- dispatchSnapshot{rows: rows, err: err}
+			return completedSyntheticPromptEvents(req.TurnID), nil
+		}
+		done := make(chan error, 1)
+		go func() {
+			stream, err := h.manager.Prompt(t.Context(), s.ID, "next")
+			if err == nil {
+				for range stream {
+				}
+			}
+			done <- err
+		}()
+		requireRecordWait(t, h.manager, s.ID)
+		release()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		observed := <-dispatched
+		if observed.err != nil || len(observed.rows) != 1 || observed.rows[0].AfterTreeOID == "" ||
+			observed.rows[0].FilesChanged != 1 {
+			t.Fatalf("previous turn at the next dispatch = %+v, %v", observed.rows, observed.err)
+		}
+	})
+	t.Run("Should record the files of the last turn before a stop closes the session", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		release := endTurnBeforeRecord(t, h, s, root)
+		stopping := make(chan struct{})
+		h.driver.stopHook = func(proc *fakeProcess) error {
+			close(stopping)
+			proc.exit()
+			return nil
+		}
+		done := make(chan error, 1)
+		go func() { done <- h.manager.Stop(t.Context(), s.ID) }()
+		select {
+		case <-stopping:
+		case err := <-done:
+			t.Fatalf("stop ended before the agent process: %v", err)
+		}
+		requireRecordWait(t, h.manager, s.ID)
+		release()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		if cp.FilesChanged != 1 ||
+			!strings.Contains(checkpointShadowRefs(t, h), sessioncheckpoint.AfterRef(s.ID, cp.MessageID)) {
+			t.Fatalf("last turn of a stopped session = %+v", cp)
+		}
+	})
+	t.Run("Should start a baseline after the last writer of a side chat closes", func(t *testing.T) {
+		t.Parallel()
+		h, s, root := newCheckpointHarness(t)
+		stopCheckpointHarness(t, h, s.ID)
+		side := createSession(t, h)
+		stopCheckpointHarness(t, h, side.ID)
+		side.mu.Lock()
+		side.Lineage = &store.SessionLineage{
+			Kind: store.LineageKindSide, ParentSessionID: s.ID, RootSessionID: s.ID,
+			SpawnDepth: 1, OriginAgentName: s.AgentName,
+		}
+		side.mu.Unlock()
+		release := endTurnBeforeRecord(t, h, side, root)
+		done := make(chan error, 1)
+		go func() {
+			stream, err := h.manager.Prompt(t.Context(), s.ID, "after the side chat")
+			if err == nil {
+				for range stream {
+				}
+			}
+			done <- err
+		}()
+		requireRecordWait(t, h.manager, side.ID)
+		release()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		cp := checkpointPage(t, h.manager, s.ID, 1).Checkpoints[0]
+		requireCheckoutConflict(t, h.manager, s.ID, cp.CheckoutRoot, cp.CreatedAt, "")
+	})
 	t.Run("Should finish the first capture before the queued provider dispatch", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)
@@ -512,9 +666,11 @@ func TestCheckpointQueueOrdering(t *testing.T) {
 			t.Fatal(err)
 		}
 		collectEvents(t, stream)
+		requireTurnRecord(t, h.manager, s.ID)
 		after := capture.row.AfterTreeOID
 		checkpointWrite(t, root, "tracked.txt", "after")
-		h.manager.finalizeTurnCheckpoint(capture)
+		h.manager.settleTurnCheckpoint(capture)
+		requireTurnRecord(t, h.manager, s.ID)
 		if after == "" || capture.row.AfterTreeOID != after || capture.row.FilesChanged != 1 {
 			t.Fatalf("duplicate finalization changed the snapshot: %+v", capture.row)
 		}

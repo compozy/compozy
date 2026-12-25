@@ -3581,7 +3581,8 @@ func TestSessionCompactIntegration(t *testing.T) {
 // Invariant: session origin stamping from the CLI is opt-in this release: only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
-// --in-reply-to without a calling session are refused. Owner: CLI integration (#760).
+// --in-reply-to without a calling session are refused. session new names the managed session as the creator
+// without the flag. Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should stamp the calling session origin only when --from-session opts in", func(t *testing.T) {
@@ -3609,6 +3610,29 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 				return sender.AgentName
 			default:
 				return ""
+			}
+		}
+		// A session that the sender creates names it as the parent. "none" keeps the operator as the creator.
+		for _, creation := range []struct {
+			args       []string
+			wantParent string
+		}{
+			{wantParent: sender.ID},
+			{args: []string{"--from-session", "none"}},
+		} {
+			args := append(
+				[]string{"session", "new", "--agent", "coder", "--cwd", h.workspace, "-o", "json"},
+				creation.args...)
+			var record SessionRecord
+			if err := json.Unmarshal([]byte(mustExecuteRoot(t, inside, args...)), &record); err != nil {
+				t.Fatalf("json.Unmarshal(session new inside the sender) error = %v", err)
+			}
+			parent := ""
+			if record.Lineage != nil {
+				parent = record.Lineage.ParentSessionID
+			}
+			if parent != creation.wantParent {
+				t.Fatalf("session new %v parent = %q, want %q", creation.args, parent, creation.wantParent)
 			}
 		}
 		prompt := func(deps commandDeps, message string, extra ...string) string {

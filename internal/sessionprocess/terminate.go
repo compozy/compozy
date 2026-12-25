@@ -72,16 +72,14 @@ func (s *Service) terminate(
 	scope Scope,
 	allowed func(Owner) bool,
 ) ([]Result, error) {
+	s.mu.RLock()
+	previous := s.snapshot.Processes
+	s.mu.RUnlock()
 	snap, err := s.Refresh(ctx)
 	if err != nil {
 		return nil, err
 	}
-	indexed := make(map[Identity]Process)
-	for _, p := range snap.Processes {
-		if allowed(p.Owner) {
-			indexed[identity(p.ScannedProcess)] = p
-		}
-	}
+	indexed := authorizedProcesses(snap.Processes, allowed)
 	targets = expandTrees(snap.Processes, indexed, targets, scope)
 	if len(targets) == 0 {
 		return []Result{}, nil
@@ -92,8 +90,26 @@ func (s *Service) terminate(
 	}
 	results, err := s.terminateTargets(ctx, targets, indexed)
 	s.scanGate.Release(1)
+	known := authorizedProcesses(previous, allowed)
+	for i, result := range results {
+		_, seen := known[result.Identity]
+		// Only a process that the caller could already see may reveal that it exited.
+		if _, current := indexed[result.Identity]; seen && !current && exited(result.Identity) {
+			results[i] = Result{Identity: result.Identity, Outcome: "already_exited"}
+		}
+	}
 	_, refreshErr := s.Refresh(ctx)
 	return results, errors.Join(err, refreshErr)
+}
+
+func authorizedProcesses(rows []Process, allowed func(Owner) bool) map[Identity]Process {
+	indexed := make(map[Identity]Process)
+	for _, p := range rows {
+		if allowed(p.Owner) {
+			indexed[identity(p.ScannedProcess)] = p
+		}
+	}
+	return indexed
 }
 
 // ownedTermination is an authorized process to stop, with the index of its result.

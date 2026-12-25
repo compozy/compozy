@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -23,8 +24,8 @@ const providerAuthCommandWaitDelay = 5 * time.Second
 type authStatusCommands struct {
 	mu      sync.Mutex
 	running int
-	// idle closes when the last running command ends. It is nil while no command runs.
-	idle chan struct{}
+	// waiters close when the last running command ends.
+	waiters []chan struct{}
 }
 
 type authStatusCommandOutcome struct {
@@ -59,6 +60,8 @@ func (c *authStatusCommands) run(
 	if timeout <= 0 {
 		timeout = DefaultProviderAuthCommandTimeout
 	}
+	// The command can outlive the caller, which owns these slices.
+	spec.Env, spec.Args = slices.Clone(spec.Env), slices.Clone(spec.Args)
 	finished := make(chan authStatusCommandOutcome, 1)
 	end := c.begin()
 	go func() {
@@ -79,28 +82,30 @@ func (c *authStatusCommands) run(
 func (c *authStatusCommands) begin() (end func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.running == 0 {
-		c.idle = make(chan struct{})
-	}
 	c.running++
 	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.running--
-		if c.running == 0 {
-			close(c.idle)
-			c.idle = nil
+		if c.running > 0 {
+			return
 		}
+		for _, waiter := range c.waiters {
+			close(waiter)
+		}
+		c.waiters = nil
 	}
 }
 
 func (c *authStatusCommands) wait(ctx context.Context) error {
 	c.mu.Lock()
-	idle := c.idle
-	c.mu.Unlock()
-	if idle == nil {
+	if c.running == 0 {
+		c.mu.Unlock()
 		return nil
 	}
+	idle := make(chan struct{})
+	c.waiters = append(c.waiters, idle)
+	c.mu.Unlock()
 	select {
 	case <-idle:
 		return nil

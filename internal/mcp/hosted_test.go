@@ -521,6 +521,9 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		) {
 			t.Fatalf("catalog of a stopped proxy = %v, want no bind", err)
 		}
+		if _, err := service.ToolDigest(t.Context(), "sess-unconfirmed"); !errors.Is(err, ErrHostedBindNotFound) {
+			t.Fatalf("tool digest of a stopped proxy = %v, want no bind", err)
+		}
 		replaced, err := service.Bind(t.Context(), request, replacement)
 		if err != nil || replaced.Digest != bound.Digest {
 			t.Fatalf("replacement bind = %#v, %v, want the first projection", replaced, err)

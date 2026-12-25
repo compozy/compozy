@@ -10,9 +10,8 @@ import (
 	"strings"
 	"time"
 
-	profilepkg "github.com/compozy/compozy/internal/profile"
-
 	"github.com/compozy/compozy/internal/api/contract"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -77,7 +76,7 @@ func (h *BaseHandlers) createLocalSession(
 	req contract.CreateSessionRequest,
 	computerID remoteproto.ComputerID,
 ) {
-	parentSessionID, err := h.resolveCreateSessionParent(c, req)
+	parent, err := h.resolveCreateSessionParent(c, req)
 	if err != nil {
 		h.respondError(c, StatusForAgentIdentityError(err), err)
 		return
@@ -96,7 +95,7 @@ func (h *BaseHandlers) createLocalSession(
 		return
 	}
 	// The parent can come from the caller, so a repeat must have the same one.
-	req.ParentSessionID = parentSessionID
+	req.ParentSessionID = parent.sessionID
 	settle, claimed := h.claimSessionCreate(c, mutationScope.ProfileID, req, computerID)
 	if !claimed {
 		return
@@ -104,7 +103,7 @@ func (h *BaseHandlers) createLocalSession(
 	var info *session.Info
 	var folderID string
 	defer func() { settle(info, folderID) }()
-	info, folderID = h.acceptLocalSession(c, req, mutationScope)
+	info, folderID = h.acceptLocalSession(c, req, parent, mutationScope)
 	if info != nil {
 		h.respondCreatedSession(c, info, folderID, computerID)
 	}
@@ -115,6 +114,7 @@ func (h *BaseHandlers) createLocalSession(
 func (h *BaseHandlers) acceptLocalSession(
 	c *gin.Context,
 	req contract.CreateSessionRequest,
+	parent createSessionParent,
 	mutationScope profilepkg.ReadScope,
 ) (*session.Info, string) {
 	if !h.requireCreateSessionFolder(c, mutationScope.ProfileID, req) {
@@ -136,12 +136,8 @@ func (h *BaseHandlers) acceptLocalSession(
 		Worktree:      worktreeTarget.ID,
 		Type:          session.SessionTypeUser,
 	}
-	if req.ParentSessionID != "" {
-		lineage, ok := h.createSessionLineage(c, req.ParentSessionID, mutationScope, req.LineageKind)
-		if !ok {
-			return nil, ""
-		}
-		opts.Lineage = lineage
+	if !h.linkCreateSessionParent(c, &opts, parent, mutationScope, req.LineageKind) {
+		return nil, ""
 	}
 	origin, ok := h.createSessionOrigin(c)
 	if !ok {
@@ -156,27 +152,6 @@ func (h *BaseHandlers) acceptLocalSession(
 		return nil, ""
 	}
 	return info, h.placeCreatedSession(c.Request.Context(), info, req.FolderID)
-}
-
-// createSessionLineage checks the parent is readable in the mutation profile and links the child to it.
-func (h *BaseHandlers) createSessionLineage(
-	c *gin.Context,
-	parentSessionID string,
-	mutationScope profilepkg.ReadScope,
-	lineageKind string,
-) (*store.SessionLineage, bool) {
-	parent, err := h.Sessions.Status(c.Request.Context(), parentSessionID)
-	if err != nil {
-		h.respondError(c, StatusForSessionError(err), err)
-		return nil, false
-	}
-	if !h.requireSessionInProfile(c, parent, mutationScope) {
-		return nil, false
-	}
-	return &store.SessionLineage{
-		ParentSessionID: parentSessionID,
-		Kind:            createSessionLineageKind(lineageKind),
-	}, true
 }
 
 // createSessionOrigin is the operator origin, or the creating agent session's effective grant.
@@ -229,26 +204,6 @@ func (h *BaseHandlers) resolveCreateSessionWorktree(
 		return materializedSessionWorktree{}, err
 	}
 	return materializedSessionWorktree{ID: item.ID, WorkspaceID: workspaceID, Created: true}, nil
-}
-
-// resolveCreateSessionParent picks the provenance parent for one create request:
-// an explicit parent wins; otherwise a validated agent caller links its own session.
-func (h *BaseHandlers) resolveCreateSessionParent(
-	c *gin.Context,
-	req contract.CreateSessionRequest,
-) (string, error) {
-	if explicit := strings.TrimSpace(req.ParentSessionID); explicit != "" {
-		return explicit, nil
-	}
-	credentials := agentCallerCredentialsFromRequest(c)
-	if !hasAgentCallerIdentityCredentials(credentials) {
-		return "", nil
-	}
-	caller, err := h.resolveAgentCaller(c.Request.Context(), credentials, agentActionSessionCreate)
-	if err != nil {
-		return "", fmt.Errorf("api: resolve create session caller identity: %w", err)
-	}
-	return caller.Session.ID, nil
 }
 
 // GetSession returns one session snapshot.

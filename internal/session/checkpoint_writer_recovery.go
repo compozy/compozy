@@ -90,9 +90,7 @@ func (m *Manager) checkoutWriterStopped(id string) bool {
 	if _, live := m.Get(id); live || m.isPending(id) || m.hasPendingStopSettlement(id) {
 		return false
 	}
-	m.checkpoints.captureMu.Lock()
-	defer m.checkpoints.captureMu.Unlock()
-	return m.checkpoints.capturing[id] == 0
+	return !m.checkpoints.captures(id)
 }
 
 func writerHasProcess(writer store.CheckoutWriter, processes []sessionprocess.Process) bool {

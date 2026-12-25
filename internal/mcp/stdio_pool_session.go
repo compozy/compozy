@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -32,7 +31,7 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 	}
 	connectCtx, cancel := context.WithTimeout(p.connectCtx, p.cfg.ConnectTimeout)
 	client, err := connectMCPClientWithCatalogChanges(
-		connectCtx, &mcpsdk.CommandTransport{Command: launch.command},
+		connectCtx, mcpStdioTransport{command: launch.command},
 		func(context.Context, *mcpsdk.ToolListChangedRequest) {
 			p.mu.Lock()
 			if session.slot.current == session {
@@ -48,14 +47,9 @@ func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
 		if startTimedOut {
 			err = stdioStartTimeoutError(spec.target.ServerName, p.cfg.ConnectTimeout)
 		}
-		// The SDK closes a session whose handshake fails; kill covers a child it never reached.
-		if launch.command.Process != nil {
-			if killErr := launch.command.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
-				err = errors.Join(err, fmt.Errorf("mcp: kill stdio server after failed connect: %w", killErr))
-			}
-		}
+		// The SDK closes a session whose handshake fails; cleanup covers a child it never reached.
 		if cleanupErr := launch.cleanup(); cleanupErr != nil {
-			err = errors.Join(err, fmt.Errorf("mcp: clean up stdio home: %w", cleanupErr))
+			err = errors.Join(err, fmt.Errorf("mcp: clean up stdio server: %w", cleanupErr))
 		}
 		p.finishConnect(session, nil, err)
 		return
@@ -115,7 +109,7 @@ func (p *StdioSessionPool) finishSession(session *stdioSession, exitErr error, c
 	}
 	slot.lastStderr = session.stderr
 	if cleanupErr != nil {
-		p.loggerFor(slot).Warn("mcp: remove stdio server home", "error", redactMCPDiagnosticString(cleanupErr.Error()))
+		p.loggerFor(slot).Warn("mcp: clean up stdio server", "error", redactMCPDiagnosticString(cleanupErr.Error()))
 	}
 	if session.retiring {
 		return

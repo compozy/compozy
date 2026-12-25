@@ -60,6 +60,15 @@ func checkpointPrompts(t *testing.T, h *harness, id string, prompts ...string) {
 			t.Fatalf("prompt %q: %v", text, err)
 		}
 		collectEvents(t, output)
+		requireTurnRecord(t, h.manager, id)
+	}
+}
+
+// requireTurnRecord joins the snapshot that follows the end of a turn.
+func requireTurnRecord(t *testing.T, m *Manager, id string) {
+	t.Helper()
+	if err := m.awaitTurnRecord(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 }
 

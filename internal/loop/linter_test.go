@@ -2746,6 +2746,24 @@ func TestLinterShouldValidateMonitorWaitShape(t *testing.T) {
 			wantCode: loop.CodeWaitShapeInvalid,
 		},
 		{
+			name: "Should reject a pull request head that is not a commit id",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "pull_request", "head": "main"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject a session monitor carrying a head",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "session", "targets": []string{"sess-1"}, "head": "bbbbbbbb22",
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
 			name: "Should require session targets",
 			params: dsl.NodeParams{
 				"monitor": map[string]any{"kind": "session", "until": "all"},
@@ -2800,6 +2818,12 @@ func TestLinterShouldValidateMonitorWaitShape(t *testing.T) {
 			{
 				"monitor": map[string]any{
 					"kind": "pull_request", "branch": "feature/x", "until": "checks_settled",
+				},
+				"expires": map[string]any{"after": "1h"},
+			},
+			{
+				"monitor": map[string]any{
+					"kind": "pull_request", "head": "{{ .inputs.head }}", "until": "ready_to_merge",
 				},
 				"expires": map[string]any{"after": "1h"},
 			},

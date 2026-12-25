@@ -231,9 +231,14 @@ func (s *PullRequestService) RefreshDue(ctx context.Context, key PullRequestKey)
 
 // RefreshPolled is RefreshDue for a loop wait watcher whose poll interval is the display window:
 // a successful read is reused for that interval, so watchers that start on different ticks share
-// one forge request per branch instead of multiplying it. Session monitors keep RefreshDue,
+// one forge request per branch instead of multiplying it. A read from before since is not reused:
+// the watcher asks about a push that such a read cannot contain. Session monitors keep RefreshDue,
 // because their stored display facts omit the review activity they fire on.
-func (s *PullRequestService) RefreshPolled(ctx context.Context, key PullRequestKey) (PullRequestEntry, error) {
+func (s *PullRequestService) RefreshPolled(
+	ctx context.Context,
+	key PullRequestKey,
+	since time.Time,
+) (PullRequestEntry, error) {
 	entries, err := s.store.ReadPullRequests(ctx, []PullRequestKey{key})
 	if err != nil {
 		return PullRequestEntry{}, fmt.Errorf("worktree: read polled pull request cache: %w", err)
@@ -245,7 +250,7 @@ func (s *PullRequestService) RefreshPolled(ctx context.Context, key PullRequestK
 			return entry, nil
 		}
 		if entry.LookupState == pullRequestLookupOK && entry.AttemptAt != nil &&
-			now.Sub(*entry.AttemptAt) < pullRequestOpenTTL {
+			!entry.AttemptAt.Before(since) && now.Sub(*entry.AttemptAt) < pullRequestOpenTTL {
 			entry.Stale = s.stale(key, entry, now)
 			return entry, nil
 		}
