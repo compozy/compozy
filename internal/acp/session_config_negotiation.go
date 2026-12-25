@@ -43,10 +43,20 @@ func (d *Driver) applySessionMode(
 			if approval.CurrentValueID == "off" {
 				return false, nil
 			}
-			err := d.applySessionConfigOption(ctx, process, SessionConfigOptionSelection{ID: approval.ID, ValueID: "off"})
+			err := d.applySessionConfigOption(
+				ctx,
+				process,
+				SessionConfigOptionSelection{ID: approval.ID, ValueID: "off"},
+			)
 			return true, classifySessionModeRejection("off", err)
 		}
-		modeID = preferredSessionMode(modes, compozyconfig.PermissionModeApproveReads, true, process.permissionModeProvider(), "")
+		modeID = preferredSessionMode(
+			modes,
+			compozyconfig.PermissionModeApproveReads,
+			true,
+			process.permissionModeProvider(),
+			"",
+		)
 		if modeID == "" {
 			return false, fmt.Errorf("%w: provider %q has no approval mode for a required tool hook",
 				ErrPermissionDenied, process.permissionModeProvider())

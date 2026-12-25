@@ -18337,13 +18337,15 @@ func TestToolHookDeniesExternalBackends(t *testing.T) {
 				Input: json.RawMessage(`{"key":"value"}`)}
 			runner := &nativeToolHookRunner{
 				binder: &nativeWorkspaceInputBinder{},
-				hooks: &fakeHookRuntime{onToolPreCall: func(_ context.Context, payload hookspkg.ToolPreCallPayload) error {
-					if payload.ToolID != call.ToolID.String() || payload.ProfileID != call.ProfileID ||
-						payload.WorkspaceID != call.WorkspaceID || !bytes.Equal(payload.ToolInput, call.Input) {
-						t.Errorf("unexpected hook input: %#v", payload)
-					}
-					return denied
-				}},
+				hooks: &fakeHookRuntime{
+					onToolPreCall: func(_ context.Context, payload hookspkg.ToolPreCallPayload) error {
+						if payload.ToolID != call.ToolID.String() || payload.ProfileID != call.ProfileID ||
+							payload.WorkspaceID != call.WorkspaceID || !bytes.Equal(payload.ToolInput, call.Input) {
+							t.Errorf("unexpected hook input: %#v", payload)
+						}
+						return denied
+					},
+				},
 			}
 			descriptor := toolspkg.Descriptor{ID: call.ToolID, Backend: toolspkg.BackendRef{Kind: backend}}
 			if _, _, err := runner.PreCall(t.Context(), toolspkg.Scope{}, descriptor, call); !errors.Is(err, denied) {

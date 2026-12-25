@@ -1300,8 +1300,12 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 				}
 				key := GlobalInstanceKey("busy")
 				ext := &managedExtension{
-					info:    ExtensionInfo{Name: key.Name, Capabilities: CapabilitiesConfig{Provides: []string{"tool.provider"}}},
-					process: process, active: true,
+					info: ExtensionInfo{
+						Name:         key.Name,
+						Capabilities: CapabilitiesConfig{Provides: []string{"tool.provider"}},
+					},
+					process: process,
+					active:  true,
 					initialize: &subprocess.InitializeResponse{
 						ImplementedMethods: []string{string(extensionprotocol.ExtensionServiceMethodToolsCall)},
 					},
@@ -1327,7 +1331,14 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 				if got := process.shutdownCount(); got != 0 {
 					t.Fatalf("shutdown count during the call = %d, want 0", got)
 				}
-				if _, err := manager.CallTool(t.Context(), key.Name, request); !errors.Is(err, toolspkg.ErrToolUnavailable) {
+				if _, err := manager.CallTool(
+					t.Context(),
+					key.Name,
+					request,
+				); !errors.Is(
+					err,
+					toolspkg.ErrToolUnavailable,
+				) {
 					t.Fatalf("CallTool() during drain = %v, want unavailable", err)
 				}
 				close(release)

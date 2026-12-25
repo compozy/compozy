@@ -1014,13 +1014,27 @@ func TestExtensionFrameIsolation(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		initializeProcess(t, process, InitializeRuntime{HealthCheckIntervalMS: 1000, HealthCheckTimeoutMS: 100, ShutdownTimeoutMS: 250, DefaultHookTimeoutMS: 100})
+		initializeProcess(
+			t,
+			process,
+			InitializeRuntime{
+				HealthCheckIntervalMS: 1000,
+				HealthCheckTimeoutMS:  100,
+				ShutdownTimeoutMS:     250,
+				DefaultHookTimeoutMS:  100,
+			},
+		)
 		select {
 		case <-ready:
 		case <-testContext(t).Done():
 			t.Fatal("the first host call did not arrive")
 		}
-		err := process.Call(testContext(t), "relay_to_host", map[string]any{"method": "host/large", "params": struct{}{}}, nil)
+		err := process.Call(
+			testContext(t),
+			"relay_to_host",
+			map[string]any{"method": "host/large", "params": struct{}{}},
+			nil,
+		)
 		rpc, ok := errors.AsType[*RPCError](err)
 		if !ok || !strings.Contains(string(rpc.Data), "smaller page") {
 			t.Fatalf("large host result = %v", err)
@@ -1028,7 +1042,13 @@ func TestExtensionFrameIsolation(t *testing.T) {
 		var echo struct {
 			Message string `json:"message"`
 		}
-		if err := process.Call(testContext(t), "echo", map[string]string{"message": "ok"}, &echo); err != nil || echo.Message != "ok" {
+		if err := process.Call(
+			testContext(t),
+			"echo",
+			map[string]string{"message": "ok"},
+			&echo,
+		); err != nil ||
+			echo.Message != "ok" {
 			t.Fatalf("echo = %q, %v", echo.Message, err)
 		}
 	})

@@ -1884,7 +1884,9 @@ func TestHostAPIHandlerSessionsEventsSupportsSinceFilter(t *testing.T) {
 					t.Fatalf("query = %#v", q)
 				}
 				if id == "large" {
-					return []store.SessionEvent{{Sequence: 1, Content: strings.Repeat("x", subprocess.DefaultMaxMessageBytes+1)}}, nil
+					return []store.SessionEvent{
+						{Sequence: 1, Content: strings.Repeat("x", subprocess.DefaultMaxMessageBytes+1)},
+					}, nil
 				}
 				events := make([]store.SessionEvent, 0)
 				for seq := q.AfterSequence + 1; seq <= hostEventPageSize+2 && len(events) < q.Limit; seq++ {
@@ -1894,7 +1896,8 @@ func TestHostAPIHandlerSessionsEventsSupportsSinceFilter(t *testing.T) {
 			},
 		}}
 		events, err := handler.sessionEventPage(t.Context(), "normal", store.EventQuery{Type: "example"})
-		if err != nil || len(events) != hostEventPageSize+2 || events[hostEventPageSize].Sequence != hostEventPageSize+1 {
+		if err != nil || len(events) != hostEventPageSize+2 ||
+			events[hostEventPageSize].Sequence != hostEventPageSize+1 {
 			t.Fatalf("events = %d, error = %v", len(events), err)
 		}
 		_, err = handler.sessionEventPage(t.Context(), "large", store.EventQuery{Type: "example"})

@@ -28,14 +28,20 @@ func TestStdioTransportLifecycle(t *testing.T) {
 			transport := NewStdioTransport(StdioTransportOptions{Output: &output})
 			extension := &Extension{transport: transport, initialized: true, session: &ExtensionSession{}}
 			release := make(chan struct{})
-			transport.Handle("example", func(_ context.Context, _ json.RawMessage, _ JSONRPCRequestEnvelope) (any, error) {
-				<-release
-				return "finished", nil
-			})
+			transport.Handle(
+				"example",
+				func(_ context.Context, _ json.RawMessage, _ JSONRPCRequestEnvelope) (any, error) {
+					<-release
+					return "finished", nil
+				},
+			)
 			transport.Handle(shutdownMethod, extension.dispatch)
 			transport.processLine(t.Context(), []byte(`{"jsonrpc":"2.0","id":1,"method":"example"}`))
 			synctest.Wait()
-			transport.processLine(t.Context(), []byte(`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{"deadline_ms":1000}}`))
+			transport.processLine(
+				t.Context(),
+				[]byte(`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{"deadline_ms":1000}}`),
+			)
 			synctest.Wait()
 			if output.Len() != 0 {
 				t.Fatalf("unexpected early reply = %s", output.String())
@@ -86,7 +92,10 @@ func TestStdioTransportLifecycle(t *testing.T) {
 			if err := updates.Append("log"); !errors.Is(err, ErrPanelResetRequired) || !errors.Is(err, tc.err) {
 				t.Fatalf("Append() error = %v, want reset and original failure", err)
 			}
-			if err := updates.Patch(contracts.PatchOp{}); !errors.Is(err, ErrPanelResetRequired) || len(transport.frames) != 1 {
+			if err := updates.Patch(
+				contracts.PatchOp{},
+			); !errors.Is(err, ErrPanelResetRequired) ||
+				len(transport.frames) != 1 {
 				t.Fatalf("Patch() error = %v, frames = %v", err, transport.frames)
 			}
 			if err := updates.Reset(Panel{}); err != nil {
@@ -95,7 +104,8 @@ func TestStdioTransportLifecycle(t *testing.T) {
 			if err := updates.Append("log"); err != nil {
 				t.Fatal(err)
 			}
-			if transport.frames[1].Revision != "3" || transport.frames[1].Payload == nil || transport.frames[2].Collection.From != "3" {
+			if transport.frames[1].Revision != "3" || transport.frames[1].Payload == nil ||
+				transport.frames[2].Collection.From != "3" {
 				t.Fatalf("frames = %+v", transport.frames)
 			}
 		})
@@ -121,19 +131,22 @@ func TestStdioTransportLifecycle(t *testing.T) {
 		reader := bufio.NewReader(output)
 		transport := NewStdioTransport(StdioTransportOptions{Output: writer, MaxMessageBytes: 512})
 		transport.stderr = io.Discard
-		transport.Handle("example", func(_ context.Context, params json.RawMessage, _ JSONRPCRequestEnvelope) (any, error) {
-			switch string(params) {
-			case `"panic"`:
-				panic("private state")
-			case `"exit"`:
-				runtime.Goexit()
-			case `"large"`:
-				return strings.Repeat("a", 512), nil
-			case `"error"`:
-				return nil, NewInternalError(strings.Repeat("a", 512))
-			}
-			return "ok", nil
-		})
+		transport.Handle(
+			"example",
+			func(_ context.Context, params json.RawMessage, _ JSONRPCRequestEnvelope) (any, error) {
+				switch string(params) {
+				case `"panic"`:
+					panic("private state")
+				case `"exit"`:
+					runtime.Goexit()
+				case `"large"`:
+					return strings.Repeat("a", 512), nil
+				case `"error"`:
+					return nil, NewInternalError(strings.Repeat("a", 512))
+				}
+				return "ok", nil
+			},
+		)
 		for id, action := range []string{"panic", "exit", "large", "error", "normal"} {
 			line := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"example","params":%q}`, id, action)
 			transport.processLine(t.Context(), []byte(line))

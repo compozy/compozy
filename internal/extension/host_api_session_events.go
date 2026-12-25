@@ -13,7 +13,11 @@ import (
 )
 
 // Preserve the pre-v0.8.21 read shape until clients can send an explicit limit and offset.
-func (h *HostAPIHandler) sessionEventPage(ctx context.Context, id string, query store.EventQuery) ([]hostAPISessionEvent, error) {
+func (h *HostAPIHandler) sessionEventPage(
+	ctx context.Context,
+	id string,
+	query store.EventQuery,
+) ([]hostAPISessionEvent, error) {
 	if query.Limit < 0 {
 		return nil, invalidParamsRPCError(errors.New("limit must be non-negative"))
 	}
@@ -85,5 +89,7 @@ func (h *HostAPIHandler) sessionEventPage(ctx context.Context, id string, query 
 }
 
 func sessionEventLimitError() error {
-	return invalidParamsRPCError(errors.New("The session events exceed the message limit. Request smaller pages with limit and offset."))
+	return invalidParamsRPCError(
+		errors.New("The session events exceed the message limit. Request smaller pages with limit and offset."),
+	)
 }

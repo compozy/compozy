@@ -432,7 +432,19 @@ func (t *transport) sendErrorOrFail(id json.RawMessage, rpcErr *RPCError, operat
 func (t *transport) sendResultOrFail(id json.RawMessage, result any, operation string) {
 	if err := t.sendResult(id, result); err != nil {
 		if size, large := errors.AsType[*messageTooLargeError](err); large {
-			t.sendErrorOrFail(id, NewRPCError(codeInternalError, fmt.Sprintf("The result is %d bytes. The limit is %d bytes. Request a smaller page.", size.size, size.limit), nil), operation)
+			t.sendErrorOrFail(
+				id,
+				NewRPCError(
+					codeInternalError,
+					fmt.Sprintf(
+						"The result is %d bytes. The limit is %d bytes. Request a smaller page.",
+						size.size,
+						size.limit,
+					),
+					nil,
+				),
+				operation,
+			)
 			return
 		}
 		t.failTransport(fmt.Errorf("%s: %w", operation, err))

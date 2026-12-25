@@ -692,8 +692,10 @@ func TestClientPrompt(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Errorf("decode prompt: %v", err)
 			}
-			if r.URL.Query().Get("profile") != "team+one" || len(body.Attachments) != 1 || body.Attachments[0].ID != "file" ||
-				len(body.Annotations) != 1 || body.Annotations[0].ID != "mark" ||
+			if r.URL.Query().Get("profile") != "team+one" || len(body.Attachments) != 1 ||
+				body.Attachments[0].ID != "file" ||
+				len(body.Annotations) != 1 ||
+				body.Annotations[0].ID != "mark" ||
 				!body.Supersede ||
 				body.InReplyTo != "request" ||
 				body.Runtime.Provider != "codex" {

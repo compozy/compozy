@@ -398,7 +398,10 @@ func (t *StdioTransport) sendResult(id json.RawMessage, result any) bool {
 	}
 	err = t.writeFrame(responseFrame{JSONRPC: JSONRPCVersion, ID: cloneRawMessage(id), Result: raw})
 	if size, ok := errors.AsType[*frameSizeError](err); ok {
-		t.sendError(id, NewInternalError(fmt.Sprintf("The result is %d bytes. The limit is %d bytes.", size.length, size.limit)))
+		t.sendError(
+			id,
+			NewInternalError(fmt.Sprintf("The result is %d bytes. The limit is %d bytes.", size.length, size.limit)),
+		)
 		return false
 	}
 	if err != nil {

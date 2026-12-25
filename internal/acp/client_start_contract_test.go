@@ -887,7 +887,10 @@ func TestStartWithRequiredToolHookKeepsProviderCallbacks(t *testing.T) {
 		),
 	})
 	defer stopProcess(t, driver, proc)
-	request := decodeCapturedSetSessionModeRequest(t, captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionSetMode))
+	request := decodeCapturedSetSessionModeRequest(
+		t,
+		captureRequestParams(t, captureFile, acpsdk.AgentMethodSessionSetMode),
+	)
 	if request.ModeID != "default" || captureMethodExists(t, captureFile, acpsdk.AgentMethodSessionSetConfigOption) {
 		t.Fatalf("expected provider approval callbacks, got mode %q and an unexpected mode selection", request.ModeID)
 	}

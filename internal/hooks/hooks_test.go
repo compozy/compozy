@@ -1101,15 +1101,23 @@ func assertImmutableSessionWorkspacePayload(
 func TestRequiredToolGatewayScope(t *testing.T) {
 	t.Parallel()
 	decl := HookDecl{
-		Name: "block-provider", Event: HookToolPreCall, Mode: HookModeSync, Required: true, ExecutorKind: HookExecutorNative,
-		Matcher: HookMatcher{WorkspaceID: "project-a", AgentName: "coder", ToolID: "Write"},
+		Name:         "block-provider",
+		Event:        HookToolPreCall,
+		Mode:         HookModeSync,
+		Required:     true,
+		ExecutorKind: HookExecutorNative,
+		Matcher:      HookMatcher{WorkspaceID: "project-a", AgentName: "coder", ToolID: "Write"},
 	}
-	hooks := newTestHooks(t, WithNativeDeclarations([]HookDecl{decl}), WithExecutorResolver(testExecutorResolver(map[string]Executor{
-		decl.Name: NewTypedNativeExecutor(
-			func(context.Context, RegisteredHook, ToolPreCallPayload) (ToolCallPatch, error) {
-				return ToolCallPatch{Deny: true}, nil
-			}),
-	})))
+	hooks := newTestHooks(
+		t,
+		WithNativeDeclarations([]HookDecl{decl}),
+		WithExecutorResolver(testExecutorResolver(map[string]Executor{
+			decl.Name: NewTypedNativeExecutor(
+				func(context.Context, RegisteredHook, ToolPreCallPayload) (ToolCallPatch, error) {
+					return ToolCallPatch{Deny: true}, nil
+				}),
+		})),
+	)
 	if err := hooks.Rebuild(t.Context()); err != nil {
 		t.Fatal(err)
 	}
