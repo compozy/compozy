@@ -123,7 +123,11 @@ func (l *RequestLog) write(ctx context.Context, logger *slog.Logger, c *gin.Cont
 		notes = new(requestNotes)
 	}
 	method, route, status := c.Request.Method, c.FullPath(), c.Writer.Status()
-	level := l.level(method, route, status, notes, ctx.Err() != nil)
+	target := route
+	if notes.bridgedPath != "" {
+		target = l.bridgedRoute(method, notes.bridgedPath)
+	}
+	level := l.level(method, target, status, notes, ctx.Err() != nil)
 	if !logger.Enabled(ctx, level) {
 		return
 	}
@@ -150,7 +154,7 @@ func (l *RequestLog) write(ctx context.Context, logger *slog.Logger, c *gin.Cont
 		attrs = append(attrs, l.Caller(c)...)
 	}
 	if notes.bridgedPath != "" {
-		attrs = append(attrs, slog.String("bridge_path", l.bridgedRoute(method, notes.bridgedPath)))
+		attrs = append(attrs, slog.String("bridge_path", target))
 	}
 	attrs = append(attrs, notes.attrs...)
 	attrs = append(attrs, requestFailureAttrs(c, notes, status)...)
@@ -172,6 +176,7 @@ func requestFailureAttrs(c *gin.Context, notes *requestNotes, status int) []slog
 	return attrs
 }
 
+// level receives the route that serves the request, which is the target route for a request to another computer.
 func (l *RequestLog) level(method, route string, status int, notes *requestNotes, clientGone bool) slog.Level {
 	routine := method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions ||
 		routineMutation(route)
@@ -181,8 +186,7 @@ func (l *RequestLog) level(method, route string, status int, notes *requestNotes
 		return slog.LevelWarn
 	case status >= http.StatusInternalServerError && !notes.expected:
 		return slog.LevelError
-	case status == http.StatusTooManyRequests && l.Surface == SurfaceWebhook:
-		// A stranger must not fill the log through the public address.
+	case l.Surface == SurfaceWebhook && strangerRefusal(route, status):
 		return slog.LevelDebug
 	case status >= http.StatusBadRequest && status != statusClientClosedRequest:
 		return slog.LevelWarn
@@ -193,6 +197,13 @@ func (l *RequestLog) level(method, route string, status int, notes *requestNotes
 	default:
 		return slog.LevelInfo
 	}
+}
+
+// strangerRefusal reports the refusals that anyone can cause without limit through the public webhook address. The rate
+// limit counts each path separately, so invented paths and endpoints must not fill the log.
+func strangerRefusal(route string, status int) bool {
+	return route == "" || status == http.StatusBadRequest || status == http.StatusNotFound ||
+		status == http.StatusTooManyRequests
 }
 
 // routineMutation reports the mutations that repeat while the user changes nothing: the presence renewal of an open

@@ -140,6 +140,10 @@ func (g *SessionRepo) PageSessions(
 	// own durable lease reclamation.
 	clearExpiredSessionAttaches(page.Sessions, now)
 	if err := tx.Commit(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			// database/sql already rolled back the read, and its error hides the cancellation.
+			err = ctxErr
+		}
 		return store.SessionCatalogPage{}, fmt.Errorf("store: commit session catalog page transaction: %w", err)
 	}
 	return page, nil

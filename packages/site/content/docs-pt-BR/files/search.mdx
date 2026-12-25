@@ -47,7 +47,9 @@ No campo de consulta, use <kbd>↑</kbd> e <kbd>↓</kbd> para percorrer as dez 
 
 ### Abrangência da busca
 
-A busca usa `git grep` para ler arquivos rastreados e não rastreados e pula os ignorados pelo Git. Fora de um repositório Git, ela lê os arquivos em disco e informa **Não é um repositório Git · busca feita nos arquivos em disco**. Ela ignora arquivos binários, arquivos acima de 1 MB, links simbólicos e a pasta `.git`.
+A busca usa `git grep` para ler arquivos rastreados e não rastreados e pula os ignorados pelo Git. Fora de um repositório Git, ou em um computador sem o Git, ela lê os arquivos em disco e informa **Não é um repositório Git · busca feita nos arquivos em disco**. Ela ignora arquivos binários, arquivos acima de 1 MB, links simbólicos e a pasta `.git`.
+
+Com **Diferenciar maiúsculas e minúsculas** desligado, a busca ignora essa diferença também nas letras acentuadas: `ação` encontra `Ação`.
 
 | Aviso abaixo do resumo                                              | Significado                                                                      |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------- |

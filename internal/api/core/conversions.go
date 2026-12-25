@@ -19,11 +19,13 @@ const (
 )
 
 // SessionPayloadFromInfo converts a session info snapshot into the shared session payload.
-func SessionPayloadFromInfo(info *session.Info) contract.SessionPayload {
-	return sessionPayloadFromInfoAt(info, time.Now().UTC())
+// spawnMaxChildren is the configured session.spawn.max_children, the cap that the spawn
+// engine applies to a session without a stored cap.
+func SessionPayloadFromInfo(info *session.Info, spawnMaxChildren int) contract.SessionPayload {
+	return sessionPayloadFromInfoAt(info, spawnMaxChildren, time.Now().UTC())
 }
 
-func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.SessionPayload {
+func sessionPayloadFromInfoAt(info *session.Info, spawnMaxChildren int, now time.Time) contract.SessionPayload {
 	if info == nil {
 		return contract.SessionPayload{Scope: workspaceScopeValue}
 	}
@@ -80,7 +82,7 @@ func sessionPayloadFromInfoAt(info *session.Info, now time.Time) contract.Sessio
 		StopDetail:                info.StopDetail,
 		Failure:                   SessionFailurePayloadFromStore(info.Failure),
 		AvailableCommands:         availableCommandPayloads(info.AdvertisedCommands),
-		Lineage:                   contract.SessionLineagePayloadFromStore(info.Lineage),
+		Lineage:                   contract.SessionLineagePayloadWithSpawnDefault(info.Lineage, spawnMaxChildren),
 		Annotation:                contract.SessionAnnotationPayloadFromStore(info.Annotation),
 		Annotated:                 contract.SessionAnnotatedPayloadFromStore(info.Annotated),
 		Children:                  sessionChildrenPayload(info.Children),
@@ -129,7 +131,7 @@ func populateSessionRuntimePayload(payload *contract.SessionPayload, info *sessi
 }
 
 // SessionPayloadFromStoreInfo converts the persisted session index row into the shared payload.
-func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayload {
+func SessionPayloadFromStoreInfo(info *store.SessionInfo, spawnMaxChildren int) contract.SessionPayload {
 	state := session.State(strings.TrimSpace(info.State))
 	attention := info.AttentionSnapshot()
 	converted := &session.Info{
@@ -187,7 +189,7 @@ func SessionPayloadFromStoreInfo(info *store.SessionInfo) contract.SessionPayloa
 		CreatedAt:                info.CreatedAt,
 		UpdatedAt:                info.UpdatedAt,
 	}
-	return SessionPayloadFromInfo(converted)
+	return SessionPayloadFromInfo(converted, spawnMaxChildren)
 }
 
 // PendingInteractionPayloadsFromStore converts canonical records into sanitized wire payloads.
@@ -376,13 +378,13 @@ func runtimeActivityPayloadFromEvent(activity *acp.RuntimeActivity) *contract.Ru
 }
 
 // SessionPayloadsFromInfos converts a session list into response payloads.
-func SessionPayloadsFromInfos(infos []*session.Info) []contract.SessionPayload {
+func SessionPayloadsFromInfos(infos []*session.Info, spawnMaxChildren int) []contract.SessionPayload {
 	payload := make([]contract.SessionPayload, 0, len(infos))
 	for _, info := range infos {
 		if info == nil {
 			continue
 		}
-		payload = append(payload, SessionPayloadFromInfo(info))
+		payload = append(payload, SessionPayloadFromInfo(info, spawnMaxChildren))
 	}
 	return payload
 }

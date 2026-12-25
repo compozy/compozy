@@ -81,7 +81,7 @@ Before the first upgrade from global schema 255 to 256, [back up the complete ho
 | `[observability.transcripts]`                                | Deprecated. These keys have no effect and are removed in v0.10.0.                         | no effect                                                                                             |
 | `[observability.otel]`                                       | OTLP trace and metric export to an OpenTelemetry collector. Global-only.                  | disabled, `http/protobuf`, local collector, sample `1.0`, metrics every `60s`                         |
 | `[observability.otel.headers]`                               | Export request headers resolved from `env:` or `vault:observability/` refs.               | none                                                                                                  |
-| `[log]`                                                      | Structured log level and daemon-owned rotation.                                           | `level = "info"`, 10 MiB, 5 backups, 30 days, compression off                                         |
+| `[log]`                                                      | Structured log level and daemon-owned rotation.                                           | `level = "info"`, 10 MiB, 5 backups, 30 days, compression on                                          |
 | `[redact]`                                                   | Additive secret heuristics for agent-visible content, logs, and persisted events.         | `enabled = true`                                                                                      |
 | `[skills]`                                                   | Skill discovery, source roots, polling, disable list, and installed-skill trust gates.    | enabled, `agents` on, no custom sources, poll every 3 seconds                                         |
 | `[extensions.trust]`                                         | Operator policy for non-curated extension installs.                                       | `allow_unverified = true`; per-install consent still required                                         |
@@ -864,10 +864,23 @@ Changing this setting requires a restart.
 
 The daemon captures a baseline snapshot at startup, periodic snapshots at this cadence, and one
 final snapshot during joined shutdown. Each `[memory]` log record and the `runtime.memory` item from
-`compozy doctor -o json` reports Go heap allocation, heap in-use bytes, goroutines, uptime, and resident
-memory when the operating system exposes it. `resident_memory_kind` distinguishes current resident
-memory from the peak value available on macOS. Setting the interval to `0s` starts no sampling
-worker; doctor reports the feature as disabled. Changing this field is restart-required.
+`compozy doctor -o json` reports the memory of the process, the memory of the Go runtime, goroutines,
+and uptime. Setting the interval to `0s` starts no sampling worker; doctor reports the feature as
+disabled. Changing this field is restart-required.
+
+| Report field                 | Meaning                                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `resident_memory_bytes`      | Memory that the process uses now. On macOS this is the Memory value of Activity Monitor.        |
+| `resident_memory_peak_bytes` | Highest memory use since the daemon started.                                                    |
+| `resident_memory_kind`       | `current` on macOS, Linux, and Windows; `unavailable` when the operating system gives no value. |
+| `heap_alloc_bytes`           | Go heap objects, including those that the next garbage collection frees.                        |
+| `heap_in_use_bytes`          | Go heap pages that hold objects.                                                                |
+| `heap_idle_bytes`            | Go heap pages that hold no object.                                                              |
+| `heap_released_bytes`        | Part of `heap_idle_bytes` that Go already returned to the operating system.                     |
+| `runtime_sys_bytes`          | Address space that the Go runtime reserved, including released pages.                           |
+
+A leak raises `resident_memory_bytes` from report to report. After a short load, only
+`resident_memory_peak_bytes` stays high.
 
 `subprocess_health_escalation_threshold` consumes the health verdict exposed by an active ACP
 subprocess. At the configured consecutive-failure count, CompozyOS moves the
@@ -990,7 +1003,8 @@ all without line support.
 
 On Windows, point at the editor's `.exe`; `.cmd` and `.bat` shims cannot start without a shell.
 
-The value applies live: the desktop app reads it on every open. Operators set it with
+The value applies live: the desktop app reads it on every open. If the daemon does not answer within
+two seconds, the app uses the last value that it read from that daemon. Operators set it with
 `compozy config set desktop.editor_command '<template>'`, Settings → General, or
 `PATCH /api/settings/general` (`config.desktop.editor_command`). Agents can read it with
 `compozy__config_get`, but `compozy__config_set` refuses the path, so an agent limited to native

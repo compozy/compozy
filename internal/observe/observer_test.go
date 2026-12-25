@@ -225,6 +225,8 @@ type summaryRecorder struct {
 	Registry
 	mu   sync.Mutex
 	rows []store.EventSummary
+	// refused fails each write that contains a row with this summary.
+	refused string
 }
 
 func (r *summaryRecorder) WriteEventSummary(ctx context.Context, row store.EventSummary) error {
@@ -237,6 +239,11 @@ func (r *summaryRecorder) WriteEventSummaries(ctx context.Context, rows []store.
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, row := range rows {
+		if r.refused != "" && row.Summary == r.refused {
+			return errors.New("event summary refused")
+		}
+	}
 	r.rows = append(r.rows, rows...)
 	return nil
 }
@@ -435,6 +442,17 @@ func TestEventSummaryStream(t *testing.T) {
 			cancel()
 			observer.OnAgentEvent(canceled, streamSessionID, toolEvent(acp.EventTypeToolCall, "go test", "pending"))
 			recorder.requireLines(t, "agent_message: Held.", "tool_call: go test")
+		})
+	})
+
+	t.Run("Should store the next event when the ledger refuses the held text", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			observer, recorder := newStreamObserver()
+			recorder.refused = "Refused."
+			observer.OnAgentEvent(t.Context(), streamSessionID, textEvent(acp.EventTypeAgentMessage, "Refused."))
+			observer.OnAgentEvent(t.Context(), streamSessionID, toolEvent(acp.EventTypeToolCall, "go test", "pending"))
+			recorder.requireLines(t, "tool_call: go test")
 		})
 	})
 

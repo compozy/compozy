@@ -27,7 +27,7 @@ type StreamingGitRunner interface {
 
 // gitFiles returns tracked and untracked-not-ignored files relative to root.
 // Deleted tracked files are dropped by the per-path Lstat in classifyListed.
-func (idx *index) gitFiles(ctx context.Context, root string) ([]string, bool, error) {
+func (idx *index) gitFiles(ctx context.Context, root string) (listing, error) {
 	gitCtx, cancel := context.WithTimeout(ctx, idx.gitTimeout)
 	defer cancel()
 	collector := fileCollector{
@@ -35,27 +35,27 @@ func (idx *index) gitFiles(ctx context.Context, root string) ([]string, bool, er
 		root:    root,
 		limit:   idx.maxFiles,
 		seen:    make(map[string]struct{}),
-		files:   make([]string, 0, 1024),
+		listing: newListing(1024),
 	}
 	partial, err := idx.listGit(
 		gitCtx, root, collector.add, "ls-files", "--cached", "--others", "--exclude-standard", "-z",
 	)
 	if err != nil {
-		return nil, false, err
+		return listing{}, err
 	}
-	return collector.files, partial || collector.truncated, nil
+	collector.truncated = collector.truncated || partial
+	return collector.listing, nil
 }
 
 // fileCollector accepts listed paths up to limit, dropping missing, duplicate,
 // and non-indexable ones, and classifying symlinks by their target. It stops
 // with truncation once the build deadline passes.
 type fileCollector struct {
-	expired   func() error // reports the build deadline
-	root      string
-	limit     int
-	seen      map[string]struct{}
-	files     []string
-	truncated bool
+	listing
+	expired func() error // reports the build deadline
+	root    string
+	limit   int
+	seen    map[string]struct{}
 }
 
 // add returns false once a path beyond the cap arrives or the build deadline passes.
@@ -71,7 +71,7 @@ func (c *fileCollector) add(name string) bool {
 		return true
 	}
 	c.seen[name] = struct{}{}
-	listed, keep := classifyListed(c.root, name)
+	listed, symlink, keep := classifyListed(c.root, name)
 	if !keep {
 		return true
 	}
@@ -79,7 +79,7 @@ func (c *fileCollector) add(name string) bool {
 		c.truncated = true
 		return false
 	}
-	c.files = append(c.files, listed)
+	c.record(listed, symlink)
 	return true
 }
 
@@ -157,9 +157,16 @@ func streamGitRecords(
 	return nil
 }
 
+// NotRepository reports whether a failed Git command ran outside a repository. Git translates this
+// message, so the runner must select the English messages.
+func NotRepository(stderr []byte, err error) bool {
+	const message = "not a git repository"
+	return err != nil &&
+		(strings.Contains(string(stderr), message) || strings.Contains(err.Error(), message))
+}
+
 func gitListError(args []string, stderr []byte, err error) error {
-	if strings.Contains(string(stderr), "not a git repository") ||
-		strings.Contains(err.Error(), "not a git repository") {
+	if NotRepository(stderr, err) {
 		return errNotRepository
 	}
 	return fmt.Errorf("workspacefiles: git %s: %w", args[0], err)

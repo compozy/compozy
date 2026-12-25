@@ -71,7 +71,9 @@ func (n *daemonNativeTools) sessionSpawn(
 		watchEventsPayloadSessionIDKey: info.ID, "spawn_role": info.Lineage.SpawnRole,
 		"spawn_depth": info.Lineage.SpawnDepth, "ttl_expires_at": info.Lineage.TTLExpiresAt.UTC(),
 		"permissions": contract.NormalizeSpawnPermissionPolicyPayload(
-			contract.SessionLineagePayloadFromStore(info.Lineage).PermissionPolicy,
+			contract.SessionLineagePayloadWithSpawnDefault(
+				info.Lineage, n.deps.Config.Session.Spawn.MaxChildren,
+			).PermissionPolicy,
 		),
 	}
 	if worktreePayload := core.SpawnWorktreePayloadFromTarget(worktreeTarget); worktreePayload != nil {

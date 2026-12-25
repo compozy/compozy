@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -824,6 +825,117 @@ func TestSessionStatusCarriesLineage(t *testing.T) {
 			}
 			if _, hasDerivation := payload["derivation"]; hasDerivation != tc.wantDerivation {
 				t.Fatalf("derivation present = %t, want %t", hasDerivation, tc.wantDerivation)
+			}
+		})
+	}
+}
+
+// Invariant: every session read reports the child cap that the spawn engine applies: the stored
+// cap of the session, or session.spawn.max_children when the session stores none.
+func TestSessionReadsReportTheConfiguredSpawnCap(t *testing.T) {
+	t.Parallel()
+
+	sessionInfo := func(id string, storedCap int) *session.Info {
+		return &session.Info{
+			ID: id, WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID,
+			AgentName: "coder", Type: session.SessionTypeUser, State: session.StateActive,
+			Lineage: &store.SessionLineage{
+				RootSessionID: id, SpawnBudget: store.SessionSpawnBudget{MaxChildren: storedCap},
+			},
+		}
+	}
+	type sessionCap struct {
+		ID      string `json:"id"`
+		Lineage struct {
+			SpawnBudget contract.SpawnBudgetPayload `json:"spawn_budget"`
+		} `json:"lineage"`
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		read func([]byte) (map[string]int, error)
+		want map[string]int
+	}{
+		{
+			name: "Should report the caps in the session list",
+			path: "/sessions?all_workspaces=true",
+			read: func(body []byte) (map[string]int, error) {
+				var list struct {
+					Sessions []sessionCap `json:"sessions"`
+				}
+				err := json.Unmarshal(body, &list)
+				caps := make(map[string]int, len(list.Sessions))
+				for _, item := range list.Sessions {
+					caps[item.ID] = item.Lineage.SpawnBudget.MaxChildren
+				}
+				return caps, err
+			},
+			want: map[string]int{"sess-unset": 2, "sess-stored": 3},
+		},
+		{
+			name: "Should report the configured cap in the session detail",
+			path: "/workspaces/ws-stable/sessions/sess-unset",
+			read: func(body []byte) (map[string]int, error) {
+				var detail struct {
+					Session sessionCap `json:"session"`
+				}
+				err := json.Unmarshal(body, &detail)
+				return map[string]int{detail.Session.ID: detail.Session.Lineage.SpawnBudget.MaxChildren}, err
+			},
+			want: map[string]int{"sess-unset": 2},
+		},
+		{
+			name: "Should report the configured cap in the session status",
+			path: "/workspaces/ws-stable/sessions/sess-unset/status",
+			read: func(body []byte) (map[string]int, error) {
+				var status sessionCap
+				err := json.Unmarshal(body, &status)
+				return map[string]int{"sess-unset": status.Lineage.SpawnBudget.MaxChildren}, err
+			},
+			want: map[string]int{"sess-unset": 2},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fixture := newHandlerFixture(t, &testutil.StubSessionManager{
+				StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+					return sessionInfo(id, 0), nil
+				},
+				ListPageFn: func(context.Context, session.ListQuery) (session.ListPage, error) {
+					return session.ListPage{
+						Sessions: []*session.Info{sessionInfo("sess-unset", 0), sessionInfo("sess-stored", 3)},
+						Total:    2,
+						Limit:    session.DefaultListLimit,
+					}, nil
+				},
+			}, testutil.StubObserver{}, testutil.StubWorkspaceService{
+				ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return workspacepkg.ResolvedWorkspace{
+						ID: "ws-registry", RootDir: t.TempDir(), WorkspaceID: "ws-stable",
+					}, nil
+				},
+			})
+			fixture.Handlers.Config.Session.Spawn.MaxChildren = 2
+			fixture.Handlers.SessionHealth = sessionHealthReaderStub{health: heartbeat.SessionHealth{
+				SessionID: "sess-unset", WorkspaceID: "ws-registry", AgentName: "coder",
+				State: heartbeat.SessionHealthStateIdle, Health: heartbeat.SessionHealthHealthy,
+			}}
+			fixture.Engine.GET(
+				"/workspaces/:workspace_id/sessions/:session_id/status",
+				fixture.Handlers.GetSessionStatus,
+			)
+
+			response := performRequest(t, fixture.Engine, http.MethodGet, tc.path, nil)
+			if response.Code != http.StatusOK {
+				t.Fatalf("response code = %d body=%s", response.Code, response.Body.String())
+			}
+			got, err := tc.read(response.Body.Bytes())
+			if err != nil {
+				t.Fatalf("Unmarshal(response) error = %v; body=%s", err, response.Body.String())
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Fatalf("reported max_children = %v, want %v", got, tc.want)
 			}
 		})
 	}

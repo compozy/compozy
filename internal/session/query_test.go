@@ -84,6 +84,48 @@ func TestManagerListForWorkspace(t *testing.T) {
 			t.Fatalf("ListForWorkspace() = %#v, reads=%d; want %#v, 0 cached reads", got, reads, want)
 		}
 	})
+	// Invariant: an inventory reports the archive time and the annotation that only the catalog keeps.
+	t.Run("Should carry the archive time and the annotation of the catalog row", func(t *testing.T) {
+		t.Parallel()
+		manager := newWorkspaceSessionReadFixture(t, 3, 1)
+		db, ok := manager.sessionCatalog.(*globaldb.GlobalDB)
+		if !ok {
+			t.Fatal("expected SQLite catalog fixture")
+		}
+		const workspaceID, archivedID, annotatedID = "ws-read-00", "sess-read-000", "sess-read-001"
+		if _, err := db.SetSessionArchived(t.Context(), workspaceID, archivedID, true); err != nil {
+			t.Fatal(err)
+		}
+		annotation := store.SessionAnnotation{Namespace: "ext-swarm", Key: "group", Kind: "member", Name: "worker"}
+		if err := db.CompareAndSetSessionAnnotation(t.Context(), store.SessionAnnotationUpdate{
+			SessionID: annotatedID, WorkspaceID: workspaceID, ProfileID: store.DefaultProfileID,
+			Namespace: annotation.Namespace, Annotation: &annotation,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		all, err := manager.ListAll(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		scoped, err := manager.ListForWorkspace(t.Context(), workspaceID, store.ReadScope{AllProfiles: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, infos := range map[string][]*Info{"ListAll": all, "ListForWorkspace": scoped} {
+			if len(infos) != 3 {
+				t.Fatalf("%s() returned %d sessions, want 3", name, len(infos))
+			}
+			for _, info := range infos {
+				if (info.ArchivedAt != nil) != (info.ID == archivedID) {
+					t.Fatalf("%s() archive time of %s = %v", name, info.ID, info.ArchivedAt)
+				}
+				if annotated := info.Annotation != nil && *info.Annotation == annotation; annotated !=
+					(info.ID == annotatedID) {
+					t.Fatalf("%s() annotation of %s = %+v", name, info.ID, info.Annotation)
+				}
+			}
+		}
+	})
 	t.Run("Should skip other profiles before hydration and honor a newer live owner", func(t *testing.T) {
 		t.Parallel()
 		manager := newWorkspaceSessionReadFixture(t, 3, 1)

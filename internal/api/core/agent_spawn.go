@@ -75,7 +75,7 @@ func (h *BaseHandlers) AgentSpawn(c *gin.Context) {
 			return
 		}
 	}
-	payload, err := agentSpawnPayloadFromSession(info)
+	payload, err := agentSpawnPayloadFromSession(info, h.Config.Session.Spawn.MaxChildren)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
@@ -207,16 +207,16 @@ func spawnOptsFromAgentRequest(req contract.AgentSpawnRequest, parentSessionID s
 	}
 }
 
-func agentSpawnPayloadFromSession(info *session.Info) (contract.AgentSpawnPayload, error) {
+func agentSpawnPayloadFromSession(info *session.Info, spawnMaxChildren int) (contract.AgentSpawnPayload, error) {
 	if info == nil {
 		return contract.AgentSpawnPayload{}, errors.New("api: spawn returned an empty session")
 	}
-	lineage := contract.SessionLineagePayloadFromStore(info.Lineage)
+	lineage := contract.SessionLineagePayloadWithSpawnDefault(info.Lineage, spawnMaxChildren)
 	if lineage == nil {
 		return contract.AgentSpawnPayload{}, fmt.Errorf("api: spawned session %q is missing lineage", info.ID)
 	}
 	return contract.AgentSpawnPayload{
-		Session:     SessionPayloadFromInfo(info),
+		Session:     SessionPayloadFromInfo(info, spawnMaxChildren),
 		Lineage:     *lineage,
 		Permissions: contract.NormalizeSpawnPermissionPolicyPayload(lineage.PermissionPolicy),
 	}, nil

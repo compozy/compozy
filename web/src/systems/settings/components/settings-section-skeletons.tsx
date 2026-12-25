@@ -385,7 +385,6 @@ function ObservabilitySkeleton() {
           { id: "retention", description: 1, control: "input" },
         ]}
       />
-      <SettingsGroupSkeleton rows={[{ id: "transcripts", control: "switch" }]} />
       <SettingsGroupSkeleton
         rows={[
           { id: "bundle", control: "button" },

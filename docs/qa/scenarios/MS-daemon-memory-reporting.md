@@ -18,9 +18,16 @@ overlaps: RT-002
 
 Set the interval to a short positive duration, restart, and compare two `[memory]` log records with
 the `runtime.memory` item from HTTP, UDS, and CLI. Confirm heap, goroutine, uptime, and resident
-fields are populated; on macOS, confirm `resident_memory_kind=peak` is not presented as current
-use. Set the value to `0s`, restart, confirm no periodic record appears, and verify doctor reports a
-deterministic disabled state. Stop the daemon and confirm teardown joins cleanly.
+fields are populated. On macOS, Linux and Windows, confirm `resident_memory_kind=current`. Give the
+daemon a short load, then wait for two reports: `resident_memory_bytes` goes down, and
+`resident_memory_peak_bytes` keeps the highest value. On macOS, `resident_memory_bytes` is close to
+the Memory column of Activity Monitor. Confirm `heap_idle_bytes`, `heap_released_bytes` and
+`runtime_sys_bytes` in both the log record and the doctor item. Set the value to `0s`, restart,
+confirm no periodic record appears, and verify doctor reports a deterministic disabled state. Stop
+the daemon and confirm teardown joins cleanly.
+
+QA impact 2026-12-24: macOS reports the current memory. Before, it reported only the peak as
+`resident_memory_kind=peak`. The peak has its own field on each system. This change is not walked.
 
 QA impact 2026-07-15: new config, Web, logs, lifecycle, and doctor behavior. Planning flag only; no
 QA session ran in this implementation slice.

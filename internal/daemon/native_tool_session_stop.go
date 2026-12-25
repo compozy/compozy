@@ -53,12 +53,12 @@ func (n *daemonNativeTools) sessionStop(
 			n.continueSessionProcessCleanup(target, input.Processes, err)
 		}
 		if err == nil {
-			err = n.finishSessionProcessPolicy(ctx, info, input.Processes)
+			err = n.finishSessionProcessPolicy(ctx, input.Processes, info)
 		}
 		return result, err
 	}
 	if info.State == session.StateStopped {
-		if err := n.finishSessionProcessPolicy(ctx, info, input.Processes); err != nil {
+		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 		return structuredResult(contract.SessionStopPayload{
@@ -95,7 +95,7 @@ func (n *daemonNativeTools) sessionStop(
 		return toolspkg.ToolResult{}, nativeSessionOrchestrationError(req.ToolID, err)
 	}
 	if outcome.Verified {
-		if err := n.finishSessionProcessPolicy(ctx, info, input.Processes); err != nil {
+		if err := n.finishSessionProcessPolicy(ctx, input.Processes, info); err != nil {
 			return toolspkg.ToolResult{}, err
 		}
 	}

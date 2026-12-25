@@ -76,6 +76,27 @@ func (h *BaseHandlers) finishTreeProcessPolicy(
 	return true
 }
 
+// TerminateSessionProcesses stops the processes of all members in one operation. It follows a lifecycle change
+// that is already accepted, so the caller cannot cancel it.
+func TerminateSessionProcesses(
+	ctx context.Context,
+	service SessionProcessService,
+	members []*session.Info,
+) ([]sessionprocess.Result, error) {
+	ids := make([]string, 0, len(members))
+	owners := make(map[string]*session.Info, len(members))
+	for _, member := range members {
+		ids = append(ids, member.ID)
+		owners[member.ID] = member
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	return service.TerminateSessions(ctx, ids, func(o sessionprocess.Owner) bool {
+		member, ok := owners[o.SessionID]
+		return ok && o.ProfileID == member.ProfileID && o.WorkspaceID == member.WorkspaceID
+	})
+}
+
 type processPolicyFailure struct {
 	status int
 	err    error
@@ -91,18 +112,7 @@ func (h *BaseHandlers) settleProcessPolicy(
 	if policy != contract.SessionProcessesTerminate || len(members) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(members))
-	owners := make(map[string]*session.Info, len(members))
-	for _, member := range members {
-		ids = append(ids, member.ID)
-		owners[member.ID] = member
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-	defer cancel()
-	results, err := h.SessionProcesses.TerminateSessions(ctx, ids, func(o sessionprocess.Owner) bool {
-		member, ok := owners[o.SessionID]
-		return ok && o.ProfileID == member.ProfileID && o.WorkspaceID == member.WorkspaceID
-	})
+	results, err := TerminateSessionProcesses(ctx, h.SessionProcesses, members)
 	if err != nil {
 		return &processPolicyFailure{status: http.StatusInternalServerError, err: err}
 	}

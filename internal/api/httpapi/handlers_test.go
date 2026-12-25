@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -4454,6 +4455,44 @@ func TestRequestLoggingLevels(t *testing.T) {
 	}
 }
 
+// Invariant: a stranger cannot fill the log through the public webhook address, and a refused delivery stays visible.
+func TestWebhookRequestLoggingLevels(t *testing.T) {
+	t.Parallel()
+	const endpointRoute = "/api/webhooks/global/:endpoint"
+	for _, tc := range []struct {
+		name, path, wantLevel string
+		status                int
+	}{
+		{name: "Should keep an unknown path at debug", path: "/api/webhooks/private", status: http.StatusNotFound, wantLevel: "DEBUG"},
+		{name: "Should keep an unknown endpoint at debug", status: http.StatusNotFound, wantLevel: "DEBUG"},
+		{name: "Should keep an invalid endpoint at debug", status: http.StatusBadRequest, wantLevel: "DEBUG"},
+		{name: "Should keep a limited request at debug", status: http.StatusTooManyRequests, wantLevel: "DEBUG"},
+		{name: "Should warn about a refused signature", status: http.StatusUnauthorized, wantLevel: "WARN"},
+		{name: "Should report a server failure", status: http.StatusInternalServerError, wantLevel: "ERROR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			engine := gin.New()
+			engine.Use(webhookRequestLoggingMiddleware(logger))
+			engine.POST(endpointRoute, func(c *gin.Context) { c.Status(tc.status) })
+			path := cmp.Or(tc.path, "/api/webhooks/global/private")
+			if response := performRequest(t, engine, http.MethodPost, path, nil); response.Code != tc.status {
+				t.Fatalf("status = %d, want %d", response.Code, tc.status)
+			}
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatalf("decode request log: %v: %s", err, logs.String())
+			}
+			if entry["level"] != tc.wantLevel || entry["surface"] != "webhook" ||
+				strings.Contains(logs.String(), "private") {
+				t.Fatalf("request log = %s", logs.String())
+			}
+		})
+	}
+}
+
 type failingComputers struct {
 	core.ComputersService
 	err error
@@ -4472,6 +4511,8 @@ func TestRequestLoggingContent(t *testing.T) {
 		transcriptRoute = "/api/workspaces/:workspace_id/sessions/:session_id/transcript"
 		transcriptPath  = "/api/workspaces/ws-private/sessions/sess-private/transcript?token=private-query"
 		bridgeRoute     = "/c/:computer_id/*path"
+		presenceRoute   = "/api/workspaces/:workspace_id/sessions/:session_id/presence"
+		presencePath    = "/api/workspaces/ws-private/sessions/sess-private/presence"
 	)
 	fail := func(err error) func(*gin.Engine) {
 		return func(engine *gin.Engine) {
@@ -4489,11 +4530,24 @@ func TestRequestLoggingContent(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, path string
+		method     string
 		canceled   bool
 		register   func(*gin.Engine)
 		status     int
 		want       map[string]any
 	}{
+		{
+			name: "Should keep a presence renewal for another computer at debug",
+			path: "/c/cmp_studio" + presencePath, method: http.MethodPost, status: http.StatusOK,
+			register: func(engine *gin.Engine) {
+				engine.POST(presenceRoute, func(c *gin.Context) { c.Status(http.StatusOK) })
+				engine.POST(bridgeRoute, func(c *gin.Context) {
+					ginutil.SetBridgedPath(c, presencePath)
+					c.Status(http.StatusOK)
+				})
+			},
+			want: map[string]any{"level": "DEBUG", "path": bridgeRoute, "bridge_path": presenceRoute},
+		},
 		{
 			name: "Should name the cause that the reply hides", path: transcriptPath,
 			register: fail(errors.New("database is locked")),
@@ -4566,7 +4620,7 @@ func TestRequestLoggingContent(t *testing.T) {
 			if tc.canceled {
 				cancel()
 			}
-			request := httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, http.NoBody)
+			request := httptest.NewRequestWithContext(ctx, cmp.Or(tc.method, http.MethodGet), tc.path, http.NoBody)
 			request.Header.Set("Authorization", "Bearer private-credential")
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, request)

@@ -60,7 +60,7 @@ func (n *daemonNativeTools) sessionReparent(
 		if err != nil {
 			return toolspkg.ToolResult{}, nativeReparentError(req.ToolID, err)
 		}
-		payload := core.SessionPayloadFromInfo(info)
+		payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
 		return sessionRecordViews.result(req.View, payload)
 	}
 	if _, err := n.nativeReparentTarget(ctx, scope, req.ToolID, workspaceID, parentID); err != nil {
@@ -70,7 +70,7 @@ func (n *daemonNativeTools) sessionReparent(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeReparentError(req.ToolID, err)
 	}
-	payload := core.SessionPayloadFromInfo(info)
+	payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
@@ -168,27 +167,25 @@ func (n *daemonNativeTools) prepareSessionProcessPolicy(
 	return nil
 }
 
+// finishSessionProcessPolicy settles the policy of every member in one operation, because no later call retries a
+// member after its lifecycle change.
 func (n *daemonNativeTools) finishSessionProcessPolicy(
 	ctx context.Context,
-	info *session.Info,
 	policy contract.SessionProcessPolicy,
+	members ...*session.Info,
 ) error {
 	if policy != contract.SessionProcessesTerminate {
 		return nil
 	}
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-	defer cancel()
-	results, err := n.sessionProcesses().
-		Terminate(cleanupCtx, info.ID, nil, sessionprocess.AllIncludingTools, func(o sessionprocess.Owner) bool {
-			return o.ProfileID == info.ProfileID && o.WorkspaceID == info.WorkspaceID
-		})
+	results, err := core.TerminateSessionProcesses(ctx, n.sessionProcesses(), members)
 	if err != nil {
 		return err
 	}
+	var failures error
 	for _, r := range results {
 		if !sessionProcessTerminationSettled(r.Outcome) {
-			return fmt.Errorf("process %d termination is %s", r.PID, r.Outcome)
+			failures = errors.Join(failures, fmt.Errorf("process %d termination is %s", r.PID, r.Outcome))
 		}
 	}
-	return nil
+	return failures
 }

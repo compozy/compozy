@@ -80,7 +80,7 @@ func (h *BaseHandlers) SessionsSnapshot(ctx context.Context) (contract.SessionsR
 	})
 	payloads := make([]contract.SessionPayload, 0, len(newestFirst))
 	for _, info := range newestFirst {
-		payloads = append(payloads, SessionPayloadFromInfo(info))
+		payloads = append(payloads, SessionPayloadFromInfo(info, h.Config.Session.Spawn.MaxChildren))
 	}
 	payloads, err = h.decorateSessionOwners(ctx, payloads)
 	if err != nil {

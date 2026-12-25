@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -701,9 +702,10 @@ func TestScannedTerminationBatch(t *testing.T) {
 			released <- errors.Join(leader.awaitSignal(), member.awaitSignal(), leader.input.Close(), member.input.Close())
 		}()
 		results := TerminateScannedProcesses(t.Context(), targets[:], 10*time.Second)
-		for i, want := range []string{"terminated", "terminated", "identity_mismatch"} {
-			if results[i].Outcome != want || results[i].Err != nil {
-				t.Fatalf("results = %+v, want outcome %d to be %q", results, i, want)
+		// The member can end after the signal for its leader, before the batch reaches it.
+		for i, want := range [][]string{{"terminated"}, {"terminated", "already_exited"}, {"identity_mismatch"}} {
+			if !slices.Contains(want, results[i].Outcome) || results[i].Err != nil {
+				t.Fatalf("results = %+v, want outcome %d in %q", results, i, want)
 			}
 		}
 		if err := <-released; err != nil {

@@ -15852,6 +15852,33 @@ func TestDaemonNativeSessionSpawnOrchestration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should report the configured child cap that the spawn engine enforces", func(t *testing.T) {
+		t.Parallel()
+
+		manager := newManager(nil)
+		manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID: id, ProfileID: store.DefaultProfileID, AgentName: "creator",
+				WorkspaceID: workspaceID, State: session.StateActive,
+				Lineage: &store.SessionLineage{RootSessionID: id},
+			}, nil
+		}
+		var config compozyconfig.Config
+		config.Session.Spawn.MaxChildren = 2
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Config: config, Sessions: manager,
+			Workspaces: nativeTestWorkspaceServiceWithRootAndIdentity(t, t.TempDir(), workspaceID),
+		}, nativeApproveAllPolicyInputs())
+		result, err := registry.Call(t.Context(), scope, toolspkg.CallRequest{
+			ToolID: toolspkg.ToolIDSessionStatus,
+			Input:  json.RawMessage(`{"session_id":"` + callerID + `","result_view":"full"}`),
+		})
+		if err != nil {
+			t.Fatalf("Registry.Call(session_status) error = %v", err)
+		}
+		requireNativeStructuredContains(t, result, []byte(`"spawn_budget":{"max_children":2,`))
+	})
+
 	t.Run("Should keep the runtime override rule when a spawn passes model without provider", func(t *testing.T) {
 		t.Parallel()
 
@@ -16062,7 +16089,7 @@ func TestDaemonNativeSessionResultsMatchOutputSchemas(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			envelope, err := json.Marshal(map[string]any{"session": core.SessionPayloadFromInfo(info)})
+			envelope, err := json.Marshal(map[string]any{"session": core.SessionPayloadFromInfo(info, 0)})
 			if err != nil {
 				t.Fatalf("marshal session envelope error = %v", err)
 			}
@@ -16870,6 +16897,35 @@ func TestNativeSessionProcessPolicies(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should clean up the processes of an archived tree in one operation", func(t *testing.T) {
+		t.Parallel()
+		processes := &nativeProcessPolicyService{supported: true, alive: true}
+		tree := &nativeTreeSessions{
+			StubSessionManager: nativeTestSessionManager("ws-1"),
+			descendants: []*session.Info{
+				{ID: "sess-child", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"},
+			},
+		}
+		registry := newDaemonNativeRegistry(t, &daemonNativeToolsDeps{
+			Sessions: tree, Workspaces: nativeTestWorkspaceService(t),
+			Processes: func() core.SessionProcessService { return processes },
+		}, nativeApproveAllPolicyInputs())
+		if _, err := registry.Call(
+			t.Context(),
+			toolspkg.Scope{Operator: true, WorkspaceID: "ws-1"},
+			toolspkg.CallRequest{
+				ToolID: toolspkg.ToolIDSessionArchive,
+				Input:  json.RawMessage(`{"session_id":"sess-target","with_children":true,"processes":"terminate"}`),
+			},
+		); err != nil {
+			t.Fatal(err)
+		}
+		if len(processes.operations) != 1 ||
+			!slices.Equal(processes.operations[0], []string{"sess-target", "sess-child"}) {
+			t.Fatalf("cleanup operations = %v, want one for the root and its child", processes.operations)
+		}
+	})
 }
 
 type nativeProcessPolicyService struct {
@@ -16877,6 +16933,7 @@ type nativeProcessPolicyService struct {
 	supported  bool
 	refreshErr error
 	alive      bool
+	operations [][]string
 }
 
 func (s *nativeProcessPolicyService) Refresh(context.Context) (sessionprocess.Snapshot, error) {
@@ -16889,18 +16946,18 @@ func (*nativeProcessPolicyService) Acquire() func() { return func() {} }
 func (s *nativeProcessPolicyService) AfterStop(_ string, await func(context.Context) error) {
 	s.afterStop = await
 }
-func (*nativeProcessPolicyService) TerminateSessions(
+func (*nativeProcessPolicyService) Terminate(
 	context.Context,
-	[]string,
+	string,
+	[]sessionprocess.Identity,
+	sessionprocess.Scope,
 	func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
-	return nil, errors.New("unexpected cleanup of several sessions")
+	return nil, errors.New("lifecycle cleanup must stop every member in one operation")
 }
-func (s *nativeProcessPolicyService) Terminate(
+func (s *nativeProcessPolicyService) TerminateSessions(
 	ctx context.Context,
-	id string,
-	targets []sessionprocess.Identity,
-	scope sessionprocess.Scope,
+	ids []string,
 	allowed func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
 	if err := ctx.Err(); err != nil {
@@ -16909,13 +16966,14 @@ func (s *nativeProcessPolicyService) Terminate(
 	if _, bounded := ctx.Deadline(); !bounded {
 		return nil, errors.New("cleanup has no deadline")
 	}
-	// Lifecycle cleanup stops tool calls too: the session is going away with them.
-	if id != "sess-target" || scope != sessionprocess.AllIncludingTools || len(targets) != 0 ||
-		!allowed(sessionprocess.Owner{ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}) ||
-		allowed(sessionprocess.Owner{ProfileID: "foreign", WorkspaceID: "ws-1"}) ||
-		allowed(sessionprocess.Owner{ProfileID: store.DefaultProfileID, WorkspaceID: "foreign"}) {
-		return nil, errors.New("cleanup escaped the target owner")
+	for _, id := range ids {
+		if !allowed(sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-1"}) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: "foreign", WorkspaceID: "ws-1"}) ||
+			allowed(sessionprocess.Owner{SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "foreign"}) {
+			return nil, errors.New("cleanup escaped the target owner")
+		}
 	}
+	s.operations = append(s.operations, slices.Clone(ids))
 	s.alive = false
 	return []sessionprocess.Result{{Outcome: "terminated"}}, nil
 }
@@ -17338,8 +17396,9 @@ func TestNativeHiddenTriage(t *testing.T) {
 // nativeTreeSessions adds the tree operations to the native session stub.
 type nativeTreeSessions struct {
 	*apitest.StubSessionManager
-	calls []session.ArchiveTreeOptions
-	err   error
+	calls       []session.ArchiveTreeOptions
+	descendants []*session.Info
+	err         error
 }
 
 func (m *nativeTreeSessions) Descendants(context.Context, string, string) ([]*session.Info, error) {
@@ -17347,13 +17406,14 @@ func (m *nativeTreeSessions) Descendants(context.Context, string, string) ([]*se
 }
 
 func (m *nativeTreeSessions) ArchiveWithChildren(
-	_ context.Context, _ string, id string, opts session.ArchiveTreeOptions,
+	_ context.Context, workspaceID, id string, opts session.ArchiveTreeOptions,
 ) (*session.Tree, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.calls = append(m.calls, opts)
-	return &session.Tree{Root: &session.Info{ID: id, WorkspaceID: "ws-native"}}, nil
+	root := &session.Info{ID: id, ProfileID: store.DefaultProfileID, WorkspaceID: workspaceID}
+	return &session.Tree{Root: root, Descendants: m.descendants}, nil
 }
 
 func (m *nativeTreeSessions) DeleteWithChildren(context.Context, string, string) ([]string, error) {
@@ -18151,7 +18211,7 @@ func TestNativeSessionResultViews(t *testing.T) {
 						t.Fatalf("%s reduction %.2f%% < 80%%", tc.id, reduction)
 					}
 					if tc.id == toolspkg.ToolIDSessionStatus {
-						previous, err := core.SessionPayloadWithQueue(t.Context(), manager, info)
+						previous, err := core.SessionPayloadWithQueue(t.Context(), manager, info, 0)
 						if err != nil {
 							t.Fatal(err)
 						}

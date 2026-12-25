@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	eventspkg "github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
@@ -165,6 +166,27 @@ func eventSummaryFailuresOnly(query store.EventSummaryQuery) bool {
 	}
 }
 
+// eventSummaryFloors keeps the lowest sequence of the last time window. A new row always gets a higher
+// sequence and a cleanup only raises the lowest one, so a known floor stays a valid bound. Without it
+// each page of a long read counts the complete window again.
+type eventSummaryFloors struct {
+	mu       sync.Mutex
+	since    string
+	sequence int64
+}
+
+func (f *eventSummaryFloors) lookup(since string) (int64, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sequence, f.since == since
+}
+
+func (f *eventSummaryFloors) keep(since string, sequence int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.since, f.sequence = since, sequence
+}
+
 // eventSummaryFloor returns the lowest sequence inside the time window of a recent read. Without it
 // a window with fewer rows than the limit makes the read continue to the start of the history.
 // The second result is false when the window has no row.
@@ -172,11 +194,17 @@ func (g *ObserveRepo) eventSummaryFloor(ctx context.Context, query store.EventSu
 	if query.Since.IsZero() || query.ReadsForward() || eventSummaryPageIndex(query).selective {
 		return 0, true, nil
 	}
+	since := store.FormatTimestamp(query.Since)
+	if known, ok := g.floors.lookup(since); ok {
+		return known, true, nil
+	}
 	var floor sql.NullInt64
 	// dynamic-sql: the attached telemetry schema exists only on the read pool, outside the sqlc catalog.
-	err := g.readDB.QueryRowContext(ctx, eventSummaryFloorQuery, store.FormatTimestamp(query.Since)).Scan(&floor)
-	if err != nil {
+	if err := g.readDB.QueryRowContext(ctx, eventSummaryFloorQuery, since).Scan(&floor); err != nil {
 		return 0, false, fmt.Errorf("store: read first event summary of the time window: %w", err)
+	}
+	if floor.Valid {
+		g.floors.keep(since, floor.Int64)
 	}
 	return floor.Int64, floor.Valid, nil
 }

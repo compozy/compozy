@@ -474,6 +474,8 @@ Durante um POST de prompt, a Web fecha o fluxo paralelo da transcrição e consu
 
 A transmissão de logs usa um cursor `event_summaries.seq` monotônico. Atualizações preservam os cursores numéricos de log existentes. A retenção, o VACUUM e a reabertura nunca reutilizam uma sequência descartada.
 
+O log junta os fragmentos transmitidos de uma mensagem ou de um raciocínio do agente em linhas de até 240 caracteres. Cada linha entra no log no máximo um segundo depois do primeiro fragmento. O uso de tokens de um turno em andamento entra no log no máximo uma vez a cada dez segundos e no fim do turno. Uma chamada de ferramenta só gera uma nova linha quando o status ou o título muda. Esses limites não se aplicam aos eventos armazenados da sessão.
+
 Se a sessão já estiver parada e não chegarem novas linhas armazenadas, o CompozyOS emite um evento SSE terminal sintético `session_stopped` e fecha o fluxo. Quando a sessão parada tem diagnósticos de falha, o evento terminal inclui o mesmo objeto `failure` armazenado nos metadados da sessão.
 
 ### Marcadores de limpeza da fila

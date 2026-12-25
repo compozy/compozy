@@ -136,7 +136,7 @@ func (h *BaseHandlers) sessionProfileMoveResponse(
 func (h *BaseHandlers) committedSessionPayload(ctx context.Context, info *session.Info) contract.SessionPayload {
 	payload, err := h.sessionPayloadWithOptionalHealth(ctx, info, false)
 	if err != nil {
-		return SessionPayloadFromInfo(info)
+		return SessionPayloadFromInfo(info, h.Config.Session.Spawn.MaxChildren)
 	}
 	return payload
 }

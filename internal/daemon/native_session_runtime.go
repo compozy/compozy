@@ -46,7 +46,7 @@ func (n *daemonNativeTools) sessionRuntimeSet(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := core.SessionPayloadFromInfo(updated)
+	payload := core.SessionPayloadFromInfo(updated, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }
 
@@ -71,7 +71,7 @@ func (n *daemonNativeTools) sessionRuntimeClear(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload := core.SessionPayloadFromInfo(updated)
+	payload := core.SessionPayloadFromInfo(updated, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }
 

@@ -60,11 +60,21 @@ Walk:
     the tree: no row shows behind it, and Tab does not stop on the tree.
 16. Right-click a folder and choose **Search in folder**. Search opens with focus in the query and the
     folder in **files to include**. Results come from that folder only.
+17. In a repository, put `Ação concluída` in a file. Start the daemon with launchd or from the desktop
+    app, so it has no locale, and search `AÇÃO` without **Match case**. The file is listed.
+18. In a folder outside a repository, start the daemon with `LC_ALL=pt_BR.UTF-8` and a Git that has
+    translations. A content search lists the files on disk with the "Not a git repository" note. The
+    daemon log has no `workspacefiles.git_fallback` warning for that folder.
+19. In a repository with 25,000 files or more, run the same search twice. The second search ends in the
+    time that `git grep` needs, and "Search stopped after 10 s" does not show.
 
 Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `search-text.test.ts`
 (UT-093), `file-viewer-pane.test.tsx` (UT-094, UT-095), `@compozy/ui` files suites, and
 `web/e2e/__tests__/files-explorer.spec.ts` E2E-009–E2E-011; server `TestFileSearch*` and the
 `TestDaemonSearchSessionFilesWorktreeBoundIT005` search case.
+
+QA impact 2026-12-24 (search in every language, cost of a search): steps 17 to 19 are new and are not
+walked.
 
 QA impact 2026-12-23 (Files app UX): steps 15 and 16 are new and are not walked. The second step 13 is
 now step 14, with no other change.

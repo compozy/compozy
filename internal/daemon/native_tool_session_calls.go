@@ -39,7 +39,9 @@ func (n *daemonNativeTools) sessionStatus(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	payload, err := core.SessionPayloadWithQueue(ctx, n.deps.Sessions, info)
+	payload, err := core.SessionPayloadWithQueue(
+		ctx, n.deps.Sessions, info, n.deps.Config.Session.Spawn.MaxChildren,
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
@@ -380,7 +382,9 @@ func (n *daemonNativeTools) sessionDescribe(
 		return toolspkg.ToolResult{}, err
 	}
 	eventPayload := n.sessionEventsPayload(ctx, info, events)
-	payload, err := core.SessionPayloadWithQueue(ctx, n.deps.Sessions, info)
+	payload, err := core.SessionPayloadWithQueue(
+		ctx, n.deps.Sessions, info, n.deps.Config.Session.Spawn.MaxChildren,
+	)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}

@@ -304,7 +304,8 @@ func hostAPISideFamily(info *session.Info, byID map[string]*session.Info) bool {
 			return true
 		}
 		visited[info.ID] = true
-		info = byID[info.Lineage.ParentSessionID]
+		// A continued or forked session is a new top-level session, also when its source is a side chat.
+		info = byID[store.HierarchyParentSessionID(info.Lineage)]
 	}
 	return false
 }
