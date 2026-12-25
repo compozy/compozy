@@ -1,10 +1,13 @@
 package automation
 
 import (
+	"context"
 	"errors"
 	"strings"
 
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -30,6 +33,33 @@ func (d *Dispatcher) createOpts(req DispatchRequest) session.CreateOpts {
 	}
 
 	return opts
+}
+
+// runtimeOwnedContext drops the request authorization of a run that is already durable. The request
+// can end or lose its access before the agent finishes, and the run must still store its result.
+func runtimeOwnedContext(ctx context.Context) context.Context {
+	return store.WithoutMutationCommitFence(store.WithoutMutationCommitGuard(ctx))
+}
+
+// trackSessionDepth remembers the hook nesting level of one automation session until it stops. The
+// turns and tool calls of a session use contexts that do not carry the level.
+func (d *Dispatcher) trackSessionDepth(ctx context.Context, sessionID string) func() {
+	key := strings.TrimSpace(sessionID)
+	d.sessionDepths.Store(key, hookspkg.DispatchDepth(ctx))
+	return func() { d.sessionDepths.Delete(key) }
+}
+
+// nextSessionDepth returns the nesting level of an event from a session that a dispatch runs now.
+func (d *Dispatcher) nextSessionDepth(sessionID string) int {
+	depth, ok := d.sessionDepths.Load(strings.TrimSpace(sessionID))
+	if !ok {
+		return 0
+	}
+	level, ok := depth.(int)
+	if !ok {
+		return 0
+	}
+	return level + 1
 }
 
 func (d *Dispatcher) tryAcquire() bool {

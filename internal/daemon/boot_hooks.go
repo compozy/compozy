@@ -113,6 +113,7 @@ func (d *Daemon) hookRuntimeOptions(
 			state.processRegistry,
 		)),
 		hookspkg.WithTelemetrySink(state.hookTelemetrySinks),
+		hookspkg.WithHookRunObserver(state.hookRunObservers),
 		hookspkg.WithDispatchTracer(traceHookDispatch),
 	}
 }

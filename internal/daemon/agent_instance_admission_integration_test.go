@@ -689,6 +689,71 @@ func runSkillInstallStartupReconcile(t *testing.T, removeAgent bool) {
 	}
 }
 
+// Invariant: an event automation runs under the daemon and never holds the session that fired it.
+// Owner: daemon automation integration; real ACP processes, lifecycle hooks and session history.
+func TestSessionStoppedAutomationIntegration(t *testing.T) {
+	t.Parallel()
+	t.Run("Should read a stopped session while its automation still runs", func(t *testing.T) {
+		t.Parallel()
+		d, manager, workspace := newSubagentDaemonConfigured(
+			t, func(cfg *compozyconfig.Config) { cfg.Automation.Enabled = true },
+		)
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		source, err := manager.Create(
+			ctx, &session.CreateOpts{AgentName: "subagent-test", Name: "event source", Workspace: workspace},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		events, err := manager.Prompt(ctx, source.ID, "child work")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range events {
+		}
+		trigger, err := d.automation.CreateTrigger(ctx, automationpkg.Trigger{
+			ProfileID:   source.ProfileID,
+			Scope:       automationpkg.AutomationScopeWorkspace,
+			WorkspaceID: workspace,
+			Name:        "read stopped session",
+			AgentName:   "subagent-test",
+			// This turn of the fixture ends only when the daemon cancels it.
+			Prompt:    "hold parent",
+			Event:     "session.stopped",
+			Filter:    map[string]string{"data.session_name": "event source"},
+			Enabled:   true,
+			Retry:     automationpkg.RetryConfig{Strategy: automationpkg.RetryStrategyNone},
+			FireLimit: automationpkg.DefaultFireLimitConfig(),
+			Source:    automationpkg.JobSourceDynamic,
+		}, automationpkg.WebhookSecretWrite{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := manager.Stop(ctx, source.ID); err != nil {
+			t.Fatalf("Stop() error = %v", err)
+		}
+		query := automationpkg.RunQuery{
+			ReadScope: store.ReadScope{ProfileID: source.ProfileID}, TriggerID: trigger.ID,
+		}
+		var runs []automationpkg.Run
+		waitForRuntimeCondition(t, "running event automation", 30*time.Second, func() bool {
+			var err error
+			runs, err = d.automation.ListRuns(ctx, query)
+			return err == nil && len(runs) == 1 && runs[0].SessionID != ""
+		})
+		history, err := manager.Events(ctx, source.ID, store.EventQuery{Limit: 100})
+		if err != nil || len(history) == 0 {
+			t.Fatalf("Events(stopped session) = %d events, %v", len(history), err)
+		}
+		runs, err = d.automation.ListRuns(ctx, query)
+		if err != nil || len(runs) != 1 || runs[0].Status != automationpkg.RunRunning {
+			t.Fatalf("event automation = %#v, %v, want one run that still works", runs, err)
+		}
+	})
+}
+
 // Invariant (IT-023): signed events reach only a read-only check, producing attributable proposals.
 // Owner: daemon automation/check integration; real HTTP, SQLite, ACP and provider permissions.
 func TestInstanceWebhookCheckIntegration(t *testing.T) {

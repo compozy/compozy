@@ -114,7 +114,10 @@ type DispatchRequest struct {
 	CatchUpPolicy SchedulerCatchUpPolicy `json:"catch_up_policy,omitempty"`
 	onAdmitted    func(Run)
 	onRunRecorded func()
-	retainRunID   bool
+	// onReserved receives the durable run of an agent-session target before its session starts.
+	// The runtime owns the run from then on.
+	onReserved  func(Run)
+	retainRunID bool
 }
 
 // Validate ensures the request can be executed by the shared dispatcher.
@@ -250,6 +253,9 @@ type Dispatcher struct {
 	sessionStopTimeout time.Duration
 	hooks              HookDispatcher
 
+	// sessionDepths holds the hook nesting level of each session that a dispatch runs now.
+	sessionDepths sync.Map
+
 	gate            chan struct{}
 	capacityMu      sync.Mutex
 	capacityChanged chan struct{}
@@ -375,6 +381,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, req DispatchRequest) (_ *Run,
 			if notify != nil {
 				notify(run)
 			}
+		}
+	}
+
+	if accept := req.onReserved; accept != nil {
+		req.onReserved = func(run Run) {
+			ctx = runtimeOwnedContext(ctx)
+			accept(run)
 		}
 	}
 

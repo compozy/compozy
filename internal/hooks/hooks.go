@@ -39,6 +39,7 @@ type Hooks struct {
 	now             func() time.Time
 	resolveExecutor ExecutorResolver
 	telemetrySink   TelemetrySink
+	runObserver     TelemetrySink
 	dispatchTracer  DispatchTracer
 	metrics         *hookMetrics
 	debugPatchAudit bool
@@ -105,6 +106,14 @@ func WithExecutorResolver(resolve ExecutorResolver) Option {
 func WithTelemetrySink(sink TelemetrySink) Option {
 	return func(hooks *Hooks) {
 		hooks.telemetrySink = sink
+	}
+}
+
+// WithHookRunObserver injects the observer of every finished hook run that belongs to a session.
+// It runs after persistence and does not depend on where the record was persisted.
+func WithHookRunObserver(observer TelemetrySink) Option {
+	return func(hooks *Hooks) {
+		hooks.runObserver = observer
 	}
 }
 

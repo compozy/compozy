@@ -4178,6 +4178,7 @@ func TestBootAutomationBuildsManagerDepsAndAttachesHookBoundary(t *testing.T) {
 		workspaceResolver:  resolver,
 		lifecycleObservers: newSessionLifecycleFanout(baseLifecycle),
 		hookTelemetrySinks: newHookTelemetryFanout(baseTelemetry),
+		hookRunObservers:   newHookTelemetryFanout(),
 	}
 	cleanup := &bootCleanup{}
 
@@ -4236,6 +4237,16 @@ func TestBootAutomationBuildsManagerDepsAndAttachesHookBoundary(t *testing.T) {
 	}
 	if got, want := baseTelemetry.count(), 1; got != want {
 		t.Fatalf("base telemetry count = %d, want %d", got, want)
+	}
+	if got, want := managerTelemetry.count(), 0; got != want {
+		t.Fatalf("manager telemetry count after persistence = %d, want %d", got, want)
+	}
+	if err := state.hookRunObservers.WriteHookRecord(
+		testutil.Context(t),
+		"sess-automation",
+		hookspkg.HookRunRecord{HookName: "post-stop"},
+	); err != nil {
+		t.Fatalf("hook run observer WriteHookRecord() error = %v", err)
 	}
 	if got, want := managerTelemetry.count(), 1; got != want {
 		t.Fatalf("manager telemetry count = %d, want %d", got, want)

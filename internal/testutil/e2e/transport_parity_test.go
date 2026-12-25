@@ -136,10 +136,8 @@ func TestValidateWebhookRunProjectionUsesNarrowProjection(t *testing.T) {
 		Runs: []compozycontract.RunPayload{{
 			ID:        "run-1",
 			TriggerID: "trg-1",
-			SessionID: "sess-1",
-			Status:    "completed",
+			Status:    "running",
 			Attempt:   1,
-			Error:     "daemon-truth detail ignored here",
 		}},
 	}
 
@@ -170,12 +168,18 @@ func TestValidateWebhookRunProjectionUsesNarrowProjection(t *testing.T) {
 		SessionID: "sess-2",
 		Status:    "completed",
 	}
-	err := ValidateWebhookRunProjection(delivery, mismatch)
+	err := ValidateWebhookRunProjection(delivery, httpProjection, mismatch)
 	if err == nil {
 		t.Fatal("ValidateWebhookRunProjection() error = nil, want mismatch")
 	}
-	if !strings.Contains(err.Error(), "run projection 0") {
+	if !strings.Contains(err.Error(), "run projection 1") {
 		t.Fatalf("ValidateWebhookRunProjection() error = %q, want projection mismatch", err)
+	}
+
+	mismatch.ID = "run-2"
+	err = ValidateWebhookRunProjection(delivery, mismatch)
+	if err == nil || !strings.Contains(err.Error(), "want accepted run") {
+		t.Fatalf("ValidateWebhookRunProjection() error = %v, want another run refused", err)
 	}
 }
 

@@ -344,10 +344,11 @@ func TestHostAPIIntegrationAutomationTriggerFireDispatchesThroughTriggerEngine(t
 		t.Fatalf("automation/triggers/fire runs = %d, want 1", len(result.Runs))
 	}
 
+	// The call answers when the run is accepted, before the agent gets its prompt.
+	testutil.Eventually(t, "trigger dispatch prompt", 10*time.Second, func() bool {
+		return len(env.driver.promptCalls()) > 0
+	})
 	prompts := env.driver.promptCalls()
-	if len(prompts) == 0 {
-		t.Fatal("driver prompt calls = 0, want trigger dispatch prompt")
-	}
 	if got, want := prompts[len(prompts)-1].Message, "Review push to acme/api by dev@acme.com"; got != want {
 		t.Fatalf("last prompt message = %q, want %q", got, want)
 	}

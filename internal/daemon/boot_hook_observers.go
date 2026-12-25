@@ -33,6 +33,7 @@ func (d *Daemon) initializeHookObservers(
 	if state.accessConsent != nil {
 		state.lifecycleObservers.Add(state.accessConsent)
 	}
+	state.hookRunObservers = newHookTelemetryFanout()
 	state.hookTelemetrySinks = newHookTelemetryFanout()
 	if sink, ok := state.observer.(hookspkg.TelemetrySink); ok {
 		state.hookTelemetrySinks.Add(sink)

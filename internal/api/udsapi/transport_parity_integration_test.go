@@ -3382,7 +3382,7 @@ func waitForTransportAutomationRun(
 ) compozycontract.RunPayload {
 	t.Helper()
 
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -3393,7 +3393,7 @@ func waitForTransportAutomationRun(
 	)
 	for {
 		run, err := fetch(waitCtx)
-		if err == nil && run.ID == runID {
+		if err == nil && run.ID == runID && run.EndedAt != nil {
 			return run
 		}
 		lastErr = err

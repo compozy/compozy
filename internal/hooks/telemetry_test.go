@@ -317,6 +317,127 @@ func TestHookTelemetryRecordsDroppedAsyncSubmission(t *testing.T) {
 	}
 }
 
+func TestHookRunObserver(t *testing.T) {
+	t.Parallel()
+
+	newObservedHooks := func(t *testing.T, mode HookMode, opts ...Option) *Hooks {
+		t.Helper()
+		hooks := NewHooks(append([]Option{
+			WithLogger(discardPoolLogger()),
+			WithNativeDeclarations([]HookDecl{{
+				Name: "observed-hook", Event: HookSessionPostCreate, Mode: mode, ExecutorKind: HookExecutorNative,
+			}}),
+			WithExecutorResolver(func(HookDecl) (Executor, error) {
+				return NewTypedNativeExecutor(
+					func(context.Context, RegisteredHook, SessionPostCreatePayload) (SessionPostCreatePatch, error) {
+						return SessionPostCreatePatch{}, nil
+					},
+				), nil
+			}),
+		}, opts...)...)
+		t.Cleanup(hooks.Close)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatalf("Rebuild() error = %v", err)
+		}
+		return hooks
+	}
+	payload := SessionPostCreatePayload{Event: HookSessionPostCreate, SessionID: "sess-observed"}
+
+	t.Run("Should observe a run that the session writer persisted", func(t *testing.T) {
+		t.Parallel()
+
+		writer := &captureHookRunWriter{}
+		sink := &captureTelemetrySink{sessions: make(chan string, 2)}
+		observer := &captureTelemetrySink{sessions: make(chan string, 2)}
+		hooks := newObservedHooks(t, HookModeSync, WithTelemetrySink(sink), WithHookRunObserver(observer))
+		ctx := WithHookRunWriter(t.Context(), writer)
+		if _, err := hooks.DispatchSessionPostCreate(ctx, payload); err != nil {
+			t.Fatalf("DispatchSessionPostCreate() error = %v", err)
+		}
+
+		writer.singleRecord(t)
+		if got := len(sink.sessions); got != 0 {
+			t.Fatalf("fallback persistence calls = %d, want 0", got)
+		}
+		if got := len(observer.sessions); got != 1 {
+			t.Fatalf("observer calls = %d, want 1", got)
+		}
+		if got := <-observer.sessions; got != "sess-observed" {
+			t.Fatalf("observed session = %q, want sess-observed", got)
+		}
+	})
+
+	t.Run("Should observe a run that the fallback sink persisted", func(t *testing.T) {
+		t.Parallel()
+
+		sink := &captureTelemetrySink{sessions: make(chan string, 2)}
+		observer := &captureTelemetrySink{sessions: make(chan string, 2)}
+		hooks := newObservedHooks(t, HookModeSync, WithTelemetrySink(sink), WithHookRunObserver(observer))
+		if _, err := hooks.DispatchSessionPostCreate(t.Context(), payload); err != nil {
+			t.Fatalf("DispatchSessionPostCreate() error = %v", err)
+		}
+		if got, want := len(sink.sessions), 1; got != want {
+			t.Fatalf("fallback persistence calls = %d, want %d", got, want)
+		}
+		if got, want := len(observer.sessions), 1; got != want {
+			t.Fatalf("observer calls = %d, want %d", got, want)
+		}
+	})
+
+	t.Run("Should not observe a hook that the nesting limit refused", func(t *testing.T) {
+		t.Parallel()
+
+		writer := &captureHookRunWriter{}
+		observer := &captureTelemetrySink{sessions: make(chan string, 2)}
+		hooks := newObservedHooks(t, HookModeAsync, WithHookRunObserver(observer))
+		ctx, err := ContinueDispatch(t.Context(), t.Context(), maxDispatchDepth)
+		if err != nil {
+			t.Fatalf("ContinueDispatch() error = %v", err)
+		}
+		if _, err := hooks.DispatchSessionPostCreate(WithHookRunWriter(ctx, writer), payload); err != nil {
+			t.Fatalf("DispatchSessionPostCreate() error = %v", err)
+		}
+		hooks.Close()
+
+		if got, want := writer.singleRecord(t).Outcome, HookRunOutcomeSkipped; got != want {
+			t.Fatalf("record.Outcome = %q, want %q", got, want)
+		}
+		if got := len(observer.sessions); got != 0 {
+			t.Fatalf("observer calls = %d, want 0", got)
+		}
+	})
+}
+
+func TestContinueDispatch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count detached work toward the nesting limit", func(t *testing.T) {
+		t.Parallel()
+
+		source, depth, err := enterDispatch(t.Context(), HookSessionPostCreate)
+		if err != nil {
+			t.Fatalf("enterDispatch() error = %v", err)
+		}
+		detached, err := ContinueDispatch(t.Context(), source, 0)
+		if err != nil {
+			t.Fatalf("ContinueDispatch() error = %v", err)
+		}
+		if got := DispatchDepth(detached); got != depth {
+			t.Fatalf("DispatchDepth() = %d, want %d", got, depth)
+		}
+	})
+
+	t.Run("Should refuse detached work past the nesting limit", func(t *testing.T) {
+		t.Parallel()
+
+		if _, err := ContinueDispatch(t.Context(), t.Context(), maxDispatchDepth+1); !errors.Is(
+			err, ErrDispatchDepthExceeded,
+		) {
+			t.Fatalf("ContinueDispatch() error = %v, want %v", err, ErrDispatchDepthExceeded)
+		}
+	})
+}
+
 type captureHookRunWriter struct {
 	mu      sync.Mutex
 	records []HookRunRecord
