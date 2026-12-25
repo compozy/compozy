@@ -74,6 +74,25 @@ func TestProfileSecretRefsEnforceGrammarAndOwnership(t *testing.T) {
 	})
 }
 
+// Invariant: no binding reads the vault key or a daemon handoff, and a configuration that names one
+// still loads.
+func TestEnvRefsRefuseInternalVariables(t *testing.T) {
+	t.Parallel()
+
+	for _, ref := range []string{"env:COMPOZY_VAULT_KEY", "env:COMPOZY_INTERNAL_ACCOUNT_TOKEN"} {
+		if name, err := EnvNameFromRef(ref); !errors.Is(err, ErrInternalEnvRef) ||
+			!errors.Is(err, ErrUnsupportedSecretRef) {
+			t.Fatalf("EnvNameFromRef(%q) = %q, %v; want ErrInternalEnvRef", ref, name, err)
+		}
+		if err := ValidateRef(ref); err != nil {
+			t.Fatalf("ValidateRef(%q) error = %v, want a configuration that loads", ref, err)
+		}
+	}
+	if name, err := EnvNameFromRef("env:OPENAI_API_KEY"); err != nil || name != "OPENAI_API_KEY" {
+		t.Fatalf("EnvNameFromRef(env:OPENAI_API_KEY) = %q, %v; want the name", name, err)
+	}
+}
+
 func TestSecretLikeEnvName(t *testing.T) {
 	t.Parallel()
 

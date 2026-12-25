@@ -294,9 +294,9 @@ func scanExactStringTriggers(value string) uint8 {
 }
 
 // containsSensitiveAssignmentStem reports whether value contains any case-insensitive stem
-// required by sensitiveAssignmentKeyPattern (key, token, secret, password, credential,
-// authorization, code, verifier). Every alternation in sensitiveAssignmentKeyPattern contains
-// at least one of these stems.
+// required by sensitiveAssignmentKeyPattern (key, token, secret, password, passwd, passphrase,
+// credential, authorization, code, verifier). Every alternation in sensitiveAssignmentKeyPattern
+// contains at least one of these stems.
 func containsSensitiveAssignmentStem(value string) bool {
 	n := len(value)
 	if n < 3 {
@@ -319,7 +319,7 @@ func sensitiveAssignmentStemAt(value string, i int) bool {
 	case 's':
 		return hasASCIIFoldAt(value, i, "secret")
 	case 'p':
-		return hasASCIIFoldAt(value, i, "password")
+		return hasASCIIFoldAt(value, i, "passw") || hasASCIIFoldAt(value, i, "passphrase")
 	case 'c':
 		c1 := value[i+1] | 0x20
 		return (c1 == 'o' && hasASCIIFoldAt(value, i, "code")) ||

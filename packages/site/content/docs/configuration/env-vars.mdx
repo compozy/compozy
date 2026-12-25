@@ -99,7 +99,9 @@ export COMPOZY_DEPLOY_WEBHOOK_SECRET="replace-with-secret"
 
 Managed ACP agent subprocesses start from the provider's `env_policy`. `filtered` inherits the
 daemon environment after removing secret-shaped variables; `isolated` keeps only a fixed
-operational allowlist. CompozyOS then applies these changes:
+operational allowlist. A secret-shaped name contains a word such as `TOKEN`, `SECRET`, `PASSWORD`,
+`PASSPHRASE`, `CREDENTIAL`, `AUTH`, `COOKIE` or `SESSION`, or ends with `_KEY`, `_PAT` or `_PWD`.
+Declare a variable in `session_env` when an agent needs it. CompozyOS then applies these changes:
 
 | Variable                       | Type          | Default                                                              | Valid values                          | Description                                                                            |
 | ------------------------------ | ------------- | -------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |

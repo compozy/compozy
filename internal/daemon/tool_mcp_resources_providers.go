@@ -169,7 +169,14 @@ func collectExtensionManifestToolMCPDeclarations(
 		if len(ext.Manifest.Inputs) > 0 && (len(readiness.MissingInputs) > 0 || len(readiness.MissingEnv) > 0) {
 			continue
 		}
-		if err := appendExtensionMCPServerDeclarations(&desired, ext, inputState, getenv, snapshot.scope); err != nil {
+		err = appendExtensionMCPServerDeclarations(&desired, ext, inputState, getenv, snapshot.scope)
+		if errors.Is(err, extensionpkg.ErrInternalEnvTemplate) {
+			// One extension must not stop the synchronization of the others, which also runs at boot.
+			slog.WarnContext(ctx, "daemon: skip the MCP servers of an extension",
+				"extension", ext.Info.Name, "error", err)
+			continue
+		}
+		if err != nil {
 			return toolMCPDesiredResources{}, err
 		}
 	}

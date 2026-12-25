@@ -488,7 +488,7 @@ A edição de Soul continua disponível nas interfaces específicas da CLI, de H
 
 ## Distribua código e recursos
 
-Qualquer extensão pode incluir um kit estático que o daemon publica enquanto ela estiver ativa. O kit pode conter skills, diretórios de agentes, automações em TOML, layouts em JSON, Loops, hooks e servidores MCP. Os caminhos devem apontar para dentro da raiz da extensão. O marcador `{{config_dir}}` representa essa raiz e `{{env:NAME}}` lê o ambiente do processo do daemon.
+Qualquer extensão pode incluir um kit estático que o daemon publica enquanto ela estiver ativa. O kit pode conter skills, diretórios de agentes, automações em TOML, layouts em JSON, Loops, hooks e servidores MCP. Os caminhos devem apontar para dentro da raiz da extensão. O marcador `{{config_dir}}` representa essa raiz e `{{env:NAME}}` lê o ambiente do processo do daemon. Vincule uma credencial com `secret_env`: um template não pode ler [as variáveis que o CompozyOS reserva](/docs/extensions/manifest#subprocess).
 
 Consulte a referência de cada campo em [Manifesto da extensão](/docs/extensions/manifest).
 

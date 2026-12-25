@@ -5,11 +5,13 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 // InternalHandoffEnvPrefix marks variables that carry one-shot handoff state between a
 // CompozyOS process and the specific process it launches. They must never reach ordinary children.
-const InternalHandoffEnvPrefix = "COMPOZY_INTERNAL_"
+const InternalHandoffEnvPrefix = redact.InternalEnvPrefix
 
 const InternalAccountTokenEnv = "COMPOZY_INTERNAL_ACCOUNT_TOKEN"
 
@@ -148,29 +150,10 @@ func SensitiveEnvName(name string) bool {
 	if normalized == "" {
 		return false
 	}
-	return credentialShapedEnvName(normalized)
-}
-
-func credentialShapedEnvName(normalized string) bool {
-	for _, marker := range []string{
-		"API_KEY",
-		"APIKEY",
-		"ACCESS_KEY",
-		"PRIVATE_KEY",
-		"TOKEN",
-		"SECRET",
-		"PASSWORD",
-		"PASSWD",
-		"CREDENTIAL",
-		"AUTH",
-		"COOKIE",
-		"SESSION",
-	} {
-		if strings.Contains(normalized, marker) {
-			return true
-		}
-	}
-	return strings.HasSuffix(normalized, "_KEY")
+	// A child process can lose a harmless AUTH or SESSION variable, so this filter is wider than the
+	// shared classifier.
+	return redact.IsSecretName(normalized) ||
+		strings.Contains(normalized, "AUTH") || strings.Contains(normalized, "SESSION")
 }
 
 func safeDaemonEnvName(name string) bool {

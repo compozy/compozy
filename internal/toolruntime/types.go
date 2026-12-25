@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/redact"
 )
 
 const (
@@ -314,7 +316,8 @@ func sanitizeArgs(args []string) []string {
 			sanitized = append(sanitized, "[redacted]")
 			continue
 		}
-		sanitized = append(sanitized, trimBounded(arg))
+		// Redact before the cut. A shortened token no longer has the shape that the redactor knows.
+		sanitized = append(sanitized, trimBounded(redact.String(arg)))
 	}
 	if len(args) > maxArgs {
 		sanitized = append(sanitized, "[truncated]")
@@ -326,7 +329,9 @@ func sensitiveFlag(lower string) bool {
 	if !strings.HasPrefix(lower, "-") {
 		return false
 	}
-	return strings.Contains(lower, "token") ||
+	name, _, _ := strings.Cut(strings.TrimLeft(lower, "-"), "=")
+	return redact.IsSensitiveKey(name) ||
+		strings.Contains(lower, "token") ||
 		strings.Contains(lower, "secret") ||
 		strings.Contains(lower, "password") ||
 		strings.Contains(lower, "passwd") ||

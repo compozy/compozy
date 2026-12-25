@@ -3,12 +3,19 @@ package extensionpkg
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/vault"
 )
+
+const envTemplatePrefix = "{{env:"
+
+// ErrInternalEnvTemplate reports a manifest template that reads the vault key or a daemon handoff.
+var ErrInternalEnvTemplate = errors.New("extension: CompozyOS keeps this variable for itself")
 
 func resolveManifestCommand(
 	rootDir string,
@@ -94,7 +101,7 @@ func resolveManifestString(
 		resolved = strings.ReplaceAll(resolved, "{{compozy_executable}}", executable)
 	}
 	for {
-		start := strings.Index(resolved, "{{env:")
+		start := strings.Index(resolved, envTemplatePrefix)
 		if start < 0 {
 			break
 		}
@@ -103,13 +110,40 @@ func resolveManifestString(
 			return "", fmt.Errorf("invalid env template %q", value)
 		}
 		end += start
-		key := strings.TrimSpace(strings.TrimPrefix(resolved[start:end], "{{env:"))
-		if vault.SecretLikeEnvName(key) {
-			return "", fmt.Errorf("env template %q must use secret_env", key)
+		key := strings.TrimSpace(strings.TrimPrefix(resolved[start:end], envTemplatePrefix))
+		if err := checkEnvTemplate(rootDir, key); err != nil {
+			return "", err
 		}
 		resolved = resolved[:start] + getenvValue(getenv, key) + resolved[end+2:]
 	}
 	return resolved, nil
+}
+
+func checkEnvTemplate(rootDir string, name string) error {
+	switch {
+	case redact.IsInternalName(name):
+		return fmt.Errorf("env template %q: %w", name, ErrInternalEnvTemplate)
+	case vault.SecretLikeEnvName(name):
+		return fmt.Errorf("env template %q must use secret_env", name)
+	case vault.CredentialEnvName(name):
+		slog.Warn("extension env template reads a credential; declare it in secret_env before v0.9.0",
+			"name", name, "extension_dir", rootDir)
+	}
+	return nil
+}
+
+// envTemplateNames returns the daemon variables that a manifest value reads.
+func envTemplateNames(value string) []string {
+	var names []string
+	for {
+		_, rest, found := strings.Cut(value, envTemplatePrefix)
+		name, tail, closed := strings.Cut(rest, "}}")
+		if !found || !closed {
+			return names
+		}
+		names = append(names, strings.TrimSpace(name))
+		value = tail
+	}
 }
 
 func resolveCompozyExecutable(compozyExecutable func() (string, error)) (string, error) {

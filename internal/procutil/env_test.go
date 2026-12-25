@@ -24,6 +24,10 @@ func TestFilteredDaemonEnvRemovesCredentialShapedVariables(t *testing.T) {
 			"GITHUB_TOKEN=ghp-secret",
 			"SESSION_MANAGER=local/session",
 			"CLIENT_SECRET=client-secret",
+			"MYSQL_PWD=mysql-secret",
+			"SSH_PASSPHRASE=ssh-secret",
+			"GITLAB_PAT=gitlab-secret",
+			"PWD=/work",
 			"MALFORMED",
 		})
 
@@ -32,6 +36,9 @@ func TestFilteredDaemonEnvRemovesCredentialShapedVariables(t *testing.T) {
 			"GITHUB_TOKEN=ghp-secret",
 			"SESSION_MANAGER=local/session",
 			"CLIENT_SECRET=client-secret",
+			"MYSQL_PWD=mysql-secret",
+			"SSH_PASSPHRASE=ssh-secret",
+			"GITLAB_PAT=gitlab-secret",
 			"MALFORMED",
 		} {
 			if containsEnvEntry(env, leaked) {
@@ -43,6 +50,7 @@ func TestFilteredDaemonEnvRemovesCredentialShapedVariables(t *testing.T) {
 			"HOME=/home/compozy",
 			"COMPOZY_HOME=/tmp/compozy",
 			"PROVIDER_CODEX_HOME=/tmp/provider",
+			"PWD=/work",
 		} {
 			if !containsEnvEntry(env, kept) {
 				t.Fatalf("FilteredDaemonEnv() missing %q in %#v", kept, env)

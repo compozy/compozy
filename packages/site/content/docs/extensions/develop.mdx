@@ -812,7 +812,8 @@ Soul tool.
 Any extension may ship a static kit that the daemon publishes while the extension is enabled:
 skills, agent directories, automation TOML, layout JSON, loops, hooks, and MCP servers. Paths resolve
 inside the extension root and may not escape it; `{{config_dir}}` expands to that root and
-`{{env:NAME}}` reads the daemon process environment.
+`{{env:NAME}}` reads the daemon process environment. Bind a credential through `secret_env`: a
+template cannot read [the variables CompozyOS reserves](/docs/extensions/manifest#subprocess).
 
 Field-by-field reference: [Extension Manifest](/docs/extensions/manifest).
 

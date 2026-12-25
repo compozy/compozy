@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	sensitiveAssignmentStems = `api[_-]?key|token|secret|password|credential|private[_-]?key|authorization|` +
+	sensitiveAssignmentStems = `api[_-]?key|token|secret|pass(?:word|wd|phrase)|credential|private[_-]?key|authorization|` +
 		`oauth[_-]?code|code[_-]?verifier|pkce[_-]?verifier|secret[_-]?(?:binding|ref)`
 	sensitiveAssignmentKeyPattern = `[A-Za-z0-9_.-]*(?:` + sensitiveAssignmentStems + `)[A-Za-z0-9_.-]*`
 )
@@ -31,7 +31,15 @@ var (
 	secretReferencePattern = regexp.MustCompile(
 		`(?i)\b(?:env:[A-Za-z_][A-Za-z0-9_]*|vault:(?://)?[A-Za-z0-9_./-]+)`,
 	)
+	// A complete PEM block, with real line breaks or with the escaped ones of a JSON string. A header
+	// alone is a public constant.
+	privateKeyBlockPattern = regexp.MustCompile(
+		`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:\\+[nr]|[A-Za-z0-9+/=:,\s-])+?` +
+			`-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----`,
+	)
 )
+
+const privateKeyBlockEnd = "PRIVATE KEY-----"
 
 type providerTokenSpec struct {
 	pattern  string
@@ -74,7 +82,7 @@ var heuristicProviderTokenPatterns = compileProviderTokenPatterns([]providerToke
 	{pattern: `fc-[A-Za-z0-9]{10,}`, prefixes: []string{"fc-"}, minLen: 13, kind: providerKindDash},
 	{pattern: `bb_live_[A-Za-z0-9_-]{10,}`, prefixes: []string{"bb_live_"}, minLen: 18, kind: providerKindUnderscore},
 	{pattern: `gAAAA[A-Za-z0-9_=-]{20,}`, prefixes: []string{"gAAAA"}, minLen: 25, kind: providerKindUpper},
-	{pattern: `AKIA[A-Z0-9]{16}`, prefixes: []string{"AKIA"}, minLen: 20, kind: providerKindUpper},
+	{pattern: `A[KS]IA[A-Z0-9]{16}`, prefixes: []string{"AKIA", "ASIA"}, minLen: 20, kind: providerKindUpper},
 	{
 		pattern:  `(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}`,
 		prefixes: []string{"sk_live_", "sk_test_", "rk_live_", "rk_test_"},
@@ -107,6 +115,50 @@ var heuristicProviderTokenPatterns = compileProviderTokenPatterns([]providerToke
 	{pattern: `fw-[A-Za-z0-9]{30,}`, prefixes: []string{"fw-"}, minLen: 33, kind: providerKindDash},
 	{pattern: `fw_[A-Za-z0-9]{30,}`, prefixes: []string{"fw_"}, minLen: 33, kind: providerKindUnderscore},
 	{pattern: `fpk_[A-Za-z0-9]{30,}`, prefixes: []string{"fpk_"}, minLen: 34, kind: providerKindUnderscore},
+	{
+		pattern:  `gl(?:pat|dt|rt|ptt|cbt)-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*`,
+		prefixes: []string{"glpat-", "gldt-", "glrt-", "glptt-", "glcbt-"},
+		minLen:   25,
+		kind:     providerKindDash,
+	},
+	{
+		pattern:  `lin_(?:api|oauth)_[A-Za-z0-9]{20,}`,
+		prefixes: []string{"lin_api_", "lin_oauth_"},
+		minLen:   28,
+		kind:     providerKindUnderscore,
+	},
+	{pattern: `whsec_[A-Za-z0-9+/=]{20,}`, prefixes: []string{"whsec_"}, minLen: 26, kind: providerKindUnderscore},
+	{
+		pattern:  `dckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}`,
+		prefixes: []string{"dckr_pat_", "dckr_oat_"},
+		minLen:   29,
+		kind:     providerKindUnderscore,
+	},
+	{
+		pattern:  `shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{32}`,
+		prefixes: []string{"shpat_", "shpca_", "shppa_", "shpss_"},
+		minLen:   38,
+		kind:     providerKindUnderscore,
+	},
+	{
+		pattern:  `tskey-(?:auth|api|client|webhook|scim)-[A-Za-z0-9-]{16,}`,
+		prefixes: []string{"tskey-"},
+		minLen:   26,
+		kind:     providerKindDash,
+	},
+	{
+		pattern:  `hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}`,
+		prefixes: []string{"hooks.slack.com/"},
+		minLen:   45,
+		kind:     providerKindDot,
+	},
+	// A Telegram bot token follows "bot" without a separator in the request URL.
+	{
+		pattern:  `(?:bot)?[0-9]{8,10}:AA[A-Za-z0-9_-]{32,}`,
+		prefixes: []string{":AA"},
+		minLen:   43,
+		kind:     providerKindUpper,
+	},
 })
 
 const minProviderTokenLength = 13
@@ -165,6 +217,7 @@ var sensitiveKeyFragments = [...]string{
 	"mcpauthtoken", "claimtoken", "leasetoken", "bottoken", "oauthcode", "authorizationcode",
 	"oauthclientsecret", "clientsecret", "webhooksecret", "codeverifier", "pkceverifier", "pkce",
 	"bearer", "secretbinding", "secretref", "password", "credential", "privatekey", "authorization",
+	"passwd", "passphrase", "accesskey",
 }
 
 // IsSensitiveKey reports whether a field name belongs to the shared secret taxonomy.
@@ -192,7 +245,9 @@ func IsSensitiveKey(key string) bool {
 			return true
 		}
 	}
-	return strings.HasSuffix(compact, "token") || strings.HasSuffix(compact, "secret")
+	// Only the end of a name marks a cookie value. Counts and settings such as cookie_count stay public.
+	return strings.HasSuffix(compact, "token") || strings.HasSuffix(compact, "secret") ||
+		strings.HasSuffix(compact, "cookie")
 }
 
 func compactSensitiveKey(value string) string {

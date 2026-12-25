@@ -10,6 +10,7 @@ import (
 
 	contract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/vault"
 )
 
 const (
@@ -248,6 +249,9 @@ func extensionPermissions(manifest *Manifest) []string {
 	}
 	for name := range manifest.Resources.MCPServers {
 		items.add("resources.mcp_server", name)
+		server := manifest.Resources.MCPServers[name]
+		items.addDaemonEnv(server.Command, server.Args, server.Env, server.SecretEnv)
+		items.addDaemonEnv(server.URL, nil, server.Headers, nil)
 	}
 	for name := range manifest.Resources.Tools {
 		tool := manifest.Resources.Tools[name]
@@ -263,6 +267,9 @@ func extensionPermissions(manifest *Manifest) []string {
 	}
 	items.addMapKeys("subprocess.env", manifest.Subprocess.Env)
 	items.addMapKeys("subprocess.secret_env", manifest.Subprocess.SecretEnv)
+	items.addDaemonEnv(
+		manifest.Subprocess.Command, manifest.Subprocess.Args, manifest.Subprocess.Env, manifest.Subprocess.SecretEnv,
+	)
 	for i := range manifest.Resources.Hooks {
 		hook := &manifest.Resources.Hooks[i]
 		hookName := strings.TrimSpace(hook.Name)
@@ -270,6 +277,8 @@ func extensionPermissions(manifest *Manifest) []string {
 		items.addMapKeys("hook.secret_env:"+hookName, hook.SecretEnv)
 		items.addMapKeys("hook.executor.env:"+hookName, hook.Executor.Env)
 		items.addMapKeys("hook.executor.secret_env:"+hookName, hook.Executor.SecretEnv)
+		items.addDaemonEnv(hook.Command, hook.Args, hook.Env, hook.SecretEnv)
+		items.addDaemonEnv(hook.Executor.Command, hook.Executor.Args, hook.Executor.Env, hook.Executor.SecretEnv)
 	}
 	return items.sorted()
 }
@@ -300,6 +309,24 @@ func (s permissionSet) addValues(prefix string, values []string) {
 func (s permissionSet) addMapKeys(prefix string, values map[string]string) {
 	for key := range values {
 		s.add(prefix, key)
+	}
+}
+
+// addDaemonEnv lists each daemon variable that a launch reads through a template or an env: reference.
+// The name of the target variable alone does not tell the operator which value the extension receives.
+func (s permissionSet) addDaemonEnv(command string, args []string, env, secretEnv map[string]string) {
+	const prefix = "daemon_env"
+	s.addValues(prefix, envTemplateNames(command))
+	for _, arg := range args {
+		s.addValues(prefix, envTemplateNames(arg))
+	}
+	for _, value := range env {
+		s.addValues(prefix, envTemplateNames(value))
+	}
+	for _, ref := range secretEnv {
+		if name, err := vault.EnvNameFromRef(ref); err == nil {
+			s.add(prefix, name)
+		}
 	}
 }
 

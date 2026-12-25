@@ -153,6 +153,15 @@ are derived from it. Full catalog and source ceilings:
 daemon process environment and `{{config_dir}}` for the extension root. `secret_env` binds resolved
 secrets; their values are masked in logs, events, and every transport.
 
+CompozyOS keeps `COMPOZY_VAULT_KEY` and each `COMPOZY_INTERNAL_*` variable for itself. A template or
+an `env:` reference that names one fails, and the other extensions continue to work. Read a
+credential through `secret_env`, not through a template. A template that reads a name such as
+`SIGNING_KEY` or `MYSQL_PWD` still works and writes a warning to the daemon log. CompozyOS refuses it
+from v0.9.0.
+
+The provenance of an installed extension lists each daemon variable that the manifest reads as
+`daemon_env:<NAME>`. Run `compozy extension provenance <name>` to see the list.
+
 A manifest requires a subprocess when it declares `subprocess.command`, `capabilities.provides`, or
 tools.
 

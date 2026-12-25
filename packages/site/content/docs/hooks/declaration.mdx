@@ -275,7 +275,8 @@ process.stdout.write(
 
 Extension manifests can package hook declarations with the extension. Relative commands stay inside
 the extension root; `{{config_dir}}` expands to that root and `{{env:NAME}}` expands from the daemon
-process environment.
+process environment. Bind a credential through `secret_env`: a template cannot read
+[the variables CompozyOS reserves](/docs/extensions/manifest#subprocess).
 
 ```toml
 [extension]

@@ -122,6 +122,10 @@ Esta seção lista os métodos da Host API que a extensão chama. O CompozyOS ve
 
 O caminho de `command` é relativo à raiz da extensão. Os valores de `env` podem usar `{{env:NAME}}` para ler o ambiente do processo do daemon e `{{config_dir}}` para indicar a raiz da extensão. O campo `secret_env` vincula os secrets resolvidos. O CompozyOS oculta os valores em logs, eventos e todos os transportes.
 
+O CompozyOS reserva para si `COMPOZY_VAULT_KEY` e cada variável `COMPOZY_INTERNAL_*`. Um template ou uma referência `env:` que cita uma delas falha, e as outras extensões continuam a funcionar. Leia uma credencial com `secret_env`, não com um template. Um template que lê um nome como `SIGNING_KEY` ou `MYSQL_PWD` ainda funciona e grava um aviso no log do daemon. O CompozyOS recusa esse uso a partir da v0.9.0.
+
+A procedência de uma extensão instalada lista cada variável do daemon que o manifesto lê como `daemon_env:<NAME>`. Execute `compozy extension provenance <name>` para ver a lista.
+
 Um manifesto exige um subprocesso quando declara `subprocess.command`, `capabilities.provides` ou ferramentas.
 
 ## `[resources]`

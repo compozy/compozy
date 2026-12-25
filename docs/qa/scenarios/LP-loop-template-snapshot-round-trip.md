@@ -6,7 +6,7 @@ persona: Ada
 journey: J-01
 expected: A templated parent Loop validates and dry-runs with resolved inputs, then its persisted Run exposes the raw authored executed definition beside a one-pass materialized contract while every Goal agent receives resolved text, literal braces inside input values remain literal, and command templates require explicit shell quoting for runtime values.
 entry_points: compozy loop validate; compozy loop run --dry-run; compozy loop run; compozy loop status over UDS; POST /api/workspaces/:workspace_id/loops/:name/run over HTTP
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:

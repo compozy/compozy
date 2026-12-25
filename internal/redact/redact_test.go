@@ -479,12 +479,20 @@ func TestStringUsesDynamicSecretsAndRemainsIdempotent(t *testing.T) {
 			"secretRef",
 			"privateKey",
 			"workspace_secret",
+			"passwd",
+			"key_passphrase",
+			"aws-access-key",
+			"Set-Cookie",
+			"session_cookie",
 		} {
 			if !IsSensitiveKey(key) {
 				t.Fatalf("IsSensitiveKey(%q) = false, want true", key)
 			}
 		}
-		for _, key := range []string{"token_present", "tokenPresent", "maxInputTokens", "maxOutputTokens"} {
+		for _, key := range []string{
+			"token_present", "tokenPresent", "maxInputTokens", "maxOutputTokens",
+			"pass_count", "accessed_keys", "cookie_count", "cookie_import_enabled", "cookies",
+		} {
 			if IsSensitiveKey(key) {
 				t.Fatalf("IsSensitiveKey(%q) = true, want public diagnostic key", key)
 			}
@@ -608,6 +616,87 @@ func TestEngineRedactsSeededProviderPrefixes(t *testing.T) {
 			redactedJSON := engine.RedactJSON(raw, []string{redactionMessageFieldKey})
 			assertRedactionRemovedValue(t, string(redactedJSON), secret.value)
 		})
+	}
+}
+
+// Invariant: each provider format is hidden by its own shape. The values repeat two characters, so the
+// entropy rule cannot hide them, and each near miss stays readable.
+func TestEngineRedactsProviderFormats(t *testing.T) {
+	t.Parallel()
+
+	engine := New(Options{})
+	pair := func(count int) string { return strings.Repeat("a1", count) }
+	upperPair := func(count int) string { return strings.Repeat("A1", count) }
+	for _, tc := range []struct {
+		name     string
+		secret   string
+		nearMiss string
+	}{
+		{name: "AWS temporary key", secret: "ASIA" + upperPair(8), nearMiss: "ASIA" + upperPair(4)},
+		{name: "GitLab token", secret: "glpat-" + pair(10), nearMiss: "glpat-short"},
+		{name: "GitLab routable token", secret: "glpat-" + pair(10) + ".01." + pair(4), nearMiss: "glpat-01.v2"},
+		{name: "Linear key", secret: "lin_api_" + pair(10), nearMiss: "lin_api_version"},
+		{name: "Stripe webhook secret", secret: "whsec_" + pair(10), nearMiss: "whsec_test"},
+		{name: "Docker token", secret: "dckr_pat_" + pair(10), nearMiss: "dckr_pat_name"},
+		{name: "Shopify token", secret: "shpat_" + pair(16), nearMiss: "shpat_" + pair(8)},
+		{name: "Tailscale key", secret: "tskey-auth-" + pair(8), nearMiss: "tskey-auth-docs"},
+		{
+			name:     "Slack webhook",
+			secret:   "hooks.slack.com/services/T0/B0/" + pair(8),
+			nearMiss: "hooks.slack.com/services",
+		},
+		{name: "Telegram bot token", secret: "123456789:AA" + pair(17), nearMiss: "123456789:AAA"},
+		{name: "Telegram request path", secret: "bot123456789:AA" + pair(17), nearMiss: "bot123456789:AAA"},
+		{
+			name:     "private key block",
+			secret:   "-----BEGIN RSA PRIVATE KEY-----\n" + pair(8) + "\n-----END RSA PRIVATE KEY-----",
+			nearMiss: "-----BEGIN RSA PRIVATE KEY-----",
+		},
+		{
+			name:     "private key block in JSON text",
+			secret:   `-----BEGIN PRIVATE KEY-----\n` + pair(8) + `\n-----END PRIVATE KEY-----`,
+			nearMiss: "-----BEGIN PUBLIC KEY-----" + pair(8) + "-----END PUBLIC KEY-----",
+		},
+	} {
+		t.Run("Should redact a "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got, want := engine.RedactString("use "+tc.secret+" now"), "use "+Marker+" now"; got != want {
+				t.Fatalf("RedactString() = %q, want %q", got, want)
+			}
+			if text := "use " + tc.nearMiss + " now"; engine.RedactString(text) != text {
+				t.Fatalf("RedactString(%q) = %q, want it unchanged", text, engine.RedactString(text))
+			}
+		})
+	}
+
+	t.Run("Should redact a password under each of its names", func(t *testing.T) {
+		t.Parallel()
+		got := engine.RedactString("passwd=first ssh_passphrase: second --db-passwd third passport=visible")
+		want := "passwd=" + Marker + " ssh_passphrase: " + Marker + " --db-passwd " + Marker + " passport=visible"
+		if got != want {
+			t.Fatalf("RedactString() = %q, want %q", got, want)
+		}
+	})
+}
+
+// Invariant: one classifier decides which environment variable names carry a credential.
+func TestSecretNames(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]bool{
+		"GITHUB_TOKEN": true, "SSH_PASSPHRASE": true, "GITLAB_PAT": true, "MYSQL_PWD": true, "SIGNING_KEY": true,
+		"PWD": false, "OLDPWD": false, "PATH": false, "KEYBOARD_LAYOUT": false, "PATTERN": false, "": false,
+	} {
+		if got := IsSecretName(name); got != want {
+			t.Errorf("IsSecretName(%q) = %t, want %t", name, got, want)
+		}
+	}
+	for name, want := range map[string]bool{
+		"COMPOZY_VAULT_KEY": true, "compozy_vault_key": true, "COMPOZY_INTERNAL_ACCOUNT_TOKEN": true,
+		"COMPOZY_HOME": false, "OPENAI_API_KEY": false, "": false,
+	} {
+		if got := IsInternalName(name); got != want {
+			t.Errorf("IsInternalName(%q) = %t, want %t", name, got, want)
+		}
 	}
 }
 

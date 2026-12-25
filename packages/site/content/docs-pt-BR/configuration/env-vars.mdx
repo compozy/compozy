@@ -76,7 +76,7 @@ export COMPOZY_DEPLOY_WEBHOOK_SECRET="replace-with-secret"
 
 ## Variáveis que o CompozyOS fornece às sessões de agentes
 
-O ambiente inicial dos subprocessos dos agentes ACP gerenciados segue a opção `env_policy` do provedor. `filtered` herda o ambiente do daemon após remover variáveis que aparentam conter segredos. `isolated` mantém apenas uma lista fixa de variáveis operacionais permitidas. Depois, o CompozyOS aplica as alterações a seguir.
+O ambiente inicial dos subprocessos dos agentes ACP gerenciados segue a opção `env_policy` do provedor. `filtered` herda o ambiente do daemon após remover variáveis que aparentam conter segredos. `isolated` mantém apenas uma lista fixa de variáveis operacionais permitidas. Um nome aparenta conter um segredo quando contém uma palavra como `TOKEN`, `SECRET`, `PASSWORD`, `PASSPHRASE`, `CREDENTIAL`, `AUTH`, `COOKIE` ou `SESSION`, ou termina com `_KEY`, `_PAT` ou `_PWD`. Declare uma variável em `session_env` quando um agente precisar dela. Depois, o CompozyOS aplica as alterações a seguir.
 
 | Variável                       | Tipo              | Padrão                                                                                      | Valores válidos                                           | Descrição                                                                                                                   |
 | ------------------------------ | ----------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |

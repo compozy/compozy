@@ -241,7 +241,7 @@ process.stdout.write(
 
 ## Exemplo completo de hook incluído em uma extensão
 
-Manifestos de extensões podem incluir declarações de hooks no pacote. Comandos relativos ficam dentro da raiz da extensão. O valor `{{config_dir}}` se expande para essa raiz. O valor `{{env:NAME}}` se expande a partir do ambiente do processo do daemon.
+Manifestos de extensões podem incluir declarações de hooks no pacote. Comandos relativos ficam dentro da raiz da extensão. O valor `{{config_dir}}` se expande para essa raiz. O valor `{{env:NAME}}` se expande a partir do ambiente do processo do daemon. Vincule uma credencial com `secret_env`: um template não pode ler [as variáveis que o CompozyOS reserva](/docs/extensions/manifest#subprocess).
 
 ```toml
 [extension]
