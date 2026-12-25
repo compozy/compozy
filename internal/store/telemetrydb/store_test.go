@@ -270,15 +270,15 @@ func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
 			Type: "session.created", Summary: "created", Outcome: "info",
 			Timestamp: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC),
 		}
-		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}); len(errs) != 1 || errs[0] != nil {
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}, nil); len(errs) != 1 || errs[0] != nil {
 			t.Fatalf("WriteOutbox(fresh) = %v, want [nil]", errs)
 		}
-		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}); len(errs) != 1 || errs[0] != nil {
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}, nil); len(errs) != 1 || errs[0] != nil {
 			t.Fatalf("WriteOutbox(identical replay) = %v, want [nil]", errs)
 		}
 		collision := base
 		collision.Summary = "mutated"
-		if errs := db.WriteOutbox(ctx, []store.EventSummary{collision}); len(errs) != 1 || errs[0] == nil {
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{collision}, nil); len(errs) != 1 || errs[0] == nil {
 			t.Fatalf("WriteOutbox(collision) = %v, want collision error", errs)
 		}
 	})
@@ -411,7 +411,7 @@ func BenchmarkTelemetryWriteOutbox(b *testing.B) {
 				Timestamp:   ts.Add(time.Duration(seq) * time.Millisecond),
 			}
 		}
-		for _, writeErr := range db.WriteOutbox(ctx, batch) {
+		for _, writeErr := range db.WriteOutbox(ctx, batch, nil) {
 			if writeErr != nil {
 				b.Fatal(writeErr)
 			}

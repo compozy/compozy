@@ -396,7 +396,7 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(
 		return err
 	}
 	at := g.now()
-	return g.withImmediateTransaction(ctx, "delete side chain", func(exec globalSQLExecutor) error {
+	return g.withSessionDeleteTransaction(ctx, "delete side chain", func(exec globalSQLExecutor) error {
 		chain, err := readOwnedSideChain(ctx, exec, expected.WorkspaceID, expected.OwnerID)
 		if err != nil {
 			return err
@@ -439,7 +439,7 @@ func (g *SessionRepo) DeleteOwnedSideChainTx(
 			if n != 1 {
 				return store.ErrSessionNotFound
 			}
-			if err := markDerivationChildDeleted(ctx, q, id, at); err != nil {
+			if err := markSessionDeleted(ctx, q, id, at); err != nil {
 				return err
 			}
 		}

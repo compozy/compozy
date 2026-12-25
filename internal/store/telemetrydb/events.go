@@ -34,12 +34,20 @@ func eventSummaryParams(summary store.EventSummary) sqlcgen.InsertEventSummaryPa
 	}
 }
 
-func (s *Store) WriteOutbox(ctx context.Context, summaries []store.EventSummary) []error {
+func (s *Store) WriteOutbox(ctx context.Context, summaries []store.EventSummary, deleted func(context.Context, string) (int64, error)) []error {
 	operations := make([]store.BackgroundWriteOperation, 0, len(summaries))
 	for _, summary := range summaries {
 		operations = append(operations, store.BackgroundWriteOperation{
 			Name: "deliver durable lifecycle event",
 			Run: func(ctx context.Context, tx *store.WriteTx) error {
+				// Check after admission to the serialized writer. A deletion that starts
+				// later must purge this transaction before it acknowledges cleanup.
+				if deleted != nil && summary.SessionID != "" {
+					gone, err := deleted(ctx, summary.SessionID)
+					if err != nil || gone != 0 {
+						return err
+					}
+				}
 				queries := sqlcgen.New(tx)
 				params := eventSummaryParams(summary)
 				inserted, err := queries.InsertEventSummaryIfAbsent(

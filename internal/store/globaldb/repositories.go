@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,7 @@ type repoBase struct {
 	readStatements *readStatementCache
 	background     *store.BackgroundWriter
 	telemetry      *telemetrydb.Store
+	sessionPurgeMu sync.Mutex
 	healthBuffer   *sessionHealthBuffer
 	path           string
 	now            func() time.Time

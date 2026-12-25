@@ -81,6 +81,43 @@ func seedGlobalTelemetryAt(t *testing.T, dbPath string, version int64) {
 func TestCopyThenSwapUpgradeGate(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve existing telemetry owners when adding session deletion markers", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		db, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00275_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO telemetry_deleted_scopes(kind,scope_id) VALUES ('workspace','old-project')`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		seedGlobalTelemetryAt(t, path, 274)
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(globalMigrationTestContext(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		var owners, hidden int
+		if err := upgraded.db.QueryRowContext(ctx, `SELECT
+			(SELECT COUNT(*) FROM telemetry_deleted_scopes WHERE kind='workspace' AND scope_id='old-project'),
+			(SELECT COUNT(*) FROM telemetry_deleted_sessions)`).Scan(&owners, &hidden); err != nil || owners != 1 || hidden != 0 {
+			t.Fatalf("existing scopes = %d, new session markers = %d, err = %v", owners, hidden, err)
+		}
+		status, err := store.Status(ctx, upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
 	t.Run("Should retain manual profile disables without a supervisor attribution", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)

@@ -97,6 +97,9 @@ confirms the unchanged public lease lifecycle.
 
 ## Child sessions — #1130
 
+Record distinct activity in two sessions. Delete one session and confirm its text disappears from the activity log.
+After a restart, check that the telemetry store has no rows for that session. Confirm that the other session retains its text.
+
 Plain delete of a parent keeps its children reachable as top-level rows. `compozy session remove
 <parent> --with-children` removes the tree deepest first, including archived children and subagent
 sessions; continued and forked sessions remain. A failed member stops the walk: the sessions it did

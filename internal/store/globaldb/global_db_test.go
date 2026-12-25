@@ -308,6 +308,7 @@ func TestOpenGlobalDBAppliesGlobalMigrationsAndEnablesWAL(t *testing.T) {
 			"session_pending_interactions",
 			"event_summary_outbox",
 			"telemetry_deleted_scopes",
+			"telemetry_deleted_sessions",
 			"token_stats",
 			"permission_log",
 			"extensions",

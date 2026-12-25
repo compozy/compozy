@@ -10,6 +10,24 @@ import (
 	"database/sql"
 )
 
+const clearCompletedSessionTelemetryDeletion = `-- name: ClearCompletedSessionTelemetryDeletion :exec
+DELETE FROM telemetry_deleted_sessions WHERE session_id = ? AND pending = 0
+`
+
+func (q *Queries) ClearCompletedSessionTelemetryDeletion(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, clearCompletedSessionTelemetryDeletion, sessionID)
+	return err
+}
+
+const completeSessionTelemetryDeletion = `-- name: CompleteSessionTelemetryDeletion :exec
+UPDATE telemetry_deleted_sessions SET pending = 0 WHERE session_id = ?
+`
+
+func (q *Queries) CompleteSessionTelemetryDeletion(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, completeSessionTelemetryDeletion, sessionID)
+	return err
+}
+
 const deletePermissionLogsBefore = `-- name: DeletePermissionLogsBefore :execrows
 DELETE FROM permission_log WHERE id IN (
  SELECT p.id FROM permission_log AS p WHERE p.timestamp < ?1 LIMIT ?2
@@ -27,6 +45,15 @@ func (q *Queries) DeletePermissionLogsBefore(ctx context.Context, arg DeletePerm
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteSessionSummaryOutbox = `-- name: DeleteSessionSummaryOutbox :exec
+DELETE FROM event_summary_outbox WHERE session_id = ?
+`
+
+func (q *Queries) DeleteSessionSummaryOutbox(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionSummaryOutbox, sessionID)
+	return err
 }
 
 const deleteTokenStatsBefore = `-- name: DeleteTokenStatsBefore :execrows
@@ -80,12 +107,14 @@ func (q *Queries) GetEventSummarySessionProjection(ctx context.Context, sessionI
 const getTelemetryWriteOwner = `-- name: GetTelemetryWriteOwner :one
 SELECT state,
  CAST(EXISTS(SELECT 1 FROM profile_lifecycle_ops WHERE profile_id = profiles.id AND status <> 'done') AS INTEGER) AS unavailable,
- CAST(EXISTS(SELECT 1 FROM telemetry_deleted_scopes WHERE kind = 'workspace' AND scope_id = ?1) AS INTEGER) AS workspace_deleted
-FROM profiles WHERE profiles.id = ?2
+ CAST(EXISTS(SELECT 1 FROM telemetry_deleted_scopes WHERE kind = 'workspace' AND scope_id = ?1) AS INTEGER) AS workspace_deleted,
+ CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ?2) AS INTEGER) AS session_deleted
+FROM profiles WHERE profiles.id = ?3
 `
 
 type GetTelemetryWriteOwnerParams struct {
 	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
 	ProfileID   string `json:"profile_id"`
 }
 
@@ -93,13 +122,30 @@ type GetTelemetryWriteOwnerRow struct {
 	State            string `json:"state"`
 	Unavailable      int64  `json:"unavailable"`
 	WorkspaceDeleted int64  `json:"workspace_deleted"`
+	SessionDeleted   int64  `json:"session_deleted"`
 }
 
 func (q *Queries) GetTelemetryWriteOwner(ctx context.Context, arg GetTelemetryWriteOwnerParams) (GetTelemetryWriteOwnerRow, error) {
-	row := q.db.QueryRowContext(ctx, getTelemetryWriteOwner, arg.WorkspaceID, arg.ProfileID)
+	row := q.db.QueryRowContext(ctx, getTelemetryWriteOwner, arg.WorkspaceID, arg.SessionID, arg.ProfileID)
 	var i GetTelemetryWriteOwnerRow
-	err := row.Scan(&i.State, &i.Unavailable, &i.WorkspaceDeleted)
+	err := row.Scan(
+		&i.State,
+		&i.Unavailable,
+		&i.WorkspaceDeleted,
+		&i.SessionDeleted,
+	)
 	return i, err
+}
+
+const hasDeletedSessionTelemetry = `-- name: HasDeletedSessionTelemetry :one
+SELECT CAST(EXISTS(SELECT 1 FROM telemetry_deleted_sessions WHERE session_id = ?) AS INTEGER)
+`
+
+func (q *Queries) HasDeletedSessionTelemetry(ctx context.Context, sessionID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, hasDeletedSessionTelemetry, sessionID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const hasExpiredObservability = `-- name: HasExpiredObservability :one
@@ -133,6 +179,33 @@ func (q *Queries) HasWorkspaceTelemetryTombstone(ctx context.Context, scopeID st
 	return column_1, err
 }
 
+const listPendingSessionTelemetry = `-- name: ListPendingSessionTelemetry :many
+SELECT session_id FROM telemetry_deleted_sessions WHERE pending = 1 ORDER BY session_id LIMIT ?1
+`
+
+func (q *Queries) ListPendingSessionTelemetry(ctx context.Context, batchSize int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingSessionTelemetry, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var session_id string
+		if err := rows.Scan(&session_id); err != nil {
+			return nil, err
+		}
+		items = append(items, session_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTelemetryDeletedScopes = `-- name: ListTelemetryDeletedScopes :many
 SELECT kind, scope_id FROM telemetry_deleted_scopes ORDER BY kind, scope_id
 `
@@ -158,6 +231,16 @@ func (q *Queries) ListTelemetryDeletedScopes(ctx context.Context) ([]TelemetryDe
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSessionTelemetryDeleted = `-- name: MarkSessionTelemetryDeleted :exec
+INSERT INTO telemetry_deleted_sessions(session_id, pending) VALUES (?, 1)
+ON CONFLICT(session_id) DO UPDATE SET pending = 1
+`
+
+func (q *Queries) MarkSessionTelemetryDeleted(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, markSessionTelemetryDeleted, sessionID)
+	return err
 }
 
 const upsertTokenStats = `-- name: UpsertTokenStats :exec

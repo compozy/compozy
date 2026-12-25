@@ -19,10 +19,16 @@ func startEventSummaryRetry(base *repoBase) *eventSummaryRetry {
 		defer close(retry.done)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
+		cleanup := time.NewTicker(time.Minute)
+		defer cleanup.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-cleanup.C:
+				if err := base.sweepDeletedSessionTelemetry(ctx); err != nil && ctx.Err() == nil {
+					slog.WarnContext(ctx, "store: retry session telemetry cleanup", "error", err)
+				}
 			case <-ticker.C:
 				if err := base.flushEventSummaryOutbox(ctx); err != nil && ctx.Err() == nil {
 					slog.WarnContext(ctx, "store: retry telemetry delivery", "error", err)

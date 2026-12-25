@@ -127,7 +127,7 @@ func (g *SessionRepo) DeleteArchivedSession(ctx context.Context, target store.Ar
 		return errors.New("store: archived session delete requires a session id and profile id")
 	}
 	deletedAt := g.now()
-	return g.withImmediateTransaction(ctx, "delete archived session", func(exec globalSQLExecutor) error {
+	return g.withSessionDeleteTransaction(ctx, "delete archived session", func(exec globalSQLExecutor) error {
 		queries := sqlcgen.New(exec)
 		if err := guardSessionReplacement(ctx, queries, sessionID, true); err != nil {
 			return err
@@ -159,7 +159,7 @@ func (g *SessionRepo) DeleteArchivedSession(ctx context.Context, target store.Ar
 		if err := queries.DeleteFinishedToolProcessesBySession(ctx, sessionID); err != nil {
 			return fmt.Errorf("store: delete process records of archived session %q: %w", sessionID, err)
 		}
-		return markDerivationChildDeleted(ctx, queries, sessionID, deletedAt)
+		return markSessionDeleted(ctx, queries, sessionID, deletedAt)
 	})
 }
 

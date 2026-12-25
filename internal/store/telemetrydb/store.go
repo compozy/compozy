@@ -129,6 +129,10 @@ func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error)
 		"delete scoped event summaries",
 		func(ctx context.Context, q *sqlcgen.Queries) (int64, error) {
 			switch kind {
+			case "session":
+				return q.DeleteSessionEventSummaries(ctx, sqlcgen.DeleteSessionEventSummariesParams{
+					SessionID: id, BatchSize: s.cleanupBatchSize,
+				})
 			case "workspace":
 				return q.DeleteWorkspaceEventSummaries(ctx, sqlcgen.DeleteWorkspaceEventSummariesParams{
 					WorkspaceID: id, BatchSize: s.cleanupBatchSize,
