@@ -150,7 +150,6 @@ function HostedRouteSubRow({
             aria-label={m.computers_hosted_route({}, { locale })}
             checked={local.hostedRouteEnabled}
             onCheckedChange={onToggleHostedRoute}
-            size="sm"
           />
         ) : (
           <Pill size="xs" tone={local.hostedRouteEnabled ? "success" : "neutral"}>
@@ -214,7 +213,6 @@ export function ComputersThisComputerSection({
             checked={local.localRunAgents}
             disabled={runAgentsDisabled}
             onCheckedChange={onRequestToggleRunAgents}
-            size="sm"
           />
         }
         description={
@@ -237,7 +235,6 @@ export function ComputersThisComputerSection({
             checked={local.remoteEnabled}
             disabled={remoteToggleDisabled}
             onCheckedChange={onToggleRemoteEnabled}
-            size="sm"
           />
         }
         description={
@@ -272,7 +269,6 @@ export function ComputersThisComputerSection({
                 aria-label={m.computers_require_approval_for_new_devices({}, { locale })}
                 checked={local.requireDeviceApproval}
                 onCheckedChange={onToggleRequireApproval}
-                size="sm"
               />
             }
             description={m.computers_hold_the_first_connection_from_an_unknown_device(

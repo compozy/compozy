@@ -1,3 +1,4 @@
+import { useLocale } from "@compozy/i18n/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { DataSurface } from "@compozy/ui";
@@ -5,6 +6,7 @@ import { DataSurface } from "@compozy/ui";
 import { createSessionCreateStore, SessionCreateProvider } from "@/systems/session";
 
 import { useHomeAttentionActions } from "../../hooks/use-home-attention-actions";
+import { homeWorkingNowDetail, homeWorkingNowTotal } from "../../lib/home-working-now";
 import type { HomeSurfaceStatus, HomeWorkingNowStatus } from "../../types";
 import { HomeActivityFeed } from "../home-activity-feed";
 import { HomeAgentsPanel } from "../home-agents-panel";
@@ -33,7 +35,6 @@ import {
   storySafetyHookOnlyNeedsYou,
   storySessionCards,
   storySystemModel,
-  storyWorkingNowDetail,
   type HomeDashboardStoryMode,
 } from "./home-dashboard-story-fixtures";
 
@@ -64,15 +65,24 @@ function HomeDashboardStory({
   systemLoading = false,
   mode = "full",
 }: HomeDashboardStoryProps) {
+  const locale = useLocale();
   const attentionActions = useHomeAttentionActions();
   const workingNowIsEmpty = workingNowStatus === "error" || workingNowStatus === "loading";
+  const sessionsKnown = workingNowStatus !== "error";
+  const loopsKnown = sessionsKnown && workingNowStatus !== "partial";
   const sessions = workingNowIsEmpty || mode === "loops-only" ? [] : storySessionCards;
-  const loops = workingNowIsEmpty || mode === "sessions-only" ? [] : storyLoopCards;
+  const loops = workingNowIsEmpty || !loopsKnown || mode === "sessions-only" ? [] : storyLoopCards;
   const cards = [...sessions, ...loops];
+  const workingNow = {
+    total: cards.length,
+    sessionCount: sessions.length,
+    loopCount: loops.length,
+    sessionsKnown,
+    loopsKnown,
+  };
   const needsYou = storyNeedsYouForMode(mode);
   const outcomes = mode === "sessions-only" ? storyEmptyOutcomesModel : storyOutcomesModel;
   const finishedToday = storyFinishedTodayForMode(mode);
-  const detail = storyWorkingNowDetail(sessions.length, loops.length);
 
   return (
     <SessionCreateProvider store={STORY_SESSION_CREATE_STORE}>
@@ -88,16 +98,17 @@ function HomeDashboardStory({
             finishedToday={finishedToday}
             overview={storyOverview}
             showEmptyNeedsYou={needsYou.total === 0 && needsYou.status === "ready"}
-            workingNowDetail={detail}
+            workingNowDetail={homeWorkingNowDetail(workingNow, locale)}
             workingNowLoading={workingNowStatus === "loading"}
             workingNowLoopsOnly={sessions.length === 0 && loops.length > 0}
-            workingNowTotal={cards.length}
+            workingNowTotal={homeWorkingNowTotal(workingNow)}
           />
           <HomeWorkingNow
             cards={cards}
             errorMessage={workingNowErrorMessage}
             loopCount={loops.length}
             loops={loops}
+            onRetry={() => {}}
             sessionCount={sessions.length}
             sessions={sessions}
             status={workingNowStatus}
@@ -170,7 +181,7 @@ export const LargeUsageTotal: Story = {
           },
         }}
         showEmptyNeedsYou
-        workingNowDetail={storyWorkingNowDetail(2, 1)}
+        workingNowDetail="2 sessions · 1 Loop"
         workingNowTotal={3}
       />
     </div>
@@ -212,6 +223,7 @@ export const SystemExpanded: Story = {
   render: () => <HomeDashboardStory systemOpen />,
 };
 
+/** The Loop runs read failed: the tile names the gap, and the section prints no exact total. */
 export const WorkingNowPartial: Story = {
   args: { workingNowStatus: "partial" },
 };
@@ -228,6 +240,7 @@ export const FirstRun: Story = {
   ),
 };
 
+/** No source answered: the tile prints a dash, and the section offers Retry. */
 export const WorkingNowError: Story = {
   args: {
     workingNowStatus: "error",

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { CommandItem } from "@compozy/ui";
 
 import { paletteActionRowClass } from "../lib/palette-view-inset";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 
 export interface OsPaletteActionRowProps {
   value: string;
@@ -32,7 +33,7 @@ export function OsPaletteActionRow({
       onMouseDown={event => event.preventDefault()}
       onSelect={onSelect}
     >
-      <span className="grid size-5 shrink-0 place-items-center text-subtle">{icon}</span>
+      <OsPaletteRowMark className="text-subtle">{icon}</OsPaletteRowMark>
       <span className="min-w-0 truncate leading-5">{children}</span>
       {end ? <span className="ms-auto shrink-0 text-eyebrow text-subtle">{end}</span> : null}
     </CommandItem>

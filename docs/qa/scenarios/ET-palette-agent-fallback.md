@@ -26,7 +26,8 @@ threshold, transmission, and settings lifecycle.
 Walk (task_11 plan):
 
 1. Type gibberish — only the visually distinct "Ask agent: '{query}'" row renders; an empty query
-   renders no fallback row.
+   renders no fallback row. The row comes only after each search answered. Make the session search
+   slow, type a word of a session title and press ⏎ at once: no agent session starts.
 2. Capture `GET /api/cmd-palette/rank-signals` `fallback_weak_match_threshold` and the query's
    top score. Type a weak-but-nonzero match: score equal to the threshold keeps results plus Ask
    agent; score below the threshold is fallback-only.
@@ -49,3 +50,6 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 QA impact 2026-10-19 (#825): a just-created session now lands in an existing Session window on the landing desktop (focused, else empty-state, else most recently focused; pinned and other-desktop windows skipped) instead of opening another window. The window choice is owned by ET-web-new-session-reuses-session-window; replay this scenario's create step with a Session window already open.
+
+QA impact 2026-12-25: not walked. Step 1 has a new part. The Ask agent row waits for the sessions and for
+each other group, so a fast ⏎ never sends a text that has a result.

@@ -29,3 +29,7 @@ acceptance-walk: Use the Playwright-backed browser driver to author the full lif
 background-validation: Keep authoring controls enabled while validation is pending. Type retry attempts and backoff during that request, then publish and verify both values through a fresh daemon read. Saving and read-only ownership still disable authoring. Regression evidence: [main CI integration](../reports/2026-09-09-main-ci-integration.md).
 
 src: .compozy/tasks/loop-node-lifecycle/task_09.md
+
+QA impact 2026-12-24: each effect uses two lines, with emit or tool on the first line and a full-width
+event kind or tool ID on the second line. The Environment choices wrap inside the inspector. Not walked.
+Author one emit effect and one tool effect with a long tool ID, in English and Portuguese.

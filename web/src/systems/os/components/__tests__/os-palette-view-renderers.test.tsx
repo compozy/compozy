@@ -370,8 +370,8 @@ describe("command palette view renderers", () => {
         },
       ],
     };
-    withUI(<PaletteGridView columns={2} grid={grid} onAction={onAction} />);
-    const control = screen.getByRole("grid");
+    withUI(<PaletteGridView columns={2} grid={grid} label="Themes" onAction={onAction} />);
+    const control = screen.getByRole("grid", { name: "Themes" });
     control.focus();
     await user.keyboard("{ArrowDown}{Enter}");
     expect(screen.getByTestId("palette-grid-tile-three")).toHaveAttribute("aria-selected", "true");
@@ -382,11 +382,105 @@ describe("command palette view renderers", () => {
     expect(document.querySelector("img")).toBeNull();
   });
 
+  it("Should go from the field to the tiles, name the selected one, and come back [UT-139]", async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    const open = { one: { ...ACTION, title: "Open one" }, two: { ...ACTION, title: "Open two" } };
+    const remove: CmdPaletteViewAction = { ...ACTION, title: "Remove", primary: false };
+    const grid: CmdPaletteViewGrid = {
+      sections: [
+        {
+          title: "Featured",
+          tiles: [
+            { id: "one", title: "One", image: { emoji: "✦" }, actions: [open.one, remove] },
+            { id: "two", title: "Two", image: { emoji: "✦" }, actions: [open.two] },
+          ],
+        },
+      ],
+    };
+    withUI(
+      <OsPaletteViewShell
+        breadcrumb={{ truncated: false, visible: ["Themes"] }}
+        content={{
+          ...shellContent("grid"),
+          body: <PaletteGridView grid={grid} label="Themes" onAction={onAction} />,
+          hasTiles: true,
+        }}
+        definition={viewDefinitionFixture("themes", "Themes", "Search themes…", "Themes")}
+        query=""
+        onPop={vi.fn()}
+        onQueryChange={vi.fn()}
+      />
+    );
+    const field = screen.getByPlaceholderText("Search themes…");
+    await user.click(field);
+    await user.keyboard("{Enter}");
+    expect(onAction).toHaveBeenLastCalledWith(open.one);
+
+    await user.keyboard("{ArrowDown}");
+    const control = screen.getByRole("grid", { name: "Themes" });
+    expect(control).toHaveFocus();
+    expect(control).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByTestId("palette-grid-tile-one").id
+    );
+    await user.keyboard("{ArrowRight}");
+    expect(control).toHaveAttribute(
+      "aria-activedescendant",
+      screen.getByTestId("palette-grid-tile-two").id
+    );
+
+    await user.keyboard("{ArrowUp}");
+    expect(field).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onAction).toHaveBeenLastCalledWith(open.two);
+
+    // A second action keeps its own Enter: the grid does not open the selected tile.
+    screen.getByRole("button", { name: "Remove" }).focus();
+    await user.keyboard("{Enter}");
+    expect(onAction).toHaveBeenLastCalledWith(remove);
+    expect(onAction).toHaveBeenCalledTimes(3);
+  });
+
+  it("Should name only the keys that do something in the view", () => {
+    const shell = (content: PaletteViewContent) => (
+      <UIProvider reducedMotion="always">
+        <OsPaletteViewShell
+          breadcrumb={{ truncated: false, visible: ["Example"] }}
+          content={content}
+          definition={viewDefinitionFixture("example", "Example", "Search example…", "Example")}
+          query=""
+          onPop={vi.fn()}
+          onQueryChange={vi.fn()}
+        />
+      </UIProvider>
+    );
+    const view = render(shell(shellContent("list")));
+    const footer = screen.getByTestId("os-palette-footer");
+    expect(footer).toHaveTextContent("back");
+    expect(footer).not.toHaveTextContent(/move|open|filters/);
+
+    // Rows on their way keep the keys, so the footer does not jump when they come.
+    view.rerender(shell({ ...shellContent("list"), awaitingRows: true, hasFilters: true }));
+    expect(footer).toHaveTextContent(/move.*open.*filters/);
+
+    // A band above the rows is not a filter.
+    view.rerender(
+      shell({
+        ...shellContent("list", listRows(1)),
+        header: <OsPaletteProgramBand phase="degraded" onRetry={vi.fn()} />,
+      })
+    );
+    expect(footer).toHaveTextContent(/move.*open/);
+    expect(footer).not.toHaveTextContent("filters");
+  });
+
   it("Should use the list empty grammar for an empty grid [UT-139]", () => {
     withUI(
       <PaletteGridView
         empty={{ title: "No extensions", hint: "Try another source." }}
         grid={{ sections: [] }}
+        label="Extensions"
         onAction={vi.fn()}
       />
     );
@@ -401,7 +495,13 @@ describe("command palette view renderers", () => {
       image: { token: "image" },
       actions: [ACTION],
     }));
-    withUI(<PaletteGridView grid={{ sections: [{ title: "Large", tiles }] }} onAction={vi.fn()} />);
+    withUI(
+      <PaletteGridView
+        grid={{ sections: [{ title: "Large", tiles }] }}
+        label="Images"
+        onAction={vi.fn()}
+      />
+    );
     expect(screen.getByRole("grid")).toHaveAttribute("data-virtualized", "true");
     expect(screen.queryAllByRole("gridcell").length).toBeLessThan(tiles.length);
   });
@@ -480,6 +580,7 @@ describe("command palette view renderers", () => {
               error={null}
               phase="circuit-open"
               source="Browse notes (ext.notes)"
+              onRetry={vi.fn()}
             />
           ),
         }}
@@ -497,7 +598,43 @@ describe("command palette view renderers", () => {
     expect(screen.getByText("This view stopped working")).toBeVisible();
     expect(screen.getByText("Browse notes (ext.notes)")).toBeVisible();
     expect(screen.getByText("Close and reopen the palette to try again")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("Search notes…")).toBeVisible();
+  });
+
+  it("Should open an unavailable view again with the keyboard and return to the field [UT-165]", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    withUI(
+      <OsPaletteViewShell
+        breadcrumb={{ truncated: false, visible: ["Notes", "Browse notes"] }}
+        content={{
+          ...shellContent("list"),
+          empty: (
+            <OsPaletteProgramFailure
+              error="The extension process stopped responding."
+              phase="unavailable"
+              source="Browse notes (ext.notes)"
+              onRetry={onRetry}
+            />
+          ),
+        }}
+        definition={viewDefinitionFixture(
+          "ext.notes.browser",
+          "Browse notes",
+          "Search notes…",
+          "Browse notes from Notes"
+        )}
+        query=""
+        onPop={vi.fn()}
+        onQueryChange={vi.fn()}
+      />
+    );
+    screen.getByRole("button", { name: "Retry" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(screen.getByPlaceholderText("Search notes…")).toHaveFocus();
   });
 
   it("Should filter complete frames locally and leave incomplete frames provider-owned [UT-163]", () => {

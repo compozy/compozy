@@ -72,7 +72,8 @@ function MarketplaceEntryLink({
       tabIndex={pending ? -1 : undefined}
       className={cn(
         MARKETPLACE_ENTRY_IDENTITY_CLASS,
-        "group/entry-link rounded-md outline-none focus-visible:shadow-focus-ring"
+        "group/entry-link rounded-md outline-none focus-visible:shadow-focus-ring",
+        pending && "opacity-55"
       )}
     >
       <MarketplaceEntryLogo entry={entry} size="md" />
@@ -129,11 +130,7 @@ function MarketplaceEntryCard({
     <CatalogCard
       actionable={!pending}
       aria-busy={pending || undefined}
-      className={cn(
-        MARKETPLACE_ENTRY_CARD_CLASS,
-        flashing ? "marketplace-card-flash" : pending ? "opacity-55" : undefined,
-        className
-      )}
+      className={cn(MARKETPLACE_ENTRY_CARD_CLASS, flashing && "marketplace-card-flash", className)}
       data-compact={compact || undefined}
       data-testid={testId}
       onAnimationEnd={event => {

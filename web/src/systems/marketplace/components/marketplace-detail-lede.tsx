@@ -8,7 +8,7 @@ import { Pill, Time } from "@compozy/ui";
 
 import { ExtensionFormatBadge } from "@/systems/extensions";
 
-import { marketplaceSourceLabel } from "../lib/marketplace-installed-view";
+import { COMPOZY_CATALOG_SOURCE, marketplaceSourceLabel } from "../lib/marketplace-installed-view";
 import type { MarketplaceCatalogEntryResponse } from "../types";
 import { MarketplaceEntryLogo } from "./marketplace-entry-logo";
 import { marketplaceTierLabel } from "./marketplace-ui";
@@ -93,7 +93,12 @@ function ledeMeta(data: MarketplaceCatalogEntryResponse, locale = getLocale()): 
     key: "source",
     node: (
       <span data-testid="marketplace-detail-source" title={entry.source}>
-        {m.marketplace_from_2({}, { locale })} {marketplaceSourceLabel(entry.source, locale)}
+        {entry.source === COMPOZY_CATALOG_SOURCE
+          ? m.marketplace_from_compozyos_catalog({}, { locale })
+          : m.marketplace_from_source(
+              { source: marketplaceSourceLabel(entry.source, locale) },
+              { locale }
+            )}
       </span>
     ),
   });

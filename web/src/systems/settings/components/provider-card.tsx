@@ -16,7 +16,7 @@ const PROVIDER_GRID_CLASS =
 const PROVIDER_CARD_BODY_CLASS =
   "flex w-full min-w-0 flex-1 flex-col gap-2.5 rounded-lg px-4 py-3.5 text-start focus-visible:outline-none focus-visible:shadow-focus-inset";
 const PROVIDER_CARD_FOOTER_CLASS =
-  "mt-auto flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line-soft pt-2.5 text-form-label text-muted-foreground";
+  "mt-auto flex w-full items-end justify-between gap-2 border-t border-line-soft pt-2.5 text-form-label text-muted-foreground";
 
 /** The grid every provider card sits in, shared by the loaded list and its loading shape. */
 export function ProviderCardGrid({ className, ...props }: ComponentProps<"section">) {
@@ -72,7 +72,7 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
           />
         </span>
         <span className={PROVIDER_CARD_FOOTER_CLASS}>
-          <span className="min-w-0 wrap-anywhere">{view.authSummary}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{view.authSummary}</span>
           <span
             className={cn(
               "shrink-0 text-form-label font-medium text-fg-2 transition-colors duration-fast motion-reduce:transition-none",
@@ -83,7 +83,7 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
           </span>
         </span>
       </button>
-      <ProviderEnabledSwitch className="absolute top-3 end-4 min-h-8" provider={provider} />
+      <ProviderEnabledSwitch className="absolute top-3.5 end-4 min-h-10" provider={provider} />
     </CatalogCard>
   );
 }

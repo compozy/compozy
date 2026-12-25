@@ -104,6 +104,7 @@ describe("useProfilesPaletteView", () => {
     expect(screen.getByText("current")).toBeInTheDocument();
     expect(screen.getByText("needs setup")).toHaveAttribute("data-slot", "os-palette-reason");
     expect(screen.getByText("archived")).toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-footer")).toHaveTextContent("back");
 
     fireEvent.click(screen.getByTestId("os-palette-profile-old-agency"));
     expect(profileDialogStore.getSnapshot().context.intent).toEqual({

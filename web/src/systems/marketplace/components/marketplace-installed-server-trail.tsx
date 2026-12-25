@@ -114,11 +114,11 @@ function MarketplaceInstalledServerLeading({
     resolved?.status.key === "needs_configuration"
       ? `marketplace-installed-needs-configuration-${extension.name}`
       : `marketplace-installed-server-status-${extension.name}`;
+  if (!resolved) return null;
   return (
-    <>
-      {resolved ? (
-        <MarketplaceServerStatusWord data-testid={statusTestId} view={resolved.status} />
-      ) : null}
+    // One flex item, so a narrow row wraps the status and the action that repairs it together.
+    <span className="inline-flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <MarketplaceServerStatusWord data-testid={statusTestId} view={resolved.status} />
       {needsAuthorization && published && target ? (
         <Button
           aria-label={m.marketplace_authorize_name_for_name2(
@@ -141,6 +141,6 @@ function MarketplaceInstalledServerLeading({
           {m.marketplace_authorize({}, { locale })}
         </Button>
       ) : null}
-    </>
+    </span>
   );
 }

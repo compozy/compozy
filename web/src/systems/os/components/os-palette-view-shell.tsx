@@ -11,8 +11,13 @@ import {
   paletteItemClass,
   paletteViewListClass,
 } from "../lib/palette-view-inset";
-import type { PaletteViewContent, PaletteViewDefinition } from "../lib/palette-view-registry";
+import {
+  paletteViewHasTargets,
+  type PaletteViewContent,
+  type PaletteViewDefinition,
+} from "../lib/palette-view-registry";
 import type { PaletteBreadcrumb } from "../lib/palette-view-stack";
+import { handleGridFieldKey } from "./os-command-palette-focus";
 import { OsPaletteBreadcrumb } from "./os-palette-breadcrumb";
 import { OsPaletteFooter } from "./os-palette-footer";
 import { OsPaletteVirtualRows } from "./os-palette-virtual-rows";
@@ -49,8 +54,10 @@ export function OsPaletteViewShell({
   loading = false,
 }: OsPaletteViewShellProps) {
   const { frameRef, inputRef, selected, setSelected } = useOsPaletteViewFrame(content, query);
+  const hasTargets = paletteViewHasTargets(content);
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (content.kind === "grid" && handleGridFieldKey(event, frameRef.current)) return;
     if (event.key !== "Backspace" || query !== "") return;
     event.preventDefault();
     if (content.onEmptyQueryBackspace()) return;
@@ -137,9 +144,10 @@ export function OsPaletteViewShell({
           </div>
         )}
         <OsPaletteFooter
-          enterHint={definition.enterHint}
           backHint={content.backHint}
-          hasFilters={content.header !== null}
+          canMove={hasTargets}
+          enterHint={hasTargets ? definition.enterHint : undefined}
+          hasFilters={content.hasFilters}
         />
       </Command>
     </div>

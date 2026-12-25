@@ -14,6 +14,8 @@ import {
 } from "@compozy/ui";
 
 import {
+  LOOP_CELL_CLASS,
+  ROSTER_CARD_CLASS,
   rosterColumns,
   type LoopRunColumn,
   type LoopRunColumnKey,
@@ -35,7 +37,7 @@ export function RosterHead({ columns }: { columns: readonly LoopRunColumn[] }) {
 }
 
 const SKELETON_CELL: Record<LoopRunColumnKey, TableRowSkeletonColumn> = {
-  loop: { className: "w-48" },
+  loop: { className: "w-48", cellClassName: LOOP_CELL_CLASS },
   project: { className: "w-28" },
   status: { className: "w-24" },
   progress: { className: "w-36" },
@@ -58,8 +60,9 @@ export function LoopRunsTableSkeleton({
   const columns = rosterColumns(withProject, locale);
   return (
     <section {...props}>
-      <div className="overflow-hidden rounded-lg bg-card shadow-card">
+      <div className={ROSTER_CARD_CLASS}>
         <ListGroupHeader
+          className="px-3"
           count={<SkeletonText className="w-3" />}
           label={<SkeletonText className="w-16" />}
         />

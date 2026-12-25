@@ -169,6 +169,8 @@ function MarketplaceExtensionServerLiveCard({
       data-testid={`marketplace-extension-server-${server.name}`}
       icon={Plug}
       summary={status?.label ?? server.name}
+      // The first row repeats the status, never the name.
+      summaryWhenClosed={status !== null}
       title={m.marketplace_server({}, { locale })}
     >
       <div className="px-3.5">
@@ -183,6 +185,15 @@ function MarketplaceExtensionServerLiveCard({
             label={m.marketplace_status({}, { locale })}
           />
         ) : null}
+      </div>
+      <MarketplaceExtensionServerActions
+        server={server}
+        live={live}
+        missingInputs={missingInputs}
+        onAuthorize={onAuthorize}
+        onEdit={onEdit}
+      />
+      <div className="px-3.5">
         <Disclosure label={m.marketplace_technical_details({}, { locale })}>
           <MarketplaceServerAccessRows
             inputs={inputs}
@@ -192,13 +203,6 @@ function MarketplaceExtensionServerLiveCard({
           <MarketplaceServerTechnicalRows server={server} showRuntimeName />
         </Disclosure>
       </div>
-      <MarketplaceExtensionServerActions
-        server={server}
-        live={live}
-        missingInputs={missingInputs}
-        onAuthorize={onAuthorize}
-        onEdit={onEdit}
-      />
     </MarketplaceDetailRailCard>
   );
 }
@@ -227,7 +231,7 @@ function MarketplaceServerAccessRows({
         valueTitle={inputs.length ? inputs.map(input => input.id).join(", ") : undefined}
       >
         {inputs.length === 0 ? (
-          "none"
+          m.marketplace_inputs_none({}, { locale })
         ) : (
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <span className="truncate">{formatInputsCount(inputs, locale)}</span>

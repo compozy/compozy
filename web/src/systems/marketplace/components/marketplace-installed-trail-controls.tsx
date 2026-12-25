@@ -82,12 +82,7 @@ function MarketplaceInstalledTrailControls({
       ) : null}
       <MarketplaceInstalledUpdate item={item} pending={pending} onUpdate={onUpdate} />
       <div className="flex shrink-0 items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="min-w-6 whitespace-nowrap text-end text-eyebrow text-subtle"
-        >
-          {extension.enabled ? m.marketplace_on({}, { locale }) : m.marketplace_off({}, { locale })}
-        </span>
+        <MarketplaceInstalledSwitchWord enabled={extension.enabled} />
         <Switch
           aria-label={
             isDevOverlay
@@ -136,6 +131,7 @@ function MarketplaceInstalledTrailControls({
       </div>
       <RemoveExtensionDialog
         canRemovePermanently
+        displayName={name}
         extension={extension}
         onOpenChange={setRemoving}
         open={removing}
@@ -146,6 +142,21 @@ function MarketplaceInstalledTrailControls({
 
 export { MarketplaceInstalledTrailControls };
 export type { MarketplaceInstalledTrailControlsProps, MarketplaceInstalledTrailProps };
+
+/** Both words share one cell, so the longer one sizes the slot and a toggle never moves the row. */
+function MarketplaceInstalledSwitchWord({ enabled }: { enabled: boolean }) {
+  const locale = useLocale();
+
+  return (
+    <span
+      aria-hidden="true"
+      className="grid text-end text-eyebrow whitespace-nowrap text-subtle *:col-start-1 *:row-start-1"
+    >
+      <span className={enabled ? undefined : "invisible"}>{m.marketplace_on({}, { locale })}</span>
+      <span className={enabled ? "invisible" : undefined}>{m.marketplace_off({}, { locale })}</span>
+    </span>
+  );
+}
 
 function MarketplaceInstalledUpdate({
   item,
@@ -161,7 +172,8 @@ function MarketplaceInstalledUpdate({
   return (
     <>
       {item.updateAvailable && !isDevOverlay ? (
-        <>
+        // One flex item, so a narrow row wraps the version and its button together.
+        <span className="inline-flex shrink-0 items-center gap-2">
           {targetVersion ? (
             <span className="font-mono text-mono-id text-faint tabular-nums">{targetVersion}</span>
           ) : null}
@@ -179,7 +191,7 @@ function MarketplaceInstalledUpdate({
               ? m.marketplace_updating({}, { locale })
               : m.marketplace_update({}, { locale })}
           </Button>
-        </>
+        </span>
       ) : null}
     </>
   );

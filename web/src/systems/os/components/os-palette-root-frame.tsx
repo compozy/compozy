@@ -62,14 +62,13 @@ function rootFrameView(
   values: readonly string[],
   locale: Locale = getLocale()
 ) {
-  const domainBusy = model.domainSections.some(
-    section => section.loading || section.error !== null
-  );
+  const domainLoading = model.domainSections.some(section => section.loading);
+  const domainFailed = model.domainSections.some(section => section.error !== null);
   const found = values.some(value => !isSearchAction(model, value));
   const search = model.destination ? undefined : model.entities.sessionSearch;
-  const noMatch = !found && !domainBusy && search?.settled === true && search.total === 0;
-  const pending = search?.pending === true;
-  const empty = values.length === 0 && !domainBusy && !noMatch && !pending;
+  const noMatch = !found && !domainLoading && search?.settled === true && search.total === 0;
+  const pending = domainLoading || search?.pending === true;
+  const empty = values.length === 0 && !noMatch && !pending;
   // The actions hint is only true while there is a row to act on, and its chord
   // comes from the keymap the daemon serves.
   const paletteToggleChords = model.registry.byId.get("palette.open")?.chords ?? [];
@@ -84,10 +83,13 @@ function rootFrameView(
     empty,
     found,
     noMatch,
+    /** The move and open keys act on a row, or on one that is on its way. */
+    hasTargets: values.length > 0 || pending,
     /** These rows follow the one that shows all results, without a space between them. */
     joinsShowAll:
       values.filter(value => !isLastAction(value)).at(-1) === PALETTE_SHOW_ALL_RESULTS_VALUE &&
-      !domainBusy,
+      !domainLoading &&
+      !domainFailed,
     actionsChord,
     emptyCopy: rootEmptyCopy(model, locale),
     placeholder: !model.destination
@@ -264,7 +266,8 @@ export function OsPaletteRootFrame({
       <OsPaletteFooter
         className={paletteFrameFooterClass}
         {...(view.actionsChord === undefined ? {} : { actionsChord: view.actionsChord })}
-        enterHint={view.enterHint}
+        canMove={view.hasTargets}
+        enterHint={view.hasTargets ? view.enterHint : undefined}
       />
     </Command>
   );

@@ -85,15 +85,21 @@ export interface HomeWorkingNowModel {
   loops: HomeRunCardModel[];
   /** Combined loaded live work cards (`sessions` followed by `loops`). */
   cards: HomeRunCardModel[];
-  /** Exact server total across live sessions and live Loop runs. */
+  /** Exact server total across live sessions and live Loop runs; a failed source adds zero. */
   total: number;
   /** Exact server total of live sessions. */
   sessionCount: number;
   /** Exact server total of live Loop runs. */
   loopCount: number;
+  /** False when the live sessions read failed: `sessionCount` is then a gap, not a zero. */
+  sessionsKnown: boolean;
+  /** False when the live Loop runs read failed: `loopCount` is then a gap, not a zero. */
+  loopsKnown: boolean;
   status: HomeWorkingNowStatus;
   /** Message from the first failed source when a read errored; drives the error/partial copy. */
   errorMessage: string | null;
+  /** Reads both sources again. */
+  retry: () => void;
 }
 
 export type HomeNeedsYouKind =

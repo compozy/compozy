@@ -64,6 +64,29 @@ describe("buildStoryBeats", () => {
     expect(beat.title).not.toContain("_");
   });
 
+  it.each([
+    { status: "needs-approval", title: "Run status: Needs approval", tone: "neutral" },
+    { status: "failed", title: "Run status: Failed", tone: "destructive" },
+    { status: "exhausted", title: "Run status: Exhausted", tone: "destructive" },
+    { status: "done", title: "Run status: Done", tone: "success" },
+    // A status from a newer daemon keeps its own word and the default register.
+    { status: "frozen", title: "Run status: frozen", tone: "neutral" },
+  ])("Should say the $status status by its label, in its own tone", ({ status, title, tone }) => {
+    const [beat] = buildStoryBeats([
+      entry({ seq: 5, kind: "status_changed", title: `Run is now ${status}` }),
+    ]);
+    expect(beat).toMatchObject({ title, tone });
+  });
+
+  it("Should not draw a stopped run with the glyph of a started one", () => {
+    const icons = buildStoryBeats(
+      ["running", "failed", "paused", "canceled"].map((status, index) =>
+        entry({ seq: 9 - index, kind: "status_changed", title: `Run is now ${status}` })
+      )
+    ).map(beat => beat.icon);
+    expect(icons).toEqual(["started", "node-failed", "paused", "canceled"]);
+  });
+
   it("Should fold a coalesced heartbeat run into one beat carrying its count", () => {
     const [beat] = buildStoryBeats([
       entry({ seq: 220, first_seq: 79, kind: "token_tick", title: "progress heartbeats" }),

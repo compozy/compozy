@@ -10,7 +10,7 @@ import type { LoopProgressSegment } from "../../lib/loop-run-fanout-band";
  */
 export const LOOP_PROGRESS_SEGMENT_CLASS: Record<LoopProgressSegment, string> = {
   clean: "bg-success",
-  active: "bg-brand-dim",
+  active: "bg-brand",
   parked: "bg-info-tint ring-1 ring-inset ring-info",
   failed: "bg-destructive",
   canceled: "bg-surface-2",

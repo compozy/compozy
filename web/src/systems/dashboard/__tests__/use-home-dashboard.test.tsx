@@ -28,8 +28,11 @@ const emptyWorkingNow = (): HomeWorkingNowModel => ({
   total: 0,
   sessionCount: 0,
   loopCount: 0,
+  sessionsKnown: true,
+  loopsKnown: true,
   status: "ready",
   errorMessage: null,
+  retry: vi.fn(),
 });
 
 const emptyNeedsYou = (): HomeNeedsYouModel => ({

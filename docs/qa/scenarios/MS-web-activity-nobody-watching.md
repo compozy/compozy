@@ -31,6 +31,10 @@ bar has the date of today, and the log shows the same decision under Today at th
 
 QA impact 2026-12-24 (automation times): the page sends the zone of the browser. Not walked.
 
+QA impact 2026-12-25: not walked. **No answer** is amber in its figure, in the chart and in the log.
+**Declined** is neutral in the same three places. No outcome is red. With one action, the sentence reads
+"1 action ran with nobody in the conversation."
+
 ### Activity in a tiled window
 
 Find an entry with a long file path and automation ID. Copy the complete command from What and

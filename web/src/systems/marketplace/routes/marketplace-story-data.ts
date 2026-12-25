@@ -368,7 +368,12 @@ export function marketplaceStoryHandlers(options: {
           extension: extension.name,
           enabled: extension.enabled,
           format: "compozy",
-          items: [],
+          items: extension.mcp_servers.map(server => ({
+            id: `extension/${extension.name}/mcp_server/${server.name}`,
+            kind: "mcp_server",
+            live: extension.enabled,
+            name: server.name,
+          })),
         });
       }),
       compozyApiMock.post("/api/extensions/update", async ({ request }) => {

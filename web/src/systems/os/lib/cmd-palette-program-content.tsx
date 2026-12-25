@@ -1,3 +1,6 @@
+import type { Locale } from "@compozy/i18n";
+import * as m from "@compozy/i18n/messages/shell_commands";
+
 import {
   OsPaletteProgramBand,
   OsPaletteProgramFailure,
@@ -13,7 +16,8 @@ export function programViewContentForPhase(
   title: string,
   viewId: string,
   error: string | null,
-  retry: () => void
+  retry: () => void,
+  locale: Locale
 ): PaletteViewContent {
   if (phase === "busy" || phase === "degraded") {
     return {
@@ -36,11 +40,12 @@ export function programViewContentForPhase(
         <OsPaletteProgramFailure
           error={error}
           phase={phase}
+          onRetry={retry}
           source={`${title} (${sourceMatch?.[1] ? `ext.${sourceMatch[1]}` : viewId})`}
         />
       ),
       note: null,
-      backHint: "back",
+      backHint: m.shell_commands_back({}, { locale }),
       resetKey: phase,
       onEmptyQueryBackspace: () => false,
     };

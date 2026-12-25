@@ -23,17 +23,20 @@ import {
 } from "../lib/palette-view-inset";
 import { OsPaletteActionRow } from "./os-palette-action-row";
 import { OsPaletteEntityOverflow } from "./os-palette-entity-overflow";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 
 /** One session a new tab can become, on one line. */
 function SessionDestinationContent({ session }: { session: OsPaletteSessionResult }) {
   return (
     <>
-      {session.owner === undefined ? (
-        <OS_APP_DESCRIPTORS.session.icon className="size-3.5 text-muted-foreground" />
-      ) : (
-        <ProfileOwnerTag compact owner={session.owner} />
-      )}
-      <span className="min-w-0 truncate leading-none">{session.title}</span>
+      <OsPaletteRowMark>
+        {session.owner === undefined ? (
+          <OS_APP_DESCRIPTORS.session.icon aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ProfileOwnerTag compact owner={session.owner} />
+        )}
+      </OsPaletteRowMark>
+      <span className="min-w-0 truncate">{session.title}</span>
       <span className="ml-auto shrink-0 text-eyebrow text-subtle">
         <AgentIdentityLabel name={session.agentName} />
         {session.pullRequestLabel ? ` · ${session.pullRequestLabel}` : ""}

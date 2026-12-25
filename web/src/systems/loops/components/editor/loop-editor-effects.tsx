@@ -92,50 +92,22 @@ export function LoopEditorEffects({
             data-testid={`${testId}-row`}
             data-shape={shape}
           >
-            <div className="flex items-center gap-2">
-              <span className="text-badge text-faint">{m.loops_shape({}, { locale })}</span>
-              <div className="w-18 shrink-0">
-                <NativeSelect
-                  value={shape}
-                  disabled={disabled}
-                  onChange={event =>
-                    replace(index, withShape(row, event.target.value as EffectShape))
-                  }
-                  aria-label={m.loops_rowname_shape({ rowName }, { locale })}
-                  data-testid={`${testId}-shape-${index}`}
-                >
-                  <NativeSelectOption value="emit">
-                    {m.loops_emit({}, { locale })}
-                  </NativeSelectOption>
-                  <NativeSelectOption value="tool">
-                    {m.loops_tool_2({}, { locale })}
-                  </NativeSelectOption>
-                </NativeSelect>
-              </div>
-              <span className="text-badge text-faint">
-                {shape === "emit" ? m.loops_kind_2({}, { locale }) : m.loops_tool_2({}, { locale })}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div>
-                  <LoopReferenceInput
-                    value={shape === "emit" ? str(row.emit?.kind) : str(row.tool)}
-                    onChange={next =>
-                      replace(
-                        index,
-                        shape === "emit"
-                          ? { emit: { ...row.emit, kind: next } }
-                          : { ...row, tool: next }
-                      )
-                    }
-                    suggestions={suggestions}
-                    disabled={disabled}
-                    mono
-                    placeholder={shape === "emit" ? "task_retrying" : "compozy__task_list"}
-                    ariaLabel={`${rowName} ${shape === "emit" ? m.loops_event_kind({}, { locale }) : m.loops_tool_id({}, { locale })}`}
-                    testId={`${testId}-${shape === "emit" ? "kind" : "tool"}-${index}`}
-                  />
-                </div>
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <NativeSelect
+                className="w-32"
+                value={shape}
+                disabled={disabled}
+                onChange={event =>
+                  replace(index, withShape(row, event.target.value as EffectShape))
+                }
+                aria-label={m.loops_rowname_shape({ rowName }, { locale })}
+                data-testid={`${testId}-shape-${index}`}
+              >
+                <NativeSelectOption value="emit">{m.loops_emit({}, { locale })}</NativeSelectOption>
+                <NativeSelectOption value="tool">
+                  {m.loops_tool_2({}, { locale })}
+                </NativeSelectOption>
+              </NativeSelect>
               <Button
                 type="button"
                 variant="ghost"
@@ -146,6 +118,30 @@ export function LoopEditorEffects({
               >
                 <X aria-hidden="true" />
               </Button>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="shrink-0 text-badge text-faint">
+                {shape === "emit" ? m.loops_kind_2({}, { locale }) : m.loops_tool_2({}, { locale })}
+              </span>
+              <div className="min-w-0 flex-1">
+                <LoopReferenceInput
+                  value={shape === "emit" ? str(row.emit?.kind) : str(row.tool)}
+                  onChange={next =>
+                    replace(
+                      index,
+                      shape === "emit"
+                        ? { emit: { ...row.emit, kind: next } }
+                        : { ...row, tool: next }
+                    )
+                  }
+                  suggestions={suggestions}
+                  disabled={disabled}
+                  mono
+                  placeholder={shape === "emit" ? "task_retrying" : "compozy__task_list"}
+                  ariaLabel={`${rowName} ${shape === "emit" ? m.loops_event_kind({}, { locale }) : m.loops_tool_id({}, { locale })}`}
+                  testId={`${testId}-${shape === "emit" ? "kind" : "tool"}-${index}`}
+                />
+              </div>
             </div>
             <details
               className="mt-2"

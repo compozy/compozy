@@ -7,8 +7,8 @@ import { mcpScopeEscalationScopes } from "./mcp-authorize-model";
 import { deriveMCPManagementFilter } from "./mcp-management-target";
 
 /**
- * Pure composition of the four INDEPENDENT MCP status signals
- * (configured x auth_status.status x runtime_status.{state,probe,tool_count})
+ * Pure composition of the three INDEPENDENT MCP status signals
+ * (auth_status.status x runtime_status.{state} x runtime_status.{probe,tool_count})
  * into truthful, tone-mapped cells. This module owns the "no false green"
  * invariant: every rendered cell traces to a daemon payload field, and unknown
  * future daemon values render neutral while preserving the raw diagnostic.
@@ -65,9 +65,8 @@ export interface MCPStatusCell {
 }
 
 export interface MCPRowStatus {
-  /** One worst-of status for the row, in plain words; the four cells below are its breakdown. */
+  /** One worst-of status for the row, in plain words; the three cells below are its breakdown. */
   summary: MCPStatusCell;
-  config: MCPStatusCell;
   auth: MCPStatusCell;
   runtime: MCPStatusCell;
   probe: MCPStatusCell;
@@ -276,20 +275,22 @@ function runtimeCell(server: SettingsMCPServerEntry, locale: Locale = getLocale(
       code: m.settings_mcp_runtime_unreported({}, { locale }),
     };
   }
-  const daemonDetail = runtime.diagnostic?.trim() || runtime.reason?.trim() || runtime.state;
+  // The label already names the state, so the code line carries only what the label does not say.
+  const daemonDetail = runtime.diagnostic?.trim() || runtime.reason?.trim();
   const protocol = runtime.protocol_version?.trim();
+  const code = [
+    protocol ? m.settings_mcp_protocol_protocol({ protocol }, { locale }) : null,
+    daemonDetail,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return {
     label:
       runtime.state === "dead"
         ? m.settings_mcp_unavailable({}, { locale })
         : formatStatusLabel(runtime.state, locale),
     tone: runtimeTone(runtime.state),
-    code: [
-      protocol ? m.settings_mcp_protocol_protocol({ protocol }, { locale }) : null,
-      daemonDetail,
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    code: code || undefined,
   };
 }
 
@@ -366,10 +367,9 @@ export function summarizeMCPStatus(
 }
 
 /**
- * Compose one server row's four independent status cells plus its repair action.
- * The `config` signal is always "Configured" — a rendered row IS a configured
- * settings entry — but auth/runtime/probe remain distinct and never collapse
- * into a single plausible green.
+ * Compose one server row's three independent status cells plus its repair action.
+ * Auth, runtime and probe remain distinct and never collapse into a single
+ * plausible green.
  */
 export function composeMCPRowStatus(
   server: SettingsMCPServerEntry,
@@ -377,11 +377,6 @@ export function composeMCPRowStatus(
 ): MCPRowStatus {
   return {
     summary: summarizeMCPStatus(server, locale),
-    config: {
-      label: m.settings_mcp_configured({}, { locale }),
-      tone: "neutral",
-      code: "configured=true",
-    },
     auth: authCell(server, locale),
     runtime: runtimeCell(server, locale),
     probe: probeCell(server, locale),

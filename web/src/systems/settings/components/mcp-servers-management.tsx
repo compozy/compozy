@@ -11,8 +11,8 @@ import { MCPIssuePanel } from "./mcp-panels/mcp-issue-panel";
 import { MCPSignInPopover } from "./mcp-panels/mcp-sign-in-popover";
 import { MCPRuntimeModeSwitch } from "./mcp-runtime-mode-switch";
 import { MCPOverrideEditor } from "./mcp-override-editor";
-import { MCPSelectionStrip } from "./mcp-selection-strip";
 import { MCPServerDeleteDialog } from "./mcp-server-delete-dialog";
+import { MCPServerDetail } from "./mcp-server-detail";
 import { MCPServerEditor } from "./mcp-server-editor";
 import { isExtensionOwnedMCPServer } from "./mcp-server-labels";
 import { MCPServersByRuntimeView } from "./mcp-servers-by-runtime-view";
@@ -23,27 +23,11 @@ interface MCPServersManagementProps {
 }
 
 /**
- * Selection strip, then the servers by owner: the CompozyOS group and one read-only group per
- * runtime, with loading · error · empty · no match one at a time. Shared by Settings › MCP servers
- * and the Marketplace MCPs view.
+ * The servers by owner: the CompozyOS group, where a name opens the detail of its server, and one
+ * read-only group per runtime, with loading · error · empty · no match one at a time. Shared by
+ * Settings › MCP servers and the Marketplace MCPs view.
  */
 export function MCPServersManagementBody({ management }: MCPServersManagementProps) {
-  const selected = management.selected;
-  return (
-    <>
-      {selected ? (
-        <MCPSelectionStrip
-          onEdit={management.edit}
-          onRemove={isExtensionOwnedMCPServer(selected) ? undefined : management.requestRemove}
-          server={selected}
-        />
-      ) : null}
-      <MCPServersManagementState management={management} />
-    </>
-  );
-}
-
-function MCPServersManagementState({ management }: MCPServersManagementProps) {
   const { collection, runtime } = management;
   const inventory = runtime.inventory;
   return (
@@ -64,6 +48,13 @@ function MCPServersManagementState({ management }: MCPServersManagementProps) {
           onEdit: management.edit,
           onSelect: management.select,
           selectedServer: management.selectedKey,
+          renderDetail: server => (
+            <MCPServerDetail
+              onEdit={management.edit}
+              onRemove={isExtensionOwnedMCPServer(server) ? undefined : management.requestRemove}
+              server={server}
+            />
+          ),
           onAllow: runtime.openAllow,
           onCheck: management.serverCheck.open,
           onSetEnabled: management.setEnabled,

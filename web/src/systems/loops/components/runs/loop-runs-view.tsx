@@ -264,7 +264,7 @@ function RosterBody({
       title={
         hasActiveFilters
           ? roster.emptyState.title
-          : emptyForScope("runs", profileScope.scopeLabel, locale)
+          : emptyForScope(m.loops_runs({}, { locale }), profileScope.scopeLabel, locale)
       }
     />
   );

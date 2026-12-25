@@ -66,10 +66,22 @@ describe("LoopCatalog", () => {
     render(<Harness onRun={() => {}} />);
     expect(screen.getByTestId("loop-group-read-only")).toHaveTextContent("Built-in");
     expect(screen.queryByTestId("loop-group-workspace")).not.toBeInTheDocument();
-    expect(screen.getByText("90%")).toBeInTheDocument();
-    expect(screen.getByText("100%")).toBeInTheDocument();
+    expect(screen.getByText("90% success")).toBeInTheDocument();
+    expect(screen.getByText("100% success")).toBeInTheDocument();
     expect(screen.getAllByText("Running")).toHaveLength(2);
     expect(screen.queryByTestId("loop-catalog-best")).not.toBeInTheDocument();
+  });
+
+  it("Should claim no success rate for a loop with no runs this month", () => {
+    const idleEntry: LoopCatalogEntry = {
+      ...loopCatalogFixtures[0],
+      aggregate_30d: { ...loopCatalogFixtures[0].aggregate_30d, runs: 0 },
+      success_rate_30d: 0,
+    };
+    render(<Harness entries={[idleEntry]} onRun={() => {}} />);
+    const activity = screen.getByTestId("loop-catalog-row-activity");
+    expect(activity).toHaveTextContent("No runs this month");
+    expect(activity).not.toHaveTextContent(/success|%/);
   });
 
   it("Should show the canceled terminal on a roster row without offering a stop control", () => {

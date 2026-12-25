@@ -1,7 +1,7 @@
 // Suite: Automation job editor Run on target selection and save routing (UT-094)
 // Invariant: Automation job editor omits Auto in Run on, and saving a job with devbox selected
 //            posts to apiClientFor("cmp_7f3k2q9x") /api/automation/jobs.
-// Boundary IN: WhereSection, useCreateAutomationJob, and apiClientFor.
+// Boundary IN: useAutomationComputerStep, WhereSection, useCreateAutomationJob, and apiClientFor.
 // Boundary OUT: Remote daemon scheduler execution (covered by Go IT-046).
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import * as settingsSectionsApi from "@/systems/settings/adapters/settings-secti
 import { ScheduleStart } from "../automation-form/starts/schedule-start";
 import { WhereSection } from "../automation-form/where-section";
 import { useCreateAutomationJob } from "../../hooks/use-automation-actions";
+import { useAutomationComputerStep } from "../../hooks/use-automation-computer-step";
 import { useAutomationForm } from "../../hooks/use-automation-form";
 import { createAutomationFormDraft } from "../../lib/automation-form-draft";
 
@@ -90,7 +91,7 @@ describe("Automation job editor Run on (UT-094)", () => {
 
     function PickerHarness() {
       const [computerId, setComputerId] = useState<ComputerId>("local");
-      return (
+      return useAutomationComputerStep() ? (
         <WhereSection
           computerId={computerId}
           mode="create"
@@ -98,7 +99,7 @@ describe("Automation job editor Run on (UT-094)", () => {
           onComputerChange={setComputerId}
           timeZone="UTC"
         />
-      );
+      ) : null;
     }
 
     render(<PickerHarness />, { wrapper });
@@ -190,15 +191,18 @@ describe("Automation job editor Run on (UT-094)", () => {
         onChange: setDraft,
         onSubmit: vi.fn(),
       });
+      const hasComputerStep = useAutomationComputerStep();
       return (
         <>
-          <WhereSection
-            computerId={draft.computerId}
-            mode="create"
-            number={2}
-            onComputerChange={form.onComputerChange}
-            timeZone={form.timeZone}
-          />
+          {hasComputerStep ? (
+            <WhereSection
+              computerId={draft.computerId}
+              mode="create"
+              number={2}
+              onComputerChange={form.onComputerChange}
+              timeZone={form.timeZone}
+            />
+          ) : null}
           <ScheduleStart draft={draft} form={form} />
         </>
       );

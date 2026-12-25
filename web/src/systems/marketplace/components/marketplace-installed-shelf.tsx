@@ -3,8 +3,6 @@ import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
-import { StatusDot } from "@compozy/ui";
-
 import type { InstalledExtensionView } from "@/systems/extensions";
 
 import { installedExtensionKey, installedLogoEntry } from "../lib/marketplace-installed-view";
@@ -80,10 +78,9 @@ function MarketplaceInstalledShelf({ items, updates, query }: MarketplaceInstall
             className="size-0.5 shrink-0 rounded-full bg-faint @max-md/shelf:hidden"
           />
           <span
-            className="inline-flex items-center gap-1.5 text-eyebrow font-medium @max-md/shelf:basis-full text-fg"
+            className="text-eyebrow font-medium text-fg @max-md/shelf:basis-full"
             data-testid="marketplace-installed-shelf-updates"
           >
-            <StatusDot aria-hidden="true" size="sm" tone="faint" />
             {updatesLabel}
           </span>
         </>

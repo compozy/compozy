@@ -418,4 +418,18 @@ describe("SchedulePicker", () => {
     expect(items).toHaveLength(3);
     expect(items[0]?.textContent).toContain("08:00");
   });
+
+  it("Should read ? as any day in the day fields", () => {
+    expect(parseCronExpression("0 8 ? * 1-5")?.days).toEqual([...WORK_WEEKDAYS]);
+    expect(parseCronExpression("0 8 * * ?")?.days).toEqual([...ALL_WEEKDAYS]);
+    // A `?` weekday restricts nothing, so only the day of the month decides the run.
+    const runs = computeNextScheduleRunDates(
+      { ...DEFAULT_VALUE, cronExpr: "0 8 20 * ?" },
+      { now: ANCHOR_NOW, count: 2 }
+    );
+    expect(runs.map(date => date.toISOString())).toEqual([
+      "2026-12-20T08:00:00.000Z",
+      "2027-01-20T08:00:00.000Z",
+    ]);
+  });
 });

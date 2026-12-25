@@ -17,6 +17,7 @@ import {
   OsPaletteSessionSearchEmpty,
   OsPaletteSessionSearchNeedsWord,
 } from "../components/os-palette-session-search-empty";
+import { OsPaletteChipsSkeleton } from "../components/os-palette-skeletons";
 import { paletteSearchRows, type PaletteSessionsRows } from "./palette-search-rows";
 import {
   paletteSessionFilter,
@@ -87,10 +88,15 @@ export function paletteSessionsSearchContent({
     ...group(list.session_list_search_files_and_commands({}, { locale }), targets),
     ...group(list.session_list_in_messages({}, { locale }), messages),
   ];
+  const awaiting = !search.settled && !search.failed;
   return {
     rows,
     header:
-      offered.length === 0 ? null : (
+      offered.length === 0 ? (
+        awaiting ? (
+          <OsPaletteChipsSkeleton />
+        ) : null
+      ) : (
         <OsPaletteSessionChips
           counts={counts}
           filterId={filter.id}
@@ -98,12 +104,13 @@ export function paletteSessionsSearchContent({
           onFilterChange={setFilterId}
         />
       ),
-    awaitingRows: !search.settled && !search.failed,
+    awaitingRows: awaiting,
     empty: (
       <OsPaletteSessionSearchEmpty
         failed={search.failed}
         filters={search.query.filters}
         onClearFilters={onClearFilters}
+        onRetry={search.retry}
         query={projection.query}
         refused={search.refused}
         settled={search.settled}

@@ -16,6 +16,7 @@ import {
   kitDetailHandlers,
   kitExtensionFixture,
   kitInventoryItems,
+  kitListingTrust,
 } from "./marketplace-detail-story-fixtures";
 import { marketplaceStoryHandlers, storyCatalog } from "./marketplace-story-data";
 import { installedExtension, installedListing } from "../mocks/installed";
@@ -313,6 +314,8 @@ export const DetailExtensionEnabledUpdate: Story = {
               name: "dep-kit-ops",
               source: "compozy-catalog",
               source_ref: "catalog:compozy",
+              tier: "official",
+              trust: kitListingTrust,
               update_available: true,
               version: "1.1.0",
             },

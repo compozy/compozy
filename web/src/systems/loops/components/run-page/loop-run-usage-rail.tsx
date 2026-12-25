@@ -31,7 +31,7 @@ export function LoopRunUsageRail({ rows, note, className, ...props }: LoopRunUsa
       {rows.map(row => (
         <PropertyRow key={row.key} label={row.label} mono data-testid={`loop-run-usage-${row.key}`}>
           <span className={VALUE_TONE_CLASS[row.tone]}>{row.value}</span>
-          <span className="text-faint">{row.max}</span>
+          {row.max ? <span className="text-faint">{row.max}</span> : null}
         </PropertyRow>
       ))}
       {note ? (

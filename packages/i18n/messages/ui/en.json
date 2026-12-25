@@ -93,7 +93,7 @@
     "ui_now": "now",
     "ui_compact_future": "in {unitFor}",
     "ui_enter_a_5_field_cron_expression": "Enter a 5-field cron expression.",
-    "ui_expected_5_valid_cron_fields_min_hour_dom": "Expected 5 valid cron fields (min hour dom month dow).",
+    "ui_expected_5_valid_cron_fields_min_hour_dom": "Expected 5 valid cron fields (min hour dom month dow). Weekdays go from 0 (Sunday) to 6.",
     "ui_pick_a_date_and_time": "Pick a date and time",
     "ui_once": "Once · {scheduleRun}",
     "ui_every": "Every {interval}",

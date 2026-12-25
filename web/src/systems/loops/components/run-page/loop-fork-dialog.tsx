@@ -121,7 +121,7 @@ function LoopForkDialogForm({
       confirmLabel={m.loops_start_fork({}, { locale })}
       contentProps={{ "data-testid": "loop-fork-dialog", ...DIALOG_WIDTH }}
       description={forkDescriptionForLocale(locale)}
-      eyebrow={m.loops_run_2({}, { locale })}
+      eyebrow={m.loops_run_noun({}, { locale })}
       footNote={
         <>
           <GitFork aria-hidden="true" />

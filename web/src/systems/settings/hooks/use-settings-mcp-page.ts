@@ -33,8 +33,8 @@ interface UseMCPServerManagementOptions {
   search?: { query: string; setQuery: (query: string) => void };
   /**
    * The sign-in target a notice opened the page on. It picks the target's project lane, narrows
-   * the list to its name and selects its row until the operator selects another one. A new
-   * target needs a new mount: the host keys the page by it.
+   * the list to its name and opens its row until the operator opens another one or closes it. A
+   * new target needs a new mount: the host keys the page by it.
    */
   focus?: MCPAuthNoticeTarget;
 }
@@ -54,7 +54,8 @@ export function useMCPServerManagement({
   const [workspaceId, setWorkspaceId] = useState<string | null>(() =>
     focus ? mcpAuthNoticeWorkspaceId(focus) : null
   );
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // `undefined` until the operator opens or closes a row; `null` after a close.
+  const [selectedKey, setSelectedKey] = useState<string | null | undefined>(undefined);
   const [ownQuery, setOwnQuery] = useState(() => focus?.server_name ?? "");
   const query = search?.query ?? ownQuery;
   const setQuery = search?.setQuery ?? setOwnQuery;
@@ -94,9 +95,13 @@ export function useMCPServerManagement({
   const authorization = useMCPDefinitionAuthorization({ enabled });
   const selected =
     servers.find(server => mcpDefinitionKey(server) === selectedKey) ??
-    (selectedKey === null && focus
+    (selectedKey === undefined && focus
       ? (servers.find(server => mcpAuthNoticeMatches(server, focus)) ?? null)
       : null);
+  const select = (entry: SettingsMCPServerEntry) => {
+    const key = mcpDefinitionKey(entry);
+    setSelectedKey(selected && mcpDefinitionKey(selected) === key ? null : key);
+  };
   const filteredServers = filterMCPServers(servers, query);
   const edit = (entry: SettingsMCPServerEntry) => {
     if (entry.owner?.startsWith("extension:")) override.openEdit(entry);
@@ -126,11 +131,10 @@ export function useMCPServerManagement({
     changingEnablement: enablement.isPending,
     servers,
     filteredServers,
-    selected,
     query,
     setQuery,
     selectedKey: selected ? mcpDefinitionKey(selected) : undefined,
-    select: (entry: SettingsMCPServerEntry) => setSelectedKey(mcpDefinitionKey(entry)),
+    select,
     workspaceId,
     selectWorkspace: setWorkspaceId,
     workspaces: workspace.workspaces ?? [],

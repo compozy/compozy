@@ -115,7 +115,7 @@ export function LoopRunDiffPickers({
     },
     {
       value: "run",
-      label: m.loops_run_2({}, { locale }),
+      label: m.loops_run_noun({}, { locale }),
       disabled: runs.length === 0,
       testId: "loop-diff-mode-run",
     },

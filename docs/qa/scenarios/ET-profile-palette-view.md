@@ -28,8 +28,9 @@ Walk:
 1. Open the palette at rest and confirm `palette.view.profiles` appears in the Views group with the
    same id, label, and effective chord that root search returns for it.
 2. Push the view and confirm each row shows the glyph, the name, and its state — the current profile
-   marked, an archived one readable as archived rather than only dimmer, and one carrying credential
-   asks flagged needs-setup.
+   marked, an archived one with a quiet **archived** and a row that still opens the unarchive dialog,
+   and one carrying credential asks flagged **needs setup** in the warning color. The names and the
+   actions below them start at the same distance from the left.
 3. Put a profile into a pending lifecycle operation and confirm its row stays visible, disabled, and
    carries the runtime's own unavailability reason verbatim; confirm `compozy cmd-palette list`
    reports the same reason.
@@ -62,3 +63,5 @@ legs; those successful shared repairs do not settle the entire scenario.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+QA impact 2026-12-25: not walked. Step 2 is changed.

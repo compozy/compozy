@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle, Cable, Plug, Plus, SearchX } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Button, Empty, ListingRowSkeleton, Pill, Skeleton, SkeletonRegion } from "@compozy/ui";
+import { Button, Empty, ListingRowSkeleton, Pill, SkeletonRegion } from "@compozy/ui";
 
 import {
   isRuntimeOffered,
@@ -16,6 +16,7 @@ import {
   searchRuntimeSnapshot,
 } from "../lib/mcp-runtime-view-model";
 import type { RuntimeMCPServer, RuntimeMCPSnapshot, SettingsMCPServerEntry } from "../types";
+import { MCPGroupHeading, MCPGroupHeadingSkeleton } from "./mcp-group-heading";
 import { MCPRuntimeFilter } from "./mcp-runtime-filter";
 import { MCPRuntimeGroup } from "./mcp-runtime-group";
 import {
@@ -276,28 +277,31 @@ function CompozyGroupHeading({ count, waiting }: { count: number; waiting: numbe
   const locale = useLocale();
 
   return (
-    <header className="flex min-h-12 items-center gap-3 border-b border-line px-4 py-2.5">
-      <span
-        aria-hidden="true"
-        className="grid size-7 place-items-center rounded-md bg-brand-tint text-brand-strong"
-      >
-        <Plug className="size-4" />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-2">
+    <MCPGroupHeading
+      layout="table"
+      mark={
+        <span
+          aria-hidden="true"
+          className="grid size-7 shrink-0 place-items-center rounded-md bg-brand-tint text-brand-strong"
+        >
+          <Plug className="size-4" />
+        </span>
+      }
+      name={
+        <>
           <span className="text-small-body font-medium text-fg">CompozyOS</span>
           <Pill mono>{count}</Pill>
-        </span>
-        <span className="text-form-hint wrap-anywhere text-subtle">
-          {waiting > 0
-            ? m.settings_mcp_changes_apply_on_the_next_message_waiting_waiting(
-                { waiting },
-                { locale }
-              )
-            : m.settings_mcp_changes_apply_on_the_next_message({}, { locale })}
-        </span>
-      </div>
-    </header>
+        </>
+      }
+      note={
+        waiting > 0
+          ? m.settings_mcp_changes_apply_on_the_next_message_waiting_waiting(
+              { waiting },
+              { locale }
+            )
+          : m.settings_mcp_changes_apply_on_the_next_message({}, { locale })
+      }
+    />
   );
 }
 
@@ -308,10 +312,7 @@ function RuntimeGroupsSkeleton() {
     <>
       {RUNTIME_SKELETON_GROUPS.map(id => (
         <div aria-hidden="true" className="overflow-hidden rounded-lg bg-card shadow-card" key={id}>
-          <div className="flex min-h-12 items-center gap-3 border-b border-line px-4">
-            <Skeleton className="size-7 rounded-md" />
-            <Skeleton className="h-3.5 w-32 rounded-pill" />
-          </div>
+          <MCPGroupHeadingSkeleton layout="card" />
           <ListingRowSkeleton actions={1} count={2} trail="pill" />
         </div>
       ))}

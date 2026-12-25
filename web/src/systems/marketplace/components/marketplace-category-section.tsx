@@ -4,7 +4,7 @@ import { categoryLabel } from "../lib/marketplace-installed-view";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
-import { buttonVariants, Section } from "@compozy/ui";
+import { buttonVariants, cn, Section } from "@compozy/ui";
 
 import type { MarketplaceSection } from "../types";
 import { MarketplaceCatalogRow, type MarketplaceRowInventory } from "./marketplace-catalog-row";
@@ -42,7 +42,8 @@ function MarketplaceCategorySection({
         // The primitive's link look on a real link: navigation keeps the link role.
         <Link
           aria-label={m.marketplace_view_all_label({ label }, { locale })}
-          className={buttonVariants({ size: "sm", variant: "link" })}
+          // The button's own padding hangs in the gutter, so the chevron ends on the card edge.
+          className={cn(buttonVariants({ size: "sm", variant: "link" }), "-me-2.5")}
           data-testid={`marketplace-view-all-${section.id}`}
           params={{ category: section.id }}
           to="/marketplace/categories/$category"

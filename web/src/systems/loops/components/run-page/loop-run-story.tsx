@@ -11,7 +11,7 @@ import { Button, cn, Pill, SkeletonRegion, Time } from "@compozy/ui";
 import type { LoopStoryBeat } from "../../lib/loop-run-story-beats";
 import { LOOP_STORY_ICONS } from "../../lib/loop-story-icons";
 import { LoopSection } from "../loop-section";
-import { BEAT_ROW_CLASS, STORY_CARD_CLASS } from "./loop-run-page-classes";
+import { BEAT_ICON_CLASS, BEAT_ROW_CLASS, STORY_CARD_CLASS } from "./loop-run-page-classes";
 import { LoopRunStoryRowsSkeleton } from "./loop-run-story-rows-skeleton";
 import { useWindowBindingSearch } from "@/systems/workspace";
 
@@ -57,16 +57,16 @@ interface LoopRunStoryProps {
  * immediately, and older history loads backward on demand, fenced to a snapshot
  * so appends never shift the ground under a reader.
  */
-// Colour at rest is noise: only beats that need a person (accent), warn or fail
-// keep their signal ring. Parked beats (retry, pause, wait) stay calm.
-const TONE_RING = {
-  neutral: "ring-line text-muted-foreground",
-  brand: "ring-brand text-brand",
-  attn: "ring-attn text-attn",
-  success: "ring-line text-muted-foreground",
-  warning: "ring-warning text-warning",
-  destructive: "ring-destructive text-destructive",
-  info: "ring-line text-muted-foreground",
+// Colour at rest is noise: only beats that need a person, warn or fail keep their
+// signal ink. Parked beats (retry, pause, wait) stay calm.
+const TONE_INK = {
+  neutral: "text-muted-foreground",
+  brand: "text-brand",
+  attn: "text-attn",
+  success: "text-muted-foreground",
+  warning: "text-warning",
+  destructive: "text-destructive",
+  info: "text-muted-foreground",
 } as const;
 
 function LoopRunStoryBeat({ beat }: { beat: LoopStoryBeat }) {
@@ -79,12 +79,7 @@ function LoopRunStoryBeat({ beat }: { beat: LoopStoryBeat }) {
       data-seq={beat.seq}
       data-testid={`loop-run-beat-${beat.seq}`}
     >
-      <span
-        className={cn(
-          "mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full ring-1.5",
-          TONE_RING[beat.tone]
-        )}
-      >
+      <span className={cn(BEAT_ICON_CLASS, TONE_INK[beat.tone])}>
         {createElement(icon, { "aria-hidden": true, className: "size-3" })}
       </span>
       <div className="min-w-0 flex-1">

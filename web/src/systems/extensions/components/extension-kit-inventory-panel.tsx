@@ -1,21 +1,12 @@
 import * as m from "@compozy/i18n/messages/extensions";
 import { useLocale } from "@compozy/i18n/react";
-import { Boxes } from "@compozy/ui/icons";
 
-import {
-  Button,
-  cn,
-  ListGroup,
-  ListingRow,
-  ListingRowSkeleton,
-  MonoId,
-  Pill,
-  Section,
-  SkeletonRegion,
-  SkeletonText,
-} from "@compozy/ui";
+import { Button, cn, ListGroup, ListingRow, Pill, Section, SkeletonRegion } from "@compozy/ui";
 
+import { extensionKitKindLabel } from "../lib/extension-kit-kind";
 import type { ExtensionKitItem } from "../types";
+import { ExtensionKitInventoryPlaceholder } from "./extension-kit-inventory-placeholder";
+import { ExtensionKitKindIcon } from "./extension-kit-kind-icon";
 
 interface ExtensionKitInventoryPanelProps {
   items: readonly ExtensionKitItem[] | undefined;
@@ -35,15 +26,12 @@ function KitInventoryItemRow({ item }: { item: ExtensionKitItem }) {
   return (
     <ListingRow data-testid="extension-kit-inventory-item" interactive={false}>
       <ListingRow.Icon>
-        <Boxes aria-hidden="true" className="size-4" />
+        <ExtensionKitKindIcon kind={item.kind} />
       </ListingRow.Icon>
       <ListingRow.Main>
         <ListingRow.Name mono>
-          <ListingRow.Title>{item.name}</ListingRow.Title>
+          <ListingRow.Title title={item.id}>{item.name}</ListingRow.Title>
         </ListingRow.Name>
-        <ListingRow.Meta>
-          <MonoId className="max-w-full" preserveCase title={item.id} value={item.id} />
-        </ListingRow.Meta>
       </ListingRow.Main>
       <ListingRow.Trail>
         <Pill form="plain" size="sm" tone={item.live ? "success" : "neutral"}>
@@ -56,8 +44,10 @@ function KitInventoryItemRow({ item }: { item: ExtensionKitItem }) {
 }
 
 function KitInventoryGroup({ group }: { group: ExtensionKitInventoryGroup }) {
+  const locale = useLocale();
+
   return (
-    <ListGroup count={group.items.length} label={group.kind}>
+    <ListGroup count={group.items.length} label={extensionKitKindLabel(group.kind, locale)}>
       {group.items.map(item => (
         <KitInventoryItemRow item={item} key={`${item.kind}:${item.id}`} />
       ))}
@@ -65,15 +55,12 @@ function KitInventoryGroup({ group }: { group: ExtensionKitInventoryGroup }) {
   );
 }
 
-/** One group of placeholder rows: the group head's kind and count, then the real row layout. */
 function KitInventorySkeleton() {
   const locale = useLocale();
 
   return (
     <SkeletonRegion label={m.extensions_loading_kit_inventory({}, { locale })}>
-      <ListGroup count={<SkeletonText className="w-2" />} label={<SkeletonText className="w-16" />}>
-        <ListingRowSkeleton count={3} trail="pill" />
-      </ListGroup>
+      <ExtensionKitInventoryPlaceholder />
     </SkeletonRegion>
   );
 }

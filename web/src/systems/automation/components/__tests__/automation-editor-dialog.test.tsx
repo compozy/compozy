@@ -54,6 +54,7 @@ vi.mock("@/systems/profiles", async importOriginal => ({
   useAggregateDestination: () => aggregateDestination.value,
 }));
 
+import * as computersApi from "@/systems/computers/adapters/computers-api";
 import { AutomationEditorDialog } from "../automation-editor-dialog";
 import {
   automationCondition,
@@ -189,6 +190,44 @@ describe("AutomationEditorDialog", () => {
     fireEvent.click(screen.getByTestId("automation-start-event"));
 
     expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Only if", "04Does"]);
+  });
+
+  it("Should count the steps once when a schedule can run on more than one computer", async () => {
+    const computers = vi.spyOn(computersApi, "fetchComputers").mockResolvedValue({
+      local: { run_agents: true, load_balancing: false, load_balancing_weight: 50 },
+      computers: [
+        {
+          account_id: "acct_1",
+          id: "cmp_7f3k2q9x",
+          name: "devbox",
+          platform: "linux_x86_64",
+          version: "0.8.0",
+          protocol: { min: 1, max: 1 },
+          status: "connected",
+          enabled: true,
+          plan_state: "ok",
+          route_in_use: null,
+          routes: [],
+          scopes: ["sessions:operate"],
+          load_balancing_weight: 50,
+          diagnosis: null,
+          added_at: "2026-04-01T00:00:00Z",
+          last_connected_at: "2026-04-10T00:00:00Z",
+        },
+      ],
+    });
+    try {
+      render(<EditorHarness />);
+      await screen.findByTestId("automation-run-on-picker");
+
+      expect(sectionTitles()).toEqual(["01Name", "02Where it runs", "03Starts", "04Does"]);
+
+      fireEvent.click(screen.getByTestId("automation-start-event"));
+
+      expect(sectionTitles()).toEqual(["01Name", "02Starts", "03Only if", "04Does"]);
+    } finally {
+      computers.mockRestore();
+    }
   });
 
   it("UT-091 rewrites the sentence on each change and gates Create on Ready", () => {
@@ -393,7 +432,7 @@ describe("AutomationEditorDialog", () => {
       "Link automations always live in User. They aren't tied to one project."
     );
     fireEvent.change(screen.getByLabelText("Link name"), { target: { value: "deploy" } });
-    fireEvent.change(screen.getByLabelText("Webhook id"), { target: { value: "wbh_abc123" } });
+    fireEvent.change(screen.getByLabelText("Webhook ID"), { target: { value: "wbh_abc123" } });
     const secret = screen.getByLabelText(/Signing secret/);
     expect(secret).toHaveAttribute("type", "password");
     expect(screen.getByText(/CompozyOS never shows it again\./)).toBeInTheDocument();

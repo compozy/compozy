@@ -1234,6 +1234,18 @@ describe("LoopRunBriefing needs-you action", () => {
     expect(region.scrollIntoView).toHaveBeenCalled();
   });
 
+  // The strip is loud for a person's decision and for a failure. A run that retries on its own
+  // asks nothing, so it must not look like a request.
+  it("Should lead only for a run that waits for a person", () => {
+    expect(needsYouBriefing().weight).toBe("lead");
+    expect(buildBriefingView(makeBriefing({ status: "running", tone: "degraded" })).weight).toBe(
+      "calm"
+    );
+    expect(buildBriefingView(makeBriefing({ status: "failed", tone: "failed" })).weight).toBe(
+      "destructive"
+    );
+  });
+
   it("Should never render a decision button of its own", () => {
     render(<LoopRunBriefing briefing={needsYouBriefing()} outcome={null} />);
     // One primary per decision, in one viewport. The card owns Approve/Reject.

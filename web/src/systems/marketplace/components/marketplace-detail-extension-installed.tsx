@@ -25,7 +25,11 @@ import {
   ExtensionEnvironmentState,
 } from "./marketplace-detail-extension-sections";
 import { MarketplaceExtensionAboutCard } from "./marketplace-detail-extension";
-import { MarketplaceDetailColumns, MarketplaceDetailSection } from "./marketplace-detail-shell";
+import {
+  MarketplaceDetailColumns,
+  MarketplaceDetailSection,
+  MarketplaceDetailSectionSkeleton,
+} from "./marketplace-detail-shell";
 import { MarketplaceDetailWarnings } from "./marketplace-detail-warnings";
 import { MarketplaceTrustWarningList } from "./marketplace-trust-warning-list";
 import { MarketplaceDetailManageFallbackCard } from "./marketplace-detail-manage-state";
@@ -35,6 +39,7 @@ import {
   type ExtensionEntry,
   ExtensionDeclaredProfiles,
   ExtensionKitInventoryPanel,
+  ExtensionKitInventoryPlaceholder,
   type ExtensionLogEventSource,
   ExtensionLogPanel,
   ExtensionProvenanceDialog,
@@ -76,7 +81,12 @@ function MarketplaceDetailExtensionInstalled({
   if (!detailData) {
     return (
       <MarketplaceDetailColumns
-        main={<MarketplaceDetailWarnings warnings={entry.trust?.warnings} />}
+        main={
+          <>
+            <MarketplaceDetailWarnings warnings={entry.trust?.warnings} />
+            {state.detail.isLoading ? <MarketplaceInstalledSectionsPlaceholder /> : null}
+          </>
+        }
         rail={
           <>
             <MarketplaceDetailManageFallbackCard
@@ -166,10 +176,38 @@ function MarketplaceDetailExtensionInstalled({
       />
       <RemoveExtensionDialog
         canRemovePermanently
+        displayName={entry.name}
         extension={extension}
         onOpenChange={open => (open ? state.requestRemoval() : state.dismissDialog())}
         onRemoved={() => void state.navigate({ search: {}, to: "/marketplace/installed" })}
         open={state.activeDialog === "remove"}
+      />
+    </>
+  );
+}
+
+/**
+ * The sections every installed entry has, while its record loads, so the rail does not drop under
+ * them in one column. The Manage card owns the loading announcement.
+ */
+function MarketplaceInstalledSectionsPlaceholder() {
+  const locale = useLocale();
+
+  return (
+    <>
+      <MarketplaceDetailSectionSkeleton
+        icon={Package}
+        title={m.marketplace_whats_inside({}, { locale })}
+      >
+        <ExtensionKitInventoryPlaceholder />
+      </MarketplaceDetailSectionSkeleton>
+      <MarketplaceDetailSectionSkeleton
+        icon={ScrollText}
+        title={m.marketplace_activity({}, { locale })}
+      />
+      <MarketplaceDetailSectionSkeleton
+        icon={Shield}
+        title={m.marketplace_what_it_can_do({}, { locale })}
       />
     </>
   );

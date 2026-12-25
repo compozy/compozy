@@ -5,6 +5,7 @@
 //   tells first run, filtered empty, loading and load error apart.
 // Boundary IN: AutomationView (board story fixtures) and row controls.
 // Boundary OUT: data loading (use-automations-page suite) and routing.
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -252,11 +253,11 @@ describe("AutomationRow", () => {
   });
 
   it.each([
-    ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation id", "Delete automation…"]],
-    ["dependency-review", ["Inspect", "Copy automation id", "Delete automation…"]],
-    ["summarize-failures", ["Edit", "Inspect", "Copy automation id", "Delete automation…"]],
+    ["morning-digest", ["Run now", "Edit", "Inspect", "Copy automation ID", "Delete automation…"]],
+    ["dependency-review", ["Inspect", "Copy automation ID", "Delete automation…"]],
+    ["summarize-failures", ["Edit", "Inspect", "Copy automation ID", "Delete automation…"]],
     ["deploy-webhook", ["Edit", "Inspect", "Copy", "Delete automation…"]],
-    ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation id"]],
+    ["release-checklist", ["Run now", "Edit in config.toml", "Inspect", "Copy automation ID"]],
   ])("Should offer only supported actions for %s", async (id, labels) => {
     const user = userEvent.setup();
     renderRow(view(id));
@@ -274,13 +275,13 @@ describe("AutomationRow", () => {
     const copy = await screen.findByRole("menuitem", { name: "Copy" });
     copy.focus();
     await user.keyboard("{ArrowRight}");
-    const copyId = await screen.findByRole("menuitem", { name: "Copy automation id" });
+    const copyId = await screen.findByRole("menuitem", { name: "Copy automation ID" });
     const submenu = copyId.closest<HTMLElement>('[role="menu"]')!;
     expect(
       within(submenu)
         .getAllByRole("menuitem")
         .map(item => item.textContent?.trim())
-    ).toEqual(["Copy link", "Copy automation id"]);
+    ).toEqual(["Copy link", "Copy automation ID"]);
     await waitFor(() => expect(submenu).toContainElement(document.activeElement as HTMLElement));
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     within(submenu).getByRole("menuitem", { name: "Copy link" }).focus();
@@ -295,7 +296,7 @@ describe("AutomationRow", () => {
     const trigger = automationStoryTriggers.find(entity => entity.id === "deploy-webhook")!;
     renderRow(withEntity({ ...trigger, ingress: { ...trigger.ingress!, reachability: "off" } }));
     await user.click(screen.getByRole("button", { name: "More actions for deploy-webhook" }));
-    expect(await screen.findByRole("menuitem", { name: "Copy automation id" })).toBeVisible();
+    expect(await screen.findByRole("menuitem", { name: "Copy automation ID" })).toBeVisible();
     expect(screen.queryByRole("menuitem", { name: /Copy link|^Copy$/ })).not.toBeInTheDocument();
   });
 
@@ -405,6 +406,20 @@ describe("AutomationCatalogShell", () => {
       <AutomationCatalogShell {...base} itemCount={0} profileScope={aggregateListingScopeFixture} />
     );
     expect(screen.getByTestId("automations-list-empty")).toHaveTextContent("in any profile yet");
+  });
+
+  it("Should name the empty catalog in the language of the interface", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      const { unmount } = render(<AutomationCatalogShell {...base} itemCount={0} />);
+      expect(screen.getByTestId("automations-list-empty")).toHaveTextContent(
+        "Ainda não há automações em default"
+      );
+      unmount();
+    } finally {
+      setLocalePreference(previous);
+    }
   });
 
   it("Should offer Clear filters when filters empty the list", async () => {

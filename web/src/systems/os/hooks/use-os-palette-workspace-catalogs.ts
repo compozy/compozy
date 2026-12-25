@@ -58,13 +58,10 @@ export interface UseOsPaletteWorkspaceCatalogsOptions {
   readonly worktreesEnabled: boolean;
 }
 
-function queryState(
-  results: ReadonlyArray<{ isLoading: boolean; isError: boolean; error: unknown }>
-): QueryState {
+function queryState(results: readonly QueryState[]): QueryState {
   return {
     isLoading: results.some(result => result.isLoading),
     isError: results.some(result => result.isError),
-    error: results.find(result => result.error != null)?.error ?? null,
   };
 }
 

@@ -303,6 +303,21 @@ describe("Scheduled responsibility draft helpers", () => {
     });
   });
 
+  it("refuses weekdays that the daemon refuses, and keeps an expression that it reads", () => {
+    const draft = createBlankScheduleDraft("UTC");
+    draft.name = "Weekend review";
+    draft.schedule.cronExpr = "0 9 * * 5-7";
+    expect(validateScheduleDraft(draft)).not.toBeNull();
+
+    draft.schedule.cronExpr = "0 9 ? * mon-fri";
+    expect(validateScheduleDraft(draft)).toBeNull();
+    const target = { workspace_id: "ws-compozy" };
+    expect(createJobRequestFromScheduleDraft(draft, "triage", target).schedule).toMatchObject({
+      mode: "cron",
+      expr: "0 9 ? * mon-fri",
+    });
+  });
+
   it("preserves implicit timezone, catch_up_policy, and misfire_grace_seconds on partial edit (AOU-10)", () => {
     const existing: AutomationJob = {
       id: "job-implicit-tz",

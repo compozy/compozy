@@ -6,6 +6,7 @@
 // on their own.
 // Boundary OUT: query composition and scope isolation (use-home-dashboard.test.tsx).
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { statusFixture } from "@/systems/status/mocks";
@@ -55,6 +56,7 @@ const { HomeKpiStrip } = await import("../components/home-kpi-strip");
 const { HomeOutcomesChart } = await import("../components/home-outcomes-chart");
 const { HomeSystemPanel } = await import("../components/home-system-panel");
 const { HomeWorkingNow } = await import("../components/home-working-now");
+const { homeWorkingNowDetail, homeWorkingNowTotal } = await import("../lib/home-working-now");
 const { makeHomeOverview } = await import("../mocks/fixtures");
 
 const AGENT_ROW = {
@@ -103,8 +105,11 @@ function loadingDashboardModel(): HomeDashboardModel {
       total: 0,
       sessionCount: 0,
       loopCount: 0,
+      sessionsKnown: true,
+      loopsKnown: true,
       status: "loading",
       errorMessage: null,
+      retry: vi.fn(),
     },
     needsYou: {
       items: [],
@@ -337,6 +342,65 @@ describe("Home dashboard loading shapes", () => {
     rerender(<HomeKpiStrip {...props} />);
 
     expect(screen.getByText("no live work")).toBeInTheDocument();
+  });
+
+  it("Should show failed live work as a gap with Retry, never as zero", async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+    const failed = {
+      total: 0,
+      sessionCount: 0,
+      loopCount: 0,
+      sessionsKnown: false,
+      loopsKnown: true,
+    };
+    const strip = render(
+      <HomeKpiStrip
+        overview={makeHomeOverview()}
+        workingNowDetail={homeWorkingNowDetail(failed)}
+        workingNowTotal={homeWorkingNowTotal(failed)}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: /Working now/ })).toHaveTextContent(
+      /—.*Couldn't load live work/
+    );
+    expect(screen.queryByText("no live work")).not.toBeInTheDocument();
+
+    const partial = {
+      ...failed,
+      total: 2,
+      sessionCount: 2,
+      sessionsKnown: true,
+      loopsKnown: false,
+    };
+    strip.rerender(
+      <HomeKpiStrip
+        overview={makeHomeOverview()}
+        workingNowDetail={homeWorkingNowDetail(partial)}
+        workingNowTotal={homeWorkingNowTotal(partial)}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: /Working now/ })).toHaveTextContent(
+      "2 sessions · Loops unavailable"
+    );
+    strip.unmount();
+
+    const { container } = render(
+      <HomeWorkingNow
+        cards={[]}
+        errorMessage="sessions endpoint unreachable"
+        onRetry={retry}
+        status="error"
+        total={0}
+      />
+    );
+
+    expect(screen.getByText("sessions endpoint unreachable")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("0");
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it("Should show one error in place of the overview zones and keep the other zones when the overview fails", () => {

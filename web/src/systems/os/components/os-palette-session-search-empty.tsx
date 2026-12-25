@@ -2,10 +2,9 @@ import type { Locale } from "@compozy/i18n";
 import * as list from "@compozy/i18n/messages/session_list";
 import * as sidebar from "@compozy/i18n/messages/session_sidebar";
 import * as shell from "@compozy/i18n/messages/shell";
-import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, CommandGroup, Empty } from "@compozy/ui";
-import { SearchX } from "@compozy/ui/icons";
+import { AlertCircle, SearchX } from "@compozy/ui/icons";
 
 import {
   searchedWords,
@@ -15,7 +14,8 @@ import {
 } from "@/systems/session";
 
 import { paletteResultGroupClass } from "../lib/palette-view-inset";
-import { OsPaletteViewNote } from "./os-palette-view-note";
+import { keepEnterKey } from "./os-command-palette-focus";
+import { OsPaletteRetryButton } from "./os-palette-retry-button";
 
 export interface OsPaletteSessionSearchEmptyProps extends Pick<
   SessionSearchResults,
@@ -26,6 +26,8 @@ export interface OsPaletteSessionSearchEmptyProps extends Pick<
   query: string;
   /** Absent without a filter. */
   onClearFilters?: () => void;
+  /** Searches again after a failure. */
+  onRetry: () => void;
 }
 
 /** What is wrong with the first filter that the search can not apply. */
@@ -42,6 +44,7 @@ function ClearFilters({ onClick }: { onClick: () => void }) {
     <Button
       data-testid="os-palette-session-clear-filters"
       onClick={onClick}
+      onKeyDown={keepEnterKey}
       size="sm"
       type="button"
       variant="outline"
@@ -59,6 +62,7 @@ export function OsPaletteSessionSearchEmpty({
   failed,
   filters,
   onClearFilters,
+  onRetry,
   query,
   refused,
   settled,
@@ -66,9 +70,19 @@ export function OsPaletteSessionSearchEmpty({
   const locale = useLocale();
   if (failed && !refused) {
     return (
-      <OsPaletteViewNote placement="empty">
-        {m.shell_commands_couldnt_load_sessions({}, { locale })}
-      </OsPaletteViewNote>
+      <Empty
+        action={
+          <OsPaletteRetryButton
+            onRetry={onRetry}
+            testId="os-palette-session-search-retry"
+            variant="outline"
+          />
+        }
+        className="pb-16"
+        icon={AlertCircle}
+        role="status"
+        title={sidebar.session_sidebar_couldnt_load_sessions({}, { locale })}
+      />
     );
   }
   if (!settled && !refused) {

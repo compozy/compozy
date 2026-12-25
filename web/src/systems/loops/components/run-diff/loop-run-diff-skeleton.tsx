@@ -19,6 +19,7 @@ function DiffGroupSkeleton({ rows }: { rows: number }) {
   return (
     <section aria-hidden="true" className={DIFF_GROUP_CLASS}>
       <ListGroupHeader
+        className="px-3"
         count={<SkeletonText className="w-3" />}
         label={<SkeletonText className="w-16" />}
       />
@@ -60,7 +61,7 @@ function DiffPickersSkeleton() {
           aria-label={m.loops_what_to_compare_against({}, { locale })}
           items={[
             { value: "generation", label: m.loops_round({}, { locale }), disabled: true },
-            { value: "run", label: m.loops_run_2({}, { locale }), disabled: true },
+            { value: "run", label: m.loops_run_noun({}, { locale }), disabled: true },
           ]}
           onChange={noop}
           value="generation"

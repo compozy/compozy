@@ -2914,6 +2914,29 @@ describe("Category browse and row actions", () => {
       "From Claude plugins"
     );
   });
+
+  // Portuguese contracts the article into the preposition, so the built-in source has its sentence.
+  it("Should attribute a catalog entry in the grammar of each language", async () => {
+    const previous = getLocalePreference();
+    server.use(
+      http.get("*/api/marketplace/entries/:entryId", () =>
+        HttpResponse.json(marketplaceCatalogDetailFixture(entry.entry_id)!)
+      )
+    );
+    setup(undefined, `/marketplace/${entry.entry_id}?source=compozy-catalog`);
+    const source = await screen.findByTestId("marketplace-detail-source");
+    expect(source).toHaveTextContent("From CompozyOS catalog");
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(source).toHaveTextContent("Do catálogo do CompozyOS");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
+  });
 });
 
 // Invariant: only the exact successfully checked draft can register a source; collisions use daemon metadata.

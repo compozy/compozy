@@ -40,7 +40,7 @@ export function AutomationDetailSkeleton({
         label={m.automation_loading_automation_details({}, { locale })}
       >
         <AutomationDetailHeadSkeleton sentenceLines={kind === "job" ? 1 : 2} />
-        <div className="grid items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
+        <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
           <main className="flex min-w-0 flex-col gap-6">
             <AutomationDetailSectionSkeleton
               icon={Workflow}

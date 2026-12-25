@@ -21,10 +21,11 @@ import {
   paletteResultGroupClass,
   paletteResultRowClass,
 } from "../lib/palette-view-inset";
-import type {
-  PaletteViewContent,
-  PaletteViewDefinition,
-  PaletteViewRow,
+import {
+  paletteViewHasTargets,
+  type PaletteViewContent,
+  type PaletteViewDefinition,
+  type PaletteViewRow,
 } from "../lib/palette-view-registry";
 import { OsPaletteFooter } from "./os-palette-footer";
 import { OsPaletteResultCount } from "./os-palette-result-count";
@@ -174,6 +175,7 @@ export function OsPaletteWideView({
   onSelectionChange,
   onPop,
 }: OsPaletteWideViewProps) {
+  const hasTargets = paletteViewHasTargets(content);
   return (
     <div ref={frameRef} className="contents">
       <Command
@@ -219,8 +221,9 @@ export function OsPaletteWideView({
         />
         <OsPaletteFooter
           backHint={backHint}
+          canMove={hasTargets}
           className={paletteFrameFooterClass}
-          enterHint={enterHint ?? definition.enterHint}
+          enterHint={hasTargets ? (enterHint ?? definition.enterHint) : undefined}
           hasFilters={hasFilters}
           nextHint={nextHint}
         />

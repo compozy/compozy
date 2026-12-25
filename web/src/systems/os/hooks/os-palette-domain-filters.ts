@@ -7,7 +7,6 @@ import type { OsPaletteDomainRow } from "./use-os-palette-domain-search";
 export function domainFilter(row: OsPaletteDomainRow): string {
   const status = row.status?.trim().toLowerCase();
   if (!status) return "all";
-  if (["draft", "pending", "ready"].includes(status)) return "queued";
   if (status === "in_progress") return "running";
   if (["blocked", "needs_attention"].includes(status)) return "needs-approval";
   if (status === "completed") return "done";

@@ -163,7 +163,8 @@ describe("LoopRunsLocation", () => {
       },
     });
     render(<LoopRunsLocation search={{ nodes: "waiting" }} />);
-    await user.click(screen.getByTestId("loop-node-inventory-loop-filter"));
+    expect(screen.getByRole("combobox", { name: "Filter by run" })).toHaveTextContent("All runs");
+    await user.click(screen.getByRole("combobox", { name: "Filter by loop" }));
     expect(await screen.findByText("catalog-only-loop")).toBeInTheDocument();
   });
   // Invariant: a read that has not answered is not an empty roster. The first read holds the

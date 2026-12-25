@@ -88,11 +88,7 @@ function LoopRunProgressHeader({
         </h2>
         {/* The finish line is reference, not headline: one tap away. */}
         {doneWhen ? (
-          <HelpTip
-            className="mt-1"
-            data-testid="loop-run-done-when"
-            label={m.loops_when_is_it_done({}, { locale })}
-          >
+          <HelpTip data-testid="loop-run-done-when" label={m.loops_when_is_it_done({}, { locale })}>
             {doneWhen}
           </HelpTip>
         ) : null}

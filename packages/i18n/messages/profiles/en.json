@@ -104,7 +104,6 @@
     "profiles_deleted_the_name_is_free": "Deleted {name}. The name is free.",
     "profiles_could_not_switch_profile": "Could not switch profile.",
     "profiles_current": "current",
-    "profiles_unarchive_3": "unarchive",
     "profiles_show_all_profiles": "Show all profiles",
     "profiles_no_profiles_match": "No profiles match \"{query}\".",
     "profiles_work_is_separate_per_profile_project_folders_and": "Work is separate per profile. Project folders and machine tools are shared.",

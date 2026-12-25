@@ -124,3 +124,8 @@ In MissingResolution at 320 × 480, scroll to the final choices in both reading 
 2026-12-24 impact: set `status.showUntrackedFiles=no` in the repository, create a new file in a worktree,
 and select **Remove**. Verify that the dialog refuses with one changed file and that the file stays on
 disk. Repeat with a discovered worktree. **Force remove…** still deletes it after the second confirm.
+
+QA impact 2026-12-25: not walked. Only a primary that removes something is red. **Commit & push first**
+and **Open session** use the default color and an icon that fits the action. The checkbox of **Also delete
+local branch** sits on the first line of its label. A detached worktree shows no **Branch** row, also in the
+missing-checkout dialog, and its removal text names no branch.

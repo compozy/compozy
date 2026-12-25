@@ -208,9 +208,11 @@ export function localizedDaemonError(
   const cause = machine ?? detail;
   if (!cause || cause === daemon[key]({}, { locale: "en" })) return summary;
   const [causeCode = ""] = cause.split(": ");
-  if (key === "daemon_errors_source_unreachable" && Object.hasOwn(sourceCauses, causeCode)) {
-    return daemon[sourceCauses[causeCode]]({}, { locale });
-  }
+  const sourceCause =
+    key === "daemon_errors_source_unreachable" && Object.hasOwn(sourceCauses, causeCode)
+      ? sourceCauses[causeCode]
+      : undefined;
+  if (sourceCause) return daemon[sourceCause]({}, { locale });
   // A validation code can have one sentence for each of its fixed causes.
   for (const variant of Object.keys(daemon)) {
     if (

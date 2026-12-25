@@ -229,7 +229,7 @@ describe("os-palette-domain-search helpers", () => {
     const projected = section(
       "Loops",
       seeds,
-      { isLoading: false, isError: false, error: null },
+      { isLoading: false, isError: false },
       true,
       "",
       SIGNALS,
@@ -244,13 +244,23 @@ describe("os-palette-domain-search helpers", () => {
     const projected = section(
       "Loops",
       seeds,
-      { isLoading: false, isError: false, error: null },
+      { isLoading: false, isError: false },
       true,
       "",
       SIGNALS
     );
     expect(projected.rows).toHaveLength(4);
     expect(projected.total).toBe(4);
+  });
+});
+
+describe("section", () => {
+  it("Should state a failed group in the locale without the transport text", () => {
+    const failed = { isLoading: false, isError: true, error: new Error("Failed to fetch") };
+    const read = (locale: "en" | "pt-BR") =>
+      section("Cases", [], failed, true, "auth", SIGNALS, {}, locale).error;
+    expect(read("en")).toBe("Couldn’t load cases.");
+    expect(read("pt-BR")).toBe("Não foi possível carregar casos.");
   });
 });
 
@@ -296,6 +306,17 @@ describe("paletteAutomationViews", () => {
 // Palette projection owns selectable rows and their total, independently of
 // the shared query retaining removed records for session binding resolution.
 describe("projectWorktreeRows", () => {
+  it("Should name the branch only when it differs from the worktree", () => {
+    const rows = projectWorktreeRows(
+      [
+        buildWorktreeFixture({ id: "wt-same", name: "checkout-fix", branch: "checkout-fix" }),
+        buildWorktreeFixture({ id: "wt-other", name: "checkout", branch: "fix/checkout" }),
+      ],
+      () => undefined
+    );
+    expect(rows.map(({ row }) => row.detail)).toEqual([undefined, "fix/checkout"]);
+  });
+
   it("Should omit removed worktrees before building and counting rows", () => {
     const ready = buildWorktreeFixture({ id: "wt-ready", name: "ready", state: "ready" });
     const removed = buildWorktreeFixture({ id: "wt-removed", name: "removed", state: "removed" });
@@ -303,7 +324,7 @@ describe("projectWorktreeRows", () => {
     const view = section(
       "Worktrees",
       rows,
-      { isLoading: false, isError: false, error: null },
+      { isLoading: false, isError: false },
       true,
       "",
       SIGNALS,

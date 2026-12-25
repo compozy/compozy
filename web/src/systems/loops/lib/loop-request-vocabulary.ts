@@ -67,7 +67,7 @@ export const LOOP_DIFF_CHANGE_TONE: Record<LoopDiffChange, PillTone> = {
 
 export const LOOP_DIFF_CHANGE_LABEL = (locale = getLocale()): Record<LoopDiffChange, string> => ({
   changed: m.loops_changed({}, { locale }),
-  rerun: m.loops_rerun({}, { locale }),
+  rerun: m.loops_rerun_change({}, { locale }),
   skipped: m.loops_skipped_2({}, { locale }),
   carried: m.loops_carried({}, { locale }),
   verdict: m.loops_verdict({}, { locale }),

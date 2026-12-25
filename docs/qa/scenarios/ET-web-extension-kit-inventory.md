@@ -30,6 +30,17 @@ report's session matrix in a future QA cycle.
 
 Open What's inside on an installed extension while its inventory loads. Check that the placeholder
 uses the same group header and count position as the loaded list. Compare each group count with
-the number of rows and compare an identifier containing uppercase letters with the daemon response.
-At a narrow width, a long identifier must leave the live or shipped state visible. Confirm Retry
-remains reachable when a long error message wraps.
+the number of rows. The id of a resource is the title of its name: compare an id that contains
+uppercase letters with the daemon response. At a narrow width, a long name must leave the Live or
+Shipped state visible. Confirm Retry remains reachable when a long error message wraps.
+
+## Kind names
+
+1. Open What's inside on an extension with agents, a scheduled automation, a layout and an MCP
+   server. Each group has a plain name in the language of the app ("Agents", "Scheduled
+   automations", "Layouts", "MCP servers") and each kind has its own icon. No raw kind such as
+   `automation.job` is visible.
+2. Each row is one line: the icon, the name, and Live or Shipped. Hover a name to read the id.
+3. Open an extension that only declares an MCP server. The section lists that server and is not empty.
+
+QA impact 2026-12-25: this section is new and is not walked.

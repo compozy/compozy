@@ -223,6 +223,7 @@ describe("RemoveExtensionDialog", () => {
     const onRemoved = vi.fn();
     render(
       <RemoveExtensionDialog
+        displayName="OpenTelemetry Bridge"
         extension={extensionFixtures[0]!}
         onOpenChange={onOpenChange}
         onRemoved={onRemoved}
@@ -230,6 +231,8 @@ describe("RemoveExtensionDialog", () => {
       />
     );
 
+    // The dialog says the name that the page shows; only the typed confirmation is technical.
+    expect(screen.getByRole("heading", { name: "Remove OpenTelemetry Bridge" })).toBeVisible();
     const confirm = screen.getByTestId("remove-extension-confirm");
     await user.type(screen.getByLabelText("Type to confirm"), "otel");
     expect(confirm).toBeDisabled();

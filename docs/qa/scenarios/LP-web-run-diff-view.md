@@ -25,3 +25,6 @@ src: .compozy/tasks/graph-eng/task_08.md
 ### Compact layout follow-up
 
 Compare rounds and then runs in a 360 px pane. Check full-width selectors, long input keys, change summaries, node IDs and failure messages. Widen the pane and verify that labels remain associated with the correct selectors.
+
+QA impact 2026-12-24: in Portuguese the pickers and the fork dialog name a run "Execução", and a step
+that ran again reads "Reexecutada". The group heading starts at the same edge as its rows. Not walked.

@@ -52,6 +52,7 @@ export {
   VerifiedMark,
 } from "./components/extension-dialogs";
 export { ExtensionKitInventoryPanel } from "./components/extension-kit-inventory-panel";
+export { ExtensionKitInventoryPlaceholder } from "./components/extension-kit-inventory-placeholder";
 export { RemovedBuiltinsSection } from "./components/removed-builtins-section";
 export type { RemovedBuiltinsSectionProps } from "./components/removed-builtins-section";
 export { ExtensionDeclaredProfiles } from "./components/extension-declared-profiles";

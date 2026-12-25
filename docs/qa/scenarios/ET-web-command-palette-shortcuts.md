@@ -106,3 +106,14 @@ steps above there. An old `/settings/layouts?command=<id>` link opens Settings â
    groups are not read.
 
 QA impact 2026-12-24: this section is new and is not walked.
+
+## Rows and footer
+
+1. Compare the rows of the root: commands, sessions, tabs, projects, groups and Ask agent. Each icon is in
+   the same column and each name starts at the same distance from the left. Repeat at 390px and with long
+   Portuguese names.
+2. Read an unavailable command. The row does not fade: only its icon is fainter. Its reason is below the
+   name, in the column of the names.
+3. Type a text without a result. The footer has no move, no open and no actions.
+
+QA impact 2026-12-25: this section is new and is not walked.

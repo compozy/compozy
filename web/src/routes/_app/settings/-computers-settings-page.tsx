@@ -58,6 +58,7 @@ export function ComputersSettingsPage() {
         onClick={() => view.setAddDialogOpen(true)}
         size="sm"
         type="button"
+        variant="secondary"
       >
         <Plus aria-hidden="true" />
         {m.web_routes_add_computer({}, { locale })}
