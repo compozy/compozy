@@ -1,9 +1,11 @@
 import * as m from "@compozy/i18n/messages/ui";
+import * as controls from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
 import * as React from "react";
 import { Command as CommandPrimitive } from "cmdk";
 
 import { CheckIcon, SearchIcon } from "../icons";
+import { localizedLabel } from "../lib/localized-label";
 import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog";
 
@@ -99,10 +101,17 @@ function CommandInput({
   );
 }
 
-function CommandList({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.List>) {
+/** `label` names the listbox. cmdk ignores an `aria-label` here and falls back to an English name. */
+function CommandList({
+  className,
+  label,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive.List>) {
+  const locale = useLocale();
   return (
     <CommandPrimitive.List
       data-slot="command-list"
+      label={localizedLabel(label, controls.ui_controls_suggestions, locale)}
       className={cn(
         "no-scrollbar max-h-72 scroll-py-1 overscroll-contain overflow-x-hidden overflow-y-auto outline-none",
         className
@@ -147,6 +156,8 @@ function CommandSeparator({
 }: React.ComponentProps<typeof CommandPrimitive.Separator>) {
   return (
     <CommandPrimitive.Separator
+      // A listbox owns options and groups only, so the line stays out of the list for a reader.
+      aria-hidden="true"
       data-slot="command-separator"
       className={cn("mx-0.5 h-px bg-line-soft", className)}
       {...props}
