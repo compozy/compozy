@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -30,17 +31,39 @@ import (
 func TestMachineLocalComputerFlag(t *testing.T) {
 	t.Parallel()
 	// Machine-local commands reject the target before they contact or change an installation.
-	for _, args := range [][]string{
-		{"daemon", "start"}, {"account", "status"}, {"computer", "list"}, {"remote", "status"},
-		{"install"}, {"uninstall"}, {"update"},
+	for _, item := range []struct {
+		command string
+		args    []string
+	}{
+		{command: "daemon start"},
+		{command: "account status"},
+		{command: "computer list"},
+		{command: "remote status"},
+		{command: "install"},
+		{command: "uninstall"},
+		{command: "update"},
+		{command: "config set", args: []string{"defaults.agent", "general"}},
+		{command: "config unset", args: []string{"defaults.agent"}},
+		{command: "config get", args: []string{"defaults.agent"}},
+		{command: "config show"},
+		{command: "config validate"},
+		{command: "whoami"},
+		{command: "version"},
+		{command: "open"},
+		{command: "completion bash"},
+		{command: "vault key migrate"},
+		{command: "skill create", args: []string{"api-review"}},
+		{command: "provider auth login", args: []string{"claude"}},
+		{command: "extension build"},
 	} {
-		t.Run("Should refuse targeting from "+strings.Join(args, " "), func(t *testing.T) {
+		t.Run("Should refuse targeting from "+item.command, func(t *testing.T) {
 			t.Parallel()
 			var stdout, stderr bytes.Buffer
-			code := ExecuteContext(t.Context(), append(args, "--computer=somewhere", "--json"), &stdout, &stderr)
+			args := slices.Concat(strings.Fields(item.command), item.args, []string{"--computer=somewhere", "--json"})
+			code := ExecuteContextInHome(t.Context(), t.TempDir(), args, &stdout, &stderr)
 			var failure contract.ErrorPayload
 			if code != 2 || json.Unmarshal(stderr.Bytes(), &failure) != nil ||
-				failure.Code != "flag_not_applicable" || !strings.Contains(failure.Error, strings.Join(args, " ")) {
+				failure.Code != "flag_not_applicable" || !strings.Contains(failure.Error, item.command) {
 				t.Fatalf(
 					"machine-local computer flag exit %d, stdout %s, stderr %s",
 					code,
@@ -50,6 +73,42 @@ func TestMachineLocalComputerFlag(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should accept the name of this computer", func(t *testing.T) {
+		t.Parallel()
+		var stdout, stderr bytes.Buffer
+		args := []string{"version", "--computer", localComputer}
+		if code := ExecuteContextInHome(t.Context(), t.TempDir(), args, &stdout, &stderr); code != 0 {
+			t.Fatalf("version --computer local exit %d, stderr %s", code, stderr.Bytes())
+		}
+	})
+
+	t.Run("Should state for each command which computer it uses", func(t *testing.T) {
+		t.Parallel()
+		root := NewRootCommand()
+		root.InitDefaultHelpCmd()
+		root.InitDefaultCompletionCmd()
+		known := make(map[string]bool)
+		var visit func(*cobra.Command)
+		visit = func(cmd *cobra.Command) {
+			verb := commandVerb(cmd)
+			known[verb] = true
+			// A command without flag parsing never receives the flag.
+			ignored := cmd.HasSubCommands() || cmd.DisableFlagParsing
+			if !ignored && commandComputerScope(verb) == unknownComputerScope {
+				t.Errorf("compozy %s has no line in computer_commands.go", verb)
+			}
+			for _, child := range cmd.Commands() {
+				visit(child)
+			}
+		}
+		visit(root)
+		for line := range strings.Lines(selectedComputerCommands + thisComputerCommands) {
+			if verb := strings.TrimSpace(line); verb != "" && !known[verb] {
+				t.Errorf("computer_commands.go names the unknown command %q", verb)
+			}
+		}
+	})
 }
 
 func TestRenderHumanExecutionError(t *testing.T) {

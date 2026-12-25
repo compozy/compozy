@@ -59,6 +59,13 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
     Drop one bridged response stream while the tunnel stays open. Confirm `computer_request_failed` and a connected computer.
     Close the tunnel during a bridged request. Confirm `computer_offline`.
 
+21. On the controller, record `compozy config get defaults.agent`. Run `compozy config set defaults.agent other --computer devbox`.
+    Confirm exit code 2, `flag_not_applicable` and no change in the configuration of either computer.
+    Repeat with `config show`, `whoami`, `version`, `open` and `vault key migrate`.
+    Run `compozy skill list --computer devbox` from a folder that devbox does not know. Confirm the list shows the skills of devbox.
+    Run `compozy skill list --computer wrong-name`. Confirm `computer_not_found` and no local skill in the output.
+    Stop the local daemon and run `compozy extension list --computer devbox`. Confirm an error and no local extension.
+
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
