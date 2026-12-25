@@ -96,3 +96,8 @@ report's session matrix in a future QA cycle.
 QA impact 2026-12-23 (session search): steps 2, 3 and 5 are changed and step 6 is new. The view lost its breadcrumb, its
 globe, the "showing N of M" note and the filters of absent states, and its text now searches messages. The dated notes above
 describe the earlier view. No changed step is walked, so the status returns to `untested`.
+
+QA impact 2026-12-25: not walked. With no session, the view shows an icon and its sentence, and the footer
+has no move and no open. While a first search runs, the place of the chips stays, so the rows do not move
+when they come. Stop the daemon and type a word: the view reads "Couldn’t load sessions" with **Retry**.
+Start it and press **Retry**: the results come and the field has the focus.
