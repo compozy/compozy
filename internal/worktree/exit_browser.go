@@ -72,23 +72,19 @@ func sanitizeForgeWebURL(raw string) (string, error) {
 
 func parseRemoteWebURL(raw string) (*url.URL, bool) {
 	value := strings.TrimSpace(raw)
-	if value == "" {
-		return nil, false
-	}
-	if after, ok := strings.CutPrefix(value, "git@"); ok {
-		hostPath := after
-		host, repoPath, ok := strings.Cut(hostPath, ":")
-		if !ok {
-			return nil, false
-		}
-		return &url.URL{Scheme: httpsScheme, Host: host, Path: "/" + strings.TrimSuffix(repoPath, ".git")}, true
+	if strings.Contains(value, "@") && !strings.Contains(value, "://") {
+		value = normalizeSCPRemote(value)
 	}
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" {
 		return nil, false
 	}
 	if parsed.Scheme == sshTransport || parsed.Scheme == "git" {
-		parsed.Scheme = "https"
+		parsed.Scheme = httpsScheme
+		parsed.Host = parsed.Hostname()
+		if strings.Contains(parsed.Host, ":") {
+			parsed.Host = "[" + parsed.Host + "]"
+		}
 	}
 	if parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme {
 		return nil, false

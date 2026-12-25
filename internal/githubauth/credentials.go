@@ -31,11 +31,7 @@ func NewResolver(getenv func(string) string) *Resolver {
 		now:        time.Now,
 		lookupGate: make(chan struct{}, 1),
 		run: func(ctx context.Context) ([]byte, error) {
-			command := exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com")
-			procutil.ConfigureCommandSession(command)
-			command.WaitDelay = time.Second
-			command.Env = append(command.Environ(), "GH_PROMPT_DISABLED=1")
-			return command.Output()
+			return PublicHostToken(ctx, "gh")
 		},
 	}
 }
@@ -75,4 +71,13 @@ func (r *Resolver) Resolve(ctx context.Context, origin string) (string, error) {
 	}
 	r.expires = r.now().Add(time.Minute)
 	return r.token, nil
+}
+
+// PublicHostToken asks gh for the github.com login, independent of its default host.
+func PublicHostToken(ctx context.Context, executable string) ([]byte, error) {
+	command := exec.CommandContext(ctx, executable, "auth", "token", "--hostname", "github.com")
+	procutil.ConfigureCommandSession(command)
+	command.WaitDelay = time.Second
+	command.Env = append(command.Environ(), "GH_PROMPT_DISABLED=1")
+	return command.Output()
 }

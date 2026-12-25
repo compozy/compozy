@@ -11,7 +11,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +34,26 @@ import (
 // Canonical suite: GitHub forge credential, HTTP, and pull-request behavior.
 func TestCredentialResolverIT036(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should request only the public GitHub login without prompting", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("shell fixture requires a POSIX host")
+		}
+		path := filepath.Join(t.TempDir(), "gh")
+		if err := os.WriteFile(path, []byte(`#!/bin/sh
+[ "$*" = "auth token --hostname github.com" ] && [ "$GH_PROMPT_DISABLED" = 1 ] && echo public-login
+`), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		resolver := newCredentialResolver()
+		resolver.getenv = func(string) string { return "" }
+		resolver.lookPath = func(string) (string, error) { return path, nil }
+		got, err := resolver.resolve(t.Context())
+		if err != nil || got.token != "public-login" {
+			t.Fatalf("public login = %q, %v", got.token, err)
+		}
+	})
 
 	t.Run("Should prefer the bound token without invoking gh", func(t *testing.T) {
 		t.Parallel()

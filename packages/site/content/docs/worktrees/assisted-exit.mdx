@@ -110,7 +110,7 @@ The bundled `forge-github` extension is enrolled and enabled by daemon boot. It 
 remotes and resolves credentials in this order:
 
 1. Instance-bound `GITHUB_TOKEN`.
-2. `gh auth token` from the daemon's operator environment, with a five-second lookup deadline.
+2. `gh auth token --hostname github.com` from the daemon's operator environment, with a five-second lookup deadline.
 3. No credential.
 
 The remote can use an SSH host alias of `github.com`, for example `git@github.com-work:org/repo.git`,
@@ -138,7 +138,7 @@ gh auth login
 gh auth status
 ```
 
-The provider reads `gh auth token` for a capability probe and does not write GitHub CLI state.
+The provider reads `gh auth token --hostname github.com` for a capability probe and does not write GitHub CLI state.
 
 ## Zero-credential tier
 

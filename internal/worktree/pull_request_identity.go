@@ -11,17 +11,27 @@ import (
 // ErrOriginLookupFailed means git never answered, which says nothing about the repository's origin.
 var ErrOriginLookupFailed = errors.New("worktree: origin lookup failed")
 
+func normalizeSCPRemote(remote string) string {
+	remote = strings.TrimSpace(remote)
+	if strings.Contains(remote, "://") {
+		return remote
+	}
+	if at := strings.LastIndex(remote, "@"); at >= 0 {
+		remote = remote[at+1:]
+	}
+	offset := 0
+	if strings.HasPrefix(remote, "[") {
+		offset = strings.Index(remote, "]") + 1
+	}
+	if colon := strings.Index(remote[offset:], ":"); colon >= 0 && offset+colon > 0 {
+		return "ssh://" + remote[:offset+colon] + "/" + remote[offset+colon+1:]
+	}
+	return remote
+}
+
 // NormalizeRepoKey strips transport and credentials; identity never contains secrets.
 func NormalizeRepoKey(remote string) (string, error) {
-	remote = strings.TrimSpace(remote)
-	if !strings.Contains(remote, "://") {
-		if at := strings.LastIndex(remote, "@"); at >= 0 {
-			remote = remote[at+1:]
-		}
-		if colon := strings.Index(remote, ":"); colon > 0 {
-			remote = "ssh://" + remote[:colon] + "/" + remote[colon+1:]
-		}
-	}
+	remote = normalizeSCPRemote(remote)
 	parsed, err := url.Parse(remote)
 	if err != nil || parsed.Hostname() == "" ||
 		(parsed.Scheme != httpsScheme && parsed.Scheme != httpScheme &&
