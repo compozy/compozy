@@ -691,6 +691,15 @@ jobs:
         env:
           CGO_ENABLED: 0
 
+      - name: Verify the captured output of the Darwin user service
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-service.json --packages ./internal/service -- \
+            -run '^TestCaptureOutput$' -count=1
+        env:
+          CGO_ENABLED: 0
+
       # These tests load the Security framework. They never create or read a keychain item.
       - name: Verify the Darwin keychain binding and the Chrome reader
         run: |
@@ -750,7 +759,7 @@ jobs:
       - name: Verify Windows terminal runtime
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-2.json --packages "./internal/procutil ./internal/terminal/pty ./internal/terminal" --
-          -run '^(TestWindowsProcessIdentity|TestWindowsProcessHandleTermination|TestWindowsProcessJobIdentity|TestWindowsPTYHardening|TestWindowsPipeRuntime|TestWindowsDefaultShellResolution|TestResolveCapabilities)$'
+          -run '^(TestWindowsProcessIdentity|TestWindowsProcessHandleTermination|TestWindowsProcessJobIdentity|TestSpawnDetachedLoggedProcessLeavesLauncherConsole|TestOpenBoundedLog|TestWindowsPTYHardening|TestWindowsPipeRuntime|TestWindowsDefaultShellResolution|TestResolveCapabilities)$'
           -count=1
         env:
           CGO_ENABLED: 0

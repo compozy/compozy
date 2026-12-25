@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -119,31 +117,16 @@ func TestSpawnDetachedDaemonProcessInjectsMirrorOverrideEnv(t *testing.T) {
 }
 
 func TestCaptureServiceOutput(t *testing.T) {
-	t.Run("Should keep the crash trace of the launchd service", func(t *testing.T) {
-		if runtime.GOOS != platformDarwin {
-			t.Skip("only launchd discards the output of the service")
-		}
-		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+	t.Run("Should stop the copy of the daemon log to stderr", func(t *testing.T) {
 		t.Setenv("COMPOZY_TEST_DAEMON_MODE", "service-output")
-		t.Setenv("COMPOZY_HOME", homePaths.HomeDir)
+		t.Setenv("COMPOZY_INTERNAL_LOG_MIRROR_STDERR", "1")
+		t.Setenv("COMPOZY_HOME", t.TempDir())
 		executable, err := os.Executable()
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Like launchd, a command without output files writes to the null device.
-		err = exec.CommandContext(t.Context(), executable, daemonDaemonKey, daemonStartKey).Run()
-		if _, crashed := errors.AsType[*exec.ExitError](err); !crashed {
-			t.Fatalf("child error = %v, want a crash", err)
-		}
-		data, err := os.ReadFile(homePaths.DaemonStdioLogFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(data), "panic: service crash") {
-			t.Fatalf("service output = %q, want the crash trace", data)
+		if err := exec.CommandContext(t.Context(), executable, daemonDaemonKey, daemonStartKey).Run(); err != nil {
+			t.Fatalf("child error = %v, want a disabled copy", err)
 		}
 	})
 }
@@ -178,9 +161,9 @@ func runDetachedDaemonTestChild() int {
 			},
 		})
 		if compozylogger.MirrorToStderrEnabled(os.Getenv) {
-			return 0
+			return 1
 		}
-		panic("service crash")
+		return 0
 	case "rotate":
 		paths, err := compozyconfig.ResolveHomePathsFrom(os.Getenv("COMPOZY_HOME"))
 		if err != nil {

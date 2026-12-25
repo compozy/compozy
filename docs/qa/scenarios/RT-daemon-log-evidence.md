@@ -62,5 +62,5 @@ Run `compozy daemon start` in a console window and close the window. Check that 
 and that no console window opens for it.
 
 Owning suites: `TestRepeatedMessageLimit`, `TestOpenBoundedLog`, `TestRunDaemonForegroundRecordsFailure`,
-`TestRunDaemonDetachedUsesTheUserService`, `TestCaptureServiceOutput`, `TestBootConfigOwnsProcessLogging`.
+`TestRunDaemonDetachedUsesTheUserService`, `TestCaptureOutput`, `TestCaptureServiceOutput`, `TestBootConfigOwnsProcessLogging`.
 CI owns execution. No local walk is claimed.
