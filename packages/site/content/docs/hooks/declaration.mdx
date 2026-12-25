@@ -39,6 +39,8 @@ hook for one profile or one workspace, repeat the declaration there with `enable
 
 `matcher.workspace_id` and `matcher.workspace_root` limit a hook to the workspace that they name. Such a
 hook does not run for User work.
+The daemon checks the root at registration. Session creation, resume, health updates and heartbeat wakes
+use the registered workspace ID when the event has no root.
 
 A hook command starts in the workspace root. For User work, it starts in
 [`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use an absolute path in a hook that

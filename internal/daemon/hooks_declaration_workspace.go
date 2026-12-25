@@ -124,7 +124,14 @@ func scopeWorkspaceHookDecls(
 			// Work without a project has no project folder to compare.
 			if resolved.Scope != workspacepkg.ScopeUser &&
 				hookspkg.MatcherFieldAllowedForEvent(cloned.Event, "workspace_root") {
-				cloned.Matcher.WorkspaceRoot = strings.TrimSpace(resolved.RootDir)
+				// The declaration already matched the registration. These events can carry only its ID.
+				switch cloned.Event {
+				case hookspkg.HookSessionPreCreate, hookspkg.HookSessionPreResume, hookspkg.HookSessionHealthUpdateAfter,
+					hookspkg.HookAgentHeartbeatWakeBefore, hookspkg.HookAgentHeartbeatWakeAfter:
+					cloned.Matcher.WorkspaceRoot = ""
+				default:
+					cloned.Matcher.WorkspaceRoot = strings.TrimSpace(resolved.RootDir)
+				}
 			}
 		}
 		scoped = append(scoped, cloned)

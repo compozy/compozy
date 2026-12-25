@@ -38,6 +38,8 @@ hook em um perfil ou em um workspace, repita a declaração ali com `enabled = f
 
 `matcher.workspace_id` e `matcher.workspace_root` limitam um hook ao workspace que eles indicam. Esse hook
 não é executado no escopo do usuário.
+O daemon confere a raiz no registro. Criação e retomada de sessões, atualizações de saúde e ativações
+por heartbeat usam o ID do workspace registrado quando o evento não tem a raiz.
 
 O comando de um hook começa na raiz do workspace. No escopo do usuário, ele começa em
 [`user_scope.work_dir`](/docs/configuration/config-toml#user_scope). Use um caminho absoluto em um hook que é

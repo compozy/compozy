@@ -14,6 +14,7 @@ func (m *Manager) dispatchSessionHealthUpdateAfter(
 	ctx context.Context,
 	previous heartbeat.SessionHealth,
 	current heartbeat.SessionHealth,
+	profileID string,
 ) error {
 	if m == nil || !sessionHealthHookTransition(previous, current) {
 		return nil
@@ -25,6 +26,7 @@ func (m *Manager) dispatchSessionHealthUpdateAfter(
 		Event:               hookspkg.HookSessionHealthUpdateAfter,
 		Timestamp:           current.UpdatedAt.UTC(),
 		SessionID:           current.SessionID,
+		ProfileID:           strings.TrimSpace(profileID),
 		AgentName:           current.AgentName,
 		WorkspaceID:         current.WorkspaceID,
 		State:               string(current.State),

@@ -1133,6 +1133,32 @@ func TestScopeWorkspaceHookDeclsOnlyInjectsSupportedMatcherFields(t *testing.T) 
 	}
 }
 
+func TestScopedSessionHooksWithoutRoot(t *testing.T) {
+	t.Parallel()
+	for _, event := range []hookspkg.HookEvent{
+		hookspkg.HookSessionPreCreate, hookspkg.HookSessionPreResume, hookspkg.HookSessionHealthUpdateAfter,
+		hookspkg.HookAgentHeartbeatWakeBefore, hookspkg.HookAgentHeartbeatWakeAfter,
+	} {
+		t.Run("Should match only the bound project for "+string(event), func(t *testing.T) {
+			t.Parallel()
+			project := workspaceResolvedForTest("ws-a", "/tmp/ws-a")
+			decls := []hookspkg.HookDecl{
+				{Event: event, Matcher: hookspkg.HookMatcher{WorkspaceRoot: project.RootDir}},
+				{Event: event, Matcher: hookspkg.HookMatcher{WorkspaceRoot: "/tmp/ws-b"}},
+			}
+			scoped := scopeWorkspaceHookDecls(decls, &project)
+			if len(scoped) != 1 {
+				t.Fatalf("scoped hooks = %d, want 1", len(scoped))
+			}
+			for _, id := range []string{project.ID, "ws-b", ""} {
+				if scoped[0].Matcher.MatchesSession(hookspkg.SessionContext{WorkspaceID: id}) != (id == project.ID) {
+					t.Errorf("incorrect hook selection for workspace %q", id)
+				}
+			}
+		})
+	}
+}
+
 func TestScopeWorkspaceHookDeclsInjectsWorkspaceWorkingDirWhenUnset(t *testing.T) {
 	t.Parallel()
 

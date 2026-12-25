@@ -70,7 +70,7 @@ func (m *Manager) GetSessionHealth(ctx context.Context, id string) (heartbeat.Se
 		return heartbeat.SessionHealth{}, err
 	}
 	health := m.sessionHealthFromInfo(sessionInfoFromMeta(&meta), existing, m.now(), sessionHealthInput{})
-	return m.storeSessionHealth(ctx, existing, health)
+	return m.storeSessionHealth(ctx, existing, health, meta.ProfileID)
 }
 
 // ListSessionHealth refreshes active rows, marks stale rows, and returns persisted health.
@@ -138,7 +138,7 @@ func (m *Manager) RecoverSessionHealth(ctx context.Context) (HealthRecoveryResul
 		if _, ok := m.Get(row.SessionID); ok {
 			continue
 		}
-		next, err := m.recoveredSessionHealth(ctx, row, now)
+		next, profileID, err := m.recoveredSessionHealth(ctx, row, now)
 		if err != nil {
 			failures.Add(row.SessionID, err)
 			continue
@@ -146,7 +146,7 @@ func (m *Manager) RecoverSessionHealth(ctx context.Context) (HealthRecoveryResul
 		if sessionHealthEqual(row, next) {
 			continue
 		}
-		if _, err := m.storeSessionHealth(ctx, row, next); err != nil {
+		if _, err := m.storeSessionHealth(ctx, row, next, profileID); err != nil {
 			if ctx.Err() != nil || store.IsStorageUnavailable(err) {
 				return HealthRecoveryResult{}, err
 			}
@@ -174,15 +174,15 @@ func (m *Manager) recoveredSessionHealth(
 	ctx context.Context,
 	row heartbeat.SessionHealth,
 	now time.Time,
-) (heartbeat.SessionHealth, error) {
+) (heartbeat.SessionHealth, string, error) {
 	meta, err := m.reconcileInactiveSession(ctx, row.SessionID)
 	if errors.Is(err, ErrSessionNotFound) {
-		return staleRecoveredSessionHealth(row, now), nil
+		return staleRecoveredSessionHealth(row, now), "", nil
 	}
 	if err != nil {
-		return heartbeat.SessionHealth{}, fmt.Errorf("session: read health recovery metadata: %w", err)
+		return heartbeat.SessionHealth{}, "", fmt.Errorf("session: read health recovery metadata: %w", err)
 	}
-	return m.sessionHealthFromInfo(sessionInfoFromMeta(&meta), row, now, sessionHealthInput{}), nil
+	return m.sessionHealthFromInfo(sessionInfoFromMeta(&meta), row, now, sessionHealthInput{}), meta.ProfileID, nil
 }
 
 func (m *Manager) persistSessionPresence(
@@ -266,5 +266,5 @@ func (m *Manager) persistSessionHealthForSession(
 		input.bindOnWake = instance != nil && instance.ActiveMain
 	}
 	health := m.sessionHealthFromInfo(info, existing, at, input)
-	return m.storeSessionHealth(ctx, existing, health)
+	return m.storeSessionHealth(ctx, existing, health, info.ProfileID)
 }
