@@ -161,6 +161,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.retention != nil {
 		appendWrappedError(errs, "daemon: shutdown observability retention", targets.retention.ShutdownRetention(ctx))
 	}
+	if targets.overviewCounts != nil {
+		appendWrappedError(errs, "daemon: shutdown overview counts", targets.overviewCounts.ShutdownOverviewCounts(ctx))
+	}
 	if targets.spawnReaper != nil {
 		appendWrappedError(errs, "daemon: shutdown spawn reaper", targets.spawnReaper.shutdown(ctx))
 	}

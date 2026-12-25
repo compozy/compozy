@@ -34,7 +34,7 @@ type Store struct {
 	background       *store.BackgroundWriter
 	checkpoint       *store.PassiveCheckpointer
 	cleanupBatchSize int64
-	deletions        atomic.Int64
+	deletions        deletionLog
 	closed           atomic.Bool
 }
 
@@ -120,12 +120,8 @@ func (s *Store) Sweep(ctx context.Context, cutoff time.Time) (int64, error) {
 		return q.DeleteEventSummariesBefore(ctx, sqlcgen.DeleteEventSummariesBeforeParams{
 			Cutoff: value, BatchSize: s.cleanupBatchSize,
 		})
-	})
+	}, func(int64, error) { s.deletions.recordSweep(cutoff) })
 }
-
-// DeletionGeneration changes after each physical delete of summary rows. Readers that keep
-// counts of the ledger discard them when it changes.
-func (s *Store) DeletionGeneration() int64 { return s.deletions.Load() }
 
 func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error) {
 	return s.deleteBatches(
@@ -145,29 +141,45 @@ func (s *Store) DeleteScope(ctx context.Context, kind, id string) (int64, error)
 				return 0, fmt.Errorf("store: unsupported telemetry cleanup scope %q", kind)
 			}
 		},
+		func(head int64, err error) {
+			if err != nil {
+				s.deletions.recordIncomplete()
+				return
+			}
+			s.deletions.recordScope(ScopeDeletion{Kind: kind, ID: id, HeadSequence: head})
+		},
 	)
 }
 
+// deleteBatches calls record once when rows are gone or can be gone. head is the last sequence that the
+// final batch could see, so no matching row up to it is left.
 func (s *Store) deleteBatches(
-	ctx context.Context, operation string, run func(context.Context, *sqlcgen.Queries) (int64, error),
+	ctx context.Context, operation string,
+	run func(context.Context, *sqlcgen.Queries) (int64, error),
+	record func(head int64, err error),
 ) (int64, error) {
 	var total int64
 	for {
-		var deleted int64
+		var head, deleted int64
 		err := s.background.Submit(ctx, operation, func(ctx context.Context, tx *store.WriteTx) error {
+			queries := sqlcgen.New(tx)
 			var err error
-			deleted, err = run(ctx, sqlcgen.New(tx))
+			if head, err = queries.EventSummaryHeadSequence(ctx); err != nil {
+				return err
+			}
+			deleted, err = run(ctx, queries)
 			return err
 		})
-		if deleted > 0 || err != nil {
-			// A failed submit can still have committed, so it also discards the counts.
-			s.deletions.Add(1)
-		}
 		if err != nil {
+			// A failed submit can still have committed.
+			record(0, err)
 			return total, err
 		}
 		total += deleted
 		if deleted < s.cleanupBatchSize {
+			if total > 0 {
+				record(head, nil)
+			}
 			// A migration can free index pages too, so reclaim them even when no row expired.
 			s.reclaimFreelist(ctx)
 			return total, nil

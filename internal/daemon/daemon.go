@@ -137,11 +137,19 @@ type observerRetentionStopper interface {
 	ShutdownRetention(context.Context) error
 }
 
+type observerOverviewCounter interface {
+	StartOverviewCounts(context.Context)
+	ShutdownOverviewCounts(context.Context) error
+}
+
 type observerEventSummaryStopper interface {
 	ShutdownEventSummaries(context.Context) error
 }
 
-var _ observerEventSummaryStopper = (*observe.Observer)(nil)
+var (
+	_ observerEventSummaryStopper = (*observe.Observer)(nil)
+	_ observerOverviewCounter     = (*observe.Observer)(nil)
+)
 
 type resourceReconcileDriverDeps struct {
 	Config              compozyconfig.Config
