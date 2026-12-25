@@ -4348,6 +4348,20 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		assertOutline("ReadOnlySessionDB", readOnlyOutline)
 	})
 
+	t.Run("Should not report corruption for a canceled projection read", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-canceled-projection")
+		ctx, cancel := context.WithCancel(testutil.Context(t))
+		cancel()
+		_, stateErr := loadProjectionState(ctx, db.db)
+		_, _, headErr := loadTranscriptWriteHead(ctx, db.db)
+		for name, err := range map[string]error{"state": stateErr, "write head": headErr} {
+			if !errors.Is(err, context.Canceled) || errors.Is(err, transcript.ErrProjectionCorrupt) {
+				t.Errorf("%s read error = %v, want only a cancellation", name, err)
+			}
+		}
+	})
+
 	t.Run("Should report projection corruption for invalid JSON in transcript outline", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

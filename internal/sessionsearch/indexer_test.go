@@ -204,6 +204,19 @@ func TestIndexerBuild(t *testing.T) {
 		assertIndexed(t, path, "sess-bad", "text that cannot be read")
 	})
 
+	t.Run("Should not record a slow read as damage", func(t *testing.T) {
+		t.Parallel()
+		library := newLibrary()
+		library.say("sess-slow", "text that comes late")
+		library.fail("sess-slow", fmt.Errorf("%w: %w", transcript.ErrProjectionCorrupt, context.DeadlineExceeded))
+		x := startIndexer(t, searchPath(t), library)
+		waitForState(t, x, StateDegraded)
+		status, err := x.Status(t.Context())
+		if err != nil || status.FailedSessions != 1 || status.LastErrorCode != failureTimeout {
+			t.Fatalf("Status() = %#v, %v, want one session that timed out", status, err)
+		}
+	})
+
 	t.Run("Should not end a build before a session that timed out is read", func(t *testing.T) {
 		t.Parallel()
 		library := newLibrary()
