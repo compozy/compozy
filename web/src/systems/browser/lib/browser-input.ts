@@ -78,10 +78,12 @@ export function browserCanvasSize(
   const height = Math.round(frame.height * dpr);
   const exact =
     !!picture && Math.abs(picture.width - width) <= 2 && Math.abs(picture.height - height) <= 2;
-  if (!exact) return { frame, width, height, exact };
+  if (!exact) return { frame, css: frame, width, height, exact };
   const css = { width: picture.width / dpr, height: picture.height / dpr };
   return {
-    frame: { left: (box.width - css.width) / 2, top: (box.height - css.height) / 2, ...css },
+    // Center the logical page. A rounded picture starts at the same origin.
+    frame,
+    css,
     width: picture.width,
     height: picture.height,
     exact,

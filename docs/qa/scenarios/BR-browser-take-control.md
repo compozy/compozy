@@ -29,6 +29,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 3. Select **Take control**. Verify the drag stops and the agent receives `browser_control_lost`.
    Check that the toolbar shows **You have control** and **Return to agent**.
    Record the size and position of the page before step 1. Verify that they are the same after steps 1, 3, 4 and 11.
+   Repeat at display densities 1 and 2. Check that text stays sharp and the page origin stays fixed.
    Verify a second session can read the page but cannot send input.
 4. Select **Return to agent**. Confirm the owner becomes unclaimed.
 5. Have the agent obtain fresh references and perform one new action. Verify only that action reaches the page.

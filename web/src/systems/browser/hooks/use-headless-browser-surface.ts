@@ -38,15 +38,27 @@ export interface BrowserSurfaceProps {
   agentName: string;
   onPopup: (url: string) => void;
 }
+function sizePage(
+  canvas: HTMLCanvasElement,
+  wrapper: HTMLDivElement | null,
+  { frame, css }: ReturnType<typeof browserCanvasSize>
+) {
+  if (wrapper) {
+    wrapper.style.width = frame.width + "px";
+    wrapper.style.height = frame.height + "px";
+  }
+  canvas.style.width = css.width + "px";
+  canvas.style.height = css.height + "px";
+}
+
 /** Fits the canvas to the pane and keeps its pixels. */
 function fitCanvas(
   canvas: HTMLCanvasElement,
+  wrapper: HTMLDivElement | null,
   page: BrowserFrameViewport,
   { cssWidth: width, cssHeight: height, dpr }: BrowserDisplay
 ) {
-  const { frame } = browserCanvasSize({ width, height }, page, dpr, canvas);
-  canvas.style.width = frame.width + "px";
-  canvas.style.height = frame.height + "px";
+  sizePage(canvas, wrapper, browserCanvasSize({ width, height }, page, dpr, canvas));
 }
 
 export async function renderFrame(
@@ -55,7 +67,8 @@ export async function renderFrame(
   signal: AbortSignal,
   viewport: BrowserFrameViewport,
   display?: BrowserDisplay,
-  tabZoom = 1
+  tabZoom = 1,
+  wrapper: HTMLDivElement | null = null
 ) {
   const bitmap = await createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }));
   try {
@@ -65,14 +78,14 @@ export async function renderFrame(
     const box = display ? { width: display.cssWidth, height: display.cssHeight } : viewport;
     // Older daemons omit zoom. Keep the chosen value with this raster until the next paint.
     const page = viewport.zoom ? viewport : { ...viewport, zoom: tabZoom };
-    const { width, height, frame, exact } = browserCanvasSize(box, page, display?.dpr ?? 1, bitmap);
+    const size = browserCanvasSize(box, page, display?.dpr ?? 1, bitmap);
+    const { width, height, exact } = size;
     if (!width || !height)
       throw new Error(m.browser_the_browser_viewport_has_no_size({}, { locale: getLocale() }));
     // Commit CSS bounds and backing pixels in the same paint, after decode.
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
-    canvas.style.width = frame.width + "px";
-    canvas.style.height = frame.height + "px";
+    sizePage(canvas, wrapper, size);
     if (!exact) context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, width, height);
     return page;
@@ -145,6 +158,7 @@ export function useHeadlessBrowserSurface({
   const locale = useLocale();
 
   const canvas = useRef<HTMLCanvasElement>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
   const keyboard = useRef<HTMLTextAreaElement>(null);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [intersecting, setIntersecting] = useState(true);
@@ -155,7 +169,7 @@ export function useHeadlessBrowserSurface({
   const drawnPage = useRef<BrowserFrameViewport>(undefined);
   const display = useDisplayScale(surface, next => {
     pane.current = next;
-    if (canvas.current && drawnPage.current) fitCanvas(canvas.current, drawnPage.current, next);
+    if (canvas.current && drawnPage.current) fitCanvas(canvas.current, wrapper.current, drawnPage.current, next);
   });
   useEffect(() => {
     if (!surface || typeof IntersectionObserver === "undefined") return;
@@ -288,7 +302,8 @@ export function useHeadlessBrowserSurface({
         signal,
         next ?? tab.viewport,
         pane.current ?? display,
-        tab.zoom || 1
+        tab.zoom || 1,
+        wrapper.current
       );
       if (result) drawnPage.current = result;
       if (result && !signal.aborted) {
@@ -338,6 +353,7 @@ export function useHeadlessBrowserSurface({
     keyboard,
     pageCursor,
     canvas,
+    wrapper,
     cursor: stream.attached ? marks.pointer : undefined,
     menu,
     setMenu,

@@ -22,6 +22,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
   const {
     stream,
     canvas,
+    wrapper,
     keyboard,
     setSurface,
     mark,
@@ -44,7 +45,7 @@ export function HeadlessBrowserSurface(props: BrowserSurfaceProps) {
       className="relative flex size-full items-center justify-center overflow-hidden bg-sunken"
     >
       {!redacted && (
-        <div className="relative shrink-0">
+        <div ref={wrapper} className="relative shrink-0">
           <canvas
             ref={canvas}
             aria-label={m.browser_browser_page({}, { locale })}
