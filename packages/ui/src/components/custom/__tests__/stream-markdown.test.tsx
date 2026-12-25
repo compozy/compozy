@@ -475,6 +475,8 @@ describe("StreamMarkdown", () => {
       ["Blocked URL: undefined", "i [blocked]"],
       ["Blocked URL: undefined", "j [blocked]"],
     ]);
+    // The library names classes of a palette that the kit does not have.
+    expect(fallback.container.querySelector("[class*='gray']")).toBeNull();
   });
 
   it("Should keep unchanged earlier local links from re-rendering across streaming chunks", () => {

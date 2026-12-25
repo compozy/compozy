@@ -5,6 +5,20 @@ import { rehypeMarkdownTasks } from "./markdown-tasks";
 
 type PluginList = NonNullable<React.ComponentProps<typeof Streamdown>["rehypePlugins"]>;
 
+/** The hardening pass names classes of the default palette, which the kit does not have. */
+const BLOCKED_CLASSES = {
+  blockedImageClass: "inline-block rounded-lg bg-sunken px-3 py-1 text-meta text-subtle",
+  blockedLinkClass: "text-subtle",
+};
+
+const SAFE_REHYPE_PLUGINS = Object.entries(defaultRehypePlugins).map<PluginList[number]>(
+  ([name, plugin]) => {
+    if (name !== "harden" || !Array.isArray(plugin)) return plugin;
+    const [harden, options] = plugin;
+    return [harden, { ...options, ...BLOCKED_CLASSES }];
+  }
+);
+
 declare const safePluginsBrand: unique symbol;
 
 /** Parser plugin lists that always start with streamdown's safe-mode defaults and the task marks. */
@@ -26,7 +40,7 @@ export function extendSafeMarkdownPlugins(extra: {
 }): SafeMarkdownPlugins {
   return {
     remark: [...Object.values(defaultRemarkPlugins), ...(extra.remark ?? [])],
-    rehype: [...Object.values(defaultRehypePlugins), rehypeMarkdownTasks, ...(extra.rehype ?? [])],
+    rehype: [...SAFE_REHYPE_PLUGINS, rehypeMarkdownTasks, ...(extra.rehype ?? [])],
   } as unknown as SafeMarkdownPlugins;
 }
 
