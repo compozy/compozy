@@ -106,6 +106,7 @@ import { SESSION_TRANSPORT_LIVE } from "@/systems/session/lib/session-transport"
 import type { SessionTransportState } from "@/systems/session/lib/session-transcript-thread-context-value";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -1406,6 +1407,48 @@ describe("SessionThread transcript states", () => {
         order.indexOf("The manager suite passes now.")
       );
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
+    });
+
+    // Invariant: a path in an inherited message names a file of the session that wrote it, which can
+    // run in another worktree than the session on screen.
+    it("Should open a path of the inherited conversation in the source session's directory", async () => {
+      const openInEditor = vi.fn(async () => ({ status: "opened" as const }));
+      window.compozyShell = {
+        platform: "darwin",
+        files: { openInEditor },
+      } as unknown as Window["compozyShell"];
+      onTestFinished(() => {
+        delete window.compozyShell;
+      });
+      const { child, origin } = inheritedChild();
+      stubInheritedFetch(child.id, () =>
+        jsonResponse(
+          inheritedPage([inheritedEntry(12, "assistant", "Changed `internal/a.go:42` here.")], null)
+        )
+      );
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(workspaceKeys.detail(fixtureWorkspaceId()), {
+        workspace: { id: fixtureWorkspaceId(), name: "Project", root_dir: "/repo" },
+      });
+      for (const [id, workingDir] of [
+        [primarySessionFixture.id, "/repo"],
+        [child.derivation!.source_session_id, "/worktrees/source"],
+      ] as const) {
+        queryClient.setQueryData(sessionKeys.detail(fixtureWorkspaceId(), id), {
+          ...primarySessionFixture,
+          id,
+          working_dir: workingDir,
+        });
+      }
+      renderThreadState({ status: "success", origin }, queryClient);
+
+      await userEvent.click(await screen.findByTestId("session-inherited-toggle"));
+      fireEvent.click(await screen.findByText("internal/a.go:42"), { metaKey: true });
+      await waitFor(() =>
+        expect(openInEditor).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ path: "/worktrees/source/internal/a.go", line: 42 })
+        )
+      );
     });
 
     // Invariant: a replacement displays both prior ranges in chronological order.
@@ -4246,6 +4289,40 @@ describe("SessionThread transcript states", () => {
     }
   );
 
+  // Invariant: an image that did not load says so, and the reader can load it again without losing
+  // the focus. Owner: session attachment interaction, canonical SessionThread suite.
+  it("Should name an image that did not load and load it again on Retry", async () => {
+    const user = userEvent.setup();
+    const transcript = [
+      {
+        id: "failed-image",
+        role: "user",
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            url: "compozy://session-attachments/att-shot",
+            filename: "shot.png",
+          },
+        ],
+      } as SessionMessage,
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    fireEvent.error(await screen.findByRole("img", { name: "shot.png" }));
+    const failed = screen.getByTestId("user-message-attachment-failed");
+    expect(failed).toHaveTextContent("shot.png");
+    expect(failed).toHaveTextContent("Couldn't load the image");
+    expect(screen.queryByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+    const retry = within(failed).getByRole("button", { name: "Retry loading shot.png" });
+    expect(retry).not.toHaveFocus();
+
+    await user.click(retry);
+    expect(screen.getByRole("button", { name: "Preview shot.png" })).toHaveFocus();
+    fireEvent.error(screen.getByRole("img", { name: "shot.png" }));
+    expect(screen.getByRole("button", { name: "Retry loading shot.png" })).toHaveFocus();
+  });
+
   it("Should skip the empty bubble on an image-only user turn", async () => {
     const transcript = [
       {
@@ -5710,6 +5787,50 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  // Invariant: a screen reader hears the working state when a word of it changes, and never each
+  // tick of its clocks.
+  it("Should announce the words of the working state without its timers", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-07-07T12:12:00Z"));
+      const session = runningStatusSession("2026-07-07T12:00:00Z");
+      const row = (supervision?: typeof session.supervision) => (
+        <SessionThinkingRow
+          session={{ ...session, supervision }}
+          running
+          thinking={false}
+          lastTurn={null}
+        />
+      );
+      const { rerender } = render(row());
+      const region = screen.getByRole("status");
+      expect(region).toHaveTextContent(/^Working$/);
+
+      rerender(
+        row({
+          quiet_warning: {
+            quiet_since: "2026-07-07T12:02:00Z",
+            warned_at: "2026-07-07T12:12:00Z",
+            stop_at: "2026-07-07T12:22:00Z",
+          },
+          sources: [],
+          work_signals: [],
+        })
+      );
+      expect(screen.getByRole("status")).toBe(region);
+      expect(region).toHaveTextContent(/^Working, quiet$/);
+      const shown = screen.getByTestId("session-working-timer").textContent;
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.getByTestId("session-working-timer").textContent).not.toBe(shown);
+      expect(region).toHaveTextContent(/^Working, quiet$/);
+      expect(region).not.toContainElement(screen.getByTestId("session-working-quiet"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // jsdom leaves scroll metrics at 0, so the live-follow machine cannot observe a
   // gap on its own; mock the viewport geometry to place the reader away from the
   // live edge, then emit the scroll event that represents the changed viewport.
@@ -6348,17 +6469,18 @@ describe("SessionThread transcript states", () => {
     expect(await screen.findByText("Message 0")).toBeInTheDocument();
     const viewport = screen.getByTestId("chat-view");
     const pill = screen.getByTestId("scroll-to-bottom-pill");
-    const control = within(viewport).getAllByRole("button")[0]!;
+    // The list keeps only the rows near the viewport, so each focus takes a mounted control.
+    const focusControl = () => fireEvent.focusIn(within(viewport).getAllByRole("button")[0]!);
     primeViewportAtEnd(viewport);
     fireEvent.scroll(viewport);
 
-    fireEvent.focusIn(control);
+    focusControl();
     scrollViewportTo(viewport, 300);
     expect(viewport.scrollTop).toBe(1_500);
     expect(pill).toHaveAttribute("data-visible", "false");
 
     fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
-    fireEvent.focusIn(control);
+    focusControl();
     scrollViewportTo(viewport, 300);
     expect(viewport.scrollTop).toBe(300);
     expect(pill).toHaveAttribute("data-visible", "true");
@@ -6368,7 +6490,7 @@ describe("SessionThread transcript states", () => {
   // the reader's until the next press; a middle press on a link opens the link instead.
   it("Should let middle-button autoscroll leave the end and return to it", async () => {
     renderThreadState({ status: "success", messages: settlingTranscript("autoscroll") });
-    const row = await screen.findByText("Message 0");
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
     const viewport = screen.getByTestId("chat-view");
     const pill = screen.getByTestId("scroll-to-bottom-pill");
     const link = document.createElement("a");
@@ -6385,7 +6507,8 @@ describe("SessionThread transcript states", () => {
     scrollViewportTo(viewport, 1_200);
     expect(viewport.scrollTop).toBe(1_500);
 
-    middlePress(row);
+    // The list keeps only the rows near the viewport, so the press takes a mounted one.
+    middlePress(within(viewport).getAllByText(/^Message \d+$/)[0]!);
     scrollViewportTo(viewport, 1_200);
     expect(viewport.scrollTop).toBe(1_200);
     expect(pill).toHaveAttribute("data-visible", "true");
@@ -6543,6 +6666,50 @@ describe("SessionThread transcript states", () => {
 
     expect(await screen.findByText(/\/tmp\/anchor-1\.ts/)).toBeInTheDocument();
     expect(viewport.scrollTop).toBe(300);
+  });
+
+  // Invariant: what the reader opened belongs to the transcript, not to its mounted rows. The
+  // virtual window and a session switch both unmount the rows. Owner: the thread composition.
+  it("Should come back with the groups and tool outputs that the reader opened", async () => {
+    const user = userEvent.setup();
+    const messages = toReadonlyThreadMessages([
+      {
+        id: "assistant-kept-open",
+        role: "assistant",
+        parts: Array.from({ length: 4 }, (_, index) => ({
+          type: "tool-Read",
+          toolCallId: `kept-tool-${index + 1}`,
+          state: "output-available",
+          turn_id: "turn-kept-open",
+          timestamp: `2026-07-07T12:00:0${index}Z`,
+          input: { file_path: `/tmp/kept-${index + 1}.ts` },
+          output: { type: "tool_result", title: "Read", raw: { content: `kept-${index + 1}` } },
+        })) as unknown as SessionMessage["parts"],
+      } as SessionMessage,
+    ]);
+    const group = () => screen.findByRole("button", { name: /Read 4 files/ });
+    const triggers = () =>
+      screen
+        .getAllByTestId("tool-call-row")
+        .map(row => row.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    const openRows = () => triggers().map(trigger => trigger.getAttribute("aria-expanded"));
+    const queryClient = createQueryClient();
+
+    const first = renderThreadState({ status: "success", messages }, queryClient);
+    await user.click(await group());
+    await user.click(triggers()[1]!);
+    expect(openRows()).toEqual(["false", "true", "false", "false"]);
+    first.unmount();
+
+    const second = renderThreadState({ status: "success", messages }, queryClient);
+    expect(await group()).toHaveAttribute("aria-expanded", "true");
+    expect(openRows()).toEqual(["false", "true", "false", "false"]);
+    second.unmount();
+
+    // Another app start holds nothing: the transcript opens folded.
+    renderThreadState({ status: "success", messages });
+    expect(await group()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryAllByTestId("tool-call-row")).toHaveLength(0);
   });
 
   it.each([false, true])(
@@ -9912,6 +10079,107 @@ describe("SessionThread composer attachments", () => {
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
 
+  // Invariant: an edited message keeps its files. Send waits for them, a lost file is named, and an
+  // edit that ended takes none. Owner: message edit state over the attachment adapter.
+  describe("files of an edited message", () => {
+    const bytesPath = (id: string) =>
+      `/api/workspaces/${fixtureWorkspaceId()}/sessions/${primarySessionFixture.id}/attachments/${id}/bytes`;
+    const pngBytes = () =>
+      new Response(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), {
+        headers: { "Content-Type": "image/png" },
+      });
+    const messageWithFiles = (id: string, text: string, files: { id: string; name: string }[]) =>
+      ({
+        id,
+        role: "user",
+        parts: [
+          { type: "text", text },
+          ...files.map(file => ({
+            type: "file" as const,
+            mediaType: file.name.endsWith(".png") ? "image/png" : "application/pdf",
+            url: `compozy://session-attachments/${file.id}`,
+            filename: file.name,
+          })),
+        ],
+      }) as SessionMessage;
+    const stubBytes = (answers: Record<string, () => Response | Promise<Response>>) => {
+      const baseFetch = createFetchMock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const pathname = getPathname(input);
+          const id = Object.keys(answers).find(key => pathname === bytesPath(key));
+          return id ? answers[id]!() : baseFetch(input, init);
+        })
+      );
+    };
+
+    it("Should bring the files back, hold Send until they are staged and name a lost one", async () => {
+      const shot = createDeferred<Response>();
+      stubBytes({
+        "att-shot": () => shot.promise,
+        "att-gone": () => jsonResponse({ error: "attachment not found" }, { status: 404 }),
+      });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-with-files", "What is wrong here?", [
+            { id: "att-shot", name: "shot.png" },
+            { id: "att-gone", name: "report.pdf" },
+          ]),
+        ]),
+        durableMessageIds: ["user-with-files"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      fireEvent.click(await screen.findByTestId("user-message-rewind"));
+
+      expect(await screen.findByText("Attaching the files of this message…")).toBeInTheDocument();
+      expect(composerText()).toBe("What is wrong here?");
+      expect(screen.getByTestId("composer-send-button")).toBeDisabled();
+
+      await act(async () => shot.resolve(pngBytes()));
+
+      const tile = await screen.findByTestId("composer-attachment-tile");
+      expect(tile).toHaveTextContent("shot.png");
+      await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
+      expect(await screen.findByTestId("composer-edit-missing-files")).toHaveTextContent(
+        "Couldn't attach report.pdf again."
+      );
+      expect(screen.queryByText("Attaching the files of this message…")).not.toBeInTheDocument();
+      expect(screen.getByTestId("composer-send-button")).toBeEnabled();
+    });
+
+    it("Should stage only the files of the open edit when an earlier one ended first", async () => {
+      const first = createDeferred<Response>();
+      const second = createDeferred<Response>();
+      stubBytes({ "att-first": () => first.promise, "att-second": () => second.promise });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-first", "First", [{ id: "att-first", name: "first.png" }]),
+          messageWithFiles("user-second", "Second", [{ id: "att-second", name: "second.png" }]),
+        ]),
+        durableMessageIds: ["user-first", "user-second"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      const [editFirst, editSecond] = await screen.findAllByTestId("user-message-rewind");
+      fireEvent.click(editFirst!);
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel edit" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+      fireEvent.click(editSecond!);
+      await waitFor(() => expect(composerText()).toBe("Second"));
+
+      await act(async () => first.resolve(pngBytes()));
+      await act(async () => second.resolve(pngBytes()));
+
+      await waitFor(() => expect(screen.getByTestId("composer-send-button")).toBeEnabled());
+      expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(1);
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("second.png");
+    });
+  });
+
   // Invariant: a paste loses neither the text nor the files that the operator copied. The files of
   // the clipboard that only repeat the text (a picture of the cells), and the text that only
   // repeats the files (their names), stay out.
@@ -10068,15 +10336,16 @@ describe("SessionThread composer attachments", () => {
     expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
   });
 
-  it("Should add a ready tile when an enabled drop contains a file", async () => {
+  it.each([
+    ["the transcript", "chat-view"],
+    ["the space around the composer", "composer-shell"],
+    ["the composer", "composer-input"],
+  ])("Should add a ready tile when an enabled drop lands on %s", async (_place, testId) => {
     renderComposer({ promptImageCapability: "supported" });
     await screen.findByTestId("composer-input");
-    const overlay = screen.getByTestId("composer-drop-overlay");
-    const dropRoot = overlay.parentElement;
-    if (!dropRoot) throw new Error("composer drop root is not mounted");
     const file = pngFile("dropped.png");
 
-    fireEvent.drop(dropRoot, {
+    fireEvent.drop(screen.getByTestId(testId), {
       dataTransfer: { dropEffect: "copy", files: [file], types: ["Files"] },
     });
 
@@ -10084,6 +10353,115 @@ describe("SessionThread composer attachments", () => {
     expect(tile).toHaveTextContent("dropped.png");
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
+
+  it("Should end the drop hint when the drag leaves after the transcript changed under it", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+    const overlay = screen.getByTestId("composer-drop-overlay");
+    const dataTransfer = { dropEffect: "none", files: [], types: ["Files"] };
+
+    // The row under the pointer left the transcript, so its own dragleave never comes.
+    fireEvent.dragEnter(screen.getByTestId("chat-view"), { dataTransfer });
+    fireEvent.dragEnter(overlay, { dataTransfer });
+    expect(overlay).toHaveAttribute("aria-hidden", "false");
+    fireEvent.dragLeave(overlay, { dataTransfer });
+
+    expect(overlay).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("Should not attach an image that is dragged inside the conversation", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+    const transcript = screen.getByTestId("chat-view");
+    const types = ["text/html", "Files"];
+    const dataTransfer = {
+      dropEffect: "none",
+      files: [pngFile("answer.png")],
+      types,
+      setData: (type: string) => types.push(type),
+    };
+
+    fireEvent.dragStart(transcript, { dataTransfer });
+    fireEvent.dragEnter(transcript, { dataTransfer });
+    expect(screen.getByTestId("composer-drop-overlay")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.drop(transcript, { dataTransfer });
+
+    expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
+  });
+
+  /** A drop from the file manager. A folder has a `File` too, and only its entry tells it apart. */
+  function fileManagerTransfer(entries: { file: File; folder: boolean }[]) {
+    return {
+      dropEffect: "copy",
+      files: entries.map(entry => entry.file),
+      items: entries.map(({ file, folder }) => ({
+        kind: "file",
+        type: file.type,
+        getAsFile: () => file,
+        webkitGetAsEntry: () => ({ isDirectory: folder, isFile: !folder }),
+      })),
+      types: ["Files"],
+    };
+  }
+
+  it("Should refuse dropped folders once in a browser and attach the file beside them", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+
+    fireEvent.drop(screen.getByTestId("chat-view"), {
+      dataTransfer: fileManagerTransfer([
+        { file: new File([], "assets"), folder: true },
+        { file: pngFile("dropped.png"), folder: false },
+        { file: new File([], "docs"), folder: true },
+      ]),
+    });
+
+    const tiles = await screen.findAllByTestId("composer-attachment-tile");
+    expect(tiles.map(tile => tile.textContent)).toEqual([expect.stringContaining("dropped.png")]);
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "A folder can't be attached. Drop its files, or type @ to mention a folder."
+    );
+    expect(composerText()).toBe("");
+  });
+
+  it("Should mention dropped folders in the desktop app", async () => {
+    stubWorkspaceRoots({ [fixtureWorkspaceId()]: "/repo" });
+    const paths: Record<string, string> = { assets: "/repo/assets", brand: "/work/brand" };
+    window.compozyShell = {
+      platform: "darwin",
+      files: { getDroppedFilePath: (file: File) => paths[file.name] ?? "" },
+    } as unknown as Window["compozyShell"];
+    onTestFinished(() => {
+      delete window.compozyShell;
+    });
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+
+    fireEvent.drop(screen.getByTestId("chat-view"), {
+      dataTransfer: fileManagerTransfer([
+        { file: new File([], "assets"), folder: true },
+        { file: new File([], "brand"), folder: true },
+      ]),
+    });
+
+    await waitFor(() => expect(composerText()).toBe("@assets/\n\n/work/brand "));
+    expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  function stubWorkspaceRoots(roots: Record<string, string>) {
+    const base = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
+        const root = id ? roots[decodeURIComponent(id)] : undefined;
+        return root
+          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
+          : base(input, init);
+      })
+    );
+  }
 
   function fileRowTransfer(reference: FileReference) {
     const data = new Map<string, string>();
@@ -10105,18 +10483,7 @@ describe("SessionThread composer attachments", () => {
   // resolve, or an absolute path when its file is outside the session's folder; never an
   // attachment, and never sent.
   it("Should mention a dropped row of the Files tree and write an outside file as its path", async () => {
-    const roots: Record<string, string> = { [fixtureWorkspaceId()]: "/repo", ws_other: "/other" };
-    const base = createFetchMock();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
-        const root = id ? roots[decodeURIComponent(id)] : undefined;
-        return root
-          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
-          : base(input, init);
-      })
-    );
+    stubWorkspaceRoots({ [fixtureWorkspaceId()]: "/repo", ws_other: "/other" });
     const sessionId = primarySessionFixture.id;
     sessionStore.trigger.composerDraftChanged({ sessionId, text: "Read these" });
     renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
@@ -13115,7 +13482,7 @@ describe("SessionThread composer mentions", () => {
       });
       const editable = await findComposerEditable();
       await setComposerText(text);
-      expect(await screen.findByTestId(menuTestId)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId(menuTestId)).toBeInTheDocument());
 
       await act(async () => {
         fireEvent.keyDown(editable, { key: "Escape" });
@@ -13255,6 +13622,49 @@ describe("SessionThread composer mentions", () => {
     await press("ArrowDown");
     await waitFor(() => expect(highlighted()).toBe(0));
     expect(composerText()).toBe("@read");
+  });
+
+  it("Should scroll to the row of the arrow keys and stay still under the pointer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createMentionFetchMock({
+        files: [
+          { path: "README.md", name: "README.md", kind: "file" },
+          { path: "docs/readme-notes.md", name: "readme-notes.md", kind: "file" },
+          { path: "docs/readme-old.md", name: "readme-old.md", kind: "file" },
+        ],
+        sessions: [],
+      })
+    );
+    renderComposer({});
+
+    const editable = await findComposerEditable();
+    await setComposerText("@read");
+    const menu = await screen.findByRole("listbox", { name: "Mentions" });
+    const first = await within(menu).findByRole("option", { name: /README\.md/ });
+    const middle = await within(menu).findByRole("option", { name: /readme-notes\.md/ });
+    const last = await within(menu).findByRole("option", { name: /readme-old\.md/ });
+    await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+
+    await act(async () => {
+      fireEvent.mouseMove(last);
+    });
+    await waitFor(() => expect(last).toHaveAttribute("data-highlighted"));
+    expect(scroll).not.toHaveBeenCalled();
+
+    // The arrow keys can go back to the row that the pointer left.
+    for (const [key, row] of [
+      ["ArrowUp", middle],
+      ["ArrowDown", last],
+    ] as const) {
+      await act(async () => {
+        fireEvent.keyDown(editable, { key });
+      });
+      await waitFor(() => expect(row).toHaveAttribute("data-highlighted"));
+      expect(scroll.mock.contexts.at(-1)).toBe(row);
+    }
   });
 
   // VC-04 / US-004.AC-3: the first load has nothing to pick, so the listbox

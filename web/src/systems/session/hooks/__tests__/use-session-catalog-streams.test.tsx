@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { createDeferred } from "@/test/event-recorder";
 import { resetProfileViews, setProfileView } from "@/systems/profiles";
@@ -1281,42 +1281,91 @@ describe("useSessionCatalogStreams", () => {
     expect(invalidate.mock.calls).toHaveLength(before);
   });
 
-  it("Should defer catalog reads while unfocused and reconcile once focus returns", () => {
-    vi.useFakeTimers();
-    const registrations = vi.spyOn(window, "addEventListener");
-    const queryClient = createQueryClient();
-    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
-    let source: FakeCatalogEventSource;
-    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
-    const { unmount } = renderHook(
-      () => useSessionCatalogStreams({ eventSourceFactory: factory }),
-      { wrapper: wrapper(queryClient) }
-    );
+  describe("window focus", () => {
+    let hasFocus: MockInstance<() => boolean>;
+    beforeEach(() => {
+      hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    });
+    afterEach(() => hasFocus.mockRestore());
+
     // Exercise the owned DOM subscription at its I/O boundary. Dispatching to
     // every library listener also invokes SWR's import-time native timer with
     // the FocusEvent as its delay (swr@2.5.1), unrelated to this query owner.
-    const focus = registrations.mock.calls.find(([type]) => type === "focus")?.[1] as EventListener;
-    const blur = registrations.mock.calls.find(([type]) => type === "blur")?.[1] as EventListener;
-    act(() => blur(new Event("blur")));
-    act(() => {
-      for (let frame = 0; frame < 100; frame++)
-        source.emit("session_catalog_changed", {
-          kind: "upserted",
-          workspace_id: "ws_busy",
-          session_id: "sess_busy",
-        });
-      vi.advanceTimersByTime(60_000);
+    function renderBlurredWindow() {
+      vi.useFakeTimers();
+      const registrations = vi.spyOn(window, "addEventListener");
+      const queryClient = createQueryClient();
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+      let source: FakeCatalogEventSource;
+      const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+      const { unmount } = renderHook(
+        () => useSessionCatalogStreams({ eventSourceFactory: factory }),
+        { wrapper: wrapper(queryClient) }
+      );
+      const listener = (name: string) =>
+        registrations.mock.calls.find(([type]) => type === name)?.[1] as EventListener;
+      const focus = listener("focus");
+      const blur = listener("blur");
+      registrations.mockRestore();
+      act(() => blur(new Event("blur")));
+      return {
+        focus: () => act(() => focus(new Event("focus"))),
+        burst: () => {
+          for (let frame = 0; frame < 100; frame++)
+            source.emit("session_catalog_changed", {
+              kind: "upserted",
+              workspace_id: "ws_busy",
+              session_id: "sess_busy",
+            });
+        },
+        catalogReads: () =>
+          invalidate.mock.calls.filter(
+            ([filters]) =>
+              JSON.stringify(filters?.queryKey) === JSON.stringify(sessionKeys.workspaceLists(""))
+          ).length,
+        unmount,
+      };
+    }
+
+    it("Should defer catalog reads while unfocused and reconcile once focus returns", () => {
+      const page = renderBlurredWindow();
+      act(() => {
+        page.burst();
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(page.catalogReads()).toBe(0);
+      page.focus();
+      expect(page.catalogReads()).toBe(1);
+      page.unmount();
     });
-    const catalogReads = () =>
-      invalidate.mock.calls.filter(
-        ([filters]) =>
-          JSON.stringify(filters?.queryKey) === JSON.stringify(sessionKeys.workspaceLists(""))
-      ).length;
-    expect(catalogReads()).toBe(0);
-    act(() => focus(new Event("focus")));
-    registrations.mockRestore();
-    expect(catalogReads()).toBe(1);
-    unmount();
+
+    it("Should reconcile a waiting change when the focus returns to an embedded page", () => {
+      const page = renderBlurredWindow();
+      act(() => page.burst());
+      expect(page.catalogReads()).toBe(0);
+      // The operator clicks directly in the embedded page: this window receives no focus event.
+      hasFocus.mockReturnValue(true);
+      void act(() => vi.advanceTimersByTime(5_000));
+      expect(page.catalogReads()).toBe(1);
+      page.unmount();
+    });
+
+    it.each(["iframe", "webview"])(
+      "Should keep the catalog live while the focus is in an embedded %s",
+      element => {
+        // A guest of the desktop app takes the focus out of the document. A frame does not.
+        hasFocus.mockReturnValue(element === "iframe");
+        const embedded = document.createElement(element);
+        embedded.tabIndex = 0;
+        document.body.append(embedded);
+        embedded.focus();
+        const page = renderBlurredWindow();
+        act(() => page.burst());
+        expect(page.catalogReads()).toBe(1);
+        page.unmount();
+        embedded.remove();
+      }
+    );
   });
 
   it.each([false, true])(

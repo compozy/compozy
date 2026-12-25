@@ -14,6 +14,7 @@ import {
 
 import { deriveAwayDigest } from "../lib/session-away";
 import { reportAgent } from "../lib/session-report-identity";
+import { threadPrompts } from "../lib/session-report-picks";
 import { useProjectedReport } from "./use-projected-report";
 
 const NO_INSTANCE = { id: "", profile_name: "" };
@@ -29,13 +30,13 @@ export function useSessionReportPart(published: SessionReportData) {
     enabled: Boolean(instance),
   });
   const [now] = useState(() => Date.now());
-  const messages = useAuiState(state => state.thread.messages);
+  const prompts = useAuiState(state => threadPrompts(state.thread.messages));
   const digest = away
     ? deriveAwayDigest(
         away,
         agent.label,
         now,
-        messages,
+        prompts,
         {
           held: instance?.held_wakes ?? 0,
           pausedNow: agentInstancePausedUnattended(instance),

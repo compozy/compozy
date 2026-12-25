@@ -49,3 +49,12 @@ export const LongFilename: Story = {
     title: "northstar-pay-checkout-flow-annotated-v3.png · 1920×1080",
   },
 };
+
+/** The image did not load: its name and Retry stay in a frame of the same size. */
+export const LoadFailed: Story = {
+  args: {
+    src: "/missing-attachment.png",
+    width: 1280,
+    height: 720,
+  },
+};

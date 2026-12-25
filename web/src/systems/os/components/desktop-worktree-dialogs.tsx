@@ -1,42 +1,31 @@
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
-import { lazy, Suspense, type ReactNode } from "react";
-
-import { ConfirmDialog } from "@compozy/ui";
+import type { ReactNode } from "react";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { deferComponent } from "@/lib/defer-component";
 import { useWorktrees, WorktreeBulkRemoveDialog } from "@/systems/workspace";
 
 import type { useWorktreeDialogTargets } from "../hooks/use-worktree-dialog-targets";
 import type { DesktopShellModel } from "../hooks/use-desktop-shell-model";
 import { useWorktreeScopeId } from "../hooks/use-worktree-scope";
-import { OsWindowErrorBoundary } from "./os-window-error-boundary";
+import { ShellOverlayBoundary } from "./shell-overlay-boundary";
 
-const WorktreeAdoptDialogBoundary = lazy(() =>
-  import("./worktree-dialog-boundaries").then(module => ({
-    default: module.WorktreeAdoptDialogBoundary,
-  }))
+const WorktreeAdoptDialogBoundary = deferComponent(() =>
+  import("./worktree-dialog-boundaries").then(module => module.WorktreeAdoptDialogBoundary)
 );
-const WorktreeContextDialogBoundary = lazy(() =>
-  import("./worktree-dialog-boundaries").then(module => ({
-    default: module.WorktreeContextDialogBoundary,
-  }))
+const WorktreeContextDialogBoundary = deferComponent(() =>
+  import("./worktree-dialog-boundaries").then(module => module.WorktreeContextDialogBoundary)
 );
-const WorktreeCreateDialogBoundary = lazy(() =>
-  import("./worktree-dialog-boundaries").then(module => ({
-    default: module.WorktreeCreateDialogBoundary,
-  }))
+const WorktreeCreateDialogBoundary = deferComponent(() =>
+  import("./worktree-dialog-boundaries").then(module => module.WorktreeCreateDialogBoundary)
 );
-const WorktreeMissingDialogBoundary = lazy(() =>
-  import("./worktree-dialog-boundaries").then(module => ({
-    default: module.WorktreeMissingDialogBoundary,
-  }))
+const WorktreeMissingDialogBoundary = deferComponent(() =>
+  import("./worktree-dialog-boundaries").then(module => module.WorktreeMissingDialogBoundary)
 );
-const WorktreeRemoveDialogBoundary = lazy(() =>
-  import("./worktree-dialog-boundaries").then(module => ({
-    default: module.WorktreeRemoveDialogBoundary,
-  }))
+const WorktreeRemoveDialogBoundary = deferComponent(() =>
+  import("./worktree-dialog-boundaries").then(module => module.WorktreeRemoveDialogBoundary)
 );
 
 interface DesktopWorktreeDialogsProps {
@@ -53,25 +42,22 @@ function DeferredWorktreeDialog({
 }) {
   const locale = useLocale();
   return (
-    <OsWindowErrorBoundary
-      title={m.shell_worktree_dialog({}, { locale })}
-      fallback={
-        <ConfirmDialog
-          open
-          title={m.shell_the_worktree_dialog_couldnt_open({}, { locale })}
-          description={m.shell_reload_compozy_os_to_try_again({}, { locale })}
-          cancelLabel={m.shell_close_2({}, { locale })}
-          confirmLabel={m.shell_reload({}, { locale })}
-          onConfirm={() => window.location.reload()}
-          onOpenChange={open => {
-            if (!open) onClose();
-          }}
-        />
-      }
+    <ShellOverlayBoundary
+      title={m.shell_the_worktree_dialog_couldnt_open({}, { locale })}
+      onClose={onClose}
     >
-      <Suspense fallback={null}>{children}</Suspense>
-    </OsWindowErrorBoundary>
+      {children}
+    </ShellOverlayBoundary>
   );
+}
+
+type WorktreeContextTarget = NonNullable<
+  DesktopWorktreeDialogsProps["worktreeDialogs"]["contextTarget"]
+>;
+
+/** Details hold the state of one worktree, so another worktree starts a new boundary. */
+function worktreeContextKey({ computerId, workspaceId, worktree }: WorktreeContextTarget): string {
+  return JSON.stringify([normalizeComputerId(computerId), workspaceId, worktree.id]);
 }
 
 /** Mounts each worktree dialog boundary only while its target exists. */
@@ -139,11 +125,15 @@ export function DesktopWorktreeDialogs({ model, worktreeDialogs }: DesktopWorktr
         </ComputerScopeContext>
       ) : null}
       {worktreeDialogs.contextTarget ? (
-        <ComputerScopeContext value={normalizeComputerId(worktreeDialogs.contextTarget.computerId)}>
+        <ComputerScopeContext
+          key={worktreeContextKey(worktreeDialogs.contextTarget)}
+          value={normalizeComputerId(worktreeDialogs.contextTarget.computerId)}
+        >
           <DeferredWorktreeDialog onClose={worktreeDialogs.closeContext}>
             <WorktreeContextDialogBoundary
               workspaceId={worktreeDialogs.contextTarget.workspaceId}
               worktree={worktreeDialogs.contextTarget.worktree}
+              request={worktreeDialogs.contextTarget.request}
               onCleanUp={worktreeDialogs.requestContextCleanup}
               onClose={worktreeDialogs.closeContext}
             />

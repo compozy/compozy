@@ -3,7 +3,7 @@ import { BrowserControlLayer } from "../browser-control-layer";
 import { BrowserControlStrip } from "../browser-control-strip";
 import { BrowserDownloads } from "../browser-downloads";
 import { BrowserCloseNotice } from "../browser-infobar";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, it, expect, vi } from "vitest";
@@ -26,7 +26,7 @@ import { nextBrowserZoom } from "../../lib/browser-zoom";
 import { BrowserChromeBar } from "../browser-chrome-bar";
 import { BrowserPageMenuContent } from "../browser-page-menu";
 import { BrowserGroupMenuContent, BrowserTabMenuContent } from "../browser-tab-menu";
-import { ContextMenu, ContextMenuTrigger } from "@compozy/ui";
+import { ContextMenu, ContextMenuTrigger, toast } from "@compozy/ui";
 
 describe("Browser chrome", () => {
   it("preserves the address draft through redirects and restores the latest location on Escape", async () => {
@@ -302,6 +302,30 @@ it("keeps private profile actions out of the menu while preserving narrow toolba
   );
   await user.click(screen.getByRole("menuitem", { name: "Device toolbar" }));
   expect(more).toHaveBeenCalledExactlyOnceWith("device");
+});
+
+it.each([
+  ["copied", undefined, "success", "Address copied"],
+  ["refused", new Error("denied"), "error", "Could not copy the address"],
+] as const)("says that the address of the More menu was %s", async (_case, refusal, kind, text) => {
+  const user = userEvent.setup();
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const notice = vi.spyOn(toast, kind);
+  const writeText = refusal
+    ? vi.fn().mockRejectedValue(refusal)
+    : vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    render(<BrowserChromeBar {...windowChrome} />);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Copy address" }));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(windowChrome.url);
+    await waitFor(() => expect(notice).toHaveBeenCalledWith(expect.stringContaining(text)));
+  } finally {
+    if (original) Object.defineProperty(navigator, "clipboard", original);
+    else Reflect.deleteProperty(navigator, "clipboard");
+    notice.mockRestore();
+  }
 });
 
 it("adds a screenshot to the conversation while an agent has control, and only with a composer", async () => {

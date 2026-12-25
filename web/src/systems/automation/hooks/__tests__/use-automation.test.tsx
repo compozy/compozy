@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +69,7 @@ describe("useAutomation query hooks", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -148,6 +149,62 @@ describe("useAutomation query hooks", () => {
       expect.objectContaining({ cursor: "trigger-cursor", q: "review" }),
       expect.any(AbortSignal)
     );
+  });
+
+  // No daemon event reports a change of an automation, and a visible window gets no focus event.
+  it("shows a change of a visible list within a minute", async () => {
+    vi.useFakeTimers();
+    const page = { has_more: false, limit: 50, total: 1 };
+    vi.mocked(listAutomationJobs)
+      .mockResolvedValueOnce({ jobs: [{ ...jobFixture, enabled: true }], page } as never)
+      .mockResolvedValue({ jobs: [{ ...jobFixture, enabled: false }], page } as never);
+    vi.mocked(listAutomationTriggers)
+      .mockResolvedValueOnce({ page, triggers: [{ ...triggerFixture, enabled: true }] } as never)
+      .mockResolvedValue({ page, triggers: [{ ...triggerFixture, enabled: false }] } as never);
+
+    const { result } = renderHook(
+      () => ({ jobs: useAutomationJobs().jobs, triggers: useAutomationTriggers().triggers }),
+      { wrapper: createWrapper() }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(result.current.jobs[0]?.enabled).toBe(true);
+    expect(result.current.triggers[0]?.enabled).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(result.current.jobs[0]?.enabled).toBe(false);
+    expect(result.current.triggers[0]?.enabled).toBe(false);
+  });
+
+  it("does not poll the loaded pages of a longer list", async () => {
+    vi.useFakeTimers();
+    vi.mocked(listAutomationJobs)
+      .mockResolvedValueOnce({
+        jobs: [jobFixture],
+        page: { has_more: true, limit: 1, next_cursor: "job-cursor", total: 2 },
+      } as never)
+      .mockResolvedValue({
+        jobs: [{ ...jobFixture, id: "job_second" }],
+        page: { has_more: false, limit: 1, total: 2 },
+      } as never);
+
+    const { result } = renderHook(() => useAutomationJobs(), { wrapper: createWrapper() });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await act(async () => {
+      await result.current.fetchNextPage();
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(result.current.jobs).toHaveLength(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+    expect(listAutomationJobs).toHaveBeenCalledTimes(2);
   });
 
   it("loads a job detail and respects empty ids", async () => {

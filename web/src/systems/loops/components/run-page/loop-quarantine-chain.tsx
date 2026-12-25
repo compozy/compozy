@@ -9,8 +9,10 @@ import {
   formatAbsoluteTime,
   formatRelativeTime,
   StatusDot,
+  Time,
   Timeline,
   TimelineEvent,
+  useRelativeTick,
   type PillTone,
 } from "@compozy/ui";
 
@@ -46,9 +48,6 @@ function EpisodeBoundary({ row }: { row: LoopQuarantineChainRow }) {
   const openedBy = row.openedBy;
   if (!openedBy) return null;
   const who = openedBy.actorId || openedBy.actorKind || m.loops_you({}, { locale });
-  const when = openedBy.requestedAt
-    ? formatRelativeTime(openedBy.requestedAt, undefined, locale)
-    : "";
   return (
     <li
       className="relative flex items-center gap-2 py-1.5 pl-6"
@@ -61,7 +60,12 @@ function EpisodeBoundary({ row }: { row: LoopQuarantineChainRow }) {
       />
       <span className="min-w-0 text-form-hint text-faint">
         {m.loops_retried_by_who({ who }, { locale })}
-        {when ? ` ${when}` : ""}
+        {openedBy.requestedAt ? (
+          <>
+            {" "}
+            <Time iso={openedBy.requestedAt} />
+          </>
+        ) : null}
         {openedBy.reason ? ` · ${openedBy.reason}` : ""}
       </span>
     </li>
@@ -77,6 +81,7 @@ export function LoopQuarantineChain({ entry }: LoopQuarantineChainProps) {
   const locale = useLocale();
 
   const rows = quarantineChainRows(entry);
+  const now = useRelativeTick(rows.at(-1)?.endedAt ?? "");
   return (
     <Timeline
       ariaLabel={m.loops_classified_failure_chain({}, { locale })}
@@ -100,9 +105,7 @@ export function LoopQuarantineChain({ entry }: LoopQuarantineChainProps) {
               time={m.loops_attempt_attempt_value(
                 {
                   attempt: row.attempt,
-                  value: row.endedAt
-                    ? ` · ${formatRelativeTime(row.endedAt, undefined, locale)}`
-                    : "",
+                  value: row.endedAt ? ` · ${formatRelativeTime(row.endedAt, now, locale)}` : "",
                 },
                 { locale }
               )}

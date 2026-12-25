@@ -64,6 +64,8 @@ export type {
 } from "./session-lifecycle-types";
 import { useSessionTitleOf } from "./use-session-display-title";
 
+const NO_READ_ERRORS: ReadonlyMap<string, unknown> = new Map();
+
 /**
  * Owns the mutation and confirmation state behind session-list lifecycle menus.
  * Lists stay presentational and their host keeps one shared delete confirmation.
@@ -151,6 +153,13 @@ export function useSessionLifecycleActions(
     laterSessionIds: later.pendingSessionIds,
   });
 
+  const { askAboutProcesses, processDialog } = useSessionProcessChoice({
+    queryClient,
+    pendingAction,
+    batchRunning,
+    cancelDeletePrepare,
+  });
+
   const notifyArchived = (session: SessionPayload, trees?: SessionTrees) =>
     notifyArchivedSessions(queryClient, session, trees, onArchiveSuccess);
 
@@ -160,7 +169,7 @@ export function useSessionLifecycleActions(
     sessions: readonly SessionPayload[],
     previous: readonly SessionBatchResult[] = [],
     processes?: SessionProcessPolicy,
-    readErrors: ReadonlyMap<string, unknown> = new Map(),
+    readErrors: ReadonlyMap<string, unknown> = NO_READ_ERRORS,
     trees?: SessionTrees
   ): Promise<SessionBatchResult[] | null> => {
     const policy = processes ? { processes } : {};
@@ -250,13 +259,6 @@ export function useSessionLifecycleActions(
     if (action === "unarchive") run();
     else askAboutProcesses(action, eligible, run);
   };
-
-  const { askAboutProcesses, processDialog } = useSessionProcessChoice({
-    queryClient,
-    pendingAction,
-    batchRunning,
-    cancelDeletePrepare,
-  });
 
   /** Retry failed IDs while preserving successful results across the dialog lifetime. */
   const confirmDeleteMany = async (

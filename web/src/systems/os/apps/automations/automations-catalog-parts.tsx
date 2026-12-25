@@ -2,7 +2,14 @@ import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { AlertCircle } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, AlertTitle, Button, PAGE_CONTENT_GUTTER } from "@compozy/ui";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  PAGE_CONTENT_GUTTER,
+  useRelativeTick,
+} from "@compozy/ui";
 
 import { formatRelativeTime } from "@/systems/automation";
 
@@ -24,8 +31,9 @@ export function AutomationListFooter({
   nextRunAt: string | null;
 }) {
   const locale = useLocale();
+  const now = useRelativeTick(nextRunAt ?? "");
   const next = nextRunAt
-    ? formatRelativeTime(nextRunAt, locale).replace(/^(?:In|Em|Daqui a) /i, "")
+    ? formatRelativeTime(nextRunAt, now, locale).replace(/^(?:In|Em|Daqui a) /i, "")
     : null;
   return (
     <p

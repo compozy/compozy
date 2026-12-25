@@ -384,7 +384,7 @@ describe("Provider usage components", () => {
       });
       await user.click(screen.getByRole("button", { name: /^Cursor/ }));
       expect(within(row("Cursor")).getByText("Couldn't load usage")).toBeInTheDocument();
-      expect(screen.getByRole("alert")).toHaveTextContent("Daemon unavailable");
+      expect(screen.getByRole("alert")).toHaveTextContent("CompozyOS unavailable");
       expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       expect(within(row("Codex")).getByText("72% used")).toBeInTheDocument();

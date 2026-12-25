@@ -46,6 +46,34 @@ func TestAutomationListPage(t *testing.T) {
 		assertListJobIDs(t, page.Jobs, []string{"job-config-a1", "job-config-a2", "job-config-b"})
 	})
 
+	t.Run("Should ignore accents in the search and in the searched text", func(t *testing.T) {
+		t.Parallel()
+
+		jobs := []Job{
+			listTestJob("job-accent", "Gestão de notas", JobSourceDynamic, "workspace-a"),
+			listTestJob("job-plain", "Gestao mensal", JobSourceDynamic, "workspace-a"),
+			listTestJob("job-other", "Notas", JobSourceDynamic, "workspace-a"),
+		}
+		triggers := []Trigger{
+			listTestTrigger("trigger-accent", "Revisão", JobSourceDynamic, map[string]string{"data.team": "Gestão"}),
+			listTestTrigger("trigger-other", "Revisão", JobSourceDynamic, nil),
+		}
+		for _, search := range []string{"gestao", "GESTÃO"} {
+			jobPage, err := BuildJobListPage(jobs, JobListQuery{Search: search, Limit: 10})
+			if err != nil {
+				t.Fatalf("BuildJobListPage(%q) error = %v", search, err)
+			}
+			assertListJobIDs(t, jobPage.Jobs, []string{"job-plain", "job-accent"})
+			triggerPage, err := BuildTriggerListPage(triggers, TriggerListQuery{Search: search, Limit: 10})
+			if err != nil {
+				t.Fatalf("BuildTriggerListPage(%q) error = %v", search, err)
+			}
+			if len(triggerPage.Triggers) != 1 || triggerPage.Triggers[0].ID != "trigger-accent" {
+				t.Fatalf("BuildTriggerListPage(%q) = %#v, want trigger-accent", search, triggerPage.Triggers)
+			}
+		}
+	})
+
 	t.Run("Should walk job pages without gaps or duplicates", func(t *testing.T) {
 		t.Parallel()
 

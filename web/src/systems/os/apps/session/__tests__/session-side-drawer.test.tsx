@@ -611,7 +611,10 @@ describe("Side chat opening", () => {
 
     expect(result).toBe(false);
     expect(mocks.openSessionSide).not.toHaveBeenCalled();
-    expect(mocks.toastError).toHaveBeenCalledWith("Wait for run.log to finish uploading.");
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Wait for run.log to finish uploading.",
+      expect.anything()
+    );
   });
 
   it("UT-051: Should show a failed open with Retry, and retry with the original key once", async () => {
@@ -839,7 +842,10 @@ describe("Side chat opening", () => {
     });
 
     expect(result).toBe(false);
-    expect(mocks.toastError).toHaveBeenCalledWith("Send a message first, then open a side chat.");
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Send a message first, then open a side chat.",
+      expect.anything()
+    );
     expect(screen.queryByTestId("side-chat-opening")).not.toBeInTheDocument();
     expect(drafts()).toHaveLength(0);
     expect(chat.control?.open).toBe(false);
@@ -899,7 +905,10 @@ describe("Side chat opening", () => {
     fireEvent.click(screen.getByTestId("side-chat-question-send"));
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith("Send a message first, then open a side chat.")
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Send a message first, then open a side chat.",
+        expect.anything()
+      )
     );
     await waitFor(() => expect(question).not.toHaveAttribute("readonly"));
     expect(question).toHaveValue("is this too early?");
@@ -927,7 +936,10 @@ describe("Side chat opening", () => {
     });
 
     expect(result).toBe(false);
-    expect(mocks.toastError).toHaveBeenCalledWith("Side chats are available on your own sessions.");
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Side chats are available on your own sessions.",
+      expect.anything()
+    );
     expect(screen.queryByTestId("side-chat-new-panel")).not.toBeInTheDocument();
     expect(mocks.openSessionSide).not.toHaveBeenCalled();
   });
@@ -1462,7 +1474,8 @@ describe("Side chat actions", () => {
 
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
-        "This side chat was already promoted or is not a side chat."
+        "This side chat was already promoted or is not a side chat.",
+        expect.anything()
       )
     );
     await waitFor(() =>
@@ -1668,7 +1681,7 @@ describe("Side chat actions", () => {
     await waitFor(() =>
       expect(mocks.toastError).toHaveBeenCalledWith(
         "The side chat was deleted, but some cleanup failed.",
-        { description: "cleanup of sess-sub-2 failed" }
+        expect.objectContaining({ description: "cleanup of sess-sub-2 failed" })
       )
     );
     await waitFor(() =>
@@ -1701,7 +1714,10 @@ describe("Side chat actions", () => {
     await user.click(confirm);
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith("The side chat deletion failed.")
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The side chat deletion failed.",
+        expect.anything()
+      )
     );
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
@@ -1976,7 +1992,9 @@ describe("Side chat subagent drill-in", () => {
     await act(async () => {
       failStop();
     });
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("Could not stop subagent"));
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith("Could not stop subagent", expect.anything())
+    );
     await waitFor(() => expect(screen.getByTestId("side-subagent-stop")).toBeEnabled());
   });
 

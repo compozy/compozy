@@ -20,14 +20,9 @@ import {
   sessionPromptDispatchLogic,
   type SessionPromptDispatchStore,
 } from "@/components/assistant-ui/session-prompt-dispatch-store";
-import { useFilePathLinks } from "@/systems/session/hooks/use-file-path-links";
 import { useSessionChatRuntime } from "@/systems/session/hooks/use-session-chat-runtime";
 import type { SessionStreamEventSourceFactory } from "@/systems/session/hooks/use-session-live-tail";
 import { useSessionRuntimeExtensions } from "@/systems/session/hooks/use-session-runtime-extensions";
-import {
-  FilePathLinksContext,
-  FilePathLinksProvidedContext,
-} from "@/systems/session/lib/file-path-links-context";
 import { CompozyEventDataUI, CompozyPermissionDataUI } from "@/systems/session/lib/session-data-ui";
 import { sessionToolkit } from "@/systems/session/lib/session-toolkit";
 import { SessionRuntimeRenderProvider } from "@/systems/session/lib/session-runtime-render-context";
@@ -41,6 +36,7 @@ import { stageChosenSessionTerminalQuote } from "@/systems/session/lib/session-t
 import { sessionRowKey } from "@/systems/session/lib/session-row-ref";
 import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import type { SessionPayload } from "../types";
+import { SessionFilePathLinksProvider } from "./session-file-path-links-provider";
 
 /** Returns false, touching nothing, when the composer already holds another draft. */
 async function restoreRejectedPromptDraft(
@@ -138,15 +134,6 @@ function SessionPromptRecoveryBridge({
   }, [aui, computerId, draft, recovery, sessionId, workspaceId]);
 
   return null;
-}
-
-function SessionFilePathLinksProvider({ children }: { children: ReactNode }) {
-  const links = useFilePathLinks();
-  return (
-    <FilePathLinksProvidedContext value={true}>
-      <FilePathLinksContext value={links}>{children}</FilePathLinksContext>
-    </FilePathLinksProvidedContext>
-  );
 }
 
 function SessionRuntimeExtensions({

@@ -20,6 +20,7 @@
     "session_api_failed_to_unarchive_session_id": "Failed to unarchive session \"{id}\"",
     "session_api_failed_to_archive_stopped_threads": "Failed to archive stopped threads",
     "session_api_couldnt_save_the_attachment": "Couldn't save the attachment",
+    "session_api_couldnt_read_the_attachment": "Couldn't read the attachment",
     "session_api_couldnt_remove_the_attachment": "Couldn't remove the attachment",
     "session_api_failed_to_fetch_attention_summary": "Failed to fetch attention summary",
     "session_api_failed_to_fetch_sessions": "Failed to fetch sessions",

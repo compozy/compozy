@@ -18,6 +18,7 @@ import {
 } from "../session-timeline.logic";
 import { betweenGroupedCalls } from "../session-timeline-work";
 import { rowContainsPart } from "../session-timeline-reveal";
+import { createThreadRowSizes } from "../thread-row-sizes";
 import { estimateMessageSize } from "../timeline-row-estimates";
 
 function tool(
@@ -98,6 +99,18 @@ describe("session timeline derivation", () => {
     expect(
       deriveSessionRows(parts, { activeTurnId: "turn-1" }).some(row => row.kind === "live-tool")
     ).toBe(false);
+  });
+
+  it("Should name the parts of one content after each message that holds it", () => {
+    // Invariant: a part without its own id or turn takes both from its message, also when two
+    // messages share one content array.
+    // Owner: transcript-to-timeline boundary; canonical suite: this file.
+    const content = [{ type: "text", text: "Done." }];
+    const named = (id: string) =>
+      toTimelineParts({ id, content }).map(part => [part.id, part.turnId]);
+    expect(named("turn-1")).toEqual([["turn-1:0", "turn-1"]]);
+    expect(named("turn-2")).toEqual([["turn-2:0", "turn-2"]]);
+    expect(named("turn-1")).toEqual([["turn-1:0", "turn-1"]]);
   });
 
   // Captured Claude transcript_delta, before the Goal turn settled: Goal metadata
@@ -2726,4 +2739,73 @@ it("compares the presentation by value and refreshes a metadata-only live change
     )[0]!;
   expect(sessionRowEqual(row("Inspect"), row("Inspect"))).toBe(true);
   expect(sessionRowEqual(row("Inspect"), row("Review"))).toBe(false);
+});
+
+// Invariant: the height a row has before it is measured is near its real height, because the
+// difference is a jump of the scrollbar. Owner: the transcript height estimate.
+describe("transcript row heights", () => {
+  const sentence = "The daemon keeps every turn of the session. ";
+  const answer = (...content: unknown[]) => ({ id: "turn-1", role: "assistant", content });
+  const prose = (value: string) => ({ type: "text", text: value });
+  const read = { type: "tool-call", toolCallId: "call-1", toolName: "Read", result: "done" };
+
+  function paneOf(width: number): HTMLElement {
+    const pane = document.createElement("div");
+    Object.defineProperty(pane, "clientWidth", { configurable: true, value: width });
+    return pane;
+  }
+
+  it("Should follow the length of an answer and the space its lines have", () => {
+    const long = answer(prose(sentence.repeat(60)));
+    const height = estimateMessageSize(long, { width: 1_024, textScale: 1 });
+
+    expect(height).toBeGreaterThan(2 * estimateMessageSize(answer(prose(sentence))));
+    expect(estimateMessageSize(long, { width: 420, textScale: 1 })).toBeGreaterThan(height);
+    expect(estimateMessageSize(long, { width: 1_024, textScale: 1.25 })).toBeGreaterThan(height);
+  });
+
+  it("Should give an answer the same height in one part and in many", () => {
+    const text = sentence.repeat(20);
+    const middle = Math.floor(text.length / 2);
+
+    expect(
+      estimateMessageSize(answer(prose(text.slice(0, middle)), prose(text.slice(middle))))
+    ).toBe(estimateMessageSize(answer(prose(text))));
+  });
+
+  it("Should reserve one line for the work an answer folds, whatever the calls are", () => {
+    const calls = Array.from({ length: 12 }, (_, index) => ({ ...read, toolCallId: `c-${index}` }));
+    const folded = estimateMessageSize(answer(...calls, prose(sentence)));
+
+    expect(folded).toBeGreaterThan(estimateMessageSize(answer(prose(sentence))));
+    expect(folded).toBe(estimateMessageSize(answer(read, prose(sentence))));
+  });
+
+  it("Should stop a long prompt at the height where its bubble clamps", () => {
+    const prompt = (repeat: number) => ({
+      id: "prompt-1",
+      role: "user",
+      content: [prose(sentence.repeat(repeat))],
+    });
+
+    expect(estimateMessageSize(prompt(400))).toBeGreaterThan(estimateMessageSize(prompt(1)));
+    expect(estimateMessageSize(prompt(400))).toBe(estimateMessageSize(prompt(200)));
+  });
+
+  it("Should keep the height a row was given while its pane changes width", () => {
+    const message = answer(prose(sentence.repeat(60)));
+    const sizes = createThreadRowSizes();
+    const given = sizes.estimate(message, paneOf(1_024));
+
+    expect(sizes.estimate(message, paneOf(420))).toBe(given);
+    expect(createThreadRowSizes().estimate(message, paneOf(420))).toBeGreaterThan(given);
+  });
+
+  it("Should reopen a transcript with the heights it measured at the same width", () => {
+    const message = answer(prose(sentence));
+    createThreadRowSizes().measured(message, paneOf(1_024), 731);
+
+    expect(createThreadRowSizes().estimate(message, paneOf(1_024))).toBe(731);
+    expect(createThreadRowSizes().estimate(message, paneOf(420))).not.toBe(731);
+  });
 });

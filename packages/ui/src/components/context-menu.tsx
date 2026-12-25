@@ -5,6 +5,7 @@ import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import { CheckIcon, ChevronRightIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { MENU_POPUP_MOTION } from "./dropdown-menu-motion";
+import { usePopupOpener } from "./hooks/use-popup-opener";
 
 function ContextMenu({ ...props }: ContextMenuPrimitive.Root.Props) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
@@ -64,6 +65,7 @@ function ContextMenuContent({
 function ContextMenuPopup({ ref, ...props }: ContextMenuPrimitive.Popup.Props) {
   const popupRef = React.useRef<HTMLDivElement | null>(null);
   const mergedRef = useMergedRefs(popupRef, ref);
+  usePopupOpener(popupRef);
   React.useLayoutEffect(() => {
     // Move focus before the menu's passive effect hides the containing dialog.
     // Base UI still selects the initial item for keyboard navigation.

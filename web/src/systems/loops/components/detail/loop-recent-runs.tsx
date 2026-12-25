@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "@compozy/ui/icons";
 
-import { formatRelativeTime, Time } from "@compozy/ui";
+import { formatRelativeTime, Time, useRelativeTick } from "@compozy/ui";
 
 import { useNowTick } from "../../hooks/use-now-tick";
 import { loopStatusLabel } from "../../lib/loop-formatters";
@@ -26,6 +26,7 @@ export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
 
   const bindingSearch = useWindowBindingSearch();
   const nowMs = useNowTick(runs.some(run => run.status === "running"));
+  const startedNow = useRelativeTick(runs[0]?.created_at ?? "");
 
   if (runs.length === 0) {
     return (
@@ -45,7 +46,7 @@ export function LoopRecentRuns({ runs }: LoopRecentRunsProps) {
           aria-label={m.loops_value_run_started_value2(
             {
               value: loopStatusLabel(run.status, locale),
-              value2: formatRelativeTime(run.created_at, undefined, locale),
+              value2: formatRelativeTime(run.created_at, startedNow, locale),
             },
             { locale }
           )}

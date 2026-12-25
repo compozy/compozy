@@ -5,7 +5,7 @@ import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import { useSessionClarifications } from "@/systems/session/hooks/use-session-clarifications";
 import {
   useSessionQuestionnaire,
-  useSettledQuestionnaires,
+  useSessionQuestionnaireQueue,
 } from "@/systems/session/hooks/use-session-questionnaire";
 import { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
 import type { ClarificationPending } from "@/systems/session/types";
@@ -69,9 +69,9 @@ export interface SessionQuestionnairePanelProps {
 }
 
 /**
- * The session's Questions panel: the first pending questionnaire, the same one the composer dock
- * shows. The panel closes by itself once no questionnaire waits (answered, canceled elsewhere,
- * timed out).
+ * The session's Questions panel: the first questionnaire of the queue, the same one the composer
+ * dock shows. The panel closes by itself once none remains (answered, canceled elsewhere, timed
+ * out, dismissed).
  */
 export function SessionQuestionnairePanel({
   sessionId,
@@ -79,8 +79,7 @@ export function SessionQuestionnairePanel({
   enabled = true,
 }: SessionQuestionnairePanelProps) {
   const clarifications = useSessionClarifications(workspaceId, sessionId);
-  const settled = useSettledQuestionnaires();
-  const pending = clarifications.data?.find(clarification => !settled[clarification.request_id]);
+  const [pending] = useSessionQuestionnaireQueue(sessionId, clarifications.data ?? []);
   // A failed refresh retains the last authoritative list. Local settlement can exhaust it.
   const empty = !pending && (clarifications.isSuccess || Boolean(clarifications.data?.length));
   useEffect(() => {

@@ -84,9 +84,9 @@ changes against the default base."
 ### Refresh and stale data
 
 Changes follows the session's live stream. When the agent's tool calls settle or a turn ends, the
-summary refreshes once after a short pause, and only files whose contents moved reload. Focusing the
-session's window, including switching to it from another window inside CompozyOS, or pressing
-**Refresh** also refreshes it.
+summary refreshes once after a short pause, and only files whose contents moved reload. The lines you
+are reading stay on screen until the new diff replaces them. Focusing the session's window, including
+switching to it from another window inside CompozyOS, or pressing **Refresh** also refreshes it.
 
 Every patch is checked against the summary it came from. If the branch moved or a file changed while
 a patch was loading, CompozyOS reloads the summary and the affected files once. If it is still out of

@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/searchtext"
 )
 
 const (
@@ -106,7 +107,7 @@ func NormalizeCatalogQuery(query CatalogQuery) (CatalogQuery, error) {
 	query.WorkspaceID = strings.TrimSpace(query.WorkspaceID)
 	query.ProfileID = strings.TrimSpace(query.ProfileID)
 	query.ProfileName = strings.TrimSpace(query.ProfileName)
-	query.Search = strings.ToLower(strings.TrimSpace(query.Search))
+	query.Search = searchtext.MatchKey(strings.TrimSpace(query.Search))
 	query.Kind = CatalogKind(strings.ToLower(strings.TrimSpace(string(query.Kind))))
 	query.Category = strings.TrimSpace(query.Category)
 	query.Status = Status(strings.TrimSpace(string(query.Status)))
@@ -204,8 +205,8 @@ func BuildCatalogPage(
 
 func catalogItemMatches(item CatalogItem, query CatalogQuery, omitted catalogFacet) bool {
 	if query.Search != "" {
-		name := strings.ToLower(strings.TrimSpace(item.Record.Spec.Name))
-		goal := strings.ToLower(strings.TrimSpace(item.Record.Spec.ContractGoal))
+		name := searchtext.MatchKey(strings.TrimSpace(item.Record.Spec.Name))
+		goal := searchtext.MatchKey(strings.TrimSpace(item.Record.Spec.ContractGoal))
 		if !strings.Contains(name, query.Search) && !strings.Contains(goal, query.Search) {
 			return false
 		}

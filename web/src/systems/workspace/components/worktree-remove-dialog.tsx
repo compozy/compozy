@@ -32,6 +32,8 @@ export interface WorktreeRemoveDialogProps {
   onOpenChange: (open: boolean) => void;
   worktree: WorktreePayload;
   refusal: WorktreeRefusal | null;
+  /** Why the last removal failed. Shown only when the refusal has no step of its own. */
+  error?: string | null;
   /** Set once the user has passed through the refusal's force doorway. */
   forceRequested: boolean;
   onRequestForce: () => void;
@@ -56,6 +58,7 @@ export function WorktreeRemoveDialog({
   onOpenChange,
   worktree,
   refusal,
+  error,
   forceRequested,
   onRequestForce,
   boundSessions = { running: 0, idle: 0 },
@@ -186,6 +189,7 @@ export function WorktreeRemoveDialog({
       }
       cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isRemoving}
+      error={isRefusal || stage === "downgrade" ? null : error}
       confirmIcon={stage === "force" || stage === "orphaned" ? TriangleAlert : Trash2}
       onConfirm={() => {
         if (stage === "bound-running") return onOpenSession?.();

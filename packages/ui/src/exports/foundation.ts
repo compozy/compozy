@@ -41,6 +41,7 @@ export {
   formatRelativeTime,
   type FormatDurationOptions,
 } from "../lib/format-time";
+export { useRelativeTick } from "../components/custom/hooks/use-relative-tick";
 export { LaneTabs, type LaneTabsItem, type LaneTabsProps } from "../components/custom/lane-tabs";
 export {
   Avatar,
@@ -155,4 +156,5 @@ export {
   VIEW_TRANSITION_TYPE,
   type RunViewTransitionOptions,
 } from "../lib/view-transition";
+export { writeClipboard } from "../lib/write-clipboard";
 export { useMeasure } from "../hooks/use-measure";

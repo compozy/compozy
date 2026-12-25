@@ -88,7 +88,7 @@ export function useSessionBatchMenuActions(
     running.hold();
     detaching.current = lineage;
     setPendingAction(action);
-    try {
+    const act = async () => {
       const byId = new Map(eligible.map(session => [sessionRowKeyFor(session), session]));
       const results = await runSessionBatch({
         action,
@@ -110,11 +110,12 @@ export function useSessionBatchMenuActions(
         },
       });
       reportBatch(action, results, sessions, skipped, computerNameOf, titleOf, locale);
-    } finally {
+    };
+    await act().finally(() => {
       running.release();
       detaching.current = false;
       setPendingAction(null);
-    }
+    });
   };
   return {
     onMarkSeenMany: (sessions: readonly SessionPayload[]) => void run("mark-seen", sessions),

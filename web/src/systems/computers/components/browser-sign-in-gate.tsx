@@ -1,4 +1,3 @@
-import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import {
@@ -17,6 +16,7 @@ import {
 import { Button, cn, Spinner, Surface } from "@compozy/ui";
 import { GithubLogo, GoogleLogo } from "@compozy/ui/logos";
 
+import { inlineMessage } from "@/lib/inline-message";
 import { BrandStage } from "@/systems/account/components/brand-stage";
 
 import type {
@@ -380,21 +380,22 @@ function BrowserGateMessage({
             </span>
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            {m.computers_approve({}, { locale })}
-            <span className="font-medium text-fg">{deviceName}</span>
-            {m.computers_on({}, { locale })}{" "}
-            <span className="font-medium text-fg">{computerName}</span>
-            {m.computers_in({}, { locale })}{" "}
-            <span className="font-medium text-fg">
-              {m.computers_settings_computers({}, { locale })}
-            </span>
-            {m.computers_or_on_a_trusted_admin_device_such_as({}, { locale })}
-            <span className="font-medium text-fg">{trustedAdminDeviceName}</span>
-            {m.computers_in({}, { locale })}{" "}
-            <span className="font-medium text-fg">
-              {m.computers_settings_account({}, { locale })}
-            </span>
-            .
+            {inlineMessage(
+              (device, computer, settings, admin, account) =>
+                m.computers_approve_device_in_settings(
+                  { device, computer, settings, admin, account },
+                  { locale }
+                ),
+              <span className="font-medium text-fg">{deviceName}</span>,
+              <span className="font-medium text-fg">{computerName}</span>,
+              <span className="font-medium text-fg">
+                {m.computers_settings_computers({}, { locale })}
+              </span>,
+              <span className="font-medium text-fg">{trustedAdminDeviceName}</span>,
+              <span className="font-medium text-fg">
+                {m.computers_settings_account({}, { locale })}
+              </span>
+            )}
           </p>
         </>
       ) : null}
@@ -418,7 +419,7 @@ function BrowserGateMessage({
             {m.computers_didnt_approve_this_device({}, { locale })}
           </h1>
           <p className="text-small-body leading-relaxed text-muted-foreground">
-            {computerInlineMessage(
+            {inlineMessage(
               computer => m.computers_approval_refused({ computer }, { locale }),
               <span className="font-medium text-fg">{computerName}</span>
             )}

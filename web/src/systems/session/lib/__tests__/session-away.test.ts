@@ -5,6 +5,7 @@ import type { AgentInstanceAway, AgentInstanceReport } from "@/systems/agent";
 
 import { deriveAwayDigest } from "../session-away";
 import { pickedProposal } from "../session-report";
+import { threadPrompts } from "../session-report-picks";
 
 const NOW = Date.parse("2026-11-01T08:30:00Z");
 
@@ -176,5 +177,17 @@ describe("pickedProposal", () => {
         "2026-11-01T08:02:00Z"
       )
     ).toBeUndefined();
+  });
+
+  // Invariant: a report card reads the prompts of its thread, so a token of a reply wakes no card.
+  it("Should keep the prompts through a token of a reply until the operator sends one", () => {
+    const reply = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] });
+    const first = user("Triage the queue", "2026-11-01T09:00:00Z");
+    const prompts = threadPrompts([first, reply("On")]);
+    expect(prompts).toEqual([first]);
+    expect(threadPrompts([first, reply("On it")])).toBe(prompts);
+
+    const second = user("Unblock the token migration", "2026-11-01T09:05:00Z");
+    expect(threadPrompts([first, reply("On it"), second])).toEqual([first, second]);
   });
 });

@@ -391,8 +391,13 @@ test("E2E-022: menubar traverses five menus and operates workspaces, sessions, D
   await expect(workspaces).toHaveCount(0);
   // ⇧⌘O is the registered workspace picker chord.
   await appPage.keyboard.press("ControlOrMeta+Shift+O");
-  await expect(appPage.getByTestId("os-workspaces-overview")).toBeVisible();
-  await appPage.keyboard.press("Escape");
+  await expect(workspaces).toBeVisible();
+  // The picker owns the keyboard: a desktop chord does not run behind it, its own chord closes it.
+  await appPage.keyboard.press("ControlOrMeta+Shift+D");
+  await expect(workspaces).toBeVisible();
+  await expect(desktops).toHaveCount(0);
+  await appPage.keyboard.press("ControlOrMeta+Shift+O");
+  await expect(workspaces).toHaveCount(0);
   await appPage.keyboard.press("ControlOrMeta+Shift+D");
   await expect(desktops).toBeVisible();
   await appPage.keyboard.press("Escape");

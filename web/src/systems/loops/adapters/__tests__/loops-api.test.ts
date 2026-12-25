@@ -77,7 +77,7 @@ describe("buildLoopStreamUrl", () => {
   });
 
   it("Should reject empty workspace and run ids", () => {
-    expect(() => buildLoopStreamUrl("", "run_1")).toThrow(/workspace id is required/);
+    expect(() => buildLoopStreamUrl("", "run_1")).toThrow(/project id is required/);
     expect(() => buildLoopStreamUrl(WS, "  ")).toThrow(/loop run id is required/);
   });
 });

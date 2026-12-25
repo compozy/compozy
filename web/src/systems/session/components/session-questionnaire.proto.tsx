@@ -37,6 +37,7 @@ export const meta = definePrototype({
     { id: "single", label: "One written answer" },
     { id: "collapsed", label: "Collapsed · draft saved" },
     { id: "last", label: "Last question · 9 answered" },
+    { id: "answered-elsewhere", label: "Not sent · another answer came first" },
     { id: "sent", label: "Answers sent · work resumes" },
     { id: "canceled", label: "Canceled · no answers sent" },
   ],
@@ -48,6 +49,8 @@ interface Scene {
   answered: number;
   panel: boolean;
   collapsed: boolean;
+  /** Why the question settled without these answers. */
+  closed?: string;
 }
 
 const scenes: Record<string, Scene> = {
@@ -57,6 +60,13 @@ const scenes: Record<string, Scene> = {
   single: { pending: exportNotePending, answered: 0, panel: false, collapsed: false },
   collapsed: { pending: exportSpecPending, answered: 2, panel: false, collapsed: true },
   last: { pending: exportSpecPending, answered: 9, panel: false, collapsed: false },
+  "answered-elsewhere": {
+    pending: exportSpecPending,
+    answered: 10,
+    panel: false,
+    collapsed: false,
+    closed: "Another answer reached the agent first. Yours stays here until you dismiss it.",
+  },
 };
 
 function seed(requestId: string, scene: Scene) {
@@ -102,9 +112,10 @@ function QuestionnaireScene({ state, scene }: { state: string; scene: Scene }) {
       setPanelOpen(false);
       setOutcome(questionnaireEventFixture("canceled", scene.pending, null));
     },
+    onDismiss: scene.closed ? () => setOutcome(exportSpecAnsweredEvent) : null,
     submitting: false,
     submittingKind: null,
-    errorMessage: null,
+    errorMessage: scene.closed ?? null,
   });
 
   if (outcome) {

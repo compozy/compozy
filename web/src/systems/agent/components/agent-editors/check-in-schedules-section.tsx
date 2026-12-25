@@ -18,6 +18,9 @@ import {
   FieldHeader,
   HelpTip,
   Pill,
+  SkeletonRegion,
+  SkeletonRows,
+  SkeletonText,
   Switch,
   Time,
   toast,
@@ -38,6 +41,7 @@ import { EditorCard } from "./rich-controls";
 
 export interface CheckInSchedulesSectionProps {
   schedules: AgentInstanceSchedulesModel;
+  /** The zone of the check-in file, which a new schedule starts from. */
   defaultTimezone: string;
   readTools: readonly AgentToolChoice[];
   readOnly: boolean;
@@ -63,7 +67,12 @@ export function CheckInSchedulesSection({
   const openModal = (job?: AutomationJob) => {
     setModalState(
       job
-        ? { open: true, mode: "edit", job, draft: scheduleDraftFromJob(job, defaultTimezone) }
+        ? {
+            open: true,
+            mode: "edit",
+            job,
+            draft: scheduleDraftFromJob(job, schedules.timeZone ?? defaultTimezone),
+          }
         : { open: true, mode: "create", draft: createBlankScheduleDraft(defaultTimezone) }
     );
   };
@@ -127,6 +136,17 @@ export function CheckInSchedulesSection({
             {m.agent_editors_retry({}, { locale })}
           </Button>
         </div>
+      ) : schedules.isLoading ? (
+        <SkeletonRegion label={m.agent_editors_loading_schedules({}, { locale })}>
+          <SkeletonRows
+            className="divide-y divide-line-soft"
+            count={2}
+            rowClassName="gap-0.5 py-3 first:pt-0 last:pb-0"
+          >
+            <SkeletonText className="w-40 text-body" />
+            <SkeletonText className="w-64 text-eyebrow" />
+          </SkeletonRows>
+        </SkeletonRegion>
       ) : schedules.jobs.length === 0 ? (
         <Empty
           action={
@@ -152,7 +172,7 @@ export function CheckInSchedulesSection({
           {schedules.jobs.map(job => {
             const readBadge = automationReadStatusBadge(job.last_read_status, locale);
             const nextRunAt = job.scheduler?.next_run_at ?? job.next_run;
-            const zone = job.schedule?.timezone?.trim() || defaultTimezone;
+            const zone = job.schedule?.timezone?.trim() || schedules.timeZone;
             const isDynamic = job.source === "dynamic";
             return (
               <li
@@ -179,7 +199,7 @@ export function CheckInSchedulesSection({
                     ) : null}
                   </div>
                   <span className="truncate text-eyebrow text-subtle">
-                    {formatJobCadence(job)}
+                    {formatJobCadence(job, schedules.timeZone, locale)}
                     {zone ? ` · ${zone}` : ""}
                     {nextRunAt && job.enabled ? (
                       <>

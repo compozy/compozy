@@ -1244,6 +1244,45 @@ func TestCaseLedgerSummaryChange(t *testing.T) {
 
 func TestCaseLedgerSearchSignals(t *testing.T) {
 	t.Parallel()
+	t.Run("Should ignore case and accents in a title", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		if err := store.ExecuteWriteOperation(
+			t.Context(),
+			db.db,
+			"accented title search",
+			func(ctx context.Context, tx *store.WriteTx) error {
+				q := sqlcgen.New(tx)
+				origin := cases.Origin{Kind: "synthetic", ProfileID: store.DefaultProfileID}
+				for key, title := range map[string]string{
+					"ONE": "Gestão de notas", "TWO": "Gestao mensal", "THREE": "Notas",
+				} {
+					if _, err := recordCaseSighting(
+						ctx,
+						q,
+						origin,
+						cases.SignalSighting{Key: key, CaseKey: key, Title: title},
+						time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+					); err != nil {
+						return err
+					}
+				}
+				return nil
+			},
+		); err != nil {
+			t.Fatalf("store.ExecuteWriteOperation error = %v, want nil", err)
+		}
+		for _, search := range []string{"gestao", "GESTÃO"} {
+			page, err := cases.NewService(db.Cases()).
+				List(t.Context(), cases.Query{Search: search}, cases.AccessFilter{AllProfiles: true, AllWorkspaces: true})
+			if err != nil {
+				t.Fatalf("List(%q) error = %v, want nil", search, err)
+			}
+			if page.Total != 2 {
+				t.Fatalf("List(%q).Total = %d, want 2", search, page.Total)
+			}
+		}
+	})
 	t.Run("Should match an exact URL or second signal without changing the origin order", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)

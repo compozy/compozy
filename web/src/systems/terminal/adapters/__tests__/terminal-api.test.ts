@@ -424,7 +424,7 @@ describe("terminal REST failures", () => {
 
     await expect(fetchTerminals(WORKSPACE_ID, PROFILE)).rejects.toMatchObject({
       name: "TerminalProtocolError",
-      message: "The daemon returned an invalid terminal response.",
+      message: "CompozyOS returned an invalid terminal response.",
     });
   });
 
@@ -468,7 +468,7 @@ describe("terminal REST failures", () => {
     ).catch(cause => cause);
 
     expect(error).toBeInstanceOf(TerminalProtocolError);
-    expect(error.message).toBe("The daemon returned an invalid terminal response.");
+    expect(error.message).toBe("CompozyOS returned an invalid terminal response.");
     expect(error.message).not.toContain(secret);
   });
 

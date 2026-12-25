@@ -294,6 +294,17 @@ Cron expressions use five fields. CompozyOS does not accept a seconds field.
 0 9 * * 1-5
 ```
 
+Each field accepts `*`, `?`, lists, ranges, and steps. The month field also accepts `JAN` to `DEC`,
+and the weekday field accepts `SUN` to `SAT`. Weekday numbers go from `0` (Sunday) to `6` (Saturday).
+CompozyOS refuses `7` and a reversed range such as `FRI-MON`. If you restrict the day of month and
+the day of week, the job runs on each day that matches one of them.
+
+A daylight saving change can change the cron runs of that day. A local time that does not exist has
+no run. A local time that occurs two times has two runs.
+
+The Web UI shows the next runs in the zone of the schedule. It refuses an expression that no date
+matches, such as `0 0 31 2 *`, because the job would never run.
+
 The scheduler skips a one-time `at` job if its timestamp is already in the past when the job is
 registered. After an `at` job fires, CompozyOS unregisters it from the scheduler.
 
@@ -427,8 +438,9 @@ prompt = "Run the release readiness checklist and summarize blockers."
 schedule = { mode = "at", time = "2026-04-17T15:00:00Z" }
 ```
 
-CLI schedules use the `at:` prefix. The CLI accepts RFC3339 and also normalizes local
-`YYYY-MM-DDTHH:MM` or `YYYY-MM-DDTHH:MM:SS` input to UTC.
+CLI schedules use the `at:` prefix and an RFC3339 instant. The CLI reads `YYYY-MM-DDTHH:MM` and
+`YYYY-MM-DDTHH:MM:SS` as UTC, not as your local time. To use your local time, add its offset, as in
+`at:2026-04-17T12:00:00-03:00`.
 
 ```bash
 compozy automation jobs create \

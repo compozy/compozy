@@ -45,3 +45,8 @@ On a 320px-wide screen in both reading directions, verify Cancel sits beside the
 In a right-to-left layout, read the English blocked reasons in NothingToCommit and NoChangesBlocked and the failure message in DetachedHookFailure. Check that each period follows the final word. Keep the failure message right-aligned and scroll the left-to-right hook output to its last line without moving the actions.
 
 Compare Committing in both reading directions at 320px. The ellipsis follows the English word in both layouts. Confirm that both segments stay disabled and the menu trigger stays at the trailing edge. In SplitButton/PendingInRtl, check that the action icon stays to the right of the label.
+
+QA impact 2026-12-24 (web sweep): a press outside the dialog keeps the typed text. Write a commit
+message and press the area around the dialog: the dialog stays open with the message. Do the same
+with the title and the description of a pull request. Escape, Cancel and the close button still
+close each dialog.

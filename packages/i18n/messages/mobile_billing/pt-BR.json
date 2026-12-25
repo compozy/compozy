@@ -17,8 +17,8 @@
     "mobile_billing_restore": "Restaurar compras",
     "mobile_billing_terms": "Termos",
     "mobile_billing_privacy": "Política de Privacidade",
-    "mobile_billing_renewal_apple_monthly": "{price} por mês. A assinatura é renovada automaticamente até você cancelar. A cobrança é feita na sua Conta Apple quando você confirma a compra e nas 24 horas antes de cada renovação. Para interromper a renovação, cancele nos ajustes da sua Conta Apple pelo menos 24 horas antes do fim do período.",
-    "mobile_billing_renewal_apple_annual": "{price} por ano. A assinatura é renovada automaticamente até você cancelar. A cobrança é feita na sua Conta Apple quando você confirma a compra e nas 24 horas antes de cada renovação. Para interromper a renovação, cancele nos ajustes da sua Conta Apple pelo menos 24 horas antes do fim do período.",
+    "mobile_billing_renewal_apple_monthly": "{price} por mês. A assinatura é renovada automaticamente até você cancelar. A cobrança é feita na sua Conta Apple quando você confirma a compra e nas 24 horas antes de cada renovação. Para evitar uma renovação, cancele nos ajustes da sua Conta Apple pelo menos 24 horas antes do fim do período.",
+    "mobile_billing_renewal_apple_annual": "{price} por ano. A assinatura é renovada automaticamente até você cancelar. A cobrança é feita na sua Conta Apple quando você confirma a compra e nas 24 horas antes de cada renovação. Para evitar uma renovação, cancele nos ajustes da sua Conta Apple pelo menos 24 horas antes do fim do período.",
     "mobile_billing_renewal_google_monthly": "{price} por mês. A assinatura é renovada automaticamente até você cancelar. O Google Play faz a cobrança quando você confirma a compra e a cada renovação. Cancele em Google Play → Pagamentos e assinaturas.",
     "mobile_billing_renewal_google_annual": "{price} por ano. A assinatura é renovada automaticamente até você cancelar. O Google Play faz a cobrança quando você confirma a compra e a cada renovação. Cancele em Google Play → Pagamentos e assinaturas.",
     "mobile_billing_notice_restore_none": "Não há compras para restaurar.",
@@ -49,7 +49,7 @@
     "mobile_billing_billing": "Cobrança",
     "mobile_billing_payment_issue": "Seu último pagamento em compozy.com falhou. Atualize sua forma de pagamento por lá.",
     "mobile_billing_complimentary": "Cortesia",
-    "mobile_billing_free": "Grátis",
+    "mobile_billing_free": "Free",
     "mobile_billing_renews": "Renova em {date}",
     "mobile_billing_ends": "Termina em {date}"
 }

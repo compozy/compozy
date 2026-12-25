@@ -32,10 +32,12 @@ function materialization(
 
 function Harness({
   blockedReason,
+  error,
   onNewWorktree,
   initialTarget = worktreeBehindFixture.id,
 }: {
   blockedReason?: string;
+  error?: string;
   onNewWorktree?: () => void;
   initialTarget?: string;
 }) {
@@ -46,6 +48,7 @@ function Harness({
       <SessionWorktreeForkDialog
         blockedReason={blockedReason}
         currentWorktreeId={worktreeReadyDirtyRunningFixture.id}
+        error={error}
         materialization={live}
         onConfirm={fn()}
         onNewWorktree={
@@ -121,4 +124,10 @@ export const NewWorktreeTarget: Story = {
 export const BlockedMidTurn: Story = {
   args: ThreeFactConfirm.args,
   render: () => <Harness blockedReason="Wait for the current turn to finish." />,
+};
+
+/** The daemon refused the fork: the dialog stays open with the reason and the same button. */
+export const Refused: Story = {
+  args: ThreeFactConfirm.args,
+  render: () => <Harness error="The worktree is no longer available." />,
 };

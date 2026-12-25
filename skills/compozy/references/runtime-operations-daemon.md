@@ -32,7 +32,7 @@ in effect, including one requested during the wait. Choose one guard, and run `-
 `--cancel` separately.
 
 After an update, `GET /api/status` can report `daemon.runtime_restart` when the daemon still
-runs the previous executable. The Web app offers **Restart daemon** if a replacement is available.
+runs the previous executable. The Web app offers **Restart CompozyOS** if a replacement is available.
 If the requested runtime version is already installed, the apply response has
 `restart_operation_id`. Read `GET /api/settings/actions/restart/{operation_id}` to track this restart.
 
@@ -111,8 +111,10 @@ automation resources, or subsystem policy into `[roles]`.
 `compozy observe activity --days 7 --unattended -o json` reads daily permission totals by
 UTC day, agent, and decision. Use `--agent`, `--profile`, or `--all-profiles` to narrow or
 explicitly aggregate the profile lens. `GET /api/permissions/rollup` over HTTP/UDS accepts
-`days` (1–90, default 30), `agent`, `unattended`, and the profile selectors. Its `since`,
-`until`, and `rollups` describe the complete filtered population, not a page of audit rows.
+`days` (1–90, default 30), `tz`, `agent`, `unattended`, and the profile selectors. `tz` is the
+IANA name of the zone of the calendar days, such as `America/New_York`. Without `tz`, the days are
+UTC days. The `since`, `until`, and `rollups` fields describe the complete filtered population, not
+a page of audit rows.
 Unattended means `automation`, `daemon`, or `extension`; unknown historical initiators,
 humans, apps, and agent-session initiators are excluded when the filter is enabled.
 `GET /api/permissions` takes the same selectors and returns `entries`: the newest 1,000

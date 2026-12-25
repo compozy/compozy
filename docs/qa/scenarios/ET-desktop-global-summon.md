@@ -46,3 +46,7 @@ report's session matrix in a future QA cycle.
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). Shortcuts moved from Settings › Layouts to
 their own Settings › Shortcuts page (shortcut table, aliases, conflicts and global hotkeys); walk the
 steps above there. An old `/settings/layouts?command=<id>` link opens Settings › Shortcuts on that row.
+
+QA impact 2026-12-24 (web sweep): only a dialog that covers the shell stops the summon. Repeat step 1
+over the Commit dialog of a worktree: the dialog keeps the focus and no palette opens. Then leave a
+dialog open in one window, go to another tab and summon: the palette opens.

@@ -4,9 +4,10 @@ import { CopyIconButton, ToolCallRow } from "@compozy/ui";
 import { toolExitCode } from "../../lib/tool-exit-code";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 import { ChevronsUpDown } from "@compozy/ui/icons";
 
+import { PAYLOAD_PREVIEW_MAX_CHARS } from "../../lib/session-payload-truncation";
+import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
 import type { UIMessage } from "../../types";
 import { DetailPayload } from "./detail-payload";
 import { DetailPre } from "./detail-pre";
@@ -87,7 +88,8 @@ function CommandOutput({ message }: { message: UIMessage }) {
   const locale = useLocale();
   const command = message.toolInput?.command;
   const result = message.toolResult;
-  const [expanded, setExpanded] = useState(false);
+  const [choice, choose] = useDisclosureChoice("output");
+  const expanded = choice === true;
 
   const output = result ? formatBashOutput(result) : "";
   const stderr = result?.stderr ?? "";
@@ -111,6 +113,18 @@ function CommandOutput({ message }: { message: UIMessage }) {
     );
   }
 
+  // Lines do not bound a stream with one very long line, so each stream gets its own bounded body.
+  if ([output, stderr, errorText].some(text => text.length > PAYLOAD_PREVIEW_MAX_CHARS)) {
+    return (
+      <OversizedBashOutput
+        command={command}
+        output={output}
+        stderr={stderr}
+        errorText={errorText}
+      />
+    );
+  }
+
   return (
     <MixedBashOutput
       command={command}
@@ -118,8 +132,56 @@ function CommandOutput({ message }: { message: UIMessage }) {
       stderr={stderr}
       errorText={errorText}
       expanded={expanded}
-      onToggle={() => setExpanded(value => !value)}
+      onToggle={() => choose(!expanded)}
     />
+  );
+}
+
+function OversizedBashOutput({
+  command,
+  output,
+  stderr,
+  errorText,
+}: {
+  command: unknown;
+  output: string;
+  stderr: string;
+  errorText: string;
+}) {
+  const locale = useLocale();
+  return (
+    <div className="flex min-w-0 flex-col gap-1" data-testid="bash-content">
+      {command ? (
+        <DetailPre className="shrink-0 text-subtle" data-testid="bash-command">
+          $ {String(command)}
+        </DetailPre>
+      ) : null}
+      {output ? (
+        <DetailPayload
+          aria-label={tools.transcript_tools_stdout({}, { locale })}
+          data-testid="bash-stdout"
+          downloadName="command-output.txt"
+          text={output}
+        />
+      ) : null}
+      {stderr ? (
+        <DetailPayload
+          aria-label={tools.transcript_tools_stderr({}, { locale })}
+          className="text-destructive"
+          data-testid="bash-stderr"
+          downloadName="command-stderr.txt"
+          text={stderr}
+        />
+      ) : null}
+      {errorText ? (
+        <DetailPayload
+          aria-label={m.transcript_cards_error({}, { locale })}
+          className="text-destructive"
+          downloadName="command-error.txt"
+          text={errorText}
+        />
+      ) : null}
+    </div>
   );
 }
 

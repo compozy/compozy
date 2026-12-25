@@ -409,7 +409,7 @@ export function agentNowLine(
 /** An on-demand agent's footer: running now, else when it last ran, then how much it has. */
 export function agentUsageLine(
   member: Pick<AgentTeamMember, "active" | "lastActivityAt" | "sessions">,
-  now = Date.now(),
+  now: number,
   locale: Locale = getLocale()
 ) {
   const last = formatRelativeClock(member.lastActivityAt, now, locale);

@@ -1,6 +1,7 @@
 import type { InvalidateOptions, Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { queryKeyComputerId, type ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 
 import { isSessionUnavailable } from "../adapters/session-api-errors";
@@ -180,32 +181,6 @@ export function invalidateSessionLiveQueries(
   return createSessionLiveQueryInvalidator(queryClient, workspaceId, sessionId, computerId, 0)();
 }
 
-const queuedUsageRereads = new WeakMap<Query, Promise<void>>();
-
-/**
- * Rereads one query after the read in progress, if there is one. That read can predate the change,
- * but its result is still newer than the data on screen, and canceling it on a busy daemon starts
- * the same work again. Each later change before it settles shares the one reread.
- */
-function rereadAfterCurrentRead(queryClient: QueryClient, query: Query): Promise<void> {
-  const reread = () =>
-    queryClient.invalidateQueries(
-      { predicate: candidate => candidate === query },
-      { cancelRefetch: false }
-    );
-  if (query.state.fetchStatus !== "fetching") return reread();
-  const queued = queuedUsageRereads.get(query);
-  if (queued) return queued;
-  const settle = () => {
-    queuedUsageRereads.delete(query);
-    return reread();
-  };
-  // A fetch of a query that already reads returns the read in progress.
-  const next = query.fetch(undefined, { cancelRefetch: false }).then(settle, settle);
-  queuedUsageRereads.set(query, next);
-  return next;
-}
-
 /** The context rail's reads: the usage reading and its per-turn compaction markers. */
 export function invalidateSessionUsageQueries(
   queryClient: QueryClient,
@@ -215,12 +190,9 @@ export function invalidateSessionUsageQueries(
 ): Promise<void> {
   const keys = sessionKeys.forComputer(computerId);
   const reads = [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)];
-  const queries = queryClient.getQueryCache().findAll({
+  return rereadWithoutAbort(queryClient, {
     predicate: query => reads.some(key => sameSessionReadKey(query.queryKey, key)),
   });
-  return Promise.all(queries.map(query => rereadAfterCurrentRead(queryClient, query))).then(
-    () => undefined
-  );
 }
 
 export function invalidateSessionMonitorsQueries(
@@ -229,12 +201,10 @@ export function invalidateSessionMonitorsQueries(
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
-  return invalidateSessionReads(
-    queryClient,
-    [],
-    [sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId)],
-    { cancelRefetch: true }
-  );
+  const monitors = sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId);
+  return rereadWithoutAbort(queryClient, {
+    predicate: query => sameSessionReadKey(query.queryKey, monitors),
+  });
 }
 
 /** The session's process list and the operator's left-running aggregate it feeds. */

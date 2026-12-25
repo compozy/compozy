@@ -124,10 +124,11 @@ func automationJobCatalogWhere(query automation.JobListQuery) (string, []any) {
 		args = append(args, *query.Enabled)
 	}
 	if query.Search != "" {
+		// The query is a search key. The stored text is only in lower case, so it folds here.
 		clauses = append(clauses, `(
-			instr(c.search_name, ?) > 0 OR
-			instr(c.search_agent_name, ?) > 0 OR
-			instr(c.search_prompt, ?) > 0 OR
+			instr(compozy_search_key(c.search_name), ?) > 0 OR
+			instr(compozy_search_key(c.search_agent_name), ?) > 0 OR
+			instr(compozy_search_key(c.search_prompt), ?) > 0 OR
 			instr(c.search_scope, ?) > 0 OR
 			instr(c.search_source, ?) > 0 OR
 			instr(c.search_schedule_mode, ?) > 0 OR

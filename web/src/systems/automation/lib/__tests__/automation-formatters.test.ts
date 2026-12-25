@@ -27,12 +27,13 @@ describe("automation formatter helpers", () => {
   });
 
   it("formats relative times across empty, invalid, future, and past values", () => {
-    expect(formatRelativeTime()).toBe("Not scheduled");
-    expect(formatRelativeTime("not-a-date")).toBe("not-a-date");
-    expect(formatRelativeTime("2026-04-11T10:00:00Z")).toBe("Now");
-    expect(formatRelativeTime("2026-04-11T10:20:00Z")).toBe("In 20m");
-    expect(formatRelativeTime("2026-04-11T08:00:00Z")).toBe("2h ago");
-    expect(formatRelativeTime("2026-04-14T10:00:00Z")).toBe("In 3d");
+    const now = Date.parse("2026-04-11T10:00:00Z");
+    expect(formatRelativeTime(undefined, now)).toBe("Not scheduled");
+    expect(formatRelativeTime("not-a-date", now)).toBe("not-a-date");
+    expect(formatRelativeTime("2026-04-11T10:00:00Z", now)).toBe("Now");
+    expect(formatRelativeTime("2026-04-11T10:20:00Z", now)).toBe("In 20m");
+    expect(formatRelativeTime("2026-04-11T08:00:00Z", now)).toBe("2h ago");
+    expect(formatRelativeTime("2026-04-14T10:00:00Z", now)).toBe("In 3d");
   });
 
   it("formats fire-limit, status, and source labels", () => {

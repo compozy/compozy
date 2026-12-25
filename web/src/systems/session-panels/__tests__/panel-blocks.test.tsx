@@ -849,7 +849,7 @@ describe("panel list [UT-044]", () => {
         setLocalePreference("pt-BR");
       });
       expect(
-        await screen.findByRole("menuitemcheckbox", { name: /Team tools, requer atenção/ })
+        await screen.findByRole("menuitemcheckbox", { name: /Team tools, precisa de você/ })
       ).toBe(item);
       expect(item).toHaveAttribute("aria-checked", "true");
       await user.click(item);

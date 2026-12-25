@@ -24,6 +24,7 @@ import {
   MonoId,
   Switch,
   toast,
+  writeClipboard,
 } from "@compozy/ui";
 
 import type { AccountTokenFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
@@ -294,10 +295,12 @@ export function AccountTokenCreatedDialog({
 
   if (!createdToken) return null;
 
-  const handleCopy = () => {
-    void navigator.clipboard?.writeText(createdToken.token).catch(() => undefined);
-    setCopied(true);
-    toast.success(m.account_account_token_copied({}, { locale }));
+  // The secret shows one time only, so a copy that failed must never read as done.
+  const handleCopy = async () => {
+    const written = await writeClipboard(createdToken.token);
+    setCopied(written);
+    if (written) toast.success(m.account_account_token_copied({}, { locale }));
+    else toast.error(m.account_couldnt_copy_the_token({}, { locale }));
   };
 
   return (
@@ -330,7 +333,7 @@ export function AccountTokenCreatedDialog({
             </code>
             <Button
               className="shrink-0"
-              onClick={handleCopy}
+              onClick={() => void handleCopy()}
               size="sm"
               type="button"
               variant="secondary"

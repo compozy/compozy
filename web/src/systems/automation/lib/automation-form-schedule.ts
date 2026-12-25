@@ -8,17 +8,21 @@ import * as m from "@compozy/i18n/messages/automation";
 
 import type { CreateAutomationJobRequest } from "../types";
 import { humanizeFireWindow } from "./automation-formatters";
-import type { AutomationNextRun } from "./automation-detail";
-import { describeSchedule, formatAbsoluteInZone, zoneLabel } from "./automation-sentence";
+import {
+  formatAbsoluteInZone,
+  toNextRuns,
+  zoneLabel,
+  type AutomationNextRun,
+} from "./automation-schedule-time";
+import { describeSchedule } from "./automation-sentence";
 import {
   compileCron,
   cronNext,
   decodeCron,
-  formatAbsoluteUtc,
   formatClock,
   formatRelative,
+  isValidCron,
   localInputToDate,
-  parseCron,
   parseDuration,
 } from "./cron-engine";
 
@@ -54,12 +58,11 @@ export interface ScheduleDayTime {
 
 export function scheduleDayTime(expr: string): ScheduleDayTime | null {
   const model = decodeCron(expr);
-  if (!model || model.hour === undefined || model.minute === undefined) return null;
-  if (model.frequency === "daily") {
+  if (model?.frequency === "daily") {
     return { days: [...ALL_DAYS], hour: model.hour, minute: model.minute };
   }
-  if (model.frequency === "weekly" && model.weekdays) {
-    return { days: [...model.weekdays], hour: model.hour, minute: model.minute };
+  if (model?.frequency === "weekly") {
+    return { days: model.weekdays, hour: model.hour, minute: model.minute };
   }
   return null;
 }
@@ -131,7 +134,7 @@ function cronReadout(
       text: m.automation_needs_5_parts_value({ value: CRON_PARTS_HINT(locale) }, { locale }),
     };
   }
-  if (!parseCron(expr)) {
+  if (!isValidCron(expr)) {
     return {
       valid: false,
       text: m.automation_one_of_the_parts_is_out_of_range(
@@ -140,15 +143,14 @@ function cronReadout(
       ),
     };
   }
-  const phrase = describeSchedule({ mode: "cron", expr }, { timeZone }, locale);
-  const next = cronNext(expr, 1, now)?.[0];
+  const next = cronNext(expr, 1, now, timeZone)?.[0];
+  // The daemon refuses an expression that names no real date, such as February 31.
+  if (!next) return { valid: false, text: m.automation_expression_never_runs({}, { locale }) };
   return {
     valid: true,
     text: [
-      phrase,
-      ...(next
-        ? [m.automation_next_value({ value: formatRelative(next, now, locale) }, { locale })]
-        : []),
+      describeSchedule({ mode: "cron", expr }, { timeZone }, locale),
+      m.automation_next_value({ value: formatRelative(next, now, locale) }, { locale }),
       expr.trim(),
     ].join(" · "),
   };
@@ -202,47 +204,30 @@ export interface ScheduleNextRuns {
   emptyReason: string | null;
 }
 
-function toNextRuns(
-  dates: readonly Date[],
-  now: number,
-  oneTime: boolean,
-  locale = getLocale()
-): AutomationNextRun[] {
-  return dates.map((date, index) => ({
-    index: index + 1,
-    relative: formatRelative(date, now, locale),
-    absolute: formatAbsoluteUtc(date, locale),
-    isFirst: index === 0,
-    oneTime,
-  }));
-}
-
 /** The editor preview's upcoming fire times for a draft schedule. */
 export function scheduleNextRuns(
   schedule: JobSchedule,
   now: number,
   count: number,
+  timeZone: string | undefined,
   locale = getLocale()
 ): ScheduleNextRuns {
   if (schedule.mode === "cron") {
-    const dates = cronNext(schedule.expr ?? "", count, now);
+    const dates = cronNext(schedule.expr ?? "", count, now, timeZone);
     if (dates === null) return { runs: null, emptyReason: null };
     return dates.length === 0
-      ? {
-          runs: [],
-          emptyReason: m.automation_no_upcoming_runs_in_the_next_year_for({}, { locale }),
-        }
-      : { runs: toNextRuns(dates, now, false, locale), emptyReason: null };
+      ? { runs: [], emptyReason: m.automation_expression_never_runs({}, { locale }) }
+      : { runs: toNextRuns(dates, now, { timeZone }, locale), emptyReason: null };
   }
   if (schedule.mode === "every") {
     const interval = parseDuration(schedule.interval ?? "");
     if (interval === null) return { runs: null, emptyReason: null };
     const dates = Array.from({ length: count }, (_, tick) => new Date(now + interval * (tick + 1)));
-    return { runs: toNextRuns(dates, now, false, locale), emptyReason: null };
+    return { runs: toNextRuns(dates, now, { timeZone }, locale), emptyReason: null };
   }
   const date = localInputToDate(schedule.time ?? "");
   if (!date) return { runs: null, emptyReason: null };
   return date.getTime() <= now
     ? { runs: [], emptyReason: m.automation_that_time_is_in_the_past_it_would({}, { locale }) }
-    : { runs: toNextRuns([date], now, true, locale), emptyReason: null };
+    : { runs: toNextRuns([date], now, { timeZone, oneTime: true }, locale), emptyReason: null };
 }

@@ -74,6 +74,7 @@
             "passThroughEnv": ["CI"],
             "inputs": [
                 "package.json",
+                "terms.json",
                 "messages/**/*.json",
                 "scripts/*.ts",
                 "src/*.ts",

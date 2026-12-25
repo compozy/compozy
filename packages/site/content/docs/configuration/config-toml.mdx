@@ -1629,9 +1629,10 @@ legacy thresholds, migrate the warning threshold to `quiet_after` and their diff
 component_catalog = true
 ```
 
-`session.component_catalog` defaults to `true`. It adds the `openui` authoring instructions and
-available component signatures to the startup prompt of new interactive and managed sessions.
-Set it to `false` to omit that prompt section. Daemon background roles omit it automatically.
+`session.component_catalog` defaults to `true`. It adds the `openui` authoring instructions, the
+rules for Mermaid diagrams and the available component signatures to the startup prompt of new
+interactive and managed sessions. Set it to `false` to omit that prompt section. Daemon background
+roles omit it automatically.
 
 ## `[session.derive]`
 

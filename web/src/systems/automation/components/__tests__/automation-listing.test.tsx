@@ -5,10 +5,10 @@
 //   tells first run, filtered empty, loading and load error apart.
 // Boundary IN: AutomationView (board story fixtures) and row controls.
 // Boundary OUT: data loading (use-automations-page suite) and routing.
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { automationStoryJobs, automationStoryTriggers } from "../../mocks/story-fixtures";
 import { toAutomationView, type AutomationView } from "../../lib/automation-view";
@@ -84,6 +84,27 @@ describe("AutomationRow", () => {
     );
     expect(within(row).queryByTestId("automation-off-badge")).toBeNull();
     expect(within(row).queryByTestId("automation-source-badge")).toBeNull();
+  });
+
+  it("Should count the next run down while the listing stays open", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const nextRun = new Date(Date.now() + 14 * 3_600_000 + 60_000).toISOString();
+    const item = withEntity({ ...automationStoryJobs[1], id: "soon", next_run: nextRun });
+    render(<AutomationCard controls={controls()} view={item} />);
+    renderRow(item);
+    const row = screen.getByTestId("automation-row-job-soon");
+    const card = screen.getByTestId("automation-card-job-soon");
+    expect(row).toHaveTextContent(/in 14h/i);
+    expect(card).toHaveTextContent(/in 14h/i);
+
+    act(() => {
+      vi.advanceTimersByTime(5 * 3_600_000);
+    });
+    expect(row).toHaveTextContent(/in 9h/i);
+    expect(card).toHaveTextContent(/in 9h/i);
   });
 
   it("Should carry the listing search into the detail link so Back restores it (UT-062)", () => {

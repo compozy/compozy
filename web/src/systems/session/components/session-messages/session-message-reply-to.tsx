@@ -4,15 +4,11 @@ import { CornerUpLeft } from "@compozy/ui/icons";
 import { use } from "react";
 
 import { SessionMessageJumpContext } from "../../contexts/session-message-jump-context-value";
-import {
-  sessionMessageReplyIndex,
-  sessionReplyTargetMessageId,
-} from "../../lib/session-message-replies";
-import { SessionTranscriptMessagesContext } from "../../lib/session-transcript-thread-context-value";
+import { sessionReplyTargetMessageId } from "../../lib/session-message-replies";
+import { SessionMessageReplyIndexContext } from "../../lib/session-transcript-thread-context-value";
 import { SessionMessageChip } from "./session-message-frame";
 
 const getLabel = m.transcript_messages_in_reply;
-const NO_MESSAGES: readonly never[] = [];
 
 /**
  * The `in_reply_to` correlation on a session-message card (#760): an "In
@@ -32,9 +28,8 @@ export function SessionMessageReplyTo({
   const locale = useLocale();
 
   const jump = use(SessionMessageJumpContext);
-  const messages = use(SessionTranscriptMessagesContext) ?? NO_MESSAGES;
   const targetMessageId = sessionReplyTargetMessageId(
-    sessionMessageReplyIndex(messages),
+    use(SessionMessageReplyIndexContext),
     inReplyTo,
     peerSessionId,
     replyDirection

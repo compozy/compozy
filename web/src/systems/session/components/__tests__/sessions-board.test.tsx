@@ -40,7 +40,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { projectSessionGroup } from "../../lib/session-list-groups";
 import { workspaceBadgeIdentity, workspacesListOptions } from "@/systems/workspace";
-import { UIProvider } from "@compozy/ui";
+import { formatAbsoluteTime, UIProvider } from "@compozy/ui";
 import { sessionKeys } from "../../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../../lib/session-catalog-options";
 import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
@@ -281,6 +281,15 @@ describe("SessionsBoard", () => {
     expect(screen.getByTestId("session-board-card-group-summary-lead")).toHaveTextContent(text);
     expect(screen.getByRole("button", { name: /^Session lead,/ })).toHaveAccessibleName(
       expect.stringContaining(text)
+    );
+  });
+
+  // Issue 2531: a label does not tick, so it names the instant that the visible age counts from.
+  it("Should speak the exact time of the last change of a card", () => {
+    const one = card("one");
+    renderBoard(board({ working: { sessions: [one], count: 1 } }));
+    expect(screen.getByRole("button", { name: /^Session one,/ })).toHaveAccessibleName(
+      expect.stringContaining(formatAbsoluteTime(one.updated_at))
     );
   });
 

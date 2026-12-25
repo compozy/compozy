@@ -94,11 +94,12 @@ describe("loopRunsTrail", () => {
 
 describe("loopRunCrumbLabel", () => {
   it("Should call the run a run until it loads, then name it by when it started", () => {
-    const startedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    const now = Date.now();
+    const startedAt = new Date(now - 5 * 60_000).toISOString();
 
-    expect(loopRunCrumbLabel(undefined, "en")).toBe("Run");
-    expect(loopRunCrumbLabel(undefined, "pt-BR")).toBe("Execução");
-    expect(loopRunCrumbLabel({ created_at: startedAt }, "en")).toBe("Run from 5m ago");
+    expect(loopRunCrumbLabel(undefined, now, "en")).toBe("Run");
+    expect(loopRunCrumbLabel(undefined, now, "pt-BR")).toBe("Execução");
+    expect(loopRunCrumbLabel({ created_at: startedAt }, now, "en")).toBe("Run from 5m ago");
   });
 });
 

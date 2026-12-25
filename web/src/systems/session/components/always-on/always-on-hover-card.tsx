@@ -11,6 +11,7 @@ import {
   HoverCardContent,
   Pill,
   cn,
+  useRelativeTick,
   type AgentAvatarState,
   type PillTone,
 } from "@compozy/ui";
@@ -97,11 +98,10 @@ function CheckIns({
 
   const { data } = useQuery(agentInstanceCheckInsOptions(instance, computerId));
   const checkIns = data?.check_ins ?? [];
-  const last = formatRelativeClock(instance.last_wake_at, undefined, locale);
+  const now = useRelativeTick(instance.last_wake_at);
+  const last = formatRelativeClock(instance.last_wake_at, now, locale);
   const next =
-    instance.state === "paused"
-      ? null
-      : formatRelativeClock(instance.next_wake_at, undefined, locale);
+    instance.state === "paused" ? null : formatRelativeClock(instance.next_wake_at, now, locale);
   const line = [
     last ? m.session_background_last_check_last({ last }, { locale }) : null,
     next ? m.session_background_next_next({ next }, { locale }) : null,
@@ -132,10 +132,11 @@ function CheckIns({
 /** S7: what wakes it next, so a sleeping agent says what it's waiting for. */
 function NextWake({ instance }: { instance: AgentInstancePayload }) {
   const locale = useLocale();
+  const now = useRelativeTick(instance.next_wake?.at ?? "");
 
   // The next heartbeat already reads in the heartbeats line above.
   const line =
-    instance.next_wake?.kind === "check" ? null : agentNextWakeLine(instance, undefined, locale);
+    instance.next_wake?.kind === "check" ? null : agentNextWakeLine(instance, now, locale);
   if (!line) return null;
   return (
     <div className="flex flex-col gap-0.5">

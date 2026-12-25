@@ -163,6 +163,7 @@
     "transcript_couldnt_confirm_the_agent_stopped": "Couldn’t confirm the agent stopped.",
     "transcript_compozy_os_will_keep_trying_you_can_also": "CompozyOS will keep trying. You can also try stopping it again now.",
     "transcript_copy_value": "Copy {value}",
+    "transcript_quiet": "quiet",
     "transcript_quiet_for": "quiet for",
     "transcript_working_for": "Working for",
     "transcript_working_2": "Working…",

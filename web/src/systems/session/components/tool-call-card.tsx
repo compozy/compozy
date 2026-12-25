@@ -13,8 +13,10 @@ import { SessionToolCallFrame } from "./session-browser-tool-step";
 import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { SessionToolImages } from "./session-tool-images";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
-import { Suspense, useState, lazy } from "react";
 
+import { deferComponent } from "@/lib/defer-component";
+
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { messagingPreview, messagingToolSummary } from "../lib/messaging-tool";
 import { isDeliberateTerminalTool, readSupervisedTerminalId } from "../lib/session-terminal-tools";
 import { resolveToolDisplay, type ToolDisplay } from "../lib/tool-display";
@@ -26,10 +28,10 @@ import { toolExitCode } from "../lib/tool-exit-code";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import type { UIMessage } from "../types";
 import { isToolBodyField } from "../lib/tool-matched-field";
-const SessionTerminalToolRow = lazy(async () => {
-  const { SessionTerminalToolRow: Row } = await import("./session-terminal-tool-row");
-  return { default: Row };
-});
+
+const DeferredSessionTerminalToolRow = deferComponent(() =>
+  import("./session-terminal-tool-row").then(module => module.SessionTerminalToolRow)
+);
 
 export interface SessionToolCallRowProps {
   message: UIMessage;
@@ -232,7 +234,6 @@ function toolCallPresentation({
   const preview = display.target ?? (failed ? messaging?.subject : undefined);
   const previewTitle = display.fullTarget ?? preview;
   const previewVariant: "chip" | "text" = display.targetKind === "text" ? "text" : "chip";
-  const copyPayload = formatToolPayload(message);
   const hasOutput = !toolResultIsEmpty(message.toolResult);
   const isSpecialized = SPECIALIZED_TOOLS.has(registryTool);
   const showArtifactResult = message.toolResult?.truncated === true;
@@ -286,7 +287,8 @@ function toolCallPresentation({
     preview,
     previewTitle,
     previewVariant,
-    copyPayload,
+    // Built on demand: a closed row must not serialize its complete input and output.
+    readPayload: () => formatToolPayload(message),
     status,
     errorMessage,
     stateWord,
@@ -384,24 +386,23 @@ export function SessionToolCallRow({
   onRail = false,
 }: SessionToolCallRowProps) {
   const locale = useLocale();
-  const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
+  const [choice, setOwnExpanded] = useDisclosureChoice("row");
+  const ownExpanded = choice ?? defaultExpanded;
 
   if (
     isDeliberateTerminalTool(toolIdentity(message)) &&
     readSupervisedTerminalId(message.toolResult?.rawOutput)
   ) {
     return (
-      <Suspense fallback={null}>
-        <SessionTerminalToolRow
-          message={message}
-          permissions={permissions}
-          defaultExpanded={defaultExpanded}
-          partIndex={partIndex}
-          revealOpen={revealOpen}
-          onRevealRelease={onRevealRelease}
-          onRail={onRail}
-        />
-      </Suspense>
+      <DeferredSessionTerminalToolRow
+        message={message}
+        permissions={permissions}
+        defaultExpanded={defaultExpanded}
+        partIndex={partIndex}
+        revealOpen={revealOpen}
+        onRevealRelease={onRevealRelease}
+        onRail={onRail}
+      />
     );
   }
 
@@ -453,7 +454,7 @@ export function SessionToolCallRow({
       errorMessage={presentation.errorMessage}
       actions={
         <CopyIconButton
-          value={presentation.copyPayload}
+          value={presentation.readPayload}
           copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
           copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
           copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
@@ -477,7 +478,7 @@ export function SessionToolCallRow({
           permissions={permissions}
           message={message}
           messaging={presentation.messaging}
-          payload={presentation.copyPayload}
+          readPayload={presentation.readPayload}
           titleDetail={presentation.showTitleDetail ? presentation.titleDetail : undefined}
           matchedField={presentation.matchedField}
           showArtifactResult={presentation.showArtifactResult}

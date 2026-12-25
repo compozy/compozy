@@ -812,7 +812,10 @@ describe("OsWorkspacesOverview", () => {
         )
       );
 
-      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith("Could not copy the path");
+      expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith(
+        "Could not copy the path",
+        expect.anything()
+      );
     } finally {
       if (clipboardDescriptor) {
         Object.defineProperty(navigator, "clipboard", clipboardDescriptor);

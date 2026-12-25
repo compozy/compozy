@@ -47,3 +47,18 @@ fields and the terminal. Walk on macOS (and Linux where available):
 
 6. With the macOS German input source, press Option+L in the composer and in the Terminal app: `@`
    is typed and focus does not move. Option+L in an empty shell area still focuses right.
+
+## Chords behind a dialog
+
+QA impact 2026-12-24 (web sweep): a dialog that covers the shell owns the keyboard. Walk:
+
+1. Open Create agent, type a name and press Command+W, Command+N, Command+T, Command+1 and
+   Control+Option+B. The dialog and the text stay, and no tab closes, opens or moves behind it. Move
+   the focus to a button of the dialog and repeat.
+2. Repeat over the Commit dialog and the Create pull request dialog of a worktree, and over the
+   discard question of an agent editor.
+3. Press Command+K over the dialog. The palette still opens.
+4. Open a dialog that stays inside one window, such as Rename in a session window. The window chords
+   still run, because the desktop around that window stays usable.
+5. Open Desktops Overview. The desktop chords still switch and create desktops.
+6. Close a worktree dialog with Escape. The focus goes back to the control that opened it.

@@ -112,7 +112,7 @@
     "composer_states_no_microphone_was_found": "No microphone was found.",
     "composer_states_the_microphone_is_in_use_by_another_app": "The microphone is in use by another app.",
     "composer_states_couldnt_start_the_microphone": "Couldn't start the microphone.",
-    "composer_states_dictation_is_off_set_session_voice_endpoint_in": "Dictation is off. Set session.voice.endpoint in the daemon config.",
+    "composer_states_dictation_is_off_set_session_voice_endpoint_in": "Dictation is off. Set session.voice.endpoint in config.toml.",
     "composer_states_the_recording_is_too_long_to_transcribe": "The recording is too long to transcribe.",
     "composer_states_the_speech_to_text_service_took_too_long": "The speech-to-text service took too long to answer.",
     "composer_states_the_speech_to_text_service_couldnt_transcribe_the": "The speech-to-text service couldn't transcribe the recording. Check that it is running.",

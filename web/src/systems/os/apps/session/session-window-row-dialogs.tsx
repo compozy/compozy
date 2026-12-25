@@ -1,51 +1,34 @@
-import { lazy, Suspense } from "react";
+import {
+  DeferredSessionLaterDialog,
+  SessionProcessChoiceDialog,
+  SessionRenameDialog,
+} from "@/systems/session";
 
+import { ShellOverlayBoundary } from "../../components/shell-overlay-boundary";
+import { SessionClearDialog } from "./session-window-dialogs";
 import type { useSessionWindowController } from "./use-session-window-controller";
 import type { SessionWindowSidebarModel } from "./use-session-window-sidebar";
-
-const SessionClearDialog = lazy(() =>
-  import("./session-window-dialogs").then(module => ({ default: module.SessionClearDialog }))
-);
-const SessionProcessChoiceDialog = lazy(() =>
-  import("@/systems/session").then(module => ({
-    default: module.SessionProcessChoiceDialog,
-  }))
-);
-const SessionLaterDialog = lazy(() =>
-  import("@/systems/session").then(module => ({
-    default: module.SessionLaterDialog,
-  }))
-);
-const SessionRenameDialog = lazy(() =>
-  import("@/systems/session").then(module => ({
-    default: module.SessionRenameDialog,
-  }))
-);
 
 /** The lifecycle dialogs the rail's rows raise over the window. */
 export function SessionWindowRowDialogs({ sidebar }: { sidebar: SessionWindowSidebarModel }) {
   return (
     <>
       {sidebar.rowProcessDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionProcessChoiceDialog {...sidebar.rowProcessDialog} />
-        </Suspense>
+        <SessionProcessChoiceDialog {...sidebar.rowProcessDialog} />
       ) : null}
       {sidebar.rowLaterDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionLaterDialog {...sidebar.rowLaterDialog} />
-        </Suspense>
+        <ShellOverlayBoundary onClose={() => sidebar.rowLaterDialog.onOpenChange(false)}>
+          <DeferredSessionLaterDialog {...sidebar.rowLaterDialog} />
+        </ShellOverlayBoundary>
       ) : null}
       {sidebar.rowRenameDialog.open && sidebar.rowRenameDialog.session ? (
-        <Suspense fallback={null}>
-          <SessionRenameDialog
-            open
-            onOpenChange={sidebar.rowRenameDialog.onOpenChange}
-            session={sidebar.rowRenameDialog.session}
-            isRenaming={sidebar.rowRenameDialog.isRenaming}
-            onConfirm={sidebar.rowRenameDialog.onConfirm}
-          />
-        </Suspense>
+        <SessionRenameDialog
+          open
+          onOpenChange={sidebar.rowRenameDialog.onOpenChange}
+          session={sidebar.rowRenameDialog.session}
+          isRenaming={sidebar.rowRenameDialog.isRenaming}
+          onConfirm={sidebar.rowRenameDialog.onConfirm}
+        />
       ) : null}
     </>
   );
@@ -59,14 +42,14 @@ export function SessionWindowClearDialog({
   return (
     <>
       {clearDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionClearDialog
-            open
-            onOpenChange={clearDialog.setOpen}
-            isClearing={controls.isClearing}
-            onConfirm={clearDialog.confirmClear}
-          />
-        </Suspense>
+        <SessionClearDialog
+          open
+          onOpenChange={clearDialog.setOpen}
+          available={controls.canClear}
+          error={controls.clearError}
+          isClearing={controls.isClearing}
+          onConfirm={clearDialog.confirmClear}
+        />
       ) : null}
     </>
   );

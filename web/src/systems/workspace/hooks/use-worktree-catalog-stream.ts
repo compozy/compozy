@@ -7,6 +7,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { computerApiPath } from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 import { createStreamEventSource } from "@/lib/ticketed-event-source";
 
 import { workspaceKeys } from "../lib/query-keys";
@@ -81,10 +82,10 @@ function openWorktreeCatalogStream(
     () => {
       for (const workspaceId of pendingWorkspaces) {
         // The list prefix includes its details, status and exit plan queries.
-        void queryClient.invalidateQueries({ queryKey: keys.worktrees(workspaceId) });
+        void rereadWithoutAbort(queryClient, { queryKey: keys.worktrees(workspaceId) });
       }
       pendingWorkspaces.clear();
-      void queryClient.invalidateQueries({ queryKey: keys.worktreeAggregates() });
+      void rereadWithoutAbort(queryClient, { queryKey: keys.worktreeAggregates() });
     },
     WORKTREE_REREAD_COALESCE_MS,
     WORKTREE_REREAD_MAX_WAIT_MS

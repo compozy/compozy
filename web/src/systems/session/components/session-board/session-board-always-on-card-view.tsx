@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { ReactNode } from "react";
 import { Eye } from "@compozy/ui/icons";
 
-import { formatRelativeTime, Pill, Time } from "@compozy/ui";
+import { formatAbsoluteTime, Pill, Time } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
@@ -68,7 +68,8 @@ function buildAlwaysOnCardAriaLabel(
           { locale }
         )
       : null,
-    formatRelativeTime(updatedAt, undefined, locale),
+    // The label does not tick: an absolute time stays true while the visible `Time` advances.
+    formatAbsoluteTime(updatedAt, locale),
   ]
     .filter(Boolean)
     .join(", ");

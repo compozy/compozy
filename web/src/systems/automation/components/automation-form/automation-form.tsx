@@ -91,7 +91,13 @@ export function AutomationForm(props: AutomationFormProps) {
       <AutomationEditorSentenceBar ready={form.ready} sentence={form.sentence} />
       <EntityDialogBody className="@container/automation" data-testid="automation-form-body">
         {previewing ? (
-          <AutomationPreview draft={draft} mode={mode} now={form.now} sentence={form.sentence} />
+          <AutomationPreview
+            draft={draft}
+            mode={mode}
+            now={form.now}
+            sentence={form.sentence}
+            timeZone={form.effectiveTimeZone}
+          />
         ) : (
           <AutomationFormFields
             form={form}

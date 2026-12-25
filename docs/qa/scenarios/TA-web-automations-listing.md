@@ -40,3 +40,15 @@ Copy link moved behind Copy ▸ and now copies the published public address (the
 address), offered only while the public link is live; a webhook whose link is off shows Copy
 automation id alone. Walk the overflow on a schedule, an event, a live webhook, a webhook with its
 public link off and a config row. Status stays `untested`.
+
+## 2026-12-24 qa-impact (the open listing stays current)
+
+The next run and the last run advance while the window stays open, in Rows and in Cards. A list of one
+page rereads each minute while the document is visible. A list with more loaded pages rereads on focus
+or after an action, so that it never polls all its pages.
+
+Open Automations and do not touch the window. From the CLI, turn an automation off and create a new
+one. Both changes must show within a minute, with no focus change. Leave the window open for an hour
+and compare the next run with the clock. Then do the same with the Runs list of a Loop, the Agents
+page and the start page of the Browser: no "ago" or "in" time stays behind. A screen reader hears the
+exact time of the last change on a card of the sessions board. Status stays `untested`.

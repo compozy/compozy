@@ -14,6 +14,7 @@ import {
 } from "./automation-form-draft";
 import { humanizeFireWindow } from "./automation-formatters";
 import { scheduleReadout } from "./automation-form-schedule";
+import { localInputToDate } from "./cron-engine";
 import { parseEventSelection } from "./trigger-event-id";
 
 export interface AutomationFormReadinessContext {
@@ -21,12 +22,25 @@ export interface AutomationFormReadinessContext {
   now: number;
   daysCleared: boolean;
   loopCompatible: boolean;
-  /** The one-shot time the edited automation was saved with; unchanged, it may be past. */
-  savedAtTime?: string;
+  /** The schedule the edited automation was saved with; unchanged, the daemon accepts it again. */
+  savedSchedule?: AutomationFormDraft["schedule"];
 }
 
 function locationValid(draft: AutomationFormDraft): boolean {
   return draft.start === "webhook" || draft.scope === "global" || Boolean(draft.workspace_id);
+}
+
+/** An unchanged schedule stays valid, also when its time is past or the form cannot read it. */
+function keepsSavedSchedule(
+  draft: AutomationFormDraft,
+  ctx: AutomationFormReadinessContext
+): boolean {
+  const saved = ctx.savedSchedule;
+  if (ctx.mode !== "edit" || !saved || ctx.daysCleared) return false;
+  const { mode, expr, interval, time } = draft.schedule;
+  return (
+    mode === saved.mode && expr === saved.expr && interval === saved.interval && time === saved.time
+  );
 }
 
 function startValid(
@@ -35,13 +49,8 @@ function startValid(
   locale = getLocale()
 ): boolean {
   if (draft.start === "schedule") {
-    const keptPastAt =
-      ctx.mode === "edit" &&
-      draft.schedule.mode === "at" &&
-      ctx.savedAtTime !== undefined &&
-      draft.schedule.time === ctx.savedAtTime;
     return (
-      keptPastAt ||
+      keepsSavedSchedule(draft, ctx) ||
       scheduleReadout(
         draft.schedule,
         ctx.now,
@@ -100,11 +109,8 @@ function expiresAtValid(draft: AutomationFormDraft): boolean {
   if (draft.start !== "schedule" || !draft.expires_at) return true;
   const expires = new Date(draft.expires_at);
   if (Number.isNaN(expires.getTime())) return false;
-  if (draft.schedule.mode === "at" && draft.schedule.time) {
-    const at = new Date(draft.schedule.time);
-    if (!Number.isNaN(at.getTime()) && expires.getTime() <= at.getTime()) return false;
-  }
-  return true;
+  const at = draft.schedule.mode === "at" ? localInputToDate(draft.schedule.time ?? "") : null;
+  return !at || expires.getTime() > at.getTime();
 }
 
 function targetValid(draft: AutomationFormDraft, ctx: AutomationFormReadinessContext): boolean {

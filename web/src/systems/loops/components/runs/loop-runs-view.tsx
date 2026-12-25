@@ -11,6 +11,7 @@ import {
   cn,
   Empty,
   formatRelativeTime,
+  useRelativeTick,
 } from "@compozy/ui";
 
 import { buildRunsRoster, type LoopOutcomeValue } from "../../lib/loop-runs-view";
@@ -85,7 +86,8 @@ function DegradedNotice({
     ? m.loops_runs_across_projects({}, { locale })
     : m.loops_this_projects_runs({}, { locale });
   // Only ages a read that is actually on screen; "no runs read yet" has no age.
-  const age = hasRows && lastReadAt ? formatRelativeTime(lastReadAt, undefined, locale) : null;
+  const now = useRelativeTick(lastReadAt ?? "");
+  const age = hasRows && lastReadAt ? formatRelativeTime(lastReadAt, now, locale) : null;
   const retained = age ? m.loops_from_age({ age }, { locale }) : "";
   const body = failed
     ? hasRows

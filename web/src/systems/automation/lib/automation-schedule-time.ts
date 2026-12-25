@@ -1,6 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import type { SentenceContext } from "./automation-sentence";
+import { formatRelative } from "./cron-engine-presentation";
 
 /** The automation time zone label; the daemon default is UTC. */
 export function zoneLabel(ctx: SentenceContext): string {
@@ -79,4 +80,27 @@ export function formatOnceAt(iso: string, ctx: SentenceContext = {}, locale = ge
     },
     { locale }
   );
+}
+
+export interface AutomationNextRun {
+  index: number;
+  relative: string;
+  /** Date and clock in the zone of the schedule. */
+  absolute: string;
+  oneTime: boolean;
+}
+
+/** The rows of a next-runs list, with each clock in the zone of the schedule. */
+export function toNextRuns(
+  dates: readonly Date[],
+  now: number,
+  { timeZone, oneTime = false }: { timeZone?: string; oneTime?: boolean },
+  locale = getLocale()
+): AutomationNextRun[] {
+  return dates.map((date, index) => ({
+    index: index + 1,
+    relative: formatRelative(date, now, locale),
+    absolute: formatAbsoluteInZone(date, { timeZone }, locale),
+    oneTime,
+  }));
 }

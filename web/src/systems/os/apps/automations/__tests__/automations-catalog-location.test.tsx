@@ -273,7 +273,7 @@ describe("AutomationsCatalogLocation", () => {
     renderLocation({ inspectEntity: automationStoryJobs[0], inspectOpen: true, items: storyViews });
     // The sheet names the automation it inspects; its entry animation starts at opacity 0.
     expect(await screen.findByTestId("automation-inspect-sheet")).toHaveTextContent(
-      "This is a job in the daemon's terms."
+      "CompozyOS stores this as a job."
     );
   });
 });

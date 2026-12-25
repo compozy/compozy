@@ -1,6 +1,15 @@
 // Suite: OS interaction hooks
 // Invariant: OS hooks translate keyboard, pointer, and viewport changes into current shell actions and geometry.
 // Owning layer: the browser-to-OS-hook interaction boundary.
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  OverlayContainerContext,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import {
@@ -1405,6 +1414,81 @@ describe("useOsShortcuts", () => {
     fireEvent.keyDown(search, { key: "k", code: "KeyK", metaKey: true });
     expect(run).toHaveBeenCalledExactlyOnceWith("palette.open");
     dialog.remove();
+  });
+
+  it.each([
+    {
+      surface: "dialog",
+      node: (
+        <Dialog open>
+          {/* Some dialogs replace the slot of the kit. */}
+          <DialogContent data-slot="worktree-commit-dialog">
+            <DialogTitle>Commit</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      ),
+    },
+    {
+      surface: "sheet",
+      node: (
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Details</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      ),
+    },
+  ])("Should not change the layout behind a $surface that covers the shell", ({ node }) => {
+    const run = vi.fn();
+    renderHook(() =>
+      useOsShortcuts(shortcutRegistry(), run, {
+        overlayCommandIds: ["workspace.picker"],
+        onEscape: vi.fn(),
+      })
+    );
+    const view = render(node);
+
+    // The focus can be outside the dialog. The browser does not get the chord either.
+    expect(fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: "n", code: "KeyN", metaKey: true })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "k", code: "KeyK", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "o", code: "KeyO", metaKey: true, shiftKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["palette.open", "workspace.picker"]);
+
+    view.unmount();
+    fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true });
+    expect(run).toHaveBeenLastCalledWith("window.close");
+  });
+
+  it("Should keep every chord for a dialog of one window and for Desktops Overview", () => {
+    const run = vi.fn();
+    renderHook(() => useOsShortcuts(shortcutRegistry(), run, { onEscape: vi.fn() }));
+    const pane = document.createElement("div");
+    pane.dataset.windowId = "window:a";
+    document.body.append(pane);
+    onTestFinished(() => pane.remove());
+    render(
+      <>
+        <OverlayContainerContext value={pane}>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Rename</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </OverlayContainerContext>
+        <Dialog open>
+          <DialogContent data-slot="desktops-overview">
+            <DialogTitle>Desktops</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+
+    fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "n", code: "KeyN", metaKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["window.close", "session.new"]);
   });
 
   it("Should run terminal chords by the platform's shell ownership", () => {

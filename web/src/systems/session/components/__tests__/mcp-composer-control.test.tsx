@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -173,6 +174,24 @@ describe("MCPComposerControl", () => {
 
     await user.click(screen.getByRole("button", { name: "Manage MCP servers in Settings" }));
     expect(onManage).toHaveBeenCalledOnce();
+  });
+
+  it("Should name the coding agent's own servers in the order of the Portuguese sentence", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <UIProvider>
+          <MCPComposerControl
+            data={sessionMCPLimitedFixture}
+            defaultOpen
+            summary={sessionMCPSummaryFixture(sessionMCPLimitedFixture)}
+          />
+        </UIProvider>
+      </LocaleProvider>
+    );
+
+    expect(screen.getByTestId("composer-mcp-runtime-toggle")).toHaveTextContent(
+      "Servidores próprios do Claude Code"
+    );
   });
 
   it("Should say the coding agent's own servers are turned off for CompozyOS sessions", async () => {

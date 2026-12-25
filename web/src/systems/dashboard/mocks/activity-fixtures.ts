@@ -1,4 +1,5 @@
 import type { PermissionEntry, PermissionRollupRow } from "../lib/activity-view";
+import { localDayKey } from "../lib/home-summaries";
 
 export const ACTIVITY_NOW = "2026-11-01T12:00:00.000Z";
 
@@ -64,7 +65,7 @@ export function activityEntriesFixture(unattended: boolean): PermissionEntry[] {
 
 export function activityRollupFixture(unattended: boolean) {
   const rollups: PermissionRollupRow[] = activityEntriesFixture(unattended).map(row => ({
-    day: row.timestamp.slice(0, 10),
+    day: localDayKey(new Date(row.timestamp)),
     agent_name: row.agent_name,
     decision: row.decision,
     count: 1,

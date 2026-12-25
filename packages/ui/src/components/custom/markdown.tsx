@@ -7,6 +7,7 @@ import { cn } from "../../lib/utils";
 import { STREAMDOWN_SAFE_CONFIG } from "./markdown-config";
 import type { SafeMarkdownPlugins } from "./markdown-plugins";
 import { MARKDOWN_PROSE_COMPONENTS } from "./markdown-components";
+import { MarkdownStreamingContext } from "./markdown-streaming-context";
 import { PROSE_TYPE } from "./markdown-prose-constants";
 
 /**
@@ -41,7 +42,7 @@ export interface MarkdownProps extends Omit<React.ComponentProps<"div">, "childr
   children: string;
   /** Dense surfaces keep the small heading tier; `"relaxed"` pairs it with prose paragraph breaks. */
   compact?: boolean | "relaxed";
-  /** Enable streamdown's incremental parser for partial markdown. */
+  /** The text is still arriving: close its open marks for now. Inherits the Markdown around it. */
   streaming?: boolean;
   /** Merge extra component overrides on top of the safe-mode defaults. */
   components?: Partial<Components>;
@@ -135,12 +136,10 @@ function mergeMarkdownComponents(components: Partial<Components> | undefined): P
   return merged;
 }
 
-const STREAMING_PROPS = { mode: "streaming", parseIncompleteMarkdown: true } as const;
-
 function MarkdownInner({
   children,
   compact = false,
-  streaming = false,
+  streaming: providedStreaming,
   components,
   plugins,
   parseBlocks,
@@ -149,7 +148,8 @@ function MarkdownInner({
   ...props
 }: MarkdownProps) {
   const mergedComponents = mergeMarkdownComponents(components);
-  const streamingProps = streaming ? STREAMING_PROPS : undefined;
+  const inheritedStreaming = React.use(MarkdownStreamingContext);
+  const streaming = providedStreaming ?? inheritedStreaming;
   return (
     <div
       data-slot="markdown"
@@ -160,7 +160,10 @@ function MarkdownInner({
     >
       <Streamdown
         {...STREAMDOWN_SAFE_CONFIG}
-        {...streamingProps}
+        // One mode keeps the mounted blocks when a stream ends. The repair of incomplete Markdown
+        // adds closing marks, so finished text, such as "**kwargs", must not go through it.
+        mode="streaming"
+        parseIncompleteMarkdown={streaming}
         remarkPlugins={plugins?.remark}
         rehypePlugins={plugins?.rehype}
         components={mergedComponents}

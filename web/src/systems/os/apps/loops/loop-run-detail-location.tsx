@@ -5,7 +5,7 @@ import { AlertCircle } from "@compozy/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 
 import { Empty, useTopbarSlot } from "@compozy/ui";
-import { loopRunCrumbLabel, loopRunsTrail } from "./loop-window-crumbs";
+import { loopRunsTrail } from "./loop-window-crumbs";
 import { useLoopRunDetail } from "./use-loop-run-detail";
 import { useLoopRunTopbar } from "./hooks/use-loop-run-topbar";
 
@@ -59,7 +59,7 @@ export function LoopRunDetailLocation({
             onBack: openRuns,
             openLoops,
             openRuns,
-            runLabel: loopRunCrumbLabel(undefined, locale),
+            runLabel: m.shell_apps_loop_run({}, { locale }),
           },
           locale
         )

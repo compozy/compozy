@@ -3168,7 +3168,7 @@ test.describe("session checkpoint rewind E2E-001..E2E-006", () => {
     await writeFile(path.join(repoRoot, "tracked.txt"), "mutated-after-preview\n");
     await dialog.getByTestId("session-rewind-confirm").click();
     await expect(dialog.getByTestId("rewind-error-alert")).toContainText(
-      "Workspace files changed since the preview"
+      "Project files changed since the preview"
     );
 
     // Reload the refreshed 201-file plan and confirm cleanly.

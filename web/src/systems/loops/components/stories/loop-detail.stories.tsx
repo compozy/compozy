@@ -151,6 +151,41 @@ export const Loading: Story = {
   render: () => <LoopDetailSkeleton name="implement-tasks" />,
 };
 
+/** The recent runs and the automations did not load: the page says so and does not guess. */
+export const ReadsFailed: Story = {
+  args: {},
+  render: () => (
+    <LoopDetailView
+      loop={loop}
+      effectiveConfig={{ ...loopEffectiveConfigFixture, ...config }}
+      graph={readLoopGraph(loop.definition)}
+      recentRuns={[]}
+      recentRunsError={new Error("Failed to fetch loop runs")}
+      onRetryRecentRuns={noop}
+      bindings={[]}
+      bindingsLoading={false}
+      bindingJobs={{
+        error: new Error("Failed to fetch automation jobs"),
+        hasMore: false,
+        isFetchingMore: false,
+        loadMore: noop,
+        loaded: 0,
+        total: 0,
+      }}
+      successRate={catalogEntry.success_rate_30d}
+      aggregate={catalogEntry.aggregate_30d}
+      onRun={noop}
+      onConfigure={noop}
+      onOpenEditor={noop}
+      onDelete={async () => undefined}
+      onDeleteReset={noop}
+      deletePending={false}
+      deleteError={null}
+      onAutomate={noop}
+    />
+  ),
+};
+
 /** The page has loaded; the recent-runs read has not, so that list holds its place. */
 export const RecentRunsLoading: Story = {
   args: {},

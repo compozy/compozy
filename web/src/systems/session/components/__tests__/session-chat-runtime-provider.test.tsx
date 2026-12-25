@@ -2981,9 +2981,9 @@ describe("SessionChatRuntimeProvider", () => {
       );
       expect((promptRequest?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(false);
       expect(await screen.findByText(prompt)).toBeInTheDocument();
-      // The status row reads Thinking until the first content, then Working.
+      // No content arrives in this test, so the status row stays on Thinking.
       expect(
-        await screen.findByRole("status", { name: /Working|Agent is responding/ })
+        await screen.findByRole("status", { name: "Agent is responding" })
       ).toBeInTheDocument();
 
       await user.click(screen.getByTestId("composer-stop-button"));

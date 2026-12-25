@@ -123,6 +123,7 @@ HTTP and CLI expose this aggregate through the rollup endpoint and activity comm
 
 B4 permission rollup API: `GET /api/permissions/rollup?days=7&unattended=true`
 returns `since`, `until`, and `rollups` grouped by UTC day, agent and decision.
+Add `tz=America/Sao_Paulo`: the days and `since` follow that zone, and an unknown zone fails with 400.
 Use `profile` or `all_profiles` for the profile lens and optional `agent` for
 a single agent. Verify invalid days (outside 1–90) and invalid booleans fail,
 and compare the totals with persisted decisions in the selected profile.

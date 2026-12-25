@@ -1,5 +1,6 @@
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
+import { documentInUse } from "@/lib/document-in-use";
 import { notificationKeys } from "@/systems/notifications";
 
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
@@ -248,9 +249,21 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   let everyWorkspace = false;
   let lastRead = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+  // A blur says only that the focus left this window. It can be in a page that the window embeds.
   let focused = true;
   const visible = () =>
-    focused && (typeof document === "undefined" || document.visibilityState !== "hidden");
+    typeof document === "undefined" ||
+    (document.visibilityState !== "hidden" && (focused || documentInUse()));
+  // The focus can also come back directly to an embedded page, and this window then gets no event.
+  // While a wake waits in a window that is on screen, look again.
+  const recheck = () => {
+    if (recheckTimer !== undefined || document.visibilityState === "hidden") return;
+    recheckTimer = setTimeout(() => {
+      recheckTimer = undefined;
+      onVisibility();
+    }, 5_000);
+  };
   const scheduleRenames = () => {
     if (renamedPages.size === 0 || renameTimer !== undefined || !visible()) return;
     // Batch replayed renames and repeated edits to the same page without delaying single renames.
@@ -281,7 +294,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
   };
   const flush = () => {
     timer = undefined;
-    if ((workspaces.size === 0 && pending.size === 0) || !visible()) return;
+    if (workspaces.size === 0 && pending.size === 0) return;
+    if (!visible()) return recheck();
     lastRead = Date.now();
     const affected = [...changes.values()];
     changes.clear();
@@ -346,7 +360,8 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     schedule();
   };
   const schedule = (renameOnly = false) => {
-    if (!visible() || (workspaces.size === 0 && pending.size === 0)) return;
+    if (workspaces.size === 0 && pending.size === 0) return;
+    if (!visible()) return recheck();
     const delay = Math.max(0, 5_000 - (Date.now() - lastRead));
     if (delay === 0 && !renameOnly) {
       if (timer !== undefined) clearTimeout(timer);
@@ -409,6 +424,7 @@ export function createCatalogReconciler(queryClient: QueryClient) {
       }
       if (timer !== undefined) clearTimeout(timer);
       if (renameTimer !== undefined) clearTimeout(renameTimer);
+      if (recheckTimer !== undefined) clearTimeout(recheckTimer);
       renamedPages.clear();
       if (typeof document !== "undefined")
         document.removeEventListener("visibilitychange", onVisibility);

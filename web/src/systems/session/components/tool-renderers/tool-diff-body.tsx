@@ -4,7 +4,8 @@ import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
 import { CopyIconButton, ToolCallRow, DiffCard, type DiffCardLine } from "@compozy/ui";
 import { ChevronsUpDown } from "@compozy/ui/icons";
-import { useState } from "react";
+
+import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
 
 /** Lines a collapsed diff shows before "Show full diff". */
 const COLLAPSED_LINES = 12;
@@ -41,7 +42,7 @@ export function ToolDiffBody({
 }) {
   const locale = useLocale();
 
-  const [showFull, setShowFull] = useState(false);
+  const [showFull, setShowFull] = useDisclosureChoice("diff");
   const visible = showFull ? lines : collapsedWindow(lines);
   const hidden = lines.length - visible.length;
   const cardLines: DiffCardLine[] = visible.map(line => ({

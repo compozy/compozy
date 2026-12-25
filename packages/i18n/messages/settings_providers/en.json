@@ -212,7 +212,7 @@
     "settings_providers_local_sign_in_not_verified": "Local sign-in not verified",
     "settings_providers_local_sign_in_unavailable": "Local sign-in unavailable",
     "settings_providers_authentication_mode_not_recognized": "Authentication mode not recognized",
-    "settings_providers_ready_model_count_models": "Ready · {model_count} models",
+    "settings_providers_ready_with_models": "Ready · {models}",
     "settings_providers_signed_in": "Signed in",
     "settings_providers_app_not_installed": "App not installed",
     "settings_providers_key_missing": "Key missing",

@@ -317,6 +317,10 @@ remain visible without spinning or bouncing.
 
 In a 320px session, expand a tool group with a long read path, a mixed command result and a large payload. Check the filename, count and payload size, then focus the output, scroll with the keyboard and toggle Show all and Show less. Download must remain reachable. Inspect a failed artifact and a long activity detail. With reduced motion on, confirm the live label remains readable without spinning or pulsing.
 
+Use the mock agent, because a provider can shorten a long output itself. Let a command print one line of 5,000,000 characters and open its tool row. The window stays responsive. The row shows a part of the line with "Showing the first 64 KB of 4.8 MB". Show more adds text and states the new size, and Download saves the complete output. Repeat with a command that also writes to stderr, with a read of a terminal, and with a tool that takes one very long parameter.
+
+Copy the details of a closed tool row, and open its raw payload. Both contain the complete original input and output. A raw payload above 1 MB shows its first part, and Download saves the rest.
+
 Render one short and one wide Markdown table. Tab past the short table into the wide one and scroll with the arrow keys. Widen the pane until both fit and check that neither adds a tab stop or a generic Table landmark. Narrow the pane again and check that a long composed tool name is readable before expansion, including on touch. In a right-to-left view, inspect a wrapped turn label and the copy button on code with and without a caption. Check both loading blocks and text lines with reduced motion. They must reserve space immediately, stay transparent through the loading delay and then appear without a fade or shimmer.
 
 In a right-to-left pane, inspect the same source wrapped and horizontally scrollable. Confirm that the closing tag and semicolon remain in source order. Copy stays on the left, clear of the first character. Expand changed files and check a path containing an Arabic filename. Review opens the original path. Both totals and individual rows show the addition first, with each sign before its count.

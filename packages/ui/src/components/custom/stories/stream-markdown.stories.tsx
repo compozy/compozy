@@ -93,10 +93,13 @@ export const MermaidSizing: Story = {
     const blocks = [...canvasElement.querySelectorAll('[data-slot="markdown-mermaid"]')];
     const heights = blocks.map(block => block.getBoundingClientRect().height);
     await userEvent.click(canvas.getByRole("button", { name: "Finish streaming" }));
-    await waitFor(
-      () => expect(canvas.getAllByRole("img", { name: "Mermaid diagram" })).toHaveLength(3),
-      { timeout: 15000 }
-    );
+    // A diagram draws when it comes near the screen.
+    for (const block of canvasElement.querySelectorAll<HTMLElement>(
+      '[data-slot="markdown-mermaid"]'
+    )) {
+      block.scrollIntoView();
+      await within(block).findByRole("img", { name: "Mermaid diagram" }, { timeout: 15000 });
+    }
     const images = canvas.getAllByRole("img", { name: "Mermaid diagram" });
     const renderedBlocks = [...canvasElement.querySelectorAll('[data-slot="markdown-mermaid"]')];
     for (const [index, image] of images.entries()) {
@@ -213,6 +216,19 @@ export const MermaidSecurity: Story = {
     await expect(svg).not.toContain("foreignObject");
     await expect(svg).not.toContain("javascript:");
     await expect(canvasElement.querySelector("svg[id^='mermaid-']")).toBeNull();
+  },
+};
+
+export const MermaidExternalImage: Story = {
+  args: {
+    children:
+      '```mermaid\nflowchart LR\n  A[Plan] --> B@{ img: "https://remote.invalid/chart.png", label: "Chart", w: 60, h: 60 }\n```\n\nA diagram that names an external image stays as source.',
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/remote\.invalid/, {}, { timeout: 15000 })).toBeVisible();
+    await expect(canvas.queryByRole("img")).toBeNull();
   },
 };
 

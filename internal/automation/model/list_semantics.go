@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/compozy/compozy/internal/searchtext"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
@@ -44,7 +45,7 @@ func normalizeJobListQuery(query JobListQuery) JobListQuery {
 	query.Source = JobSource(strings.TrimSpace(string(query.Source)))
 	query.LoopName = strings.TrimSpace(query.LoopName)
 	query.Target = strings.TrimSpace(query.Target)
-	query.Search = strings.ToLower(strings.TrimSpace(query.Search))
+	query.Search = searchtext.MatchKey(strings.TrimSpace(query.Search))
 	query.Cursor = strings.TrimSpace(query.Cursor)
 	return query
 }
@@ -57,7 +58,7 @@ func normalizeTriggerListQuery(query TriggerListQuery) TriggerListQuery {
 	query.Source = JobSource(strings.TrimSpace(string(query.Source)))
 	query.LoopName = strings.TrimSpace(query.LoopName)
 	query.Target = strings.TrimSpace(query.Target)
-	query.Search = strings.ToLower(strings.TrimSpace(query.Search))
+	query.Search = searchtext.MatchKey(strings.TrimSpace(query.Search))
 	query.Cursor = strings.TrimSpace(query.Cursor)
 	return query
 }
@@ -178,7 +179,7 @@ func TriggerMatchesListQuery(trigger Trigger, query TriggerListQuery) bool {
 
 func listSearchMatches(search string, fields ...string) bool {
 	return slices.ContainsFunc(fields, func(field string) bool {
-		return strings.Contains(strings.ToLower(field), search)
+		return strings.Contains(searchtext.MatchKey(field), search)
 	})
 }
 

@@ -4,9 +4,9 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@compozy/ui";
 
-import type { AutomationNextRun } from "../../lib/automation-detail";
+import type { AutomationNextRun } from "../../lib/automation-schedule-time";
 
-/** A single upcoming fire time: faint index, relative label, absolute UTC stamp. */
+/** A single upcoming fire time: faint index, relative label, absolute stamp in the schedule's zone. */
 function NextRunRow({ run }: { run: AutomationNextRun }) {
   const locale = useLocale();
 

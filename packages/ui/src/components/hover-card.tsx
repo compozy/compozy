@@ -4,6 +4,7 @@ import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card
 import { useReducedMotionConfig } from "motion/react";
 
 import { cn } from "../lib/utils";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 
 /** Hover dwell before the card opens, in ms. Focus opens it at once. */
 const HOVER_CARD_OPEN_DELAY_MS = 200;
@@ -62,7 +63,7 @@ function HoverCardContent({
         side={side}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
-        className="isolate z-50"
+        className={cn("isolate z-50", HIDE_WITH_TRIGGER)}
       >
         <PreviewCardPrimitive.Popup
           data-slot="hover-card-content"

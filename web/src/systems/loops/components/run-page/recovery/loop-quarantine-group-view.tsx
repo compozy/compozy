@@ -15,6 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
   StateGlyph,
+  useRelativeTick,
 } from "@compozy/ui";
 
 import type { LoopNodeVerb } from "../../../lib/loop-node-controls";
@@ -39,6 +40,7 @@ interface LoopQuarantineGroupViewProps {
 function resolveNodeRowPresentation(
   node: LoopNodeLifecycle,
   isWatchReason: boolean,
+  now: number,
   locale = getLocale()
 ) {
   const needsAmend = quarantineEntryNeedsWatchAmend(node.quarantineEntry);
@@ -60,7 +62,7 @@ function resolveNodeRowPresentation(
       )
     : node.quarantinedAt
       ? m.loops_waiting_since_value(
-          { value: formatRelativeTime(node.quarantinedAt, undefined, locale) },
+          { value: formatRelativeTime(node.quarantinedAt, now, locale) },
           { locale }
         )
       : m.loops_round_generation_2({ generation: node.generation }, { locale });
@@ -146,7 +148,8 @@ function QuarantineGroupNodeRow({
 }) {
   const locale = useLocale();
 
-  const view = resolveNodeRowPresentation(node, isWatchReason, locale);
+  const now = useRelativeTick(node.quarantinedAt ?? "");
+  const view = resolveNodeRowPresentation(node, isWatchReason, now, locale);
 
   return (
     <ListingRow data-testid={`loop-quarantine-group-node-${node.nodeId}`} interactive={false}>

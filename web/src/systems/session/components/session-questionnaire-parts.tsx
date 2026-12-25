@@ -16,12 +16,17 @@ interface ModelProps {
   model: SessionQuestionnaireModel;
 }
 
-/** Whether the agent waits for these answers or keeps working meanwhile. */
+/** Whether the agent waits for these answers, keeps working meanwhile, or went on without them. */
 export function QuestionnaireRequestStatus({ model }: ModelProps) {
   const locale = useLocale();
 
-  const waiting = model.mode === "blocking";
+  const waiting = model.mode === "blocking" && !model.closed;
   const Icon = waiting ? PauseCircle : MessageCircleQuestion;
+  const label = model.closed
+    ? m.composer_not_sent({}, { locale })
+    : waiting
+      ? m.composer_waiting_for_you({}, { locale })
+      : m.composer_optional({}, { locale });
   return (
     <span
       className={cn(
@@ -32,7 +37,7 @@ export function QuestionnaireRequestStatus({ model }: ModelProps) {
       data-testid="clarification-dock-mode"
     >
       <Icon aria-hidden="true" className="size-4" />
-      {waiting ? m.composer_waiting_for_you({}, { locale }) : m.composer_optional({}, { locale })}
+      {label}
     </span>
   );
 }
@@ -74,11 +79,36 @@ export function QuestionnaireSteps({ model }: ModelProps) {
   );
 }
 
+/** Drops the answers that the agent never got. It takes no focus, so a held Enter keeps them. */
+export function QuestionnaireDismiss({ model }: ModelProps) {
+  const locale = useLocale();
+
+  if (!model.dismiss) return null;
+  return (
+    <Button
+      className="ml-auto shrink-0"
+      data-testid="clarification-dock-dismiss"
+      onClick={model.dismiss}
+      size="sm"
+      variant="ghost"
+    >
+      {m.composer_dismiss({}, { locale })}
+    </Button>
+  );
+}
+
 /** Cancel, Back and the primary action: Next, Next unanswered or the explicit send. */
 export function QuestionnaireActions({ model }: ModelProps) {
   const locale = useLocale();
 
   const { action, advance, canAdvance, showSend, goTo, index, total, view } = model;
+  if (model.closed) {
+    return (
+      <Dock.Actions className="shrink-0">
+        <QuestionnaireDismiss model={model} />
+      </Dock.Actions>
+    );
+  }
   return (
     <Dock.Actions className="shrink-0 flex-wrap gap-1.5">
       <Button

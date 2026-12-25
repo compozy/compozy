@@ -97,7 +97,7 @@ const WAKE_KIND = (locale: Locale): Record<string, string> => ({
 /** What wakes it next and when, as one line; null when nothing is scheduled. */
 export function agentNextWakeLine(
   instance: Pick<AgentInstancePayload, "next_wake">,
-  now = Date.now(),
+  now: number,
   locale: Locale = getLocale()
 ) {
   const wake = instance.next_wake;

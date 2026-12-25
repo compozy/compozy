@@ -11,6 +11,7 @@ import { readTerminalEnvelope } from "../../lib/session-terminal-tools";
 import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
 import { toolVisualKind } from "../../lib/session-tool-visual-state";
+import { payloadOverflows } from "../../lib/session-payload-truncation";
 import { DetailPayload } from "./detail-payload";
 import { TranscriptToolIcon } from "./tool-icon";
 
@@ -110,7 +111,17 @@ function ParameterGrid({
           <dt className={cn("min-w-0 wrap-anywhere text-subtle", !localize && "font-mono")}>
             {field.label}
           </dt>
-          <dd className={cn(codeBody, "tabular-nums")}>{field.value}</dd>
+          <dd className={cn(codeBody, "tabular-nums")}>
+            {payloadOverflows(field.value) ? (
+              <DetailPayload
+                text={field.value}
+                downloadName={`${field.key}.txt`}
+                className={codeBody}
+              />
+            ) : (
+              field.value
+            )}
+          </dd>
         </Fragment>
       ))}
     </dl>
@@ -243,7 +254,7 @@ function StructuredOutputPanel({
       <div className={cn(panelHeader, "justify-between")}>
         <Eyebrow>{m.transcript_tools_result({}, { locale })}</Eyebrow>
         <CopyIconButton
-          value={displayValue(value)}
+          value={() => displayValue(value)}
           copyLabel={m.transcript_tools_copy_output({}, { locale })}
         />
       </div>

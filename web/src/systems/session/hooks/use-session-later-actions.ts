@@ -35,7 +35,7 @@ function ownerWorkspace(workspaceId: string | null | undefined, locale: Locale):
   return requireWorkspace(workspaceId ?? "", locale);
 }
 
-/** The Move to Later dialog a host renders with `SessionLaterDialog`. */
+/** The Move to Later dialog a host renders with `DeferredSessionLaterDialog`. */
 export interface SessionLaterConfirmation {
   open: boolean;
   /** The sessions the dialog moves; more than one is a bulk move. */

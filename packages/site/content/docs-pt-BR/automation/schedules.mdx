@@ -207,6 +207,12 @@ Expressões cron usam cinco campos. O CompozyOS não aceita um campo de segundos
 0 9 * * 1-5
 ```
 
+Cada campo aceita `*`, `?`, listas, intervalos e passos. O campo de mês também aceita de `JAN` a `DEC`, e o campo de dia da semana, de `SUN` a `SAT`. Os números dos dias da semana vão de `0` (domingo) a `6` (sábado). O CompozyOS recusa `7` e intervalos invertidos, como `FRI-MON`. Se você restringir o dia do mês e o dia da semana, o job será executado em cada dia que atender a um dos dois.
+
+O início ou o fim do horário de verão pode mudar as execuções cron daquele dia. Um horário local que não existe fica sem execução. Um horário local que ocorre duas vezes tem duas execuções.
+
+A interface web mostra as próximas execuções no fuso do agendamento. Ela recusa uma expressão que não corresponde a nenhuma data, como `0 0 31 2 *`, porque o job nunca seria executado.
+
 O agendador ignora um job de execução única `at` se o horário já tiver passado no momento do registro. Após o disparo de um job `at`, o CompozyOS remove o registro dele do agendador.
 
 ## Estado persistente do agendador
@@ -306,7 +312,7 @@ prompt = "Run the release readiness checklist and summarize blockers."
 schedule = { mode = "at", time = "2026-04-17T15:00:00Z" }
 ```
 
-A CLI usa o prefixo `at:` nos agendamentos únicos. Ela aceita RFC3339 e converte os horários locais `YYYY-MM-DDTHH:MM` ou `YYYY-MM-DDTHH:MM:SS` para UTC.
+A CLI usa o prefixo `at:` com um horário RFC3339 nos agendamentos únicos. Ela interpreta `YYYY-MM-DDTHH:MM` e `YYYY-MM-DDTHH:MM:SS` em UTC, e não no seu horário local. Para usar o horário local, inclua a diferença em relação a UTC, como em `at:2026-04-17T12:00:00-03:00`.
 
 ```bash
 compozy automation jobs create \

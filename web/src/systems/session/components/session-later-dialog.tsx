@@ -194,6 +194,7 @@ export function SessionLaterDialog({
   const titleOf = useSessionTitleOf();
   return (
     <Dialog
+      disablePointerDismissal
       open={open}
       onOpenChange={nextOpen => {
         if (isMoving && !nextOpen) return;

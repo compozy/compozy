@@ -1,9 +1,10 @@
 import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_subagents";
+import { useDisclosureChoice } from "../../hooks/use-disclosure-choice";
 import { useSubagentDrawerSelected } from "../../hooks/use-subagent-drawer-selected";
 import { SubagentRuntimeMeta } from "./subagent-runtime-meta";
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useId, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, GitBranch } from "@compozy/ui/icons";
 
 import { HoverCard, HoverCardContent, HoverCardTrigger, Icon, cn } from "@compozy/ui";
@@ -283,7 +284,8 @@ export function SubagentCard({
   const locale = useLocale();
 
   const selected = useSubagentDrawerSelected(subagent.id);
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [choice, setExpanded] = useDisclosureChoice(`subagent:${subagent.id}`);
+  const expanded = choice ?? defaultExpanded;
   const panelId = useId();
   const mode = subagentCardMode(subagent, onOpen !== undefined, nested != null);
   const open = mode === "disclosure" && (expanded || revealOpen);

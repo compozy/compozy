@@ -8,7 +8,7 @@ import {
 import { File, Folder, MessagesSquare } from "@compozy/ui/icons";
 import { Fragment, useState } from "react";
 
-import { formatRelativeTime } from "@compozy/ui";
+import { formatRelativeTime, useRelativeTick } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
@@ -72,8 +72,9 @@ function SessionMentionRow({ item, flatIndex, query, highlightable }: MentionRow
 
   const titled = item.metadata?.titled === true;
   const updatedAt = typeof item.metadata?.updatedAt === "string" ? item.metadata.updatedAt : "";
+  const now = useRelativeTick(updatedAt);
   const agent = item.description ?? "";
-  const updated = updatedAt ? formatRelativeTime(updatedAt, undefined, locale) : "";
+  const updated = updatedAt ? formatRelativeTime(updatedAt, now, locale) : "";
   return (
     <TriggerMenuRow
       item={item}

@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import type { useNavigate } from "@tanstack/react-router";
-import { Pill, useTopbarSlot } from "@compozy/ui";
+import { Pill, useRelativeTick, useTopbarSlot } from "@compozy/ui";
 import { LoopRunControls, LoopRunOverflowMenu, LoopStatusMark } from "@/systems/loops";
 import { loopRunCrumbLabel, loopRunsTrail } from "../loop-window-crumbs";
 import type { useLoopRunDetail } from "../use-loop-run-detail";
@@ -20,6 +20,7 @@ export function useLoopRunTopbar(
   { openLoops, openRuns, navigate, bindingSearch }: LoopRunTopbarNavigation
 ) {
   const locale = useLocale();
+  const now = useRelativeTick(page.run?.created_at ?? "");
   const loopName = page.run?.loop_name;
   useTopbarSlot({
     ...loopRunsTrail(
@@ -39,7 +40,7 @@ export function useLoopRunTopbar(
               },
         openLoops,
         openRuns,
-        runLabel: loopRunCrumbLabel(page.run, locale),
+        runLabel: loopRunCrumbLabel(page.run, now, locale),
       },
       locale
     ),

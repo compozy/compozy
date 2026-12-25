@@ -67,13 +67,14 @@ function newIdempotencyKey(): string {
 export function useSessionComposerAgentSwitch({
   session,
   workspaceId,
-  computerId = session.computerId,
+  computerId: ownerComputerId,
   offered,
   availabilityError = null,
   openInThisWindow,
 }: UseSessionComposerAgentSwitchInput) {
   const locale = useLocale();
 
+  const computerId = ownerComputerId ?? session.computerId;
   const owner = use(AgentIdentityScopeContext);
   const sessionKey = sessionRowKeyFor(session, computerId);
   const remote = isRemoteComputerId(computerId);
@@ -155,8 +156,9 @@ export function useSessionComposerAgentSwitch({
   const refuse = (error: unknown, sentQuote: TerminalQuote | null) => {
     let created = committed;
     if (error instanceof SessionDeriveCommittedError) {
-      store.trigger.childCommitted({ childSessionId: error.childSessionId, quote: sentQuote });
-      created ??= { childSessionId: error.childSessionId, quote: sentQuote };
+      const child = { childSessionId: error.childSessionId, quote: sentQuote };
+      store.trigger.childCommitted(child);
+      created = committed ?? child;
     }
     const failure = error instanceof Error ? sessionDeriveFailureText(error, locale) : "";
     if (failure === null) return;
@@ -188,7 +190,7 @@ export function useSessionComposerAgentSwitch({
       message,
       idempotency_key: armed.idempotencyKey,
     };
-    try {
+    const send = async (): Promise<boolean> => {
       const result = await mutation.mutateAsync({
         workspaceId,
         computerId,
@@ -205,6 +207,9 @@ export function useSessionComposerAgentSwitch({
       // A retry that replays the created session lands with the quote that request carried.
       land(child, child.id === armed.committedChildId ? armed.committedQuote : sentQuote);
       return true;
+    };
+    try {
+      return await send();
     } catch (error) {
       refuse(error, sentQuote);
       return false;

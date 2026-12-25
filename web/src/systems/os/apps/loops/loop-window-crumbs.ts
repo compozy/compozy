@@ -36,11 +36,12 @@ export type LoopRunsTrailOptions =
  */
 export function loopRunCrumbLabel(
   run: { created_at: string } | null | undefined,
+  now: number,
   locale: Locale = getLocale()
 ): string {
   if (!run) return m.shell_apps_loop_run({}, { locale });
   return m.shell_apps_run_from(
-    { relativeTime: formatRelativeTime(run.created_at, undefined, locale) },
+    { relativeTime: formatRelativeTime(run.created_at, now, locale) },
     { locale }
   );
 }

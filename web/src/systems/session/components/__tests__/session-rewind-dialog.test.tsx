@@ -340,7 +340,7 @@ describe("SessionRewindDialog [UT-026]", () => {
     // First pagination attempt hits 409 rewind_plan_changed: resets pages and refetches page 1 without a cursor.
     fireEvent.click(loadRemaining);
     expect(await screen.findByTestId("rewind-error-alert")).toHaveTextContent(
-      "Workspace files changed since the preview"
+      "Project files changed since the preview"
     );
     await waitFor(() =>
       expect(screen.getByTestId("rewind-files-list")).toHaveTextContent("b-updated.ts")

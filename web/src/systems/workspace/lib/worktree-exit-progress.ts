@@ -50,7 +50,15 @@ export interface WorktreeExitProgress {
   cause?: string;
   failedPhase?: WorktreeExitPhase;
   cta?: WorktreeExitCTA;
+  /** This window saw the operation run. The replay of a stored operation never sets it. */
+  observed?: boolean;
 }
+
+/**
+ * How long an operation must stay running before this window counts it as observed. A replay sends
+ * the start and the end of a stored operation in one burst, well inside this time.
+ */
+export const WORKTREE_EXIT_OBSERVE_MS = 400;
 
 function toPhaseState(state: string | undefined): WorktreeExitPhaseState {
   switch (state) {
@@ -202,6 +210,27 @@ export function reduceWorktreeExitEvent(
     default:
       return current;
   }
+}
+
+/** Marks a running operation as observed, so its result stays on screen when it ends. */
+export function observeWorktreeExit(
+  current: WorktreeExitProgress | undefined,
+  operationID: string
+): WorktreeExitProgress | undefined {
+  if (current?.operationID !== operationID || current.status !== "running") return current;
+  return { ...current, observed: true };
+}
+
+/**
+ * The operation to report. Each new connection replays the stored history, whose last operation can
+ * be days old, so a report needs an operation that this window started or saw run.
+ */
+export function currentWorktreeExitProgress(
+  progress: WorktreeExitProgress | undefined,
+  startedOperationID: string | undefined
+): WorktreeExitProgress | undefined {
+  if (!progress) return undefined;
+  return progress.observed || progress.operationID === startedOperationID ? progress : undefined;
 }
 
 export function isWorktreeExitProgressTerminal(progress: WorktreeExitProgress): boolean {

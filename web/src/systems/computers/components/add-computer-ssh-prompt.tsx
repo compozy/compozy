@@ -1,4 +1,3 @@
-import { computerInlineMessage } from "./computer-inline-message";
 import * as m from "@compozy/i18n/messages/computers";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -17,6 +16,8 @@ import {
   Input,
   Pill,
 } from "@compozy/ui";
+
+import { inlineMessage } from "@/lib/inline-message";
 
 import { KeyFingerprint } from "./key-fingerprint";
 
@@ -169,9 +170,10 @@ export function AddComputerHostKeyCard({
         <span className="font-mono text-mono-id text-muted-foreground">{target}</span>
       </div>
       <p className="text-meta text-muted-foreground">
-        {m.computers_compozyos_hasnt_connected_to({}, { locale })}
-        <span className="font-medium text-fg">{hostLabel}</span>{" "}
-        {m.computers_before_confirm_this_fingerprint_matches_the_computer_you({}, { locale })}
+        {inlineMessage(
+          host => m.computers_first_connection_check_fingerprint({ host }, { locale }),
+          <span className="font-medium text-fg">{hostLabel}</span>
+        )}
       </p>
       <KeyFingerprint
         columns={3}
@@ -263,7 +265,7 @@ export function AddComputerSecretCard({
         <div className="flex items-start gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2 text-meta text-fg">
           <Bot aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
           <span>
-            {computerInlineMessage(
+            {inlineMessage(
               session => m.computers_secret_request({ session }, { locale }),
               <span className="font-medium">{agentSessionTitle}</span>
             )}

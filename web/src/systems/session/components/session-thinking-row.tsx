@@ -100,7 +100,11 @@ function Dots({ reducedMotion }: { reducedMotion: boolean }) {
   return <TypingDots className="session-working-dots gap-transcript-meta-gap [&>span]:bg-faint" />;
 }
 
-/** Keeps elapsed time and agent counts beside an inspectable activity summary. */
+/**
+ * Keeps elapsed time and agent counts beside an inspectable activity summary. The live region holds
+ * only the words of the state: the timers change each second, and a screen reader would read each
+ * change.
+ */
 function WorkingStatusLine({
   status,
   liveDataEnabled,
@@ -118,15 +122,22 @@ function WorkingStatusLine({
 
   const asOf =
     !liveDataEnabled && pausedAtMs !== null ? formatMessageTimestamp(pausedAtMs, locale) : null;
+  const announced = [
+    m.transcript_working({}, { locale }),
+    status.quietSinceMs !== null ? m.transcript_quiet({}, { locale }) : null,
+    status.activity,
+    status.agentCount > 0 ? agentCountLabel(status.agentCount, locale) : null,
+  ].filter(Boolean);
   return (
     <div
-      role="status"
-      aria-label={m.transcript_working({}, { locale })}
       data-testid="session-working-row"
       data-status="working"
       data-agents={status.agentCount || undefined}
       className={ROW_CLASS}
     >
+      <span className="sr-only" role="status">
+        {announced.join(", ")}
+      </span>
       <Dots reducedMotion={reducedMotion || !liveDataEnabled} />
       <span className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1">
         <span className="shrink-0 whitespace-nowrap">

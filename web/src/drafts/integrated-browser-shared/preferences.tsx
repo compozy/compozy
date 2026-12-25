@@ -127,7 +127,7 @@ export function BrowserPreferences({ viewer }: { viewer: boolean }) {
       </SettingsGroup>
       <SettingsGroup
         title={<BrowserSettingLabel icon={Monitor}>Remote Computers</BrowserSettingLabel>}
-        description="These limits apply to all workspaces on this computer."
+        description="These limits apply to all projects on this computer."
       >
         <SettingRow
           label="Stream remote tabs"

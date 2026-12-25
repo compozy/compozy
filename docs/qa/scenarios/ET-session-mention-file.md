@@ -56,3 +56,9 @@ route returns `truncated: true`. (3) Outside git: create a session whose working
 folder (no `.git` anywhere above it) holding `node_modules/x.js`, `secret.txt`, and a `.gitignore`
 that ignores `secret.txt`. `@x.js` finds nothing under `node_modules`, while `@secret` lists
 `secret.txt` because `.gitignore` is not applied when walking.
+
+QA impact 2026-12-24 (web sweep): the picker does not scroll by itself under the pointer. In a list
+that is longer than the picker, scroll with the wheel until a row is partly hidden at the bottom and
+move the pointer onto it: the row is highlighted and the list stays still, so a click picks that row.
+Then hold ↓: the list follows the highlight. Repeat with the names after `@` in the message field of
+a swarm.

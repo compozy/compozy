@@ -15,9 +15,12 @@ import { setupServer } from "msw/node";
 import type { ReactElement } from "react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@compozy/ui";
+
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import {
+  settingsAutomationSectionFixture,
   settingsGeneralSectionFixture,
   settingsProvidersCollectionFixture,
 } from "@/systems/settings/mocks";
@@ -43,6 +46,7 @@ import type {
   AgentPayload,
   AgentSoulPayload,
 } from "../../types";
+import { CheckInBudgetCard } from "../agent-editors/check-in-budget-card";
 import { CheckInAdvancedPermissions } from "../agent-editors/check-in-changes";
 import { ScheduleRequiredReadsList } from "../agent-editors/check-in-schedule-required-reads";
 import { AgentCheckInsEditor } from "../agent-editors/agent-check-ins-editor";
@@ -76,6 +80,9 @@ const shellHandlers = [
     HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } })
   ),
   compozyApiMock.get("/api/providers", () => HttpResponse.json({ providers: [] })),
+  compozyApiMock.get("/api/settings/automation", () =>
+    HttpResponse.json(settingsAutomationSectionFixture)
+  ),
   compozyApiMock.get("/api/settings/general", () =>
     HttpResponse.json(settingsGeneralSectionFixture)
   ),
@@ -1753,6 +1760,35 @@ describe("Heartbeat", () => {
       );
     });
 
+    it.each([
+      ["en", "$10/day", "Save budget", "Saved daily budget: $10.00/day · 250,000 tokens/day"],
+      [
+        "pt-BR",
+        "US$ 10/dia",
+        "Salvar orçamento",
+        "Orçamento diário salvo: US$ 10,00/dia · 250.000 tokens/dia",
+      ],
+    ] as const)("Should confirm a saved budget in %s", async (locale, preset, save, message) => {
+      const success = vi.spyOn(toast, "success");
+      const user = userEvent.setup();
+      render(
+        <LocaleProvider locale={locale}>
+          <CheckInBudgetCard
+            instance={agentInstanceFixture({ daily_budget: { usd: 5, tokens: 250000 } })}
+            onSave={async () => undefined}
+            readOnly={false}
+            saving={false}
+          />
+        </LocaleProvider>
+      );
+      await user.click(screen.getByRole("button", { name: preset }));
+      await user.click(screen.getByRole("button", { name: save }));
+
+      await waitFor(() => expect(success).toHaveBeenCalledOnce());
+      expect(String(success.mock.calls[0]?.[0]).replace(/\s/g, " ")).toBe(message);
+      success.mockRestore();
+    });
+
     it("Should run isolated Preview read showing read_evidence, unsatisfied_reads, preview_summary, preview_proposals and Zero writes [IT-008]", async () => {
       serveHeartbeat(heartbeatPayload());
       seedAgentInstanceMock([
@@ -1902,6 +1938,56 @@ describe("Heartbeat", () => {
       expect(onChange).toHaveBeenCalledWith([{ ...read, tool: "ext__spec_cycle__panel_read" }]);
     });
 
+    it("Should wait for the schedules and read one without a zone in the automation zone [IT-008]", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      let answer = () => {};
+      const held = new Promise<void>(resolve => {
+        answer = resolve;
+      });
+      server.use(
+        compozyApiMock.get("/api/settings/automation", () =>
+          HttpResponse.json({
+            ...settingsAutomationSectionFixture,
+            config: { ...settingsAutomationSectionFixture.config, timezone: "Asia/Kolkata" },
+          })
+        ),
+        http.get("*/api/automation/jobs", async () => {
+          await held;
+          return HttpResponse.json({
+            jobs: [
+              {
+                id: "job-inherits",
+                name: "Morning calendar brief",
+                enabled: true,
+                source: "dynamic",
+                scope: "workspace",
+                workspace_id: "ws-compozy",
+                target_kind: "agent_instance",
+                agent_name: agent.name,
+                schedule: { mode: "cron", expr: "0 8 * * 1-5" },
+                prompt: "Summarize today's meetings.",
+                created_at: "2026-10-01T00:00:00Z",
+                updated_at: "2026-10-01T00:00:00Z",
+              },
+            ],
+            page: { has_more: false, limit: 50, total: 1 },
+          });
+        })
+      );
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByText("Loading schedules")).toBeInTheDocument();
+      expect(screen.queryByText("No schedules yet")).toBeNull();
+      answer();
+
+      const row = await screen.findByTestId("check-in-schedule-row-job-inherits");
+      await waitFor(() => expect(row).toHaveTextContent("08:00 · Asia/Kolkata"));
+      expect(screen.queryByText("Loading schedules")).toBeNull();
+    });
+
     it("Should list scheduled agent_instance jobs with last_read_status and create a schedule from CheckInScheduleModal [IT-008]", async () => {
       serveHeartbeat(heartbeatPayload());
       seedAgentInstanceMock([
@@ -2008,6 +2094,27 @@ describe("Memory", () => {
     await user.click(screen.getByRole("button", { name: "Go back to Version 1" }));
     expect(await screen.findByText("Old note")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/Learned in compozy/)).toBeNull());
+  });
+
+  it("Should say why it could not go back to a version, and keep the notes on screen", async () => {
+    seedAgentMemoryMock("Old note\n", MEMORY);
+    server.use(
+      http.post("*/api/agents/:name/memory/rollback", () =>
+        HttpResponse.json({ error: "Revision not found" }, { status: 404 })
+      )
+    );
+    const failure = vi.spyOn(toast, "error");
+    const user = userEvent.setup();
+    renderEditor(<AgentMemoryEditor {...props()} />);
+    await user.click(await screen.findByRole("button", { name: "Go back to Version 1" }));
+
+    await waitFor(() =>
+      expect(failure).toHaveBeenCalledWith("Couldn't restore MEMORY.md", {
+        description: "Revision not found",
+      })
+    );
+    expect(screen.getByText(/Learned in compozy/)).toBeInTheDocument();
+    failure.mockRestore();
   });
 
   it("Should show the conflict with the reread content, and keep mine on the new digest", async () => {

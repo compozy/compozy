@@ -6,27 +6,21 @@ import * as m from "@compozy/i18n/messages/automation";
  * consequence, and the plain words the head and rail use. Pure derivation.
  */
 
+import { parseCronFields } from "@compozy/ui/lib/schedule-cron";
+
 import {
-  automationStartOf,
-  capitalize,
   formatOnceAt,
-  isRetiredAutomationTarget,
+  toNextRuns,
   zoneLabel,
-} from "./automation-sentence";
+  type AutomationNextRun,
+} from "./automation-schedule-time";
+import { automationStartOf, capitalize, isRetiredAutomationTarget } from "./automation-sentence";
 import { isAutomationTrigger, type AutomationEntity } from "./automation-entity";
 import type { AutomationDoes, AutomationStart, SentenceContext } from "./automation-sentence";
 import { projectAutomationTarget } from "./automation-target";
-import { cronNext, formatAbsoluteUtc, formatRelative, humanCron } from "./cron-engine";
+import { cronNext, humanCron } from "./cron-engine";
 import { humanizeFireWindow } from "./automation-formatters";
 import type { AutomationJob, AutomationRun } from "../types";
-
-export interface AutomationNextRun {
-  index: number;
-  relative: string;
-  absolute: string;
-  isFirst: boolean;
-  oneTime: boolean;
-}
 
 export interface ScheduleStarts {
   headline: string;
@@ -40,34 +34,36 @@ export interface ScheduleStarts {
 
 const DETAIL_NEXT_RUNS = 3;
 
-function mapNextRuns(
-  dates: Date[],
-  now: number,
-  oneTime: boolean,
-  locale = getLocale()
-): AutomationNextRun[] {
-  return dates.map((date, index) => ({
-    index: index + 1,
-    relative: formatRelative(date, now, locale),
-    absolute: formatAbsoluteUtc(date, locale),
-    isFirst: index === 0,
-    oneTime,
-  }));
-}
-
 /** `Monday to Friday` / `Saturday and Sunday` for the two day sets that read better spelled out. */
 function dayRangePhrase(expr: string, locale = getLocale()): string | null {
-  const dow = expr.trim().split(/\s+/)[4];
-  if (dow === "1-5" || dow === "1,2,3,4,5") return m.automation_monday_to_friday({}, { locale });
-  if (dow === "0,6" || dow === "6,0") return m.automation_saturday_and_sunday({}, { locale });
+  const fields = parseCronFields(expr);
+  if (!fields?.domWildcard) return null;
+  const days = [...fields.daysOfWeek].sort((left, right) => left - right).join(",");
+  if (days === "1,2,3,4,5") return m.automation_monday_to_friday({}, { locale });
+  if (days === "0,6") return m.automation_saturday_and_sunday({}, { locale });
   return null;
 }
 
 /**
- * The Starts row of a schedule. Next runs come from the cron engine (UTC) only
- * while the job is on and the zone is UTC; otherwise the daemon's own next run
- * stands alone, so the page never invents a time it cannot back.
+ * The upcoming runs of a cron job. The first run is the run that the daemon holds, and the
+ * cron engine adds the runs after it. With an unknown zone the daemon's run stands alone, so
+ * the page never shows a time that it cannot back.
  */
+function upcomingCronRuns(
+  job: AutomationJob,
+  expr: string,
+  now: number,
+  timeZone: string | undefined
+): Date[] {
+  const held = new Date(job.scheduler?.next_run_at ?? job.next_run ?? Number.NaN);
+  const heldRuns = held.getTime() > now ? [held] : [];
+  if (!timeZone) return heldRuns;
+  const count = DETAIL_NEXT_RUNS - heldRuns.length;
+  const after = heldRuns.length > 0 ? held.getTime() : now;
+  return [...heldRuns, ...(cronNext(expr, count, after, timeZone) ?? [])];
+}
+
+/** The Starts row of a schedule. Every clock is in the zone in which the daemon runs it. */
 export function describeScheduleStarts(
   job: AutomationJob,
   ctx: SentenceContext = {},
@@ -75,13 +71,9 @@ export function describeScheduleStarts(
   locale = getLocale()
 ): ScheduleStarts {
   const schedule = job.schedule;
-  const effectiveCtx = schedule?.timezone?.trim()
-    ? { ...ctx, timeZone: schedule.timezone.trim() }
-    : ctx;
+  const timeZone = schedule?.timezone?.trim() || ctx.timeZone?.trim() || undefined;
+  const effectiveCtx = { ...ctx, timeZone };
   const zone = zoneLabel(effectiveCtx);
-  const daemonNext = job.scheduler?.next_run_at ?? job.next_run ?? null;
-  const fallbackNext =
-    job.enabled && daemonNext ? mapNextRuns([new Date(daemonNext)], now, false, locale) : [];
   switch (schedule?.mode) {
     case "cron": {
       const expr = schedule.expr ?? "";
@@ -90,15 +82,12 @@ export function describeScheduleStarts(
       const sub = [days, m.automation_times_in_zone({ zone }, { locale })]
         .filter(Boolean)
         .join(" · ");
-      const computed = zone === "UTC" ? cronNext(expr, DETAIL_NEXT_RUNS, now) : null;
       return {
         headline: human ? capitalize(human) : m.automation_on_a_custom_schedule({}, { locale }),
         sub: capitalize(sub),
         expression: expr || null,
         nextRuns: job.enabled
-          ? computed
-            ? mapNextRuns(computed, now, false, locale)
-            : fallbackNext
+          ? toNextRuns(upcomingCronRuns(job, expr, now, timeZone), now, { timeZone }, locale)
           : [],
       };
     }
@@ -126,7 +115,10 @@ export function describeScheduleStarts(
           ? m.automation_already_ran({}, { locale })
           : capitalize(m.automation_times_in_zone({ zone }, { locale })),
         expression: null,
-        nextRuns: !past && job.enabled && at ? mapNextRuns([at], now, true, locale) : [],
+        nextRuns:
+          !past && job.enabled && at
+            ? toNextRuns([at], now, { timeZone, oneTime: true }, locale)
+            : [],
       };
     }
     default:

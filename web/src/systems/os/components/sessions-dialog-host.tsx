@@ -1,32 +1,28 @@
-import { lazy, Suspense } from "react";
-
+import { deferComponent } from "@/lib/defer-component";
 import type { useSessionLifecycleActions } from "@/systems/session";
+import { DeferredSessionLaterDialog } from "@/systems/session/components/deferred-session-later-dialog";
 
 import { useOpenedOnce } from "../hooks/use-opened-once";
 import type { OsSessionsModalProps } from "./sessions-modal";
+import { ShellOverlayBoundary } from "./shell-overlay-boundary";
 
-const LazySessionsCatalog = lazy(() =>
-  import("./sessions-modal").then(module => ({ default: module.OsSessionsCatalog }))
+const DeferredSessionsCatalog = deferComponent(() =>
+  import("./sessions-modal").then(module => module.OsSessionsCatalog)
 );
-const SessionDeleteDialog = lazy(() =>
-  import("@/systems/session/components/session-delete-dialog").then(module => ({
-    default: module.SessionDeleteDialog,
-  }))
+const DeferredSessionDeleteDialog = deferComponent(() =>
+  import("@/systems/session/components/session-delete-dialog").then(
+    module => module.SessionDeleteDialog
+  )
 );
-const SessionLaterDialog = lazy(() =>
-  import("@/systems/session/components/session-later-dialog").then(module => ({
-    default: module.SessionLaterDialog,
-  }))
+const DeferredSessionProcessChoiceDialog = deferComponent(() =>
+  import("@/systems/session/components/session-process-choice-dialog").then(
+    module => module.SessionProcessChoiceDialog
+  )
 );
-const SessionProcessChoiceDialog = lazy(() =>
-  import("@/systems/session/components/session-process-choice-dialog").then(module => ({
-    default: module.SessionProcessChoiceDialog,
-  }))
-);
-const SessionRenameDialog = lazy(() =>
-  import("@/systems/session/components/session-rename-dialog").then(module => ({
-    default: module.SessionRenameDialog,
-  }))
+const DeferredSessionRenameDialog = deferComponent(() =>
+  import("@/systems/session/components/session-rename-dialog").then(
+    module => module.SessionRenameDialog
+  )
 );
 
 export interface OsSessionsDialogHostProps extends Pick<
@@ -57,8 +53,8 @@ export function OsSessionsDialogHost({
   return (
     <>
       {opened ? (
-        <Suspense fallback={null}>
-          <LazySessionsCatalog
+        <ShellOverlayBoundary open={open} onClose={() => onOpenChange(false)}>
+          <DeferredSessionsCatalog
             open={open}
             onOpenChange={onOpenChange}
             dismissalBlocked={
@@ -71,11 +67,14 @@ export function OsSessionsDialogHost({
             onNewSession={onNewSession}
             sessionActions={lifecycle.actions}
           />
-        </Suspense>
+        </ShellOverlayBoundary>
       ) : null}
       {deleteDialog.session ? (
-        <Suspense fallback={null}>
-          <SessionDeleteDialog
+        <ShellOverlayBoundary
+          open={deleteDialog.open}
+          onClose={() => deleteDialog.onOpenChange(false)}
+        >
+          <DeferredSessionDeleteDialog
             open={deleteDialog.open}
             onOpenChange={deleteDialog.onOpenChange}
             session={deleteDialog.session}
@@ -89,28 +88,31 @@ export function OsSessionsDialogHost({
             onConfirm={deleteDialog.onConfirm}
             subagents={deleteDialog.subagents}
           />
-        </Suspense>
+        </ShellOverlayBoundary>
       ) : null}
       {processDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionProcessChoiceDialog {...processDialog} />
-        </Suspense>
+        <ShellOverlayBoundary onClose={() => processDialog.onOpenChange(false)}>
+          <DeferredSessionProcessChoiceDialog {...processDialog} />
+        </ShellOverlayBoundary>
       ) : null}
       {laterDialog.open ? (
-        <Suspense fallback={null}>
-          <SessionLaterDialog {...laterDialog} />
-        </Suspense>
+        <ShellOverlayBoundary onClose={() => laterDialog.onOpenChange(false)}>
+          <DeferredSessionLaterDialog {...laterDialog} />
+        </ShellOverlayBoundary>
       ) : null}
       {renameDialog.session ? (
-        <Suspense fallback={null}>
-          <SessionRenameDialog
+        <ShellOverlayBoundary
+          open={renameDialog.open}
+          onClose={() => renameDialog.onOpenChange(false)}
+        >
+          <DeferredSessionRenameDialog
             open={renameDialog.open}
             onOpenChange={renameDialog.onOpenChange}
             session={renameDialog.session}
             isRenaming={renameDialog.isRenaming}
             onConfirm={renameDialog.onConfirm}
           />
-        </Suspense>
+        </ShellOverlayBoundary>
       ) : null}
     </>
   );

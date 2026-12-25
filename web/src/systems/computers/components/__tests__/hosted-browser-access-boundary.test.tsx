@@ -1,3 +1,4 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,6 +17,7 @@ import {
 import { resetSessionPromptRecovery, sessionPromptRecovery } from "@/systems/session";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
+import { BrowserSignInGate } from "../browser-sign-in-gate";
 import { HostedBrowserAccessBoundary } from "../hosted-browser-access-boundary";
 import { HostedComputerMenu } from "../hosted-computer-menu";
 import { HostedPhoneSessionView } from "../hosted-phone-session-view";
@@ -457,6 +459,26 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
       await expect(screen.findByRole("heading", { name: testCase.heading })).resolves.toBeVisible();
       unmount();
     }
+  });
+
+  it("tells where to approve this device in one Portuguese sentence", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <BrowserSignInGate
+          browserFingerprint="SHA256:observed"
+          computerName="studio"
+          deviceName="Chrome no Mac"
+          hostname="studio.example.com"
+          kind="waiting_approval"
+          trustedAdminDeviceName="notebook"
+        />
+      </LocaleProvider>
+    );
+    expect(
+      screen.getByText(/ou em um dispositivo com permissão de administrador/)
+    ).toHaveTextContent(
+      "Aprove Chrome no Mac em studio, em Configurações → Computadores, ou em um dispositivo com permissão de administrador, como notebook, em Configurações → Conta."
+    );
   });
 
   it("renders phone layout below 1024px and hides Terminal tab when terminal:operate scope is absent", async () => {

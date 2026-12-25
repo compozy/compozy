@@ -66,6 +66,7 @@ func readSessionAttachmentBytesOperationSpec() OperationSpec {
 				Body:        binaryResponse{},
 				ContentType: specBinaryContentType,
 			},
+			{Status: 304, Description: "ETag matched; response body is empty"},
 			{Status: 400, Description: "Invalid attachment id", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specSessionOrAttachmentNotFound, Body: contract.ErrorPayload{}},
 			{

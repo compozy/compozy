@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
+import { getLocalTimezone } from "@compozy/ui";
 import type {
   AccountDeviceFixture,
   AccountPlan,
@@ -453,7 +454,7 @@ export function toAccountTokenView(
   };
 }
 
-/** Formats a grace-period deadline (`Dec 3, 14:00` or date) for the grace banner. */
+/** Formats a grace-period deadline (`Dec 3, 14:00`) in the time zone of the reader. */
 export function formatGraceUntil(iso: string | null | undefined, locale = getLocale()): string {
   if (!iso) return m.account_later({}, { locale });
   const date = new Date(iso);
@@ -463,7 +464,7 @@ export function formatGraceUntil(iso: string | null | undefined, locale = getLoc
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-    timeZone: "UTC",
+    hourCycle: "h23",
+    timeZone: getLocalTimezone(),
   });
 }

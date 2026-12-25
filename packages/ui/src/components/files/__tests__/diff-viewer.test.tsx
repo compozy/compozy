@@ -1,16 +1,17 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DiffViewer, type DiffViewerItem } from "../diff-viewer";
+import { DiffViewer, type DiffViewerHandle, type DiffViewerItem } from "../diff-viewer";
 import { parseItemPatch } from "../diff-viewer-items";
 
-function patchFor(path: string, added: string): string {
+function patchFor(path: string, added: string, line = 1): string {
   return [
     `diff --git a/${path} b/${path}`,
     "index 1111111..2222222 100644",
     `--- a/${path}`,
     `+++ b/${path}`,
-    "@@ -1,2 +1,3 @@",
+    `@@ -${line},2 +${line},3 @@`,
     " package main",
     `+${added}`,
     " func main() {}",
@@ -70,6 +71,92 @@ describe("DiffViewer", () => {
     );
     await waitFor(() => expect(screen.getByTestId("header-a.go")).toHaveTextContent("error"));
     expect(loadPatch).toHaveBeenCalledTimes(2);
+  });
+
+  // Invariant: the reader keeps the lines of a file until something replaces them. A newer version
+  // that loads, or that fails, does not empty the body.
+  it("Should keep the last diff while a newer version loads and when it fails", async () => {
+    type Load = { resolve: (patch: string | null) => void; reject: (cause: Error) => void };
+    const loads = new Map<string, Load>();
+    const loadPatch = (item: DiffViewerItem) =>
+      new Promise<string | null>((resolve, reject) => {
+        loads.set(String(item.version), { resolve, reject });
+      });
+    const view = (version: string) => (
+      <DiffViewer
+        items={[{ ...items[0]!, version }]}
+        loadPatch={loadPatch}
+        loadContents={async () => ({ oldText: "", newText: "" })}
+        fileHeader={header}
+      />
+    );
+    const requested = async (version: string) => {
+      await waitFor(() => expect(loads.has(version)).toBe(true));
+      return loads.get(version)!;
+    };
+    const status = () => screen.getByTestId("header-a.go").textContent;
+    const root = () => screen.getByTestId("header-a.go").closest("diffs-container")?.shadowRoot;
+    const shows = (line: string) => root()?.textContent?.includes(line) ?? false;
+    const expandControls = () => root()?.querySelectorAll("[data-expand-button]").length ?? -1;
+
+    const { rerender } = render(view("r1"));
+    (await requested("r1")).resolve(patchFor("a.go", "var first = 1", 10));
+    await waitFor(() => expect(shows("var first = 1")).toBe(true));
+    await waitFor(() => expect(expandControls()).toBeGreaterThan(0));
+
+    rerender(view("r2"));
+    const second = await requested("r2");
+    expect(status()).toContain("pending");
+    expect(shows("var first = 1")).toBe(true);
+    second.resolve(patchFor("a.go", "var second = 2", 10));
+    await waitFor(() => expect(shows("var second = 2")).toBe(true));
+    expect(shows("var first = 1")).toBe(false);
+    expect(status()).toContain("ready");
+
+    rerender(view("r3"));
+    (await requested("r3")).reject(new Error("changes_stale"));
+    await waitFor(() => expect(status()).toContain("error"));
+    // The file moved on, so the context around these lines is not theirs to expand.
+    await waitFor(() => expect(expandControls()).toBe(0));
+    expect(shows("var second = 2")).toBe(true);
+
+    rerender(view("r4"));
+    (await requested("r4")).resolve(null);
+    await waitFor(() => expect(status()).toContain("unavailable"));
+    await waitFor(() => expect(shows("var second = 2")).toBe(false));
+  });
+
+  // Invariant: a second load of the version on screen leaves its context expandable. CodeView
+  // holds the first file object and asks for contents by reference.
+  it("Should still expand context after a reload of the same version", async () => {
+    const ref = createRef<DiffViewerHandle>();
+    const loadPatch = vi.fn(async () => patchFor("a.go", "var x = 1", 10));
+    const above = "// above\n".repeat(9);
+    const loadContents = vi.fn(async () => ({
+      oldText: `${above}package main\nfunc main() {}\n`,
+      newText: `${above}package main\nvar x = 1\nfunc main() {}\n`,
+    }));
+    render(
+      <DiffViewer
+        ref={ref}
+        items={[items[0]!]}
+        loadPatch={loadPatch}
+        loadContents={loadContents}
+        fileHeader={header}
+      />
+    );
+    const expandControl = () =>
+      screen
+        .getByTestId("header-a.go")
+        .closest("diffs-container")
+        ?.shadowRoot?.querySelector<HTMLElement>("[data-expand-button]");
+    await waitFor(() => expect(expandControl()).toBeTruthy());
+
+    act(() => ref.current?.reloadItem("a.go"));
+    await waitFor(() => expect(loadPatch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("header-a.go")).toHaveTextContent("ready"));
+    fireEvent.click(expandControl()!);
+    await waitFor(() => expect(loadContents).toHaveBeenCalledWith(items[0]));
   });
 
   // US-007.EC-5. Invariant: an item marked non-expandable keeps its hunks but loses the

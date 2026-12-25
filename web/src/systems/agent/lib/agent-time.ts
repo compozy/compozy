@@ -27,10 +27,13 @@ function span(ms: number) {
   );
 }
 
-/** "12m ago" or "in 18m"; nothing for a time the daemon hasn't scheduled. */
+/**
+ * "12m ago" or "in 18m"; nothing for a time the daemon hasn't scheduled. `now` has no default: a
+ * clock that the React Compiler cannot see freezes the text. A component passes `useRelativeTick`.
+ */
 export function formatRelativeClock(
   iso: string | null | undefined,
-  now = Date.now(),
+  now: number,
   locale: Locale = getLocale()
 ) {
   if (!iso) return null;

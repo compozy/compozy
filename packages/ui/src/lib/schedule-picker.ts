@@ -15,6 +15,7 @@ import {
   validateCronExpression,
   type ParsedCronSchedule,
 } from "./schedule-cron";
+import { computeNextCronRuns, resolveSafeTimezone } from "./schedule-cron-runs";
 import { parseTimeValue } from "./time-picker";
 
 export {
@@ -55,14 +56,6 @@ export interface ScheduleValue {
   timezone: string;
 }
 
-interface ZonedParts {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-}
-
 export const DEFAULT_SCHEDULE_INTERVAL_PICKS: readonly string[] = [
   "15m",
   "30m",
@@ -89,57 +82,9 @@ export const DEFAULT_SCHEDULE_TIMEZONES: readonly ScheduleTimezoneOption[] = [
 
 const INTERVAL_RE = /^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i;
 
-const safeTimezoneCache = new Map<string, string>();
-const partsFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const clockFormatterCache = new Map<string, Intl.DateTimeFormat>();
 const tzNameFormatterCache = new Map<string, Intl.DateTimeFormat>();
-
-function resolveSafeTimezone(timeZone: string): string {
-  const trimmed = timeZone.trim();
-  if (!trimmed) return "UTC";
-  const cached = safeTimezoneCache.get(trimmed);
-  if (cached) return cached;
-  try {
-    let formatter = partsFormatterCache.get(trimmed);
-    if (!formatter) {
-      formatter = new Intl.DateTimeFormat("en-US", {
-        timeZone: trimmed,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      });
-      partsFormatterCache.set(trimmed, formatter);
-    }
-    const resolved = formatter.resolvedOptions().timeZone ? trimmed : "UTC";
-    safeTimezoneCache.set(trimmed, resolved);
-    return resolved;
-  } catch {
-    safeTimezoneCache.set(trimmed, "UTC");
-    return "UTC";
-  }
-}
-
-function getPartsFormatter(timeZone: string): Intl.DateTimeFormat {
-  const safe = resolveSafeTimezone(timeZone);
-  let cached = partsFormatterCache.get(safe);
-  if (!cached) {
-    cached = new Intl.DateTimeFormat("en-US", {
-      timeZone: safe,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-    partsFormatterCache.set(safe, cached);
-  }
-  return cached;
-}
 
 function getDateFormatter(timeZone: string, locale: string): Intl.DateTimeFormat {
   const safe = resolveSafeTimezone(timeZone);
@@ -194,59 +139,6 @@ export function getLocalTimezone(): string {
   } catch {
     return "UTC";
   }
-}
-
-function getZonedParts(date: Date, timeZone: string): ZonedParts {
-  const parts = getPartsFormatter(timeZone).formatToParts(date);
-  let year = 1970;
-  let month = 1;
-  let day = 1;
-  let hour = 0;
-  let minute = 0;
-  for (const part of parts) {
-    if (part.type === "year") year = Number(part.value);
-    else if (part.type === "month") month = Number(part.value);
-    else if (part.type === "day") day = Number(part.value);
-    else if (part.type === "hour") hour = Number(part.value) % 24;
-    else if (part.type === "minute") minute = Number(part.value);
-  }
-  return { year, month, day, hour, minute };
-}
-
-function zonedWallClockToUtc(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-  timeZone: string
-): Date | null {
-  const targetWallMs = Date.UTC(year, month - 1, day, hour, minute);
-  let candidateMs = targetWallMs;
-  for (let pass = 0; pass < 2; pass += 1) {
-    const actual = getZonedParts(new Date(candidateMs), timeZone);
-    const actualWallMs = Date.UTC(
-      actual.year,
-      actual.month - 1,
-      actual.day,
-      actual.hour,
-      actual.minute
-    );
-    const delta = targetWallMs - actualWallMs;
-    if (delta === 0) break;
-    candidateMs += delta;
-  }
-  const verified = getZonedParts(new Date(candidateMs), timeZone);
-  if (
-    verified.year !== year ||
-    verified.month !== month ||
-    verified.day !== day ||
-    verified.hour !== hour ||
-    verified.minute !== minute
-  ) {
-    return null;
-  }
-  return new Date(candidateMs);
 }
 
 /** Formats a `Date` as `"Fri, Dec 18 · 08:00 UTC"` in the specified IANA timezone. */
@@ -314,42 +206,11 @@ export function computeNextScheduleRunDates(
     return runs;
   }
 
-  const expr = value.cronExpr.trim() || buildCronExpression(value.days, value.time);
-  const fields = parseCronFields(expr);
-  if (!fields) return [];
-
-  const timeZone = resolveSafeTimezone(value.timezone);
-  const minTargetMs = Math.floor(now.getTime() / 60_000) * 60_000 + 60_000;
-  const startParts = getZonedParts(new Date(minTargetMs), timeZone);
-  const baseDayUtcMs = Date.UTC(startParts.year, startParts.month - 1, startParts.day);
-  const runs: Date[] = [];
-
-  for (let dayOffset = 0; dayOffset < 1466 && runs.length < count; dayOffset += 1) {
-    const calendarDay = new Date(baseDayUtcMs + dayOffset * 86_400_000);
-    const y = calendarDay.getUTCFullYear();
-    const m = calendarDay.getUTCMonth() + 1;
-    const d = calendarDay.getUTCDate();
-    if (!fields.months.has(m)) continue;
-    const dow = calendarDay.getUTCDay();
-    const dayMatches =
-      !fields.domWildcard && !fields.dowWildcard
-        ? fields.daysOfMonth.has(d) || fields.daysOfWeek.has(dow)
-        : fields.daysOfMonth.has(d) && fields.daysOfWeek.has(dow);
-    if (!dayMatches) continue;
-
-    for (const hour of fields.hours) {
-      if (dayOffset === 0 && hour < startParts.hour) continue;
-      for (const minute of fields.minutes) {
-        if (dayOffset === 0 && hour === startParts.hour && minute < startParts.minute) continue;
-        const instant = zonedWallClockToUtc(y, m, d, hour, minute, timeZone);
-        if (!instant || instant.getTime() < minTargetMs) continue;
-        if (expiresMs !== null && instant.getTime() > expiresMs) return runs;
-        runs.push(instant);
-        if (runs.length >= count) return runs;
-      }
-    }
-  }
-  return runs;
+  const runs = computeNextCronRuns(
+    value.cronExpr.trim() || buildCronExpression(value.days, value.time),
+    { count, now, timeZone: value.timezone }
+  );
+  return expiresMs === null ? runs : runs.filter(run => run.getTime() <= expiresMs);
 }
 
 /** Computes formatted next-N run labels in the schedule's chosen IANA timezone. */

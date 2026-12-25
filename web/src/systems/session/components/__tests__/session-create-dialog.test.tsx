@@ -371,7 +371,7 @@ describe("SessionCreateDialog", () => {
 
     expect(screen.getByTestId("session-create-agent-select")).toBeDisabled();
     expect(screen.getByTestId("session-create-agent-select")).toHaveTextContent(
-      "Select a workspace first"
+      "Select a project first"
     );
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
   });

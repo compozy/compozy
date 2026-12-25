@@ -102,8 +102,7 @@ export function SessionDeleteDialogSet({
       >
         <DialogHeader className="shrink-0">
           <DialogTitle>
-            {m.session_dialogs_delete({}, { locale })} {count}{" "}
-            {m.session_dialogs_sessions({}, { locale })}
+            {m.session_dialogs_delete_count_sessions({ count }, { locale })}
           </DialogTitle>
           <DialogDescription aria-live="polite">
             <SessionDeleteSetDescription
@@ -165,10 +164,7 @@ function SessionDeleteSetDescription({
 
   return partial ? (
     <>
-      <strong>
-        {deleted} {m.session_dialogs_deleted({}, { locale })} {failed}{" "}
-        {m.session_dialogs_couldnt_be_deleted({}, { locale })}
-      </strong>{" "}
+      <strong>{m.session_dialogs_deleted_and_failed({ deleted, failed }, { locale })}</strong>{" "}
       {failed === 1
         ? m.session_dialogs_the_one_that_failed_is_still_in_the({}, { locale })
         : m.session_dialogs_the_ones_that_failed_are_still_in_the({}, { locale })}
@@ -282,8 +278,7 @@ function SessionDeleteSetResults({
         ))}
         {count > PREVIEW_LIMIT ? (
           <li className="px-3 py-1.5 text-micro text-subtle">
-            {m.session_dialogs_and({}, { locale })} {count - PREVIEW_LIMIT}{" "}
-            {m.session_dialogs_more_2({}, { locale })}
+            {m.session_dialogs_and_count_more({ count: count - PREVIEW_LIMIT }, { locale })}
           </li>
         ) : null}
       </ul>

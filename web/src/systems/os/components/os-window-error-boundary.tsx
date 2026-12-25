@@ -5,16 +5,21 @@ import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
 
 import { Button, Empty } from "@compozy/ui";
 
+import { isChunkLoadError } from "@/lib/chunk-reload-guard";
+
 interface OsWindowErrorBoundaryProps {
   children: ReactNode;
   /** Window identity for the alert copy (the app title). */
   title: string;
+  /** False while a host keeps closed content mounted. The next open forgets the failure. */
+  open?: boolean;
   /** A shell feature can provide its own contained recovery surface. */
   fallback?: ReactNode;
 }
 
 interface OsWindowErrorBoundaryState {
   error: Error | null;
+  open: boolean;
 }
 
 /**
@@ -26,10 +31,18 @@ export class OsWindowErrorBoundary extends Component<
   OsWindowErrorBoundaryProps,
   OsWindowErrorBoundaryState
 > {
-  state: OsWindowErrorBoundaryState = { error: null };
+  state: OsWindowErrorBoundaryState = { error: null, open: true };
 
-  static getDerivedStateFromError(error: Error): OsWindowErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<OsWindowErrorBoundaryState> {
     return { error };
+  }
+
+  static getDerivedStateFromProps(
+    { open = true }: OsWindowErrorBoundaryProps,
+    state: OsWindowErrorBoundaryState
+  ): Partial<OsWindowErrorBoundaryState> | null {
+    if (open === state.open) return null;
+    return open ? { open, error: null } : { open };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -38,7 +51,7 @@ export class OsWindowErrorBoundary extends Component<
     }
   }
 
-  private handleRetry = (): void => {
+  private retry = (): void => {
     this.setState({ error: null });
   };
 
@@ -47,11 +60,26 @@ export class OsWindowErrorBoundary extends Component<
     if (error === null) return this.props.children;
     if (this.props.fallback !== undefined) return this.props.fallback;
 
-    return <WindowError title={this.props.title} onRetry={this.handleRetry} />;
+    return (
+      <WindowError
+        title={this.props.title}
+        needsReload={isChunkLoadError(error)}
+        onRetry={this.retry}
+      />
+    );
   }
 }
 
-function WindowError({ title, onRetry }: { title: string; onRetry: () => void }) {
+function WindowError({
+  title,
+  needsReload,
+  onRetry,
+}: {
+  title: string;
+  /** The window's code did not load, and rendering again cannot load it. */
+  needsReload: boolean;
+  onRetry: () => void;
+}) {
   const locale = useLocale();
   return (
     <div
@@ -63,13 +91,22 @@ function WindowError({ title, onRetry }: { title: string; onRetry: () => void })
         className="max-w-md"
         // Raw render errors may carry secrets or internals; the console keeps them.
         cause={m.shell_the_window_stopped_before_compozy_os_could_show({}, { locale })}
-        description={m.shell_try_again_if_it_keeps_happening_close_and({}, { locale })}
+        description={
+          needsReload
+            ? m.shell_reload_compozy_os_to_try_again({}, { locale })
+            : m.shell_try_again_if_it_keeps_happening_close_and({}, { locale })
+        }
         icon={AlertTriangle}
         title={m.shell_couldnt_open({ title }, { locale })}
         action={
-          <Button onClick={onRetry} size="sm" type="button" variant="secondary">
+          <Button
+            onClick={needsReload ? () => window.location.reload() : onRetry}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
             <RefreshCw aria-hidden="true" data-icon="inline-start" />
-            {m.shell_retry({}, { locale })}
+            {needsReload ? m.shell_reload({}, { locale }) : m.shell_retry({}, { locale })}
           </Button>
         }
       />

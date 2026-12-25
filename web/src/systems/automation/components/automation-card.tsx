@@ -1,7 +1,7 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
-import { CatalogCard, Time, cn } from "@compozy/ui";
+import { CatalogCard, Time, cn, useRelativeTick } from "@compozy/ui";
 
 import {
   automationCardFootLead,
@@ -41,7 +41,8 @@ export function AutomationCard({
 }) {
   const locale = useLocale();
 
-  const stat = automationTimeStat(view, locale);
+  const now = useRelativeTick(view.nextRunAt ?? "");
+  const stat = automationTimeStat(view, now, locale);
   const footLead = automationCardFootLead(stat, locale);
   return (
     <CatalogCard

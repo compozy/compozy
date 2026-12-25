@@ -197,7 +197,10 @@ describe("CodeBlock", () => {
     fireEvent.click(button);
     await waitFor(() => {
       expect(button).toHaveAttribute("data-copy-state", "failed");
-      expect(toastMocks.error).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't copy to clipboard",
+        expect.anything()
+      );
     });
     expect(button.getAttribute("aria-label")).toBe("Copy failed");
     expect(button.querySelector('[data-slot="copy-failed-icon"]')).not.toBeNull();
@@ -215,7 +218,10 @@ describe("CodeBlock", () => {
 
     await waitFor(() => {
       expect(button).toHaveAttribute("data-copy-state", "failed");
-      expect(toastMocks.error).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't copy to clipboard",
+        expect.anything()
+      );
     });
     expect(button).toHaveAttribute("aria-label", "Copy failed");
   });
@@ -290,7 +296,10 @@ describe("CodeBlock", () => {
 
     await waitFor(() => {
       expect(button).toHaveAttribute("data-copy-state", "failed");
-      expect(toastMocks.error).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't copy to clipboard",
+        expect.anything()
+      );
     });
 
     await act(async () => {
@@ -473,6 +482,16 @@ describe("CodeBlock", () => {
     fireEvent.click(button);
     await waitFor(() => {
       expect(clipboard.writeText).toHaveBeenCalledWith("copy me");
+    });
+  });
+
+  it("Should build an on-demand value only when the reader copies it", async () => {
+    const build = vi.fn(() => "large payload");
+    const { container } = render(<CopyIconButton value={build} />);
+    expect(build).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!);
+    await waitFor(() => {
+      expect(clipboard.writeText).toHaveBeenCalledWith("large payload");
     });
   });
 });

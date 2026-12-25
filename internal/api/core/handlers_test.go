@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -7269,6 +7270,19 @@ func TestBaseHandlersWorkspaceAgentEndpoints(t *testing.T) {
 		if exactResp.Code != http.StatusOK || len(exact.Agents) != 1 ||
 			exact.Agents[0].Agent.Name != "beta" || exact.Page.Total != 1 || exact.Page.HasMore {
 			t.Fatalf("exact-name agent catalog = status %d payload %#v", exactResp.Code, exact)
+		}
+
+		accentResp := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/agents/catalog?workspace=alpha&q="+url.QueryEscape("BÉTA"),
+			nil,
+		)
+		var accent contract.AgentCatalogResponse
+		decodeJSON(t, accentResp.Body.Bytes(), &accent)
+		if accentResp.Code != http.StatusOK || len(accent.Agents) != 1 || accent.Agents[0].Agent.Name != "beta" {
+			t.Fatalf("accented agent catalog search = status %d payload %#v", accentResp.Code, accent)
 		}
 
 		secondResp := performRequest(

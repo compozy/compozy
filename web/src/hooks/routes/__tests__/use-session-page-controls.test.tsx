@@ -355,7 +355,10 @@ describe("useSessionPageControls", () => {
     act(() => result.current.handleCancelPrompt());
     expect(result.current.isStopping).toBe(true);
     await waitFor(() => expect(result.current.isStopping).toBe(false));
-    expect(routeHookMocks.toastError).toHaveBeenCalledWith("Failed to stop the current prompt.");
+    expect(routeHookMocks.toastError).toHaveBeenCalledWith(
+      "Failed to stop the current prompt.",
+      expect.anything()
+    );
 
     routeHookMocks.cancelSessionPrompt.mockResolvedValue(undefined);
     await act(async () => {
@@ -457,7 +460,10 @@ describe("useSessionPageControls", () => {
       result.current.handleStop();
     });
     expect(result.current.isStopRetrying).toBe(false);
-    expect(routeHookMocks.toastError).toHaveBeenCalledWith("daemon disconnected");
+    expect(routeHookMocks.toastError).toHaveBeenCalledWith(
+      "daemon disconnected",
+      expect.anything()
+    );
     expect(result.current.stopAttention).toBe("stop_verification_failed");
     expect(result.current.isStopping).toBe(true);
 
@@ -1032,7 +1038,7 @@ describe("useSessionPageControls", () => {
         options.onError(new SessionApiError("internal detail", 409, "sess-1", { code }))
       );
 
-      expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(message, expect.anything());
       expect(routeHookMocks.promoteInputMutation.mutate).toHaveBeenCalledOnce();
       expect(routeHookMocks.sendPromptMutation.mutateAsync).not.toHaveBeenCalled();
       expect(result.current.queuedPrompts[0]?.id).toBe("inq-1");
@@ -1132,7 +1138,8 @@ describe("useSessionPageControls", () => {
     const [, options] = routeHookMocks.cancelInputMutation.mutate.mock.calls[0] ?? [];
     void act(() => options.onError(new SessionApiError("queue entry not found", 404)));
     expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(
-      "This queue item is no longer available."
+      "This queue item is no longer available.",
+      expect.anything()
     );
   });
 
@@ -1149,7 +1156,10 @@ describe("useSessionPageControls", () => {
     expect(result.current.queuedPrompts).toEqual([
       { id: "inq-1", mode: "queue", owner: null, position: 1, status: "queued", text: "Keep me" },
     ]);
-    expect(routeHookMocks.toastError).toHaveBeenCalledWith("Couldn't remove queued prompt.");
+    expect(routeHookMocks.toastError).toHaveBeenCalledWith(
+      "Couldn't remove queued prompt.",
+      expect.anything()
+    );
     expect(consoleError).toHaveBeenCalledWith("Failed to remove a queued prompt");
     expect(consoleError.mock.calls.flat()).not.toContainEqual(expect.any(Error));
     consoleError.mockRestore();

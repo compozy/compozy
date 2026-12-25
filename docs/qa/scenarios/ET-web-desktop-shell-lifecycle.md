@@ -152,6 +152,12 @@ cursor, ordering, scope, and the bounded row count. Default requests retain exac
 owns the actual minute counts and final whole-app threshold receipt; unit timer acceleration is not
 sixty-minute runtime evidence.
 
+qa-impact: 2026-12-24 a window whose focus is in an embedded page keeps its session catalog live. In
+the desktop app, click in a page of the Browser app and let a session in another window finish. The
+session list and its badge must change within ten seconds, without a click on the shell. Repeat with
+an HTML preview in the Files app. Then go to another application, let a session finish, and return
+with one click in the embedded page. The list must also change within ten seconds.
+
 qa-impact: 2026-09-29 final #679 catalog consumers use one count-free first page per mounted list,
 metadata-only exact facets, and explicit Load more. Seed additional history beyond several pages
 and verify that automatic wake requests and rich hydrated rows do not grow. Load more must preserve
@@ -292,3 +298,14 @@ Duplicate a browser tab while a project desktop is open. Verify the copy
 registers a different window-manager client, and that panels and terminal
 controls in the original tab keep working. Reload the original and verify
 its client ID is retained.
+
+QA impact 2026-12-24 (parts of the app that do not load):
+
+1. Open the desktop and a session with a draft in the composer. Block `/assets/*` in the browser tools, then open About. The desktop stays, and a dialog says "This dialog couldn't open" with **Close** and **Reload**.
+2. Select **Close**, remove the block and open About again. It opens. A browser that keeps a failed import shows the same dialog again, and **Reload** opens it.
+3. Block `/assets/*` again and open an app that was not open before. Its window shows **Reload** in place of **Retry**. Remove the block and select **Reload**. The app opens and the draft is still there.
+4. Leave a tab open while the product updates to a newer build. Then open an app that was not open before. The page reloads once on the new build. With a dialog open, the page does not reload by itself.
+5. Let the browser translate the page to a third language while a turn runs. The transcript and the menus keep updating, and the desktop stays.
+6. Reload, then open **Rename** and **Move to Later** from a session row. Each dialog opens at once on its first use.
+
+Not walked yet. Automated: `page-guards.test.tsx`, `os-window-error-boundary.test.tsx`, `sessions-modal.test.tsx`, `session-window-empty.test.tsx`.

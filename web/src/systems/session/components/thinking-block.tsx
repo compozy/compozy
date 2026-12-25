@@ -1,10 +1,10 @@
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import { useLocale } from "@compozy/i18n/react";
-import { useState } from "react";
 import { Brain } from "@compozy/ui/icons";
 
 import { TranscriptDisclosure } from "@compozy/ui";
 
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { compactSessionSummary } from "../lib/session-summary";
 
 import { cn } from "@/lib/utils";
@@ -70,7 +70,7 @@ export function ThinkingBlock({
 }: ThinkingBlockProps) {
   const locale = useLocale();
 
-  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const [userOpen, setUserOpen] = useDisclosureChoice("row");
   const live = !thinkingComplete;
   // Live reasoning rests as one line of what it is thinking now; its body opens
   // on its own only inside a work group the reader already disclosed.

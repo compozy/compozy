@@ -13,6 +13,8 @@ import { useState } from "react";
 
 import { AgentAvatar, Marker, Receipt } from "@compozy/ui";
 
+import { inlineMessage } from "@/lib/inline-message";
+import { isSingular } from "@/lib/plural";
 import type { AgentInstancePayload } from "@/systems/agent";
 import { PROFILE_SPRITE_URL } from "@/systems/profiles";
 import { terminalPermissionDetail } from "@/systems/terminal/parts";
@@ -180,21 +182,22 @@ export function RelayedWaitingMarker({
 
   const { asks, instance } = useRelayedAsks(sessionId, workspaceId);
   if (!instance || asks.length === 0) return null;
-  const many = asks.length > 1;
+  const singular = isSingular(asks.length, locale);
+  const count = countWord(asks.length, locale);
+  const agent = instance.label;
   return (
     <Marker icon={<ShieldQuestion aria-hidden="true" className="size-3" />}>
-      <b>
-        {countWord(asks.length, locale)}{" "}
-        {many
-          ? m.session_background_requests({}, { locale })
-          : m.session_background_request({}, { locale })}
-      </b>{" "}
-      {many ? m.session_background_are({}, { locale }) : m.session_background_is({}, { locale })}{" "}
-      {m.session_background_waiting_for_you_from({}, { locale })}{" "}
-      {many
-        ? m.session_background_sessions({}, { locale })
-        : m.session_background_a_session({}, { locale })}{" "}
-      {instance.label} {m.session_background_started_nothing_moves_until_you_answer({}, { locale })}
+      {inlineMessage(
+        requests =>
+          singular
+            ? m.session_background_requests_waiting_one({ requests, agent }, { locale })
+            : m.session_background_requests_waiting_other({ requests, agent }, { locale }),
+        <b>
+          {singular
+            ? m.session_background_requests_count_one({ count }, { locale })
+            : m.session_background_requests_count_other({ count }, { locale })}
+        </b>
+      )}
     </Marker>
   );
 }

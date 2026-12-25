@@ -579,7 +579,7 @@ describe("state a result in pt-BR (WT-010)", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Nenhuma ação necessária" }));
 
     const form = await screen.findByRole("form", { name: "Nenhuma ação necessária" });
-    expect(form).toHaveTextContent("2 sessões ainda estão trabalhando. Isto não as interrompe.");
+    expect(form).toHaveTextContent("2 sessões ainda estão trabalhando. Isto não as faz parar.");
     expect(
       within(form).getByRole("button", { name: "Marcar como sem ação necessária" })
     ).toBeInTheDocument();

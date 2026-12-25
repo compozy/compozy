@@ -98,6 +98,31 @@ describe("CodeViewer", () => {
     expect(Math.max(...scrolledTo)).toBeGreaterThan(0);
   });
 
+  // Invariant: a match paints only while its registered highlight and the rule of the shadow root
+  // are both on. With no search, the host is not marked and the browser computes no highlight style.
+  // Boundary: jsdom has no CSS Custom Highlight API, so the registry is a stand-in.
+  it("Should turn the find highlight rules on only while the viewer has matches", async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const highlights = new Map<string, unknown>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal("Highlight", class {});
+    const view = (findMatches?: { line: number; start: number; end: number }[]) => (
+      <CodeViewer path="internal/a.go" text={sourceText(40)} findMatches={findMatches} />
+    );
+    const { container, rerender } = render(view());
+    const host = () => container.querySelector("diffs-container");
+    await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
+    expect(host()).not.toHaveAttribute("data-find-highlights");
+
+    rerender(view([{ line: 1, start: 6, end: 11 }]));
+    await waitFor(() => expect(host()).toHaveAttribute("data-find-highlights"));
+    expect(highlights.size).toBeGreaterThan(0);
+
+    rerender(view([]));
+    await waitFor(() => expect(host()).not.toHaveAttribute("data-find-highlights"));
+    expect(highlights.size).toBe(0);
+  });
+
   // Invariant: the viewer is never blank while the highlighter loads (US-003): the lines paint
   // as plain text with line numbers first, and the highlighted view replaces them.
   it("Should paint plain numbered lines while the highlight pool is not ready", () => {

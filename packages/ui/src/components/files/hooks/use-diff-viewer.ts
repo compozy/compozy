@@ -13,8 +13,11 @@ import * as React from "react";
 import { useResolvedCodeTheme } from "../../custom/hooks/use-code-block";
 import {
   codeViewVersion,
+  failedEntry,
+  itemStatus,
   parseItemPatch,
   placeholderDiff,
+  readyEntry,
   versionKey,
   type DiffViewerItem,
   type DiffViewerItemStatus,
@@ -61,10 +64,6 @@ function usePatchEntries(
     loadPatchRef.current = loadPatch;
   });
 
-  const setEntry = React.useCallback((id: string, entry: DiffViewerPatchEntry) => {
-    setEntries(current => new Map(current).set(id, entry));
-  }, []);
-
   const load = React.useCallback(
     (ids: readonly string[], current: ReadonlyMap<string, DiffViewerPatchEntry>) => {
       for (const id of ids) {
@@ -75,34 +74,33 @@ function usePatchEntries(
         if (entry?.version === version && entry.status !== "pending") continue;
         if (inflightRef.current.get(id) === version) continue;
         inflightRef.current.set(id, version);
-        const settle = (next: DiffViewerPatchEntry) => {
+        const settle = (next: (last: DiffViewerPatchEntry | undefined) => DiffViewerPatchEntry) => {
           if (inflightRef.current.get(id) === version) inflightRef.current.delete(id);
           const latest = itemsByIdRef.current.get(id);
           // A newer revision superseded this request; its own load wins.
           if (!latest || versionKey(latest) !== version) return;
-          setEntry(id, next);
+          setEntries(known => new Map(known).set(id, next(known.get(id))));
         };
         loadPatchRef.current(item).then(
           patch => {
-            if (patch === null) return settle({ status: "unavailable", version });
+            if (patch === null) return settle(() => ({ status: "unavailable", version }));
             const fileDiff = parseItemPatch(item, patch);
-            settle(
-              fileDiff ? { fileDiff, status: "ready", version } : { status: "error", version }
+            settle(last =>
+              fileDiff ? readyEntry(version, fileDiff, last) : failedEntry(version, last)
             );
           },
-          () => settle({ status: "error", version })
+          () => settle(last => failedEntry(version, last))
         );
       }
     },
-    [setEntry]
+    []
   );
 
   const reload = React.useCallback(
     (id: string) => {
       setEntries(current => {
-        const next = new Map(current);
-        next.delete(id);
-        return next;
+        const entry = current.get(id);
+        return entry ? new Map(current).set(id, { ...entry, status: "pending" }) : current;
       });
       load([id], new Map());
     },
@@ -147,23 +145,22 @@ export function useDiffViewer({
   const codeViewItems = React.useMemo<CodeViewItem<undefined>[]>(() => {
     const placeholders = new Map<string, FileDiffMetadata>();
     const result = items.map(item => {
-      const entry = entries.get(item.id);
-      const current = entry?.version === versionKey(item) ? entry : undefined;
+      const entry = item.loadable === false ? undefined : entries.get(item.id);
+      const last = entry?.fileDiff;
+      const loaded = last && item.expandable === false ? lockedDiff(last) : last;
       const key = `${item.id}:${versionKey(item)}`;
-      const loaded =
-        current?.fileDiff && item.expandable === false
-          ? lockedDiff(current.fileDiff)
-          : current?.fileDiff;
       const fileDiff = loaded ?? placeholderCache.get(key) ?? placeholderDiff(item);
       if (!loaded) placeholders.set(key, fileDiff);
-      itemByDiff.set(fileDiff, item);
+      // Only a diff of the item's own version may load its files to expand context.
+      if (itemStatus(item, entry) === "ready") itemByDiff.set(fileDiff, item);
+      else itemByDiff.delete(fileDiff);
       const itemCollapsed = item.collapsed ?? collapsed;
       return {
         id: item.id,
         type: "diff" as const,
         fileDiff,
         collapsed: itemCollapsed,
-        version: codeViewVersion(item, current, itemCollapsed),
+        version: codeViewVersion(item, entry, itemCollapsed),
       };
     });
     for (const key of placeholderCache.keys()) {
@@ -174,11 +171,7 @@ export function useDiffViewer({
   }, [items, entries, collapsed, placeholderCache, itemByDiff, lockedDiff]);
 
   const statusOf = React.useCallback(
-    (item: DiffViewerItem): DiffViewerItemStatus => {
-      if (item.loadable === false) return "unavailable";
-      const entry = entries.get(item.id);
-      return entry?.version === versionKey(item) ? entry.status : "pending";
-    },
+    (item: DiffViewerItem): DiffViewerItemStatus => itemStatus(item, entries.get(item.id)),
     [entries]
   );
 

@@ -133,7 +133,7 @@ describe("ExtensionSetupDialog", () => {
     expect(within(legacy).getByText("Missing")).toBeInTheDocument();
     expect(within(legacy).queryByText("Set")).not.toBeInTheDocument();
     expect(legacy).toHaveTextContent(
-      "Uses the daemon environment; the extension process does not receive it."
+      "Uses the CompozyOS environment; the extension process does not receive it."
     );
   });
 
@@ -164,7 +164,7 @@ describe("ExtensionSetupDialog", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(requests.put).toEqual([{ inputs: {} }]);
     expect(info).toHaveBeenCalledWith(
-      "legacy_key still using the daemon environment; the extension process does not receive it."
+      "legacy_key still using the CompozyOS environment; the extension process does not receive it."
     );
   });
 
@@ -179,7 +179,7 @@ describe("ExtensionSetupDialog", () => {
 
     const legacy = field("legacy_key");
     expect(legacy).toHaveTextContent(
-      "Uses the daemon environment. A value saved here is stored for the MCP server."
+      "Uses the CompozyOS environment. A value saved here is stored for the MCP server."
     );
     expect(legacy).not.toHaveTextContent("the extension process does not receive it");
 

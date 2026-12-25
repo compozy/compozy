@@ -11,6 +11,7 @@ import {
   Time,
   cn,
   providerKindIconRegistry,
+  useRelativeTick,
 } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -39,12 +40,16 @@ const LINE2_TONE: Record<AlwaysOnLineTone, string> = {
   subtle: "text-subtle",
 };
 
-function formatHoverCheckLine(summary: SessionInstanceSummaryPayload, locale: Locale): string {
-  const lastCheck = formatRelativeClock(summary.last_check_at, undefined, locale);
+function formatHoverCheckLine(
+  summary: SessionInstanceSummaryPayload,
+  now: number,
+  locale: Locale
+): string {
+  const lastCheck = formatRelativeClock(summary.last_check_at, now, locale);
   const nextCheck =
     summary.state === "paused"
       ? null
-      : formatNextCheckLabel(summary.next_wake_at, undefined, locale);
+      : formatNextCheckLabel(summary.next_wake_at, new Date(now), locale);
   return [
     lastCheck ? m.session_sidebar_last_check_last({ last: lastCheck }, { locale }) : null,
     nextCheck,
@@ -56,7 +61,8 @@ function formatHoverCheckLine(summary: SessionInstanceSummaryPayload, locale: Lo
 function AlwaysOnHoverScheduleMeta({ summary }: { summary: SessionInstanceSummaryPayload }) {
   const locale = useLocale();
 
-  const checkLine = formatHoverCheckLine(summary, locale);
+  const now = useRelativeTick(summary.last_check_at ?? "");
+  const checkLine = formatHoverCheckLine(summary, now, locale);
   const watches = summary.active_schedules_count;
   if (!checkLine && watches <= 0) return null;
   return (

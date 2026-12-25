@@ -1,6 +1,9 @@
+import * as tools from "@compozy/i18n/messages/transcript_tools";
+import { useLocale } from "@compozy/i18n/react";
+
 import { readTerminalOutput } from "../../lib/session-terminal-tools";
 import type { UIMessage } from "../../types";
-import { DetailPre } from "./detail-pre";
+import { DetailPayload } from "./detail-payload";
 
 /**
  * A terminal tool call's recorded output, as plain command output.
@@ -12,6 +15,14 @@ import { DetailPre } from "./detail-pre";
  * tool envelope.
  */
 export function TerminalContent({ message }: { message: UIMessage }) {
+  const locale = useLocale();
   const output = readTerminalOutput(message.toolResult);
-  return output ? <DetailPre data-testid="terminal-content-plain">{output}</DetailPre> : null;
+  return output ? (
+    <DetailPayload
+      aria-label={tools.transcript_tools_stdout({}, { locale })}
+      data-testid="terminal-content-plain"
+      downloadName="command-output.txt"
+      text={output}
+    />
+  ) : null;
 }

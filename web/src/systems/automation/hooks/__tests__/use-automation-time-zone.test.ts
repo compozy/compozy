@@ -30,6 +30,12 @@ describe("automationTimeZoneOf", () => {
     ).toBe("Asia/Tokyo");
   });
 
+  it("Should read a stored Local zone as the zone of the daemon host", () => {
+    expect(automationTimeZoneOf({ config: { timezone: "Local" }, runtime } as never)).toBe(
+      "Asia/Tokyo"
+    );
+  });
+
   it("Should stay undefined before settings load", () => {
     expect(automationTimeZoneOf(undefined)).toBeUndefined();
   });

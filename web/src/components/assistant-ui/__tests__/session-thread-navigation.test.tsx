@@ -18,6 +18,20 @@ import type { SessionMessage, SessionTranscriptSearchResponse } from "@/systems/
 
 import { SessionThread } from "../session-thread";
 
+const renderedFolds = vi.hoisted(() => [] as string[]);
+
+// A real fold row that reports each render.
+vi.mock("../session-turn-fold-row", async importOriginal => {
+  const actual = await importOriginal<typeof import("../session-turn-fold-row")>();
+  return {
+    ...actual,
+    SessionTurnFoldRowView: (props: React.ComponentProps<typeof actual.SessionTurnFoldRowView>) => {
+      renderedFolds.push(props.row.id);
+      return <actual.SessionTurnFoldRowView {...props} />;
+    },
+  };
+});
+
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
@@ -45,7 +59,9 @@ vi.mock("@tanstack/react-router", async importOriginal => {
 // time, in a window that was closed or open, and the shortcut finds the text as typed again; a file
 // or a command of a search has no words, so the session shows its place without Find; the full-history reads refetch when durable history settles, never per
 // token delta. A wide pane shows the message trail and reads its outline; an always-on main's
-// thread (`messageTrail={false}`, #1303) mounts neither.
+// thread (`messageTrail={false}`, #1303) mounts neither. The transcript column keeps its width when
+// the outline answers, so the text does not wrap again under the reader.
+// A token of the live turn renders no settled turn, with Find closed or open.
 // Owning layer: assistant-ui viewport host + session navigation hooks. Canonical suite: this file.
 // Boundary IN: transcript pages / search route (mocked fetch). Boundary OUT: DOM rows + scroll store.
 const WORKSPACE_ID = primarySessionFixture.workspace_id!;
@@ -306,6 +322,34 @@ function pressFindShortcut() {
   fireEvent.keyDown(document.body, { ctrlKey: true, key: "f" });
 }
 
+/** One token of the live turn, as the live tail writes it: the newest entry is replaced. */
+async function streamToken(queryClient: QueryClient, text: string) {
+  await act(async () => {
+    queryClient.setQueryData<SessionTranscriptData>(
+      sessionKeys.transcript(WORKSPACE_ID, SESSION_ID),
+      data => {
+        if (!data) return data;
+        const head = data.pages[0]!;
+        const last = head.entries[head.entries.length - 1]!;
+        return {
+          ...data,
+          pages: [
+            {
+              ...head,
+              entries: [
+                ...head.entries.slice(0, -1),
+                { ...last, message: userMessage("msg-103", text, "turn-103") },
+              ],
+            },
+            ...data.pages.slice(1),
+          ],
+        };
+      }
+    );
+  });
+  await screen.findByText(text);
+}
+
 describe("SessionThread navigation host", () => {
   let log: FetchLog;
   let searchResponse: SessionTranscriptSearchResponse;
@@ -313,6 +357,7 @@ describe("SessionThread navigation host", () => {
   beforeEach(() => {
     log = { olderPageRequests: 0, searchRequests: [] };
     searchResponse = LIFECYCLE_MATCHES;
+    renderedFolds.length = 0;
     vi.stubGlobal(
       "fetch",
       createFetchMock(log, () => searchResponse)
@@ -640,30 +685,7 @@ describe("SessionThread navigation host", () => {
     expect(log.searchRequests).toEqual(["lifecycle"]);
 
     // A token delta rewrites the streaming edge in the cache: same entries, no reread.
-    await act(async () => {
-      queryClient.setQueryData<SessionTranscriptData>(
-        sessionKeys.transcript(WORKSPACE_ID, SESSION_ID),
-        data => {
-          if (!data) return data;
-          const head = data.pages[0]!;
-          const last = head.entries[head.entries.length - 1]!;
-          return {
-            ...data,
-            pages: [
-              {
-                ...head,
-                entries: [
-                  ...head.entries.slice(0, -1),
-                  { ...last, message: userMessage("msg-103", "Ship it. Now.", "turn-103") },
-                ],
-              },
-              ...data.pages.slice(1),
-            ],
-          };
-        }
-      );
-    });
-    await screen.findByText("Ship it. Now.");
+    await streamToken(queryClient, "Ship it. Now.");
     expect(log.searchRequests).toEqual(["lifecycle"]);
 
     // The turn settles: durable history changed, the reads refresh once.
@@ -671,6 +693,96 @@ describe("SessionThread navigation host", () => {
     await waitFor(() => expect(log.searchRequests).toEqual(["lifecycle", "lifecycle"]));
     expect(screen.getByTestId("session-find-input")).toHaveFocus();
   });
+
+  // Invariant: a token of the live turn renders the row that it changed. A settled turn above it
+  // stays asleep, also while Find names the matches behind its fold.
+  it.each([{ find: "closed" }, { find: "open" }])(
+    "Should not render a settled turn for a token of the live turn with Find $find",
+    async ({ find }) => {
+      const { queryClient } = renderNavigationThread({ isSessionRunning: true });
+      await screen.findByTestId("turn-fold-row");
+      if (find === "open") {
+        pressFindShortcut();
+        await userEvent.setup().type(await screen.findByTestId("session-find-input"), "lifecycle");
+        expect(await screen.findByTestId("turn-fold-note")).toHaveTextContent("1 match inside");
+      }
+      // The first token lets the work of the opening settle.
+      await streamToken(queryClient, "Ship it. No");
+      expect(renderedFolds).not.toEqual([]);
+      renderedFolds.length = 0;
+
+      await streamToken(queryClient, "Ship it. Now.");
+      expect(renderedFolds).toEqual([]);
+    }
+  );
+
+  /** A pane wide enough for the trail, measured as soon as it is observed. */
+  function stubWidePane() {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    onTestFinished(() => {
+      width.mockRestore();
+      height.mockRestore();
+    });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe() {
+          this.callback([], this as unknown as ResizeObserver);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+  }
+
+  // Invariant: the outline answers after the rows paint, and its answer does not change the width
+  // of the column that the reader already reads.
+  it.each([
+    { case: "two loaded prompts and a trail", entries: HEAD_PAGE.entries, trail: true },
+    { case: "one prompt and no trail", entries: HEAD_PAGE.entries.slice(0, 2), trail: false },
+  ])("Should keep the transcript column when the outline answers: $case", async testCase => {
+    if (testCase.trail) log.outlineRequests = 0;
+    const answer = createFetchMock(log, () => searchResponse);
+    const outline = createDeferred<void>();
+    const outlineAsked = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" || input instanceof URL ? String(input) : input.url;
+        if (url.includes("/transcript/outline")) {
+          outlineAsked();
+          await outline.promise;
+        }
+        return answer(input);
+      })
+    );
+    stubWidePane();
+    const { queryClient } = renderNavigationThread({
+      page: { ...HEAD_PAGE, entries: testCase.entries, has_older: false },
+    });
+    await screen.findByText("Now the same in the store package.");
+    await waitFor(() => expect(outlineAsked).toHaveBeenCalled());
+    const column = within(screen.getByTestId("chat-view")).getByTestId("thread-content-rail");
+    const asPainted = column.className;
+
+    await act(async () => outline.resolve());
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(
+          sessionKeys.forComputer("local").transcriptOutline(WORKSPACE_ID, SESSION_ID)
+        )
+      ).toBeDefined()
+    );
+    if (testCase.trail) {
+      expect(await screen.findByTestId("session-message-trail")).toBeInTheDocument();
+    } else {
+      expect(screen.queryByTestId("session-message-trail")).toBeNull();
+    }
+    expect(column.className).toBe(asPainted);
+  });
+
   // Invariant (#1303): the trail and its outline read follow `messageTrail`; on by default.
   // Owner: viewport host.
   it.each([
@@ -682,24 +794,7 @@ describe("SessionThread navigation host", () => {
     async ({ messageTrail, shown, computerId }) => {
       log.outlinePaths = new Set();
       log.outlineRequests = 0;
-      // A pane wide enough for the trail, measured as soon as it is observed.
-      const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
-      const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
-      onTestFinished(() => {
-        width.mockRestore();
-        height.mockRestore();
-      });
-      vi.stubGlobal(
-        "ResizeObserver",
-        class {
-          constructor(private readonly callback: ResizeObserverCallback) {}
-          observe() {
-            this.callback([], this as unknown as ResizeObserver);
-          }
-          unobserve() {}
-          disconnect() {}
-        }
-      );
+      stubWidePane();
       const { queryClient } = renderNavigationThread({ messageTrail, computerId });
       await screen.findByText("Ship it.");
       if (shown) {

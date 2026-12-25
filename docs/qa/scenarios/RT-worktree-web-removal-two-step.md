@@ -96,7 +96,7 @@ row, never the bare `worktree_removal_failed` code. **Force remove…** lists it
 files (and a detached HEAD's unique commits); confirming deletes the folder and clears the Git entry
 ("Leftover files deleted and stale Git entry cleared. Branch kept." for discovered rows). The single
 removal dialog shows the "lost its Git metadata" refusal with **Force remove…** as its primary. A
-genuine 500 shows "Git could not remove this worktree. The daemon log has the details." and the
+genuine 500 shows "Git could not remove this worktree. The CompozyOS log has the details." and the
 daemon log records the cause.
 
 ## Bounded removal (#1464)

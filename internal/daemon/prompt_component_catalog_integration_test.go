@@ -91,6 +91,7 @@ func assertComponentStartup(t *testing.T, driver *harnessIntegrationDriver, want
 		"<compozy-component-catalog>",
 		"Ext_Fixture_IssueCard(id, title, status, assignee)",
 		"Use an openui fenced block",
+		"Use a mermaid fenced block for a diagram",
 		`Table(["Stage", "Done"], [["Review", true]])`,
 	} {
 		if strings.Contains(prompt, fragment) != want {

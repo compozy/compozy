@@ -11,7 +11,7 @@
     "mobile_status_monitoring": "Monitorando",
     "mobile_status_done": "Concluída",
     "mobile_status_idle": "Ociosa",
-    "mobile_status_stopped": "Interrompida",
+    "mobile_status_stopped": "Parada",
     "mobile_status_unknown": "Desconhecida",
     "mobile_status_new_session": "Nova sessão",
     "mobile_status_all_projects": "Todos os projetos"

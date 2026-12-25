@@ -79,6 +79,33 @@ export async function uploadSessionAttachment(
   }
 }
 
+/** Reads a saved file back, so an edited message can stage it again. */
+export async function readSessionAttachmentFile(
+  workspaceId: string,
+  sessionId: string,
+  attachment: { id: string; filename: string },
+  computerId?: ComputerId
+): Promise<File> {
+  const { data, error, response } = await apiClientFor(computerId).GET(
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/attachments/{attachment_id}/bytes",
+    {
+      params: {
+        path: {
+          workspace_id: sessionWorkspacePath(workspaceId),
+          session_id: sessionId,
+          attachment_id: attachment.id,
+        },
+      },
+      parseAs: "arrayBuffer",
+    }
+  );
+  const fallback = m.session_api_couldnt_read_the_attachment({}, { locale: getLocale() });
+  if (apiRequestFailed(response, error)) throwAttachmentError(response, error, fallback);
+  return new File([requireResponseData(data, response, fallback)], attachment.filename, {
+    type: response.headers.get("Content-Type") ?? "",
+  });
+}
+
 export async function deleteSessionAttachment(
   workspaceId: string,
   sessionId: string,

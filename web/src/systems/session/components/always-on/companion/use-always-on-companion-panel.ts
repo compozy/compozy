@@ -5,6 +5,8 @@ import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstac
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { toast, useRelativeTick } from "@compozy/ui";
+
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import {
   agentInstanceBinding,
@@ -33,6 +35,7 @@ import {
 } from "@/systems/agent";
 import {
   automationJobsListOptions,
+  useAutomationTimeZone,
   useUpdateAutomationJob,
   type AutomationJob,
   type AutomationJobStableFilter,
@@ -85,6 +88,23 @@ function resolveEffectivePreview(
     };
   }
   return previewState;
+}
+
+/** The state after the daemon answers: a running occurrence, or the gate that held the preview. */
+function answeredPreview(
+  response: Awaited<ReturnType<typeof runAgentInstanceReadPreview>>,
+  label: string | undefined,
+  locale: Locale
+): CompanionReadPreviewState {
+  if (response.occurrence_id) {
+    return { phase: "running", label, occurrenceId: response.occurrence_id };
+  }
+  return {
+    phase: "gated",
+    label,
+    gate: response.gate ?? "skipped",
+    message: checkInReason(response.gate, locale),
+  };
 }
 
 function activeProposalError(
@@ -190,22 +210,10 @@ function useCompanionReadPreview(instance: AgentInstancePayload | null, computer
   const startPreview = async (params: RunReadPreviewParams = {}, label?: string) => {
     if (!instance) return;
     setPreviewState({ phase: "running", label });
+    const targetComputer = remote ? computerId : undefined;
     try {
-      const response = await runAgentInstanceReadPreview(
-        instance,
-        params,
-        remote ? computerId : undefined
-      );
-      if (response.occurrence_id) {
-        setPreviewState({ phase: "running", label, occurrenceId: response.occurrence_id });
-      } else {
-        setPreviewState({
-          phase: "gated",
-          label,
-          gate: response.gate ?? "skipped",
-          message: checkInReason(response.gate, locale),
-        });
-      }
+      const response = await runAgentInstanceReadPreview(instance, params, targetComputer);
+      setPreviewState(answeredPreview(response, label, locale));
       void queryClient.invalidateQueries({
         queryKey: agentKeys.forComputer(computerId).instanceCheckIns(instance.id),
       });
@@ -313,23 +321,25 @@ export function useAlwaysOnCompanionPanel({
   const pick = useProposalPick();
   const dispositions = useProposalDispositions();
   const updateJob = useUpdateAutomationJob();
+  const timeZone = useAutomationTimeZone(computerId);
 
   const latestIncomplete =
     data.checkIns[0]?.read_status === "incomplete_read" ? data.checkIns[0] : undefined;
   const memory = countMemoryBreakdown(data.memoryContent);
   const jobs = data.jobsQuery.data?.pages.flatMap(page => page.jobs) ?? [];
   const canOpenSettings = Boolean(instance && !remote && !agentInstanceDefinitionGone(instance));
+  const now = useRelativeTick(data.pendingSkillReviewItems.map(item => item.createdAt).join());
   const skillReviewSummaries: CompanionSkillReviewSummary[] = data.pendingSkillReviewItems.map(
     item => ({
       reviewId: item.reviewId,
       name: item.reviewId,
-      when: formatRelativeClock(item.createdAt, undefined, locale) ?? "",
+      when: formatRelativeClock(item.createdAt, now, locale) ?? "",
     })
   );
 
   return {
     checkIns: data.checkIns,
-    proposals: extractCompanionProposals(data.reports, undefined, locale),
+    proposals: extractCompanionProposals(data.reports, now, locale),
     pendingSkillReviewItems: data.pendingSkillReviewItems,
     skillReviewSummaries,
     unsatisfiedReads: latestIncomplete?.unsatisfied_reads ?? EMPTY_UNSATISFIED_READS,
@@ -337,6 +347,7 @@ export function useAlwaysOnCompanionPanel({
     memoryNotesCount: memory.notes,
     mcpServers: groupConnectedMcpServers(data.tools),
     jobs,
+    timeZone,
     hasMoreJobs: Boolean(data.jobsQuery.hasNextPage),
     loadingMoreJobs: data.jobsQuery.isFetchingNextPage,
     onLoadMoreJobs: () => void data.jobsQuery.fetchNextPage(),
@@ -357,12 +368,21 @@ export function useAlwaysOnCompanionPanel({
     onDismissPreview: preview.dismissPreview,
     onToggleJob: (job: AutomationJob, enabled: boolean) => {
       if (!instance) return;
-      updateJob.mutate({
-        id: job.id,
-        data: { enabled },
-        profile: instance.profile_name || "default",
-        ...(remote ? { computerId } : {}),
-      });
+      updateJob.mutate(
+        {
+          id: job.id,
+          data: { enabled },
+          profile: instance.profile_name || "default",
+          ...(remote ? { computerId } : {}),
+        },
+        {
+          onError: error =>
+            toast.error(
+              m.session_background_couldnt_update_schedule_name({ name: job.name }, { locale }),
+              { description: error.message }
+            ),
+        }
+      );
     },
     onOpenSettings: () => {
       if (!instance) return;

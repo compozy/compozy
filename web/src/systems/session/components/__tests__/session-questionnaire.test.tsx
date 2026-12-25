@@ -395,7 +395,7 @@ describe("SessionQuestionnaire", () => {
     });
   });
 
-  it("Should keep drafts with a retry after a failed send and hide a request that settled elsewhere", async () => {
+  it("Should keep drafts with a retry after a failed send", async () => {
     const user = userEvent.setup();
     vi.mocked(answerSessionClarification).mockRejectedValueOnce(
       new SessionApiError("broker unavailable", 503, SESSION_ID)
@@ -410,10 +410,92 @@ describe("SessionQuestionnaire", () => {
     );
     expect(choice(0)).toHaveAttribute("aria-pressed", "true");
 
-    vi.mocked(answerSessionClarification).mockRejectedValueOnce(
-      new ClarificationNotAnswerableError(SESSION_ID, "clarify-release-path")
-    );
     await user.click(screen.getByRole("button", { name: /Send answer/ }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
+    });
+  });
+
+  // The daemon takes the first answer and gives a later one a 200, so a success is not a delivery.
+  it.each<[string, () => void, string]>([
+    [
+      "another answer came first",
+      () => {
+        vi.mocked(answerSessionClarification).mockResolvedValueOnce({
+          outcome: "already-resolved",
+          request_id: "clarify-export-note",
+          choice: null,
+          choice_indices: [],
+          fallback: false,
+          text: "Share it now",
+          resolved_answer: "Share it now",
+          resolved_by: "operator",
+        });
+      },
+      'Another answer reached the agent first: "Share it now".',
+    ],
+    [
+      "the question closed",
+      () => {
+        vi.mocked(answerSessionClarification).mockRejectedValueOnce(
+          new ClarificationNotAnswerableError(SESSION_ID, "clarify-export-note")
+        );
+      },
+      "The question closed before your answer reached the agent.",
+    ],
+  ])(
+    "Should keep a written answer with the reason until the operator dismisses it when %s",
+    async (_case, settleElsewhere, reason) => {
+      const user = userEvent.setup();
+      const { queryClient } = renderQuestionnaire([exportNotePending]);
+      await user.type(
+        await screen.findByTestId("clarification-dock-text-input"),
+        "Check the decisions"
+      );
+      settleElsewhere();
+      vi.mocked(fetchSessionClarifications).mockResolvedValue([]);
+      await user.click(screen.getByTestId("clarification-dock-submit"));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(reason);
+      // The pending read no longer has the question, and the answer is still on screen.
+      await waitFor(() => expect(fetchSessionClarifications).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(screen.getByTestId("clarification-dock-mode")).toHaveTextContent("Not sent");
+      const kept = screen.getByTestId("clarification-dock-text-input");
+      expect(kept).toHaveValue("Check the decisions");
+      expect(kept).toHaveAttribute("readonly");
+      expect(screen.queryByTestId("clarification-dock-submit")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("clarification-dock-cancel")).not.toBeInTheDocument();
+
+      await user.click(screen.getByTestId("clarification-dock-open-panel"));
+      const panel = within(await screen.findByRole("region", { name: "Questions panel" }));
+      expect(panel.getByTestId("clarification-dock-text-input")).toHaveValue("Check the decisions");
+      await user.click(panel.getByTestId("clarification-dock-dismiss"));
+
+      await waitFor(() => expect(sessionRightRegion(SESSION_ID).kind).toBe("none"));
+      expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
+      expect(answerSessionClarification).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("Should settle a retry when the recorded answer is the one it sends", async () => {
+    const user = userEvent.setup();
+    vi.mocked(answerSessionClarification).mockResolvedValueOnce({
+      outcome: "already-resolved",
+      request_id: "clarify-multiple",
+      choice: null,
+      choice_indices: [0, 2],
+      fallback: false,
+      text: "",
+      resolved_by: "operator",
+    });
+    renderQuestionnaire([multiplePending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(choice(2));
+    await user.click(choice(0));
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+
     await waitFor(() => {
       expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
     });

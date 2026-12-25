@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import {
   Button,
   DETAIL_INSPECTOR_INLINE_BREAKPOINT,
+  getLocalTimezone,
   useInlineLayout,
   type Filter,
 } from "@compozy/ui";
@@ -235,6 +236,7 @@ function TerminalJournalTable() {
   const { compact, entries, inline, replay, selected, selectedId, showOwner } =
     useTerminalJournalState();
   const { onCopyCommand, onOpenTerminal, onReplay, select } = useTerminalJournalActions();
+  const timeZone = getLocalTimezone();
   const selectedTerminalId = selected?.terminal_id;
   const openSelectedTerminal =
     selectedTerminalId && onOpenTerminal ? () => onOpenTerminal(selectedTerminalId) : undefined;
@@ -253,6 +255,7 @@ function TerminalJournalTable() {
               onSelect={() => select(entry.command_id)}
               selected={entry.command_id === selectedId}
               showOwner={showOwner}
+              timeZone={timeZone}
             />
           );
         })}
@@ -264,6 +267,7 @@ function TerminalJournalTable() {
           onClose={() => select(null)}
           onCopyCommand={onCopyCommand}
           onOpenTerminal={openSelectedTerminal}
+          timeZone={timeZone}
         />
       ) : null}
     </div>

@@ -4,6 +4,7 @@ import {
   automationJobDetailOptions,
   automationJobRunsOptions,
   automationJobsListOptions,
+  automationJobsPageOptions,
   automationRunsListOptions,
   automationSuggestionsListOptions,
   automationTriggerDetailOptions,
@@ -12,7 +13,8 @@ import {
 } from "../query-options";
 
 describe("automation list options", () => {
-  it("uses focus/invalidation reconciliation instead of polling every loaded page", () => {
+  // The hook suite owns the reread of the loaded pages.
+  it("rereads on focus after 15 seconds, and one page of another computer every minute", () => {
     const jobOptions = automationJobsListOptions({ scope: "workspace", workspace_id: "ws_alpha" });
     const triggerOptions = automationTriggersListOptions({
       scope: "workspace",
@@ -20,9 +22,8 @@ describe("automation list options", () => {
     });
 
     expect(jobOptions.staleTime).toBe(15_000);
-    expect(jobOptions.refetchInterval).toBeUndefined();
     expect(triggerOptions.staleTime).toBe(15_000);
-    expect(triggerOptions.refetchInterval).toBeUndefined();
+    expect(automationJobsPageOptions({}, "cmp_studio").refetchInterval).toBe(60_000);
   });
 
   it("includes workspace filters in query keys", () => {

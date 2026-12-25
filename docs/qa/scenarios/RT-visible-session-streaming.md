@@ -142,3 +142,11 @@ return the network, wake the computer, and wait 30 s without input. For a sessio
 computer, connect that computer again. The notice and Try again stay until the first update
 arrives, and the composer then accepts a send. Try again still reopens at once. The notice reads as
 complete sentences in English and Portuguese.
+
+QA impact 2026-12-24 (stream rendering): one update of a live reply renders only the live row. Open a
+session with many settled turns, sent and received message cards, and assistant messages that name
+files. Send a prompt with a long answer. While it streams, scroll through the settled turns, open and
+close one turn, and select text in a settled message. The page follows the pointer without a delay and
+the selection stays. Repeat with Find open on a word of a settled turn, and press Next and Previous.
+Repeat with a message card that waits for its reply: the card changes to Replied when the reply
+arrives. Not walked.

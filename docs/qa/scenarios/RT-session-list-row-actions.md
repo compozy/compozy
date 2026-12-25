@@ -141,3 +141,8 @@ The subagent rail row's own menu is owned by ET-web-subagent-card. Automated own
 `deleteSubagentOfChildSession` adapter case. Live walk pending.
 
 In a narrow sidebar using touch, verify each available menu is visible beside the timestamp before interaction. Expand a folder, pin a session and open its menu. Enter selection mode, hide some selected rows with a filter and check the hidden count and actions remain readable. Repeat with the keyboard.
+
+QA impact 2026-12-24 (web sweep): a dialog that a menu item opened gives focus back to the control
+that opened the menu. With the keyboard only, open the row menu, choose Rename and press Escape in
+the dialog: the focus ring is on the menu control of the same row. Repeat with a submenu item, with
+the right-click menu and with reduced motion. Automated owner: `dialog.test.tsx` in `packages/ui`.

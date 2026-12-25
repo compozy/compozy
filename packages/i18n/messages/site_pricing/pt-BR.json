@@ -45,7 +45,7 @@
     "site_pricing_expires_computers": "Você ainda pode acessar por LAN ou SSH o último computador remoto que usou. Os outros ficam em pausa até a renovação. Todos os vínculos, sessões e arquivos locais permanecem intactos.",
     "site_pricing_refund_question": "Qual é a política de reembolso?",
     "site_pricing_refund_request": "Você pode solicitar reembolso integral em até 14 dias após o primeiro pagamento do Pro ou cada renovação anual. Use o e-mail da sua conta para escrever a support@compozy.com. Devolveremos o valor pelo meio de pagamento original.",
-    "site_pricing_refund_limit": "Após 14 dias, não há reembolso proporcional. O cancelamento interrompe a renovação e mantém o Pro ativo até o fim do período atual.",
+    "site_pricing_refund_limit": "Após 14 dias, não há reembolso proporcional. O cancelamento encerra a renovação e mantém o Pro ativo até o fim do período atual.",
     "site_pricing_refund_link": "Ler a política de reembolso",
     "site_pricing_cancel_question": "Como cancelo ou alterno entre a cobrança mensal e a anual?",
     "site_pricing_cancel_manage": "Em Configurações, abra Conta e selecione Gerenciar cobrança para acessar o portal do cliente da Stripe. Lá, você pode cancelar a renovação, alternar entre cobrança mensal e anual ou atualizar o meio de pagamento. A Stripe calcula a diferença proporcional.",

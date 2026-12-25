@@ -14,7 +14,7 @@ import {
   type LucideIcon,
   PencilLine,
 } from "@compozy/ui/icons";
-import { formatAbsoluteTime, formatRelativeTime, StateGlyph, Time } from "@compozy/ui";
+import { formatAbsoluteTime, StateGlyph, Time } from "@compozy/ui";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
@@ -137,7 +137,8 @@ function sessionBoardCardLabel(
     rollup?.needsYou ? m.session_board_a_child_needs_you({}, { locale }) : null,
     draft ? m.session_board_unsent_draft({}, { locale }) : null,
     sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime, locale),
-    formatRelativeTime(session.updated_at, undefined, locale),
+    // The label does not tick: an absolute time stays true while the visible `Time` advances.
+    formatAbsoluteTime(session.updated_at, locale),
   ]
     .filter(Boolean)
     .join(", ");

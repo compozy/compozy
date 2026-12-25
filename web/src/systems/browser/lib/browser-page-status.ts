@@ -33,10 +33,10 @@ const causes: Partial<Record<BrowserCloseReason, typeof m.browser_the_loop_stopp
 };
 
 /** The text of a link to a closed tab: who closed it, and which page it was. */
-export function closedTabText(facts: ClosedTabFacts, locale: Locale = getLocale()) {
+export function closedTabText(facts: ClosedTabFacts, now: number, locale: Locale = getLocale()) {
   const { reason, title, closedAt } = facts;
   const cause = reason && causes[reason]?.({}, { locale });
-  const time = closedAt && formatRelativeTime(closedAt, undefined, locale);
+  const time = closedAt && formatRelativeTime(closedAt, now, locale);
   const page =
     title && time
       ? m.browser_title_closed_time({ title, time }, { locale })

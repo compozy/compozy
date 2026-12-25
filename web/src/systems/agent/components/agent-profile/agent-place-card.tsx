@@ -15,6 +15,7 @@ import {
   Surface,
   Switch,
   cn,
+  useRelativeTick,
 } from "@compozy/ui";
 
 import { agentCanResume, agentPlaceStatus, agentPlaceTimes } from "../../lib/agent-profile";
@@ -93,6 +94,7 @@ export function AgentPlaceCard({
   const locale = useLocale();
 
   const [archiving, setArchiving] = useState(false);
+  const now = useRelativeTick(place.instance.last_wake_at);
   const paused = place.instance.state === "paused";
   const resumable = agentCanResume(place.pauseReason);
   const live = !paused && (place.state === "working" || place.state === "needs-you");
@@ -133,9 +135,7 @@ export function AgentPlaceCard({
           {dot ? <StatusDot className="mt-1.25 shrink-0" size="sm" tone={dot} /> : null}
           <span className="min-w-0">{agentPlaceStatus(place, locale)}</span>
         </p>
-        <p className="pl-3.5 text-eyebrow text-subtle">
-          {agentPlaceTimes(place, undefined, locale)}
-        </p>
+        <p className="pl-3.5 text-eyebrow text-subtle">{agentPlaceTimes(place, now, locale)}</p>
       </div>
       <AgentPlaceSkillAutoApprove
         onChange={enabled => onSkillAutoApprove(place, enabled)}

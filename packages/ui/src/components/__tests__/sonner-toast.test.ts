@@ -41,7 +41,7 @@ describe("toast facade", () => {
     expect(id).toBe("error-id");
   });
 
-  it.each(["success", "info", "warning"] as const)(
+  it.each(["success", "info"] as const)(
     "forwards %s to the same-named sonner method (UT-014)",
     method => {
       const options = { description: "d", id: "a" };
@@ -53,11 +53,49 @@ describe("toast facade", () => {
     }
   );
 
-  it("forwards no options argument when the caller passes none", () => {
-    toast.error("Saved");
+  it("forwards no options argument when a confirmation passes none", () => {
+    toast.success("Saved");
 
-    expect(sonnerToast.error).toHaveBeenCalledExactlyOnceWith("Saved");
+    expect(sonnerToast.success).toHaveBeenCalledExactlyOnceWith("Saved");
   });
+
+  it.each(["error", "warning"] as const)(
+    "keeps %s on screen for 10 seconds, long enough to read the reason",
+    method => {
+      const id = toast[method]("Push rejected");
+      toast[method]("Push rejected", { description: "The branch moved", id: "push" });
+
+      expect(sonnerToast[method].mock.calls).toEqual([
+        ["Push rejected", { duration: 10_000 }],
+        ["Push rejected", { description: "The branch moved", id: "push", duration: 10_000 }],
+      ]);
+      expect(id).toBe(`${method}-id`);
+    }
+  );
+
+  it.each([
+    ["message", sonnerToast],
+    ["success", sonnerToast.success],
+    ["info", sonnerToast.info],
+  ] as const)("keeps a %s toast with an action for 10 seconds", (method, forwarded) => {
+    const action = { label: "Undo", onClick: vi.fn() };
+
+    toast[method]("Moved", { action });
+
+    expect(forwarded).toHaveBeenCalledExactlyOnceWith("Moved", { action, duration: 10_000 });
+  });
+
+  it.each(["message", "success", "info", "warning", "error"] as const)(
+    "lets the caller of %s set the time",
+    method => {
+      const options = { duration: 2_500, action: { label: "Undo", onClick: vi.fn() } };
+
+      toast[method]("Moved", options);
+
+      const forwarded = method === "message" ? sonnerToast : sonnerToast[method];
+      expect(forwarded).toHaveBeenCalledExactlyOnceWith("Moved", options);
+    }
+  );
 
   it("sends message to sonner's default toast (UT-014)", () => {
     const id = toast.message("Deleted note", { description: "d" });

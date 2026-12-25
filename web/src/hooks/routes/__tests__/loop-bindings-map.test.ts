@@ -5,6 +5,7 @@ import type { AutomationJob, AutomationTrigger } from "@/systems/automation";
 import { buildLoopBindingIndex, jobToBindingRow, triggerToBindingRow } from "../loop-bindings-map";
 
 const WS = "ws_default";
+const NOW = Date.parse("2026-07-05T07:00:00Z");
 
 function job(overrides: Partial<AutomationJob>): AutomationJob {
   return {
@@ -50,16 +51,16 @@ function trigger(overrides: Partial<AutomationTrigger>): AutomationTrigger {
 
 describe("loop-bindings-map", () => {
   it("Should map a loop-target job to a schedule binding with a cron + next-fire meta line", () => {
-    const row = jobToBindingRow(job({}), WS);
+    const row = jobToBindingRow(job({}), WS, NOW);
     expect(row).toMatchObject({ id: "job_1", name: "nightly", kind: "schedule", enabled: true });
     expect(row?.meta).toContain("Every day at 03:00 UTC");
-    expect(row?.meta).toContain("next");
+    expect(row?.meta).toMatch(/next in 14h$/i);
   });
 
   it("Should ignore agent-target jobs and cross-workspace loop targets", () => {
-    expect(jobToBindingRow(job({ loop_target: null }), WS)).toBeNull();
+    expect(jobToBindingRow(job({ loop_target: null }), WS, NOW)).toBeNull();
     expect(
-      jobToBindingRow(job({ loop_target: { loop_name: "x", workspace_id: "other" } }), WS)
+      jobToBindingRow(job({ loop_target: { loop_name: "x", workspace_id: "other" } }), WS, NOW)
     ).toBeNull();
   });
 
@@ -92,7 +93,8 @@ describe("loop-bindings-map", () => {
     const index = buildLoopBindingIndex(
       [trigger({ webhook_id: "wbh_1", endpoint_slug: "push" })],
       [job({}), job({ id: "job_2", name: "morning" })],
-      WS
+      WS,
+      NOW
     );
     const entry = index.get("implement-tasks");
     expect(entry?.kinds).toEqual(["schedule", "webhook"]);
@@ -101,7 +103,8 @@ describe("loop-bindings-map", () => {
     const isolated = buildLoopBindingIndex(
       [],
       [job({ loop_target: { loop_name: "implement-tasks", workspace_id: "other" } })],
-      WS
+      WS,
+      NOW
     );
     expect(isolated.size).toBe(0);
   });

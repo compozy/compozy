@@ -12,6 +12,10 @@ import {
   exportSpecPending,
   releasePathPending,
 } from "@/systems/session/mocks/session-questionnaire-fixtures";
+import {
+  EMPTY_QUESTIONNAIRE_DRAFT,
+  sessionQuestionnaireStore,
+} from "@/systems/session/stores/session-questionnaire-store";
 import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
 import { SessionQuestionnaireDockView } from "@/systems/session/components/session-questionnaire-dock";
 import { SessionQuestionnairePanelView } from "@/systems/session/components/session-questionnaire-panel";
@@ -24,6 +28,8 @@ interface QuestionnaireStoryProps {
   errorMessage?: string | null;
   onSubmit?: (body: AnswerClarificationBody) => void;
   onCancel?: () => void;
+  /** Set when the question settled without these answers. */
+  onDismiss?: (() => void) | null;
 }
 
 /** The pure dock and panel views over the shared draft store, with the send and cancel logged. */
@@ -34,6 +40,7 @@ function QuestionnaireStory({
   errorMessage = null,
   onSubmit = () => {},
   onCancel = () => {},
+  onDismiss = null,
 }: QuestionnaireStoryProps) {
   const [panelOpen, setPanelOpen] = useState(panel);
   const model = useSessionQuestionnaireModel({
@@ -44,6 +51,7 @@ function QuestionnaireStory({
     onClosePanel: () => setPanelOpen(false),
     onSubmit,
     onCancel,
+    onDismiss,
     submitting: false,
     submittingKind: null,
     errorMessage,
@@ -129,6 +137,25 @@ export const ChoiceOnly: Story = {
 /** A retryable failure keeps the drafts and the controls. */
 export const SendFailed: Story = {
   args: { pending: releasePathPending, errorMessage: "Couldn't send your answer. Try again." },
+};
+
+/** Another answer won: the operator's text stays readable until Dismiss, and nothing can be sent. */
+export const AnsweredElsewhere: Story = {
+  args: {
+    pending: exportNotePending,
+    errorMessage:
+      'Another answer reached the agent first: "No note". Yours stays here until you dismiss it.',
+    onDismiss: fn(),
+  },
+  beforeEach: () => {
+    sessionQuestionnaireStore.trigger.seeded({
+      requestId: exportNotePending.request_id,
+      draft: {
+        ...EMPTY_QUESTIONNAIRE_DRAFT,
+        answers: { 0: { text: "Check the decisions before sharing." } },
+      },
+    });
+  },
 };
 
 /** Collapsed to one line; Show brings the question back with its drafts. */

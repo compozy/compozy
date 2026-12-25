@@ -1,6 +1,8 @@
 import { createStore } from "@xstate/store";
 
+import type { ClarificationClosure } from "@/systems/session/lib/clarification-outcome";
 import type { QuestionnaireDraftAnswer } from "@/systems/session/lib/session-questionnaire";
+import type { ClarificationPending } from "@/systems/session/types";
 
 /**
  * The operator's local work on one pending questionnaire. Answers stay here until an explicit
@@ -30,8 +32,17 @@ export const EMPTY_QUESTIONNAIRE_DRAFT: QuestionnaireDraft = {
   confirming: false,
 };
 
+/** A question that settled before the operator's answer landed. The draft stays until dismissed. */
+export interface ClosedQuestionnaire {
+  sessionId: string;
+  clarification: ClarificationPending;
+  closure: ClarificationClosure;
+}
+
 interface SessionQuestionnaireContext {
   byRequest: Readonly<Record<string, QuestionnaireDraft>>;
+  /** Requests that took another answer or none, kept on screen with the operator's own answers. */
+  closed: Readonly<Record<string, ClosedQuestionnaire>>;
   /** Requests settled from this client, hidden before the pending read catches up. */
   settled: Readonly<Record<string, true>>;
 }
@@ -52,10 +63,11 @@ type RequestEvent = { requestId: string };
 
 /**
  * Transient, never persisted: one draft per pending clarification request, shared by every surface
- * that shows the request. Settling a request drops its draft.
+ * that shows the request. Settling a request drops its draft. A closed request keeps it: the agent
+ * never got those answers, so only the operator drops them.
  */
 export const sessionQuestionnaireStore = createStore({
-  context: { byRequest: {}, settled: {} } as SessionQuestionnaireContext,
+  context: { byRequest: {}, closed: {}, settled: {} } as SessionQuestionnaireContext,
   on: {
     seeded: (context, event: RequestEvent & { draft: QuestionnaireDraft }) =>
       context.byRequest[event.requestId]
@@ -113,10 +125,26 @@ export const sessionQuestionnaireStore = createStore({
       withDraft(context, event.requestId, draft =>
         draft.confirming === event.confirming ? draft : { ...draft, confirming: event.confirming }
       ),
+    closed: (context, event: RequestEvent & ClosedQuestionnaire) => ({
+      ...context,
+      closed: {
+        ...context.closed,
+        [event.requestId]: {
+          sessionId: event.sessionId,
+          clarification: event.clarification,
+          closure: event.closure,
+        },
+      },
+    }),
     settled: (context, event: RequestEvent) => {
       const { [event.requestId]: _draft, ...byRequest } = context.byRequest;
-      return { byRequest, settled: { ...context.settled, [event.requestId]: true as const } };
+      const { [event.requestId]: _closed, ...closed } = context.closed;
+      return {
+        byRequest,
+        closed,
+        settled: { ...context.settled, [event.requestId]: true as const },
+      };
     },
-    reset: () => ({ byRequest: {}, settled: {} }),
+    reset: () => ({ byRequest: {}, closed: {}, settled: {} }),
   },
 });

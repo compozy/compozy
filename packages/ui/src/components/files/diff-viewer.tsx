@@ -17,7 +17,7 @@ export type { DiffViewerContents } from "./hooks/use-diff-viewer";
 export interface DiffViewerHandle {
   /** Scrolls the item's header to the top of the viewer. */
   scrollToItem: (id: string) => void;
-  /** Drops a failed or stale patch and fetches it again. */
+  /** Fetches the item's patch again. The diff on screen stays until the new one loads. */
   reloadItem: (id: string) => void;
 }
 
@@ -31,7 +31,8 @@ export interface DiffViewerProps extends Omit<React.ComponentProps<"div">, "chil
   /** Ordered files; `id` is stable and `version` bumps when content changes. */
   items: readonly DiffViewerItem[];
   /**
-   * Fetches one file's unified patch when it scrolls near the viewport.
+   * Fetches one file's unified patch when it scrolls near the viewport. The last diff stays on
+   * screen while a newer version loads and when it fails, so the reader keeps the place.
    * Resolve `null` when there is no patch to show. Callers batch requests.
    */
   loadPatch: (item: DiffViewerItem) => Promise<string | null>;

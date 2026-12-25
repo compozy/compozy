@@ -189,6 +189,23 @@ describe("TerminalJournalPanel", () => {
     );
   });
 
+  it("Should show each command at the time on the clock of the reader", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "America/Sao_Paulo",
+    } as Intl.ResolvedDateTimeFormatOptions);
+    const entry: TerminalJournalEntry = {
+      ...JOURNAL_FIXTURES[0],
+      command_id: "cmd-evening",
+      started_at: "2026-08-26T01:10:09Z",
+    };
+    renderPanel({ entries: [entry], selectedCommandId: entry.command_id });
+
+    expect(
+      within(screen.getByTestId("terminal-journal-row-cmd-evening")).getByText("22:10")
+    ).toHaveAttribute("title", expect.stringContaining("2026"));
+    expect(screen.getByText("22:10:09")).toBeInTheDocument();
+  });
+
   it("Should append an older page without duplicating what is already loaded", () => {
     const older: TerminalJournalEntry = {
       ...JOURNAL_FIXTURES[0],
