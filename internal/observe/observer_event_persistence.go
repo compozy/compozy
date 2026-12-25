@@ -44,6 +44,9 @@ func (o *Observer) writeObservedEventSummary(
 		Summary:          summarizeEvent(event),
 		Timestamp:        timestamp,
 	}
+	if isAgentActivity(eventType) {
+		summary.ActivityMaxBytes = o.activityMaxBytes
+	}
 	summary.SetContent(observedEventContent(event))
 	return o.recordEventSummary(ctx, snapshot, event, summary)
 }

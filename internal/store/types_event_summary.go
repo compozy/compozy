@@ -11,20 +11,22 @@ import (
 )
 
 type EventSummary struct {
-	ID              string
-	ProfileID       string
-	ProfileName     string
-	ProfileColor    string
-	ProfileIcon     string
-	ProfileEmoji    string
-	ProfileArchived bool
-	SessionID       string
-	WorkspaceID     string
-	Sequence        int64
-	Type            string
-	AgentName       string
-	Provider        string
-	Outcome         string
+	// ActivityMaxBytes is a write constraint on optional summaries. Required records leave it zero.
+	ActivityMaxBytes int64 `json:"-"`
+	ID               string
+	ProfileID        string
+	ProfileName      string
+	ProfileColor     string
+	ProfileIcon      string
+	ProfileEmoji     string
+	ProfileArchived  bool
+	SessionID        string
+	WorkspaceID      string
+	Sequence         int64
+	Type             string
+	AgentName        string
+	Provider         string
+	Outcome          string
 	*EventSummaryContentState
 	EventCorrelation
 	ParentSessionID string
