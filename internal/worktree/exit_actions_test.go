@@ -515,6 +515,27 @@ func TestExitActions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should push to the upstream with the same name on another remote", func(t *testing.T) {
+		t.Parallel()
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("# branch.oid abc123\x00# branch.head topic\x00" +
+				"# branch.upstream fork/topic\x00# branch.ab +1 -0\x00")},
+			{},
+			{stdout: []byte("abc123\n")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		step, err := service.runExitPush(
+			t.Context(), ExitOperation{}, ExitActionPush,
+			Worktree{Path: "/repo", Branch: "topic", BaseRef: "fork/topic"},
+		)
+		if err != nil || step.Upstream != "fork/topic" {
+			t.Fatalf("runExitPush() = %#v, %v, want the configured upstream", step, err)
+		}
+		if got := invocationCommands(runner.invocations()); countCommand(got, "push") != 1 {
+			t.Fatalf("push commands = %#v, want a push to the configured upstream", got)
+		}
+	})
+
 	// Invariant: hooks and the network set the duration of a commit and a push, so the default limit never stops them.
 	// Owner: worktree exit execution; canonical exit sequencing suite.
 	t.Run("Should give each commit and push command the delivery limit", func(t *testing.T) {
@@ -765,6 +786,37 @@ func TestExitActions(t *testing.T) {
 				provider.lastCreate,
 				provider.createCalls,
 			)
+		}
+	})
+
+	t.Run("Should send a branch name when the caller names a remote-tracking base", func(t *testing.T) {
+		t.Parallel()
+		item := Worktree{
+			ID: "wt-pr-base", WorkspaceID: "ws-pr", Path: "/repo", Branch: "feature/pr", State: StateReady,
+		}
+		refs := []gitResponse{{stdout: []byte("refs/remotes/origin/release \n")}}
+		provider := &recordingExitForge{create: &ForgePRResult{
+			Status: "opened", Number: 53, URL: "https://github.com/acme/repo/pull/53",
+		}}
+		service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: refs}, WithForge(provider))
+		if _, err := service.runExitPR(
+			t.Context(), item, &ExitPlan{Base: "main", Forge: &ForgeCapabilities{Provider: "github"}},
+			ExitActionRequest{Action: ExitActionOpenPR, Title: "Exit", Body: "Ready", Base: "origin/release"},
+		); err != nil || provider.lastCreate.Base != "release" {
+			t.Fatalf("runExitPR() error = %v; request=%#v, want base release", err, provider.lastCreate)
+		}
+
+		existing := &recordingExitForge{status: &ForgeStatus{
+			PRNumber: new(53), PRState: new("open"), Draft: new(true), Head: item.Branch, Base: "release",
+			HeadSHA: "abc123", PRURL: "https://github.com/acme/repo/pull/53",
+		}}
+		delivery := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: refs}, WithForge(existing))
+		journal := &managedDeliveryJournal{
+			Item: item, Head: "abc123", Request: ExitActionRequest{Action: ExitActionDeliver, Base: "origin/release"},
+		}
+		if err := delivery.reconcileManagedPR(t.Context(), journal); err != nil ||
+			existing.lastStatus.Base != "release" || len(journal.Result.Steps) != 1 {
+			t.Fatalf("reconcileManagedPR() error = %v; request=%#v, want the existing PR", err, existing.lastStatus)
 		}
 	})
 

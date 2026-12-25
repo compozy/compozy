@@ -52,6 +52,21 @@ func (s *Service) recordedBaseBranch(ctx context.Context, path, recorded string)
 	return base
 }
 
+// pullRequestBase gives the branch name for a base that the caller named. A name that this repository cannot
+// resolve stays as it is, because the branch can exist only on the remote.
+func (s *Service) pullRequestBase(ctx context.Context, path, requested string) string {
+	if base := s.recordedBaseBranch(ctx, path, requested); base != "" {
+		return base
+	}
+	return strings.TrimSpace(requested)
+}
+
+// remoteBranchNamed reports whether ref, for example origin/topic, is the branch of a remote with that name.
+func remoteBranchNamed(ref, branch string) bool {
+	_, name, found := strings.Cut(ref, "/")
+	return found && name == branch
+}
+
 // baseBranchName turns a recorded base into a branch name that a forge accepts. The base is also the start point
 // of the checkout, so it can be a remote-tracking branch, and it can be a commit, a tag or HEAD. Only a branch
 // has a name here.

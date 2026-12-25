@@ -310,9 +310,9 @@ func (s *Service) runExitPR(
 		step.PRStatus, step.URL = exitPRStatusBrowser, plan.BrowserURL
 		return step, nil
 	}
-	base := strings.TrimSpace(request.Base)
-	if base == "" {
-		base = plan.Base
+	base := plan.Base
+	if requested := strings.TrimSpace(request.Base); requested != "" && requested != plan.Base {
+		base = s.pullRequestBase(ctx, item.Path, requested)
 	}
 	body := request.Body
 	if strings.TrimSpace(body) == "" {
