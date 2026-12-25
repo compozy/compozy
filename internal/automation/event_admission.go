@@ -161,12 +161,25 @@ func (q *eventAdmission) start(source context.Context, run Run) {
 	})
 }
 
-func (q *eventAdmission) run(source context.Context, run Run, release func()) error {
-	raw, _ := run.Metadata[pendingEventKey].(string)
+func decodePendingEvent(metadata map[string]any) (pendingEvent, error) {
+	raw, ok := metadata[pendingEventKey].(string)
+	if !ok {
+		return pendingEvent{}, errors.New("automation: pending event must be a JSON string")
+	}
 	var event pendingEvent
-	if err := json.Unmarshal([]byte(raw), &event); err != nil ||
-		(event.Envelope.Source != ActivationSourceObserver && event.Envelope.Source != ActivationSourceHook) {
-		return q.refuse(run, errors.New("automation: invalid pending event"))
+	if err := json.Unmarshal([]byte(raw), &event); err != nil {
+		return pendingEvent{}, fmt.Errorf("automation: decode pending event: %w", err)
+	}
+	if event.Envelope.Source != ActivationSourceObserver && event.Envelope.Source != ActivationSourceHook {
+		return pendingEvent{}, errors.New("automation: invalid pending event source")
+	}
+	return event, nil
+}
+
+func (q *eventAdmission) run(source context.Context, run Run, release func()) error {
+	event, err := decodePendingEvent(run.Metadata)
+	if err != nil {
+		return q.refuse(run, err)
 	}
 	ctx, err := hooks.ContinueDispatch(q.ctx, source, event.Depth)
 	if err != nil {

@@ -51,29 +51,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	runtimeCtx, runtimeCancel := context.WithCancel(context.WithoutCancel(ctx))
 
-	if err := m.loadSchedulerRegistrations(ctx, jobs, scheduler); err != nil {
-		return errors.Join(
-			fmt.Errorf("automation: register scheduler jobs: %w", err),
-			m.shutdownStartupRuntime(ctx, runtimeCancel, scheduler, triggerEngine),
-		)
-	}
-	if err := m.loadTriggerRegistrations(triggers, triggerEngine); err != nil {
-		return errors.Join(
-			fmt.Errorf("automation: register trigger definitions: %w", err),
-			m.shutdownStartupRuntime(ctx, runtimeCancel, scheduler, triggerEngine),
-		)
-	}
-	if err := triggerEngine.Start(ctx); err != nil {
-		return errors.Join(
-			fmt.Errorf("automation: start trigger engine: %w", err),
-			m.shutdownStartupRuntime(ctx, runtimeCancel, scheduler, triggerEngine),
-		)
-	}
-	if err := scheduler.Start(ctx); err != nil {
-		return errors.Join(
-			fmt.Errorf("automation: start scheduler: %w", err),
-			m.shutdownStartupRuntime(ctx, runtimeCancel, scheduler, triggerEngine),
-		)
+	if err := m.startRuntimes(ctx, scheduler, triggerEngine, jobs, triggers); err != nil {
+		return errors.Join(err, m.shutdownStartupRuntime(ctx, runtimeCancel, scheduler, triggerEngine))
 	}
 
 	m.running = true
@@ -100,6 +79,24 @@ func (m *Manager) Start(ctx context.Context) error {
 		"jobs_loaded", len(jobs),
 		"triggers_loaded", len(triggers),
 	)
+	return nil
+}
+
+func (m *Manager) startRuntimes(
+	ctx context.Context, scheduler *Scheduler, triggerEngine *TriggerEngine, jobs []Job, triggers []Trigger,
+) error {
+	if err := m.loadSchedulerRegistrations(ctx, jobs, scheduler); err != nil {
+		return fmt.Errorf("automation: register scheduler jobs: %w", err)
+	}
+	if err := m.loadTriggerRegistrations(triggers, triggerEngine); err != nil {
+		return fmt.Errorf("automation: register trigger definitions: %w", err)
+	}
+	if err := triggerEngine.Start(ctx); err != nil {
+		return fmt.Errorf("automation: start trigger engine: %w", err)
+	}
+	if err := scheduler.Start(ctx); err != nil {
+		return fmt.Errorf("automation: start scheduler: %w", err)
+	}
 	return nil
 }
 

@@ -228,7 +228,7 @@ func reserveDeadNodeContinuation(
 	}
 	reserved, created, err := reserveLoopExecutionWithExecutor(ctx, exec, &res)
 	if err == nil && !reserved.Existing {
-		trackLoopReservation(exec, created)
+		trackLoopReservation(exec, &created)
 	}
 	return created, err
 }

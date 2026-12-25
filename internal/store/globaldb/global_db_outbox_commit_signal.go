@@ -103,9 +103,9 @@ func (h *outboxSignalHub) fire(kinds outboxSignalKind) {
 
 // trackLoopReservation records a fresh reservation from a transaction that owns its own activation.
 // Service.Reserve and coordinator plans already publish their results after commit.
-func trackLoopReservation(exec globalSQLExecutor, created execution.Execution) {
+func trackLoopReservation(exec globalSQLExecutor, created *execution.Execution) {
 	if tx, ok := exec.(*outboxSignalExecutor); ok {
-		tx.reservations = append(tx.reservations, created)
+		tx.reservations = append(tx.reservations, *created)
 	}
 }
 

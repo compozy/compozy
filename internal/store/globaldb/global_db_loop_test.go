@@ -4466,7 +4466,7 @@ func TestGlobalDBLoopRunCreateShouldSeedInitialCoordinator(t *testing.T) {
 			ctx,
 			"verify aborted reservation",
 			func(exec globalSQLExecutor) error {
-				trackLoopReservation(exec, coordinator)
+				trackLoopReservation(exec, &coordinator)
 				return rollback
 			},
 		)
