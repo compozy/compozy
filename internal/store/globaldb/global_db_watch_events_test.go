@@ -1819,6 +1819,87 @@ func TestGlobalDBWatchEventsParkedIndexAndRecovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should wake a parked run again after its previous wake settled", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 8, 18, 47, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		created, targetLoopID, targetExecID := parkWatchEventsLoopForRecoveryTest(
+			ctx, t, globalDB, now, store.DefaultProfileID,
+		)
+		origin := coordinatorActorContextForTest().Origin
+		seen := map[string]struct{}{}
+		for event := 1; event <= 3; event++ {
+			at := now.Add(time.Duration(event) * time.Minute)
+			appendLoopExecutionWatchEventForTest(
+				ctx, t, globalDB, targetLoopID, "ws-a", targetExecID,
+				loopRunEventExecutionCompleted, "build", "", at,
+			)
+			runs, err := globalDB.EnqueueWatchEventsGapWakes(ctx, origin, at)
+			if err != nil {
+				t.Fatalf("EnqueueWatchEventsGapWakes(%d) error = %v", event, err)
+			}
+			if len(runs) != 1 || runs[0].LoopRunID != string(created.ID) {
+				t.Fatalf("wakes for event %d = %#v, want one wake of %q", event, runs, created.ID)
+			}
+			if _, repeated := seen[runs[0].ID]; repeated {
+				t.Fatalf("event %d returned the settled execution %q", event, runs[0].ID)
+			}
+			seen[runs[0].ID] = struct{}{}
+			if _, err := globalDB.db.ExecContext(
+				ctx,
+				"UPDATE loop_executions SET status = 'completed', ended_at = ? WHERE id = ?",
+				store.FormatTimestamp(at), runs[0].ID,
+			); err != nil {
+				t.Fatalf("settle wake %d: %v", event, err)
+			}
+		}
+	})
+
+	t.Run("Should enqueue wakes when another output is stored as a digest", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		now := time.Date(2026, 7, 8, 18, 48, 0, 0, time.UTC)
+		globalDB := openLoopTestGlobalDB(t, "ws-a")
+		created, targetLoopID, targetExecID := parkWatchEventsLoopForRecoveryTest(
+			ctx, t, globalDB, now, store.DefaultProfileID,
+		)
+		stored, err := globalDB.db.ExecContext(
+			ctx,
+			`UPDATE loop_generation_outputs SET output_ref = 'sha256:large-output'
+			WHERE loop_run_id = ? AND node_id = 'summarize'`,
+			string(created.ID),
+		)
+		if err != nil {
+			t.Fatalf("store a content-addressed output: %v", err)
+		}
+		if rows, err := stored.RowsAffected(); err != nil || rows != 1 {
+			t.Fatalf("content-addressed outputs = %d, error = %v; want 1 and no error", rows, err)
+		}
+		appendLoopExecutionWatchEventForTest(
+			ctx, t, globalDB, targetLoopID, "ws-a", targetExecID,
+			loopRunEventExecutionCompleted, "build", "", now.Add(time.Second),
+		)
+		runs, err := globalDB.EnqueueWatchEventsGapWakes(
+			ctx, coordinatorActorContextForTest().Origin, now.Add(2*time.Second),
+		)
+		if err != nil {
+			t.Fatalf("EnqueueWatchEventsGapWakes() error = %v", err)
+		}
+		if len(runs) != 1 || runs[0].LoopRunID != string(created.ID) {
+			t.Fatalf("gap wakes = %#v, want one wake of %q", runs, created.ID)
+		}
+		parked, err := globalDB.ListParkedWatchEventSubscriptionsForLoopRun(ctx, string(created.ID))
+		if err != nil {
+			t.Fatalf("ListParkedWatchEventSubscriptionsForLoopRun() error = %v", err)
+		}
+		if len(parked) != 1 {
+			t.Fatalf("parked subscriptions = %d, want 1", len(parked))
+		}
+	})
+
 	t.Run("Should return committed wake runs when a later audit write fails", func(t *testing.T) {
 		t.Parallel()
 
