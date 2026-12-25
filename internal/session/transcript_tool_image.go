@@ -17,7 +17,7 @@ func (m *Manager) TranscriptToolImage(
 	ctx context.Context, id, toolCallID, digest string,
 ) (transcript.ToolImage, bool, error) {
 	target := strings.TrimSpace(id)
-	var part transcript.UIMessagePart
+	var image transcript.ToolImage
 	var found bool
 	err := m.withTranscriptReader(ctx, target, func(reader transcript.Reader) error {
 		calls, ok := reader.(transcript.ToolPartReader)
@@ -25,16 +25,18 @@ func (m *Manager) TranscriptToolImage(
 			return fmt.Errorf("%w: tool call reads", errTranscriptProjectionUnavailable)
 		}
 		var readErr error
-		part, found, readErr = calls.TranscriptToolPart(ctx, toolCallID)
+		_, found, readErr = calls.TranscriptToolPart(ctx, toolCallID, func(part transcript.UIMessagePart) bool {
+			var ok bool
+			image, ok = transcript.ToolPartImage(part, digest)
+			return ok
+		})
 		return readErr
 	})
 	if err != nil {
 		return transcript.ToolImage{}, false, err
 	}
 	if found {
-		if image, ok := transcript.ToolPartImage(part, digest); ok {
-			return image, true, nil
-		}
+		return image, true, nil
 	}
 	return m.movedToolImage(ctx, target, toolCallID, digest)
 }

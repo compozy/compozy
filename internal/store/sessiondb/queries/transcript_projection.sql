@@ -17,12 +17,6 @@ FROM transcript_tool_routes AS r
 JOIN transcript_entries AS e ON e.entry_key = r.entry_key
 WHERE r.tool_key = sqlc.arg(tool_key);
 
--- name: GetTranscriptToolEntry :one
-SELECT e.entry_key, e.message_json, e.part_count
-FROM transcript_tool_routes AS r
-JOIN transcript_entries AS e ON e.entry_key = r.entry_key
-WHERE r.tool_key = sqlc.arg(tool_key) AND e.message_json IS NOT NULL;
-
 -- name: GetLatestAssistantTranscriptIdentity :one
 SELECT entry_key, kind, logical_id, turn_id, base_message_id,
        COALESCE(message_id, '') AS message_id,

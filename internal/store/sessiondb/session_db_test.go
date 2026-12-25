@@ -5052,17 +5052,18 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			!strings.Contains(string(parts[index].Output), image) {
 			t.Fatalf("complete page has no image output: %+v", parts)
 		}
+		anyCall := func(transcript.UIMessagePart) bool { return true }
 		assertCalls := func(source string, reader transcript.ToolPartReader) {
 			t.Helper()
 			for _, id := range []string{"image", "failed"} {
 				index := transcript.ToolPartIndex(parts, id)
-				got, found, err := reader.TranscriptToolPart(ctx, id)
+				got, found, err := reader.TranscriptToolPart(ctx, id, anyCall)
 				if err != nil || !found || index < 0 || got.State != parts[index].State ||
 					string(got.Output) != string(parts[index].Output) || got.ErrorText != parts[index].ErrorText {
 					t.Fatalf("%s call %s = %+v, %t, %v, want the part of the page", source, id, got, found, err)
 				}
 			}
-			if got, found, err := reader.TranscriptToolPart(ctx, "other"); err != nil || found {
+			if got, found, err := reader.TranscriptToolPart(ctx, "other", anyCall); err != nil || found {
 				t.Fatalf("%s unknown call = %+v, %t, %v, want no call", source, got, found, err)
 			}
 		}
@@ -5092,6 +5093,38 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertCalls("older entry", db)
+	})
+
+	t.Run("Should read each call that shares a reused tool call ID", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		const sessionID = "sess-tool-part-reused"
+		db := openTestSessionDB(t, sessionID)
+		for _, turn := range []string{"first", "second", "third"} {
+			for _, event := range []acp.AgentEvent{
+				{Type: acp.EventTypeToolCall, TurnID: turn, ToolCallID: "reused", Title: "Read"},
+				{Type: acp.EventTypeToolResult, TurnID: turn, ToolCallID: "reused", Raw: json.RawMessage(
+					`{"status":"completed","rawOutput":{"stdout":"output of ` + turn + `"}}`)},
+			} {
+				event.SessionID = sessionID
+				if _, err := db.RecordPersisted(ctx, canonicalStoreEvent(t, event, "coder")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, tc := range []struct {
+			wanted  string
+			offered int
+		}{{"third", 1}, {"second", 2}, {"first", 3}, {"absent", 3}} {
+			offered := 0
+			got, found, err := db.TranscriptToolPart(ctx, "reused", func(part transcript.UIMessagePart) bool {
+				offered++
+				return strings.Contains(string(part.Output), "output of "+tc.wanted)
+			})
+			if err != nil || found != (tc.wanted != "absent") || offered != tc.offered {
+				t.Fatalf("call of %s = %+v, %t, %v after %d offers", tc.wanted, got, found, err, offered)
+			}
+		}
 	})
 
 	t.Run("Should bound encoder retention after successful and failed oversized messages", func(t *testing.T) {
