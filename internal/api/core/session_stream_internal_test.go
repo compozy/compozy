@@ -976,6 +976,47 @@ func TestInitializeTranscriptStream(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should skip historical usage and retain the delivered revision only for an opted-in stream",
+		func(t *testing.T) {
+			t.Parallel()
+			handlers := &BaseHandlers{Sessions: sessionManagerStub{
+				transcriptPage: func(context.Context, string, transcript.PageQuery) (transcript.Page, error) {
+					return transcript.Page{Generation: 4, MaxSequence: 12, Entries: []transcript.Entry{
+						{
+							StartSequence: 5,
+							Sequence:      10,
+							Message: transcript.UIMessage{
+								Role:  "assistant",
+								ID:    "msg",
+								Parts: []transcript.UIMessagePart{{Type: "text", Text: "prefix"}},
+							},
+						},
+					}}, nil
+				},
+			}}
+			output := &streamTestFlushWriter{}
+			writer := &transcriptPatchWriter{FlushWriter: output}
+			state, err := handlers.initializeTranscriptStream(
+				t.Context(),
+				writer,
+				"sess-a",
+				streamTestSessionInfo("sess-a"),
+				0,
+				10,
+				sessionStreamOptions{},
+				[]store.SessionEvent{{Type: acp.EventTypeDone, Sequence: 10}},
+			)
+			if err != nil || state.usageCursor != 12 || strings.Contains(output.String(), "session_usage_changed") {
+				t.Fatalf("initial state=%#v frames=%s err=%v", state, output.String(), err)
+			}
+			if writer.base == nil ||
+				*writer.base != (transcript.PatchBase{Generation: 4, StartSequence: 5, Sequence: 10, PartCount: 1}) {
+				t.Fatalf("patch base=%+v", writer.base)
+			}
+		},
+	)
+
 	t.Run("Should confirm the current watermark when reconnecting without new entries", func(t *testing.T) {
 		t.Parallel()
 		handlers := &BaseHandlers{Sessions: sessionManagerStub{

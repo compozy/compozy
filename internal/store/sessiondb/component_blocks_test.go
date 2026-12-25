@@ -21,10 +21,17 @@ import (
 
 func testComponentMigration(t *testing.T) {
 	t.Parallel()
+	for _, tail := range []string{"00013_schema.sql", "00019_schema.sql"} {
+		t.Run(tail, func(t *testing.T) { testProjectedRowsMigration(t, tail) })
+	}
+}
+
+func testProjectedRowsMigration(t *testing.T, tail string) {
+	t.Helper()
 	ctx := t.Context()
 	owner := testSessionDBOwner("sess-component-migration")
 	path := filepath.Join(t.TempDir(), SessionDatabaseName)
-	prefix := sessionMigrationPrefixBefore(t, "00013_schema.sql")
+	prefix := sessionMigrationPrefixBefore(t, tail)
 	before, err := store.OpenSQLiteDatabase(ctx, path, func(ctx context.Context, db *sql.DB) error {
 		return store.Apply(ctx, db, prefix)
 	})
@@ -41,7 +48,7 @@ func testComponentMigration(t *testing.T) {
 		`INSERT INTO transcript_entries (entry_key,kind,logical_id,turn_id,base_message_id,message_id,
 			start_sequence,updated_sequence,complete,message_json,part_count)
 			VALUES ('g0:s1','assistant','assistant:turn-a','turn-a','turn-a','turn-a',1,1,0,'{"id":"turn-a","role":"assistant"}',1)`,
-		`INSERT INTO transcript_entry_parts VALUES ('g0:s1',0,0,0,'{"type":"text","id":"p1","state":"streaming"}'),
+		`INSERT INTO transcript_entry_parts(entry_key,part_index,field,sequence,content) VALUES ('g0:s1',0,0,0,'{"type":"text","id":"p1","state":"streaming"}'),
 			('g0:s1',0,7,1,'Keep')`,
 	} {
 		if _, err := before.ExecContext(ctx, stmt); err != nil {

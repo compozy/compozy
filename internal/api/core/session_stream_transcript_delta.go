@@ -26,7 +26,7 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	page := first
 	for {
 		if page == nil {
-			next, err := h.queryTranscriptChangesPage(ctx, sessionID, info, cursor, limit)
+			next, err := h.queryTranscriptChangesPage(ctx, writer, sessionID, info, cursor, limit)
 			if err != nil {
 				return cursor, generation, err
 			}
@@ -75,15 +75,50 @@ func (h *BaseHandlers) writeTranscriptChangePages(
 	}
 }
 
+// Keep a single revision fence per connection. The stream never retains the turn contents.
+type transcriptPatchWriter struct {
+	FlushWriter
+	base *transcript.PatchBase
+}
+
+func rememberTranscriptRevision(writer FlushWriter, entries []transcript.Entry, generation int64, reset bool) {
+	patches, ok := writer.(*transcriptPatchWriter)
+	if !ok {
+		return
+	}
+	if reset {
+		patches.base = nil
+	}
+	for _, entry := range entries {
+		if entry.Message.Role != transcript.UIRoleAssistant ||
+			(patches.base != nil && patches.base.StartSequence > entry.StartSequence) {
+			continue
+		}
+		count := len(entry.Message.Parts)
+		if entry.PartsPatch != nil {
+			count = entry.PartsPatch.PartCount
+		}
+		patches.base = &transcript.PatchBase{
+			StartSequence: entry.StartSequence, Sequence: entry.Sequence, PartCount: count, Generation: generation,
+		}
+	}
+}
+
 func (h *BaseHandlers) queryTranscriptChangesPage(
 	ctx context.Context,
+	writer FlushWriter,
 	sessionID string,
 	info *session.Info,
 	afterSequence int64,
 	limit int,
 ) (transcript.ChangePage, error) {
 	startedAt := time.Now()
+	var base *transcript.PatchBase
+	if patches, ok := writer.(*transcriptPatchWriter); ok {
+		base = patches.base
+	}
 	page, err := h.Sessions.TranscriptChanges(ctx, sessionID, transcript.ChangeQuery{
+		PatchBase:     base,
 		AfterSequence: afterSequence,
 		Limit:         limit,
 	})
@@ -114,7 +149,7 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 ) error {
 	workspaceID, workspacePath := h.streamWorkspaceFields(info)
 	entries := transcriptEntriesFor(ctx, page.Entries)
-	return WriteSSE(writer, SSEMessage{
+	err := WriteSSE(writer, SSEMessage{
 		ID:   strconv.FormatInt(cursor, 10),
 		Name: contract.SessionStreamEventTranscriptDelta,
 		Data: contract.TranscriptDeltaPayload{
@@ -129,4 +164,8 @@ func (h *BaseHandlers) writeTranscriptDeltaPage(
 			HasMore:       page.HasMore,
 		},
 	})
+	if err == nil {
+		rememberTranscriptRevision(writer, entries, page.Generation, false)
+	}
+	return err
 }

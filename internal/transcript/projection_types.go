@@ -84,6 +84,7 @@ type Page struct {
 
 // ChangeQuery selects materialized entries updated after an event cursor.
 type ChangeQuery struct {
+	PatchBase     *PatchBase
 	AfterSequence int64
 	Limit         int
 }

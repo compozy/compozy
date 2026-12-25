@@ -33,6 +33,9 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 	subscription sessionEventStreamSubscription,
 ) {
 	defer subscription.cancelIfActive()
+	if c.Query("parts_patch") == "true" {
+		writer = &transcriptPatchWriter{FlushWriter: writer}
+	}
 	updates, cancel, err := h.subscribeSubagents(c.Request.Context(), sessionID)
 	if err != nil {
 		h.writeTranscriptStreamError(writer, err)
@@ -72,9 +75,13 @@ func (h *BaseHandlers) initializeTranscriptStream(
 	ctx context.Context, writer FlushWriter, sessionID string, info *session.Info,
 	cursor int64, limit int, options sessionStreamOptions, namedEvents []store.SessionEvent,
 ) (transcriptStreamState, error) {
-	usageCursor, err := h.writeUsageChangedEvents(ctx, writer, sessionID, cursor, namedEvents)
-	if err != nil {
-		return transcriptStreamState{}, err
+	var usageCursor int64
+	if cursor != 0 {
+		var err error
+		usageCursor, err = h.writeUsageChangedEvents(ctx, writer, sessionID, cursor, namedEvents)
+		if err != nil {
+			return transcriptStreamState{}, err
+		}
 	}
 	if err := h.writeGoalSnapshotChangedEvents(ctx, writer, sessionID, cursor, namedEvents); err != nil {
 		return transcriptStreamState{}, err
@@ -83,13 +90,13 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		snapshot, err := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, false, "")
 		return transcriptStreamState{
 			cursor:      snapshot.cursor,
-			usageCursor: usageCursor,
+			usageCursor: snapshot.cursor,
 			generation:  snapshot.generation,
 			epoch:       transcriptEpoch(info),
 		}, err
 	}
 
-	first, err := h.queryTranscriptChangesPage(ctx, sessionID, info, cursor, limit)
+	first, err := h.queryTranscriptChangesPage(ctx, writer, sessionID, info, cursor, limit)
 	if err != nil {
 		return transcriptStreamState{}, err
 	}
@@ -108,7 +115,7 @@ func (h *BaseHandlers) initializeTranscriptStream(
 		snapshot, snapshotErr := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, true, reason)
 		return transcriptStreamState{
 			cursor:      snapshot.cursor,
-			usageCursor: usageCursor,
+			usageCursor: snapshot.cursor,
 			generation:  snapshot.generation,
 			epoch:       transcriptEpoch(info),
 		}, snapshotErr
@@ -160,7 +167,7 @@ func (h *BaseHandlers) refreshTranscriptStream(
 		info = latest
 	}
 
-	first, err := h.queryTranscriptChangesPage(ctx, sessionID, info, state.cursor, limit)
+	first, err := h.queryTranscriptChangesPage(ctx, writer, sessionID, info, state.cursor, limit)
 	if err != nil {
 		return state, info, err
 	}

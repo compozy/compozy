@@ -85,17 +85,27 @@ WHERE entry_key = sqlc.arg(entry_key);
 SELECT part_count FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);
 
 -- name: UpsertTranscriptEntryPart :exec
-INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content, content_encoding)
+INSERT INTO transcript_entry_parts (entry_key, part_index, field, sequence, content, content_encoding, updated_sequence)
 VALUES (sqlc.arg(entry_key), sqlc.arg(part_index), sqlc.arg(field), sqlc.arg(sequence), sqlc.arg(content),
-        sqlc.arg(content_encoding))
+        sqlc.arg(content_encoding), sqlc.arg(updated_sequence))
 ON CONFLICT(entry_key, part_index, field, sequence) DO UPDATE SET
     content = excluded.content,
-    content_encoding = excluded.content_encoding;
+    content_encoding = excluded.content_encoding,
+    updated_sequence = excluded.updated_sequence;
 
 -- name: ListTranscriptEntryParts :many
 SELECT part_index, field, content, content_encoding FROM transcript_entry_parts
 WHERE entry_key = sqlc.arg(entry_key)
 ORDER BY part_index, field, sequence;
+
+-- name: ListChangedTranscriptEntryParts :many
+-- Fetch the header and fields of each changed part, plus only its new text.
+SELECT p.part_index, p.field, p.content, p.content_encoding FROM transcript_entry_parts AS p
+WHERE p.entry_key = sqlc.arg(entry_key) AND p.part_index IN (
+    SELECT c.part_index FROM transcript_entry_parts AS c
+    WHERE c.entry_key = sqlc.arg(entry_key) AND c.updated_sequence > sqlc.arg(after_sequence)
+) AND (p.field != sqlc.arg(text_field) OR p.sequence > sqlc.arg(after_sequence))
+ORDER BY p.part_index, p.field, p.sequence;
 
 -- name: ListTranscriptEntryPartResult :many
 -- The other parts of a long turn stay unread.

@@ -83,6 +83,7 @@ func (h *BaseHandlers) writeTranscriptSnapshot(
 	}); err != nil {
 		return result, err
 	}
+	rememberTranscriptRevision(writer, payload.Entries, page.Generation, true)
 	h.emitTranscriptSnapshotServed(ctx, sessionID, info, transcriptSnapshotServedPayload{
 		WorkspaceID:        workspaceID,
 		WorkspacePath:      workspacePath,
