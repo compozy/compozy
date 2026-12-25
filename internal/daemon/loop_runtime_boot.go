@@ -95,7 +95,11 @@ func installLoopExecutionRuntime(
 	coordinatorWait := &loopCoordinatorWait{logger: state.logger}
 	coordinatorBackstop := newLoopCoordinatorBootGate(
 		loopMaintenanceSource{
-			coordinators: coordinators, executions: executions, store: store, coordinatorWait: coordinatorWait,
+			coordinators:           coordinators,
+			executions:             executions,
+			store:                  store,
+			coordinatorWait:        coordinatorWait,
+			coordinatorConcurrency: loopCoordinatorConcurrency,
 		},
 	)
 	coordinatorBackstop.signIn = signInCheck
@@ -132,6 +136,7 @@ func newBootLoopExecutionService(
 ) (*execution.Service, error) {
 	options := []execution.Option{
 		execution.WithStore(store),
+		execution.WithCoordinatorConcurrency(loopCoordinatorConcurrency),
 		execution.WithLogger(state.logger),
 		execution.WithActionResultMaxBytes(state.cfg.Tools.DefaultMaxResultBytes),
 		execution.WithWorkspaceActiveRunCap(state.cfg.Loops.ActiveExecutionLimit()),

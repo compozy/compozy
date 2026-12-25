@@ -37,18 +37,19 @@ type Claim struct {
 // Store implementations enforce:
 // - profile lifecycle eligibility (archived profiles stay unclaimable with no per-row pause);
 // - watching Loops stay eligible for coordinator claims while workers stay parked;
-// - at most one active coordinator lease daemon-wide;
+// - one coordinator per run and a bounded number across the daemon;
 // - workspaceActiveRunCap shared across profiles for project workspaces and exempt for User scope ("");
 // - the cap limits the actions that work: coordinators and Goals in a verified wait do not use a place.
 type ClaimMutation struct {
-	previous              Lease
-	principal             actor.Context
-	criteria              hooks.LoopExecutionClaimCriteria
-	claimToken            string
-	claimTokenHash        string
-	at                    time.Time
-	leaseUntil            time.Time
-	workspaceActiveRunCap int
+	previous               Lease
+	principal              actor.Context
+	criteria               hooks.LoopExecutionClaimCriteria
+	claimToken             string
+	claimTokenHash         string
+	at                     time.Time
+	leaseUntil             time.Time
+	workspaceActiveRunCap  int
+	coordinatorConcurrency int
 }
 
 func (m *ClaimMutation) Previous() Lease                            { return m.previous }
@@ -58,6 +59,7 @@ func (m *ClaimMutation) ClaimToken() string                         { return m.c
 func (m *ClaimMutation) ClaimTokenHash() string                     { return m.claimTokenHash }
 func (m *ClaimMutation) At() time.Time                              { return m.at }
 func (m *ClaimMutation) LeaseUntil() time.Time                      { return m.leaseUntil }
+func (m *ClaimMutation) CoordinatorConcurrency() int                { return m.coordinatorConcurrency }
 func (m *ClaimMutation) WorkspaceActiveRunCap() int                 { return m.workspaceActiveRunCap }
 
 // Claim runs loop.execution.pre_claim outside the SQLite writer, rechecks lease and cell epoch
@@ -109,13 +111,14 @@ func (s *Service) Claim(ctx context.Context, request ClaimRequest, principal act
 		return nil, err
 	}
 	mutation := &ClaimMutation{
-		principal:             principal,
-		criteria:              criteria,
-		claimToken:            token,
-		claimTokenHash:        hash,
-		at:                    request.At,
-		leaseUntil:            request.At.Add(request.LeaseDuration),
-		workspaceActiveRunCap: s.workspaceActiveRunCap,
+		principal:              principal,
+		criteria:               criteria,
+		claimToken:             token,
+		claimTokenHash:         hash,
+		at:                     request.At,
+		leaseUntil:             request.At.Add(request.LeaseDuration),
+		workspaceActiveRunCap:  s.workspaceActiveRunCap,
+		coordinatorConcurrency: s.coordinatorConcurrency,
 	}
 	err = s.store.WithExecutionMutation(ctx, "claim execution", func(store mutationStore) error {
 		current, readErr := store.ReadExecutionLease(ctx, key)

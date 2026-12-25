@@ -389,6 +389,27 @@ func (l *coordinatorQueueLab) Start(
 	return &execution.TerminalState{Status: execution.StatusCompleted}, nil
 }
 
+type parallelGateLab struct {
+	started chan string
+	release chan struct{}
+}
+
+func (l *parallelGateLab) Start(
+	ctx context.Context,
+	fence execution.Fence,
+	_ actorpkg.Context,
+) (*execution.TerminalState, error) {
+	l.started <- fence.Key.ExecutionID
+	if fence.Key.ExecutionID == "slow" {
+		select {
+		case <-l.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return &execution.TerminalState{Status: execution.StatusCompleted}, nil
+}
+
 // Invariant: a coordinator that follows a slow gate starts with a full lease, and an operator can see
 // which Loop run waits for the gate. Owning layer: daemon coordinator drain.
 func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
@@ -412,6 +433,31 @@ func TestLoopCoordinatorBackstopShouldServeRunsBehindASlowGate(t *testing.T) {
 		}
 	}
 
+	t.Run("Should start an independent run before a slow gate finishes", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			lab, _, source := newLab("slow", "fast")
+			gates := &parallelGateLab{started: make(chan string, 2), release: make(chan struct{})}
+			source.coordinators = gates
+			source.coordinatorConcurrency = 2
+			result := make(chan int, 1)
+			go func() {
+				n, err := source.RunLoopCoordinatorBackstop(t.Context(), lab.now, actorpkg.Context{})
+				if err != nil {
+					t.Error(err)
+				}
+				result <- n
+			}()
+			synctest.Wait()
+			if len(gates.started) != 2 || len(result) != 0 {
+				t.Errorf("started %d runs, finished %d drains", len(gates.started), len(result))
+			}
+			close(gates.release)
+			if n := <-result; n != 2 {
+				t.Fatalf("started %d runs, want 2", n)
+			}
+		})
+	})
 	t.Run("Should claim the next coordinator with a full lease after a gate longer than a lease", func(t *testing.T) {
 		t.Parallel()
 

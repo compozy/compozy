@@ -74,6 +74,8 @@ A CLI recusa campos desconhecidos antes de chamar o daemon. Assim, um erro de di
 
 Os campos `max_active_executions_per_workspace` e `reconcile_interval` ficam na tabela de nível superior `[loops]`, acima das tabelas `[loops.defaults.*]` descritas a seguir.
 
+O daemon pode executar quatro coordenadores de Loop ao mesmo tempo. Cada execução tem no máximo um coordenador ativo. Uma decisão lenta ocupa uma vaga.
+
 ```toml
 [loops]
 # Maximum active Loop executions per project workspace (0 disables the cap).

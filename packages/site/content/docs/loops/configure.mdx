@@ -113,6 +113,8 @@ override. JSON files use the same field names.
 `max_active_executions_per_workspace` and `reconcile_interval` sit in the top-level `[loops]` table,
 above the `[loops.defaults.*]` tables described below:
 
+The daemon can run four Loop coordinators at once. Each run has at most one active coordinator. A slow gate occupies one slot.
+
 ```toml
 [loops]
 # Maximum active Loop executions per project workspace (0 disables the cap).

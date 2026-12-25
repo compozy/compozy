@@ -45,7 +45,7 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 	}
 	if s.coordinatorBackstop != nil {
 		started, err := s.coordinatorBackstop.RunLoopCoordinatorBackstop(ctx, now, principal)
-		return started, errors.Join(append(sweepErrs, err)...)
+		return errors.Join(append(sweepErrs, err)...)
 	}
 	queue, ok := s.store.(loopCoordinatorExecutionQueue)
 	if !ok || s.executions == nil || s.coordinators == nil {
@@ -59,25 +59,30 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 	if err != nil {
 		return 0, errors.Join(append(sweepErrs, err)...)
 	}
-	started := 0
+	var batch coordinatorBatch
+	if s.coordinatorConcurrency > 1 {
+		batch.results = make(chan coordinatorResult, s.coordinatorConcurrency)
+	}
 	for _, workspaceID := range workspaces {
-		count, runErr := s.runLoopCoordinatorWorkspace(
+		if batch.full() {
+			break
+		}
+		runErr := s.runLoopCoordinatorWorkspace(
 			ctx,
 			queue,
 			execution.Scope{ReadScope: readScope, WorkspaceID: workspaceID},
 			now,
-			principal,
+			principal, &batch,
 		)
-		started += count
 		if errors.Is(runErr, execution.ErrActiveCoordinatorLease) {
-			return started, errors.Join(sweepErrs...)
+			return batch.join(errors.Join(sweepErrs...))
 		}
 		if runErr != nil {
-			return started, errors.Join(append(sweepErrs, runErr)...)
+			return batch.join(errors.Join(append(sweepErrs, runErr)...))
 		}
 	}
 	s.coordinatorWait.ended()
-	return started, errors.Join(sweepErrs...)
+	return batch.join(errors.Join(sweepErrs...))
 }
 
 func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
@@ -86,17 +91,20 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 	scope execution.Scope,
 	now time.Time,
 	principal actorpkg.Context,
-) (int, error) {
-	started := 0
+	batch *coordinatorBatch,
+) error {
 	claimActor := principal
 	claimActor.Actor.Ref = loopCoordinatorActorRef
 	for range defaultLoopCoordinatorBackstopLimit {
+		if batch.full() {
+			return nil
+		}
 		candidate, err := queue.NextQueuedLoopCoordinator(ctx, scope)
 		if errors.Is(err, execution.ErrNoClaimableExecution) {
-			return started, nil
+			return nil
 		}
 		if err != nil {
-			return started, err
+			return err
 		}
 		// The previous coordinator can run a gate that is longer than one lease. A claim with the
 		// start time of the drain would then be expired, so the claim takes the time of the service.
@@ -106,28 +114,62 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 			LeaseDuration: execution.DefaultLeaseDuration,
 		}, claimActor)
 		if errors.Is(err, execution.ErrNoClaimableExecution) {
-			return started, nil
+			return nil
 		}
 		if errors.Is(err, execution.ErrActiveCoordinatorLease) {
 			s.coordinatorWait.blocked(ctx, candidate.Key, now)
 		}
 		if err != nil {
-			return started, err
+			return err
 		}
 		s.coordinatorWait.ended()
-		settled, err := s.coordinators.Start(ctx, execution.Fence{
-			Key:        claim.Lease.Key,
-			CellEpoch:  claim.Lease.CellEpoch,
-			ClaimToken: claim.ClaimToken,
-		}, claimActor)
-		if err != nil {
-			if settled != nil && settled.Status == execution.StatusFailed &&
+		fence := execution.Fence{Key: claim.Lease.Key, CellEpoch: claim.Lease.CellEpoch, ClaimToken: claim.ClaimToken}
+		start := func() coordinatorResult {
+			settled, err := s.coordinators.Start(ctx, fence, claimActor)
+			if err != nil && settled != nil && settled.Status == execution.StatusFailed &&
 				errors.Is(err, looppkg.ErrExecutedDefinitionSnapshot) {
-				continue
+				return coordinatorResult{}
 			}
-			return started, err
+			return coordinatorResult{started: err == nil, err: err}
 		}
-		started++
+		if batch.results == nil {
+			if err := batch.record(start()); err != nil {
+				return err
+			}
+		} else {
+			batch.pending++
+			go func() { batch.results <- start() }()
+		}
 	}
-	return started, nil
+	return nil
+}
+
+// Each drain joins all claims before it releases its context. A gate can block one slot only.
+type coordinatorBatch struct {
+	results chan coordinatorResult
+	pending int
+	started int
+}
+
+type coordinatorResult struct {
+	started bool
+	err     error
+}
+
+func (b *coordinatorBatch) full() bool {
+	return b.results != nil && b.pending == cap(b.results)
+}
+
+func (b *coordinatorBatch) record(result coordinatorResult) error {
+	if result.started {
+		b.started++
+	}
+	return result.err
+}
+
+func (b *coordinatorBatch) join(err error) (int, error) {
+	for range b.pending {
+		err = errors.Join(err, b.record(<-b.results))
+	}
+	return b.started, err
 }
