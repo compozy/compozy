@@ -64,4 +64,7 @@ fi
 printf '%s.%s.%s\n' "${CLOUD_REVISION:?missing cloud revision}" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
   > infra/cloud-edge/build-revision.txt
 cd infra/cloud-edge
-bunx --package wrangler@4.168.0 wrangler "${args[@]}"
+env -i PATH="$PATH" HOME="$HOME" CI="${CI:-true}" \
+  CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:?missing Cloudflare account ID}" \
+  CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:?missing Cloudflare API token}" \
+  bunx --no-install wrangler "${args[@]}"

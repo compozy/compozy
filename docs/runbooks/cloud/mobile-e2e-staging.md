@@ -30,11 +30,12 @@ A person who has the access code can sign in to staging as any address of the fi
 3. Deploy the Worker, then add the three secrets.
 
    ```sh
+   bun install --frozen-lockfile
    cd infra/cloud-edge
-   bunx --package wrangler@4.168.0 wrangler deploy --config wrangler.fixture-oidc.toml
-   bunx --package wrangler@4.168.0 wrangler secret put FIXTURE_OIDC_CLIENT_SECRET --config wrangler.fixture-oidc.toml
-   bunx --package wrangler@4.168.0 wrangler secret put FIXTURE_OIDC_ACCESS_CODE --config wrangler.fixture-oidc.toml
-   bunx --package wrangler@4.168.0 wrangler secret put FIXTURE_OIDC_SIGNING_JWK --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler deploy --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler secret put FIXTURE_OIDC_CLIENT_SECRET --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler secret put FIXTURE_OIDC_ACCESS_CODE --config wrangler.fixture-oidc.toml
+   bunx --no-install wrangler secret put FIXTURE_OIDC_SIGNING_JWK --config wrangler.fixture-oidc.toml
    ```
 
 4. Make sure that `https://fixture-oidc.staging.cloud.compozy.com/healthz` returns `ok`. HTTP 503 means that a value is missing or too short.
