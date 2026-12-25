@@ -164,7 +164,7 @@ func (h *Host) newListenerHandler(identity Identity, keys hostKeys, run *hostRun
 				}
 				return nil
 			},
-			wrapTunnelHandler: h.opts.WrapTunnelHandler,
+			wrapTunnelHandler: h.opts.WrapTunnelHandler, guard: newTunnelGuard(h.opts.Now), logger: h.opts.Logger,
 		}
 		return handler.outer()
 	}
