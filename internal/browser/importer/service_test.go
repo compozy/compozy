@@ -426,6 +426,35 @@ func TestServiceSources(t *testing.T) {
 		}
 	})
 
+	t.Run("Should open no prompt if a different import ends during Allow sync", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.put("alpha.example", "chrome")
+		h.dia.install()
+		h.importAll(t)
+		change := func(edit func(*browserdata.LoginImport)) {
+			row := h.row(t)
+			edit(&row)
+			if _, err := h.logins.SaveLoginImport(t.Context(), row); err != nil {
+				t.Errorf("change the import: %v", err)
+			}
+		}
+		change(func(row *browserdata.LoginImport) {
+			row.State, row.PausedReason = browserdata.LoginImportPaused, browserdata.LoginPausedKeyAccess
+		})
+		prompts := h.keychain.Prompts()
+		h.service.Records = &replacedImport{Records: h.service.Records, replace: func() {
+			change(func(row *browserdata.LoginImport) { row.Source = SourceDia })
+		}}
+		_, err := h.service.Update(t.Context(), testWindow, LoginImportUpdate{
+			Source: SourceChrome, KeepInSync: new(true), PromptAnnounced: true,
+		})
+		requireCode(t, err, browser.ErrorCodeLoginImportPromptRequired)
+		if got := h.keychain.Prompts(); got != prompts {
+			t.Fatalf("prompts = %d, want %d", got, prompts)
+		}
+	})
+
 	t.Run("Should import from Dia on a computer without Chrome", func(t *testing.T) {
 		t.Parallel()
 		h := newTestHome(t, macsectest.AlwaysAllow)

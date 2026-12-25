@@ -28,10 +28,11 @@ func (s *Service) Update(ctx context.Context, caller Caller, update LoginImportU
 			return LoginImportStatus{}, err
 		}
 	}
-	if allow && update.Source != "" && update.Source != s.currentSource(row) {
-		return LoginImportStatus{}, errOtherSource()
-	}
 	saved, err := s.edit(ctx, caller.ProfileID, func(row *browserdata.LoginImport) (bool, error) {
+		// An import can end after the first read, so only this row says which key the prompt opens.
+		if allow && update.Source != "" && update.Source != s.currentSource(*row) {
+			return false, errOtherSource()
+		}
 		dismissed := s.dismiss(row, update.OfferDismissed)
 		switched, err := switchSync(row, update.KeepInSync)
 		return dismissed || switched, err

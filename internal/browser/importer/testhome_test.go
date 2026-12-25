@@ -613,6 +613,19 @@ func planTestLogins(
 	return writes
 }
 
+// replacedImport changes the import directly after its first read, as a different window can do.
+type replacedImport struct {
+	Records
+	once    sync.Once
+	replace func()
+}
+
+func (r *replacedImport) LoginImport(ctx context.Context, profileID string) (browserdata.LoginImport, error) {
+	row, err := r.Records.LoginImport(ctx, profileID)
+	r.once.Do(r.replace)
+	return row, err
+}
+
 // testSignIns has one open sign-in request.
 type testSignIns struct {
 	mu        sync.Mutex
