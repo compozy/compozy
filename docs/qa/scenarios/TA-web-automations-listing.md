@@ -22,7 +22,7 @@ Fixture: the board's seven automations (`morning-digest`, `nightly-delivery`, `d
 
 Regression obligations carried over from the predecessor and still owned here:
 
-- an offline or 503 catalog keeps cached rows with an explicit waiting state and resumes pagination (BUG-20261004-automation-offline-pagination-silent);
+- a next page that fails (daemon out of reach, or 503) keeps the loaded rows, shows an alert, and Load more works again after the connection returns (BUG-20261004-automation-offline-pagination-silent). With the internet off and the daemon on the same computer, Load more loads the next page;
 - User scope (formerly Global) survives retained scoped Loop windows and a failed User job (BUG-20261003-background-windows-forget-global);
 - concurrent Run now on different rows keeps each disabled only until its own request settles; runtime-off disables every Run now;
 - workspace-scoped rows, details and mutations are withheld unless `workspace_id` matches the active project.
