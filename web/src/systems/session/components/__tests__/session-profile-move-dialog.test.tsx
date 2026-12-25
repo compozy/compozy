@@ -95,7 +95,7 @@ describe("SessionProfileMoveDialog", () => {
       "Usage so far stays counted in default."
     );
     expect(screen.getByTestId("session-profile-move-worktree-note")).toHaveTextContent(
-      "the branch is checked out again for work"
+      "the branch is checked out again for work. Ignored files such as .env.local are copied too."
     );
     await user.click(screen.getByTestId("session-profile-move-submit"));
 

@@ -450,6 +450,8 @@ completion), `phase_timeout` (`10m`, `1m`–`15m`; read on the source and the co
 `writer_stop_timeout` (`10s`, `1s`–`2m`), `clone_root` (`~/Code`, absolute after `~` expansion; read
 on the target) and `ignored_regenerable` (plain top-level folder names such as `node_modules`; they
 are left out of the deleted-files warning and the release preview, but removal still deletes them).
+`compozy session move-to-profile` reads the same list: it copies every Git-ignored file of the
+worktree except the ignored folders with these names, at any depth.
 The keys are global: `compozy config set session.move.<key> <value>` and `compozy__config_set` write
 the user config, and a workspace scope returns `session.move must be set in user config`. Changes
 are restart-required. The wait for a running turn is not counted in `phase_timeout`; the target's

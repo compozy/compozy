@@ -552,6 +552,12 @@ If the session has a worktree, the worktree moves too: the daemon removes the or
 checkout, keeps the branch and every commit, and checks the branch out again in a new worktree
 owned by the target profile. The copy runs in that new worktree.
 
+Git does not keep ignored files such as `.env.local` or a local database, so the daemon copies them
+to the new worktree. The version from the original replaces the version that `copy_list` or the setup
+command makes. Ignored folders with a name in
+[`session.move.ignored_regenerable`](/docs/configuration/config-toml#sessionmove), such as
+`node_modules`, are not copied. The setup command can make them again.
+
 The move is refused, with the reason in the dialog, when the session:
 
 - is running (stop it first)
@@ -559,16 +565,20 @@ The move is refused, with the reason in the dialog, when the session:
 - is archived, nested under another session (make it top-level first), or is a subagent or spawned worker
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
   detached checkout, or a worktree that belongs to a task run
+- has a worktree with ignored files that the move cannot read or copy, or with more than 200,000
+  ignored files or 10 GiB of them (delete them, move them out of the worktree, or add their folder
+  names to `session.move.ignored_regenerable`)
 - changed worktrees while the move was starting (try again)
 - continued the conversation through an agent switch that replaced an earlier session
 
 If a step fails after the original was archived, the daemon undoes the move: it releases the new
-checkout, checks the branch out again for the original profile, unarchives the original, and
-binds it to that worktree. If that recovery cannot finish, the error says what is left; the
-session and the branch are never deleted, and the rollback is retried the next time you move the
-session or the daemon starts. If the daemon stops in the middle of a move, it settles the move when
-it starts again: a move whose copy was already created is completed, and any other is undone, so the
-original ends up unarchived and bound to a checkout of its branch.
+checkout, checks the branch out again for the original profile, returns the ignored files,
+unarchives the original, and binds it to that worktree. If that recovery cannot finish, the error
+says what is left; the session, the branch and the copied files are never deleted, and the rollback
+is retried the next time you move the session or the daemon starts. If the daemon stops in the
+middle of a move, it settles the move when it starts again: a move whose copy was already created is
+completed, and any other is undone, so the original ends up unarchived and bound to a checkout of
+its branch with its ignored files.
 
 Stopped subagents in the original's archive family are archived with it.
 Archived, stopped descendants stay in the source profile with their lineage pointing to the

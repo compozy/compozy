@@ -1328,14 +1328,18 @@ another active profile and archives the original; a session's own profile never 
 is a fork owned by the target profile (same agent, title, and conversation) and resolves that
 profile's agents, credentials, and config when it starts. A bound worktree is released (branch and
 commits kept) and its branch is checked out again in a new worktree owned by the target profile,
-which the copy binds. Past usage stays with the original's profile. A failure after the archive
+which the copy binds. Git-ignored files such as `.env.local` are copied to the new worktree and
+replace the versions that `copy_list` or setup makes. Ignored folders named in
+`session.move.ignored_regenerable`, such as `node_modules`, are not copied. A checkout with more than
+200,000 ignored files or 10 GiB of them, or with ignored files that cannot be read, is refused with
+`session_move_to_profile_worktree_ignored_files` before anything changes. Past usage stays with the original's profile. A failure after the archive
 rolls back in reverse order (target checkout released, branch checked out again for the original
-profile, original unarchived and rebound); an unfinished rollback returns
+profile, ignored files returned, original unarchived and rebound); an unfinished rollback returns
 `session_move_to_profile_recovery_incomplete` naming what is left, and never deletes the session or
 the branch; the rollback is retried by the next move of that session or the next daemon start. A
 daemon stop mid-move is settled at the next start: a move whose copy exists completes, any other is
 rolled back to the unarchived original on a checkout of its branch. Archived sessions that shared the moved worktree lose
-that checkout. Refusals return HTTP 409 with a `session_move_to_profile_*` code: `same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_changed`, `recovery_incomplete`.
+that checkout. Refusals return HTTP 409 with a `session_move_to_profile_*` code: `same_profile`, `own_session`, `not_movable`, `running`, `archived`, `has_children`, `worktree_dirty`, `worktree_detached`, `worktree_shared`, `worktree_run_owned`, `worktree_not_ready`, `worktree_ignored_files`, `worktree_changed`, `recovery_incomplete`.
 `compozy session move` is unrelated: it only places a session in a folder.
 
 The session catalog is counted and workspace-scoped. Internal auto-title sessions never appear in catalog results. HTTP and UDS clients can filter exact public session type with `type=user|system|spawned` (historical `coordinator` sessions remain readable by direct ID); the CLI exposes the same filter as `--type`. Browser integrations should subscribe once to `/api/sessions/catalog-stream`, route each wake signal by its authoritative `workspace_id`, and refetch that workspace's catalog page instead of incrementing local counters.

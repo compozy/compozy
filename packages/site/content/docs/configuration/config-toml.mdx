@@ -1718,9 +1718,11 @@ ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build
 
 The wait for a running turn does not count in `phase_timeout`. The project setup command on the
 target gets its own allowance: the target's `worktrees.setup_timeout` (10 minutes by default) is
-added to the source deadline while setup runs. `ignored_regenerable` changes only the warning count
-and the release preview. Removal of a worktree still deletes those folders. Clone and fetch accept
-only `https` and `ssh` origins, and no key changes that.
+added to the source deadline while setup runs. In a move to another computer, `ignored_regenerable`
+changes only the warning count and the release preview. Removal of a worktree still deletes those
+folders. [Move to profile](/docs/sessions#move-a-session-to-another-profile) reads the same list: it
+copies every ignored file except the ignored folders with these names, at any depth. Clone and fetch
+accept only `https` and `ssh` origins, and no key changes that.
 
 Invalid values fail config validation with messages such as
 `session.move.phase_timeout must be between 1m and 15m` or
