@@ -244,6 +244,33 @@ Esses campos são opcionais. O CompozyOS preserva os campos existentes, os tipos
 Para auditoria, use `GET …/stream?frames=raw&limit=200`. Esse fluxo inclui os metadados disponíveis no momento do registro.
 Ele não acrescenta informações posteriores sobre a ferramenta e continua a omitir dados privados de recuperação em `origin`.
 
+### Imagens na saída das ferramentas
+
+Por padrão, uma entrada da transcrição traz os bytes em base64 de todas as imagens que a ferramenta retornou.
+Adicione `tool_images=reference` a `GET …/transcript`, `GET …/transcript/inherited` ou
+`GET …/stream?frames=transcript` para receber referências no lugar dos bytes. Os blocos de imagem continuam em `output`
+sem os bytes, e `output.tool_images` lista cada imagem diferente:
+
+```json
+{
+  "tool_images": [
+    {
+      "mime": "image/png",
+      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "bytes": 48213
+    }
+  ]
+}
+```
+
+Leia os bytes com `GET …/transcript/images/{digest}?tool_call_id=<toolCallId>`. Essa rota usa as mesmas regras de acesso
+da leitura da transcrição. `digest` é o SHA-256 dos bytes da imagem. Por isso, o conteúdo de um endereço nunca muda e a
+resposta permite um cache privado de um ano. A rota retorna `404` quando a transcrição não tem mais a imagem, por exemplo
+depois de um retrocesso.
+
+`tool_images=inline` é o padrão. Os quadros brutos (`frames=raw`) mantêm os eventos armazenados e recusam
+`tool_images=reference`.
+
 ### Decisões de permissão
 
 Consulte `decision` para saber a resposta e `resolved_by` para identificar a origem da decisão.

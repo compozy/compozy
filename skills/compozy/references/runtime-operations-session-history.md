@@ -61,6 +61,11 @@ Treat `transcript_marker.file_mutation_unverified` as a required verification si
 
 The HTTP/UDS stream defaults to `transcript_snapshot`, batched `transcript_delta`, and terminal `session_stopped` frames. Reconnect with the last SSE cursor plus the snapshot's `epoch` and `generation`; a fence mismatch returns an explicit reset snapshot. A reconnect at the current watermark receives an empty `transcript_delta` with `has_more: false`; it confirms catch-up without advancing the cursor. During a long turn, deltas arrive up to 250 ms apart; the end of a turn, a permission request, and a question arrive at once. The removed `replay` query is invalid. Use `frames=raw` for persisted `SessionEventPayload` rows; `compozy session events --follow` already requests raw frames.
 
+By default, `GET …/transcript`, `GET …/transcript/inherited` and the transcript stream have the base64 bytes of each
+image that a tool returned. Add `tool_images=reference` to get `output.tool_images` with `mime`, `digest` and `bytes` instead.
+Read one image with `GET …/transcript/images/{digest}?tool_call_id=<toolCallId>`. A `404` means that the transcript no longer
+has the image. Raw frames refuse `tool_images=reference`. The CLI and the native tools have no such input.
+
 ## Recovering a live session view
 
 Read events after a cursor with a bounded limit to obtain the next events in sequence order.

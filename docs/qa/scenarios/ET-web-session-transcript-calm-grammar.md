@@ -71,6 +71,24 @@ and the expanded list in step 3. The live provider and Find walk remains unverif
    extension, and synthetic messages (fewer than two operator messages): the trail stays
    hidden.
 
+## Images of a tool output
+
+1. Ask an agent to read a PNG file and to call an MCP tool that returns two images. In the network
+   panel, open the transcript page and the stream. Neither has base64 image data. Each tool output
+   has `tool_images` with a type, a size and a digest.
+2. Each tool row shows thumbnails of one size below the closed row. The page does not move while
+   they load. A thumbnail outside the viewport makes no request until you scroll near it.
+3. Open a thumbnail with the mouse and with Enter. The image viewer shows the full image. Escape
+   closes it and returns focus to the thumbnail.
+4. Reload the page. The browser reads the images from its cache.
+5. Return a file that the browser cannot decode, such as HEIC. The row shows a notice with the type,
+   the size and Retry, and the other images stay visible. Expand the row. It does not print the
+   image blocks as JSON.
+6. Save a browser screenshot. The row shows the stored page image only once.
+7. Repeat steps 2 and 3 in a User session, in inherited conversation, and in a session on a second
+   computer. Read an image address with a session of another profile. The daemon refuses it.
+8. Read `GET …/transcript` without `tool_images`. The output still has the image bytes.
+
 ## Messaging tool transitions
 
 Watch a send whose target becomes available during streaming. The fallback tool row gives way
@@ -83,6 +101,9 @@ turns with identical prose after reload.
 2026-08-20 retry: skipped by explicit user instruction. No real-provider transcript was created or inspected.
 
 story: As a person supervising agent work I read a calm, text-first transcript where settled work collapses to semantic summaries and only failures and the live tail demand attention.
+
+QA impact 2026-12-24: the images of a tool output now show below its row, and transcript pages carry
+references in place of their bytes. The section "Images of a tool output" is not walked yet.
 
 QA pass 2026-10-18 (issue #791, targeted): a real isolated Claude Goal reproduced
 one-row-per-call rendering. Goal-attributed hidden receipts and usage now preserve
