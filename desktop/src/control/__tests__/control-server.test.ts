@@ -1,5 +1,15 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -420,6 +430,47 @@ describe("control server", () => {
         ).rejects.toThrow("0700");
       } finally {
         await rm(home, { recursive: true, force: true });
+      }
+    }
+  );
+
+  // The runtime accepts a home on another disk through a link, so the app must accept it too.
+  it.skipIf(process.platform === "win32")(
+    "Should serve a home that is a symbolic link to a private directory only",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "compozy-control-link-"));
+      const disk = join(root, "disk");
+      const home = join(root, "home");
+      const socketPath = join(home, "app.sock");
+      const start = async () =>
+        await ControlServer.start(
+          socketPath,
+          "token",
+          async method => ({ method }),
+          () => undefined
+        );
+      let server: ControlServer | null = null;
+      try {
+        await mkdir(disk, { mode: 0o700 });
+        await symlink(disk, home);
+        server = await start();
+        const answer = await request(socketPath, {
+          schema_version: 1,
+          id: 1,
+          token: "token",
+          method: "diagnose",
+          params: {},
+        });
+        expect(answer.result).toEqual({ method: "diagnose" });
+        await server.close();
+        server = null;
+        expect(await readdir(disk)).toEqual([]);
+
+        await chmod(disk, 0o755);
+        await expect(start()).rejects.toThrow("0700");
+      } finally {
+        await server?.close();
+        await rm(root, { recursive: true, force: true });
       }
     }
   );
