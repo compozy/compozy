@@ -22,8 +22,7 @@ and an audit trail.
 
 ## Why CompozyOS has tools
 
-Agent sessions need more than text prompts. They need to inspect runtime state, claim work, extend
-leases, search skills, inspect hooks, and report progress without scraping prose or
+Agent sessions need more than text prompts. They need to inspect runtime state, search skills, inspect hooks, and report progress without scraping prose or
 calling private Go functions.
 
 The registry gives those actions one shape:
@@ -157,7 +156,7 @@ That sequence lets the agent inspect available actions and schemas before it com
 Good tool candidates:
 
 - runtime state inspection
-- task claim, heartbeat, completion, failure, and release
+- Loop execution inspection, cancellation, and results
 - provider model catalog list/curation/refresh/status
 - skill and capability discovery
 - hook, automation, and extension lifecycle operations
@@ -173,6 +172,7 @@ Poor tool candidates:
 
 ## Related pages
 
+- [Native tools](/docs/tools/reference)
 - [Toolsets](/docs/tools/toolsets) explains grouped exposure.
 - [Policy and Invocation](/docs/tools/policy-and-invocation) explains validation, approvals,
   sensitive fields, and diagnostics.

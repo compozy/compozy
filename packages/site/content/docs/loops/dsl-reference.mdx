@@ -210,9 +210,7 @@ The daemon validates the agent's exact structured result against that schema bef
 execution and revalidates it before publishing node success. A mismatch fails with `invalid_output`.
 Large results keep the same structured value when stored by content reference. Lease heartbeats are
 daemon-owned, and only the owning daemon can complete or fail an execution.
-Loop action results up to 16 KiB stay inline. Larger accepted values are stored by content reference,
-so execution payloads expose `result_ref` and `result_bytes` instead of embedding the value. Read
-the exact bytes through `compozy loop execution result`,
+Execution payloads do not contain the action result. `has_result` is `true` when a result exists, and the result page reports `total_bytes`. Read the exact bytes through `compozy loop execution result`,
 `GET /api/workspaces/{workspace_id}/loop-runs/{run_id}/executions/{execution_id}/result`, or
 `compozy__loop_execution_result`.
 
@@ -575,7 +573,7 @@ written as `{ action: halt, terminal_status: <state> }`. The removed `branch` ac
 `approval` accepts only `escalate` or `halt` and cannot use an object route to bypass a pending
 approval. `max_revisions` caps the loop before the gate fails.
 An `agent-judge.runtime` value overrides `runtime_defaults.judge` field by field for that criterion
-only. Task runtime rules never apply to judges.
+only. Runtime rules never apply to judges.
 
 The node field `timeout` limits one evaluation of all the criteria together, for example
 `timeout: 10m`. At the limit, CompozyOS stops the command, the judge, or the extension tool that

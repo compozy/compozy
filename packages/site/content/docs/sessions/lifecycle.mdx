@@ -490,7 +490,7 @@ affect a newer turn.
 ### Runtime activity supervision
 
 Supervision inspects every live session. Provider updates restart the quiet window.
-Verified running tools, recently reconciled Loop runs, held task leases, scheduled waits with
+Verified running tools, recently reconciled Loop runs, held Loop execution leases, scheduled waits with
 future deadlines, and awaited replies (`awaiting_reply`) keep the session alive. A child counts
 while it starts, stops, runs a turn, or has current evidence of a wait such as an armed monitor.
 An unfinished subagent delegation still counts between turns until it settles.
@@ -1006,7 +1006,7 @@ The session manager currently emits these persisted stop classifications:
 | Stop reason       | When CompozyOS uses it                                                                                                                                           |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `completed`       | The agent finished normally.                                                                                                                                     |
-| `owner_released`  | A managed owner, such as a Loop, no longer needs the session. This records automatic retirement; the task and Loop keep their independent outcomes.              |
+| `owner_released`  | A managed owner, such as a Loop, no longer needs the session. This records automatic retirement; the Loop keeps its independent outcome.                         |
 | `user_canceled`   | A normal user stop request.                                                                                                                                      |
 | `max_iterations`  | A user stop request carried `max_iterations` detail.                                                                                                             |
 | `loop_detected`   | A user stop request carried `loop_detected` detail.                                                                                                              |
@@ -1209,18 +1209,17 @@ This is permanent behavior, not a temporary compatibility shim. See
 
 CompozyOS records why a session exists:
 
-| Type          | Meaning                                                                  |
-| ------------- | ------------------------------------------------------------------------ |
-| `user`        | Normal interactive work created by a person or client.                   |
-| `system`      | Internal CompozyOS-managed work.                                         |
-| `coordinator` | Managed autonomy coordinator for workspace-scoped coordinated task runs. |
-| `spawned`     | Child session created by an agent through safe spawn.                    |
+| Type          | Meaning                                                                                               |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `user`        | Normal interactive work created by a person or client.                                                |
+| `system`      | Internal CompozyOS-managed work.                                                                      |
+| `coordinator` | Coordinator session of the removed Task product. CompozyOS keeps old records and creates no new ones. |
+| `spawned`     | Child session created by an agent through safe spawn.                                                 |
 
 A directory whose metadata names any other type is not recovered; see
 [Session directories the daemon does not recover](#session-directories-the-daemon-does-not-recover).
 
-Coordinator sessions are root lineage rows. They are created only after executable coordinated work
-is enqueued, not when a task is merely created. Spawned sessions record parent, root, depth, role,
+Spawned sessions record parent, root, depth, role,
 TTL, and permission metadata so CompozyOS can reap children when their TTL expires or their parent stops.
 
 System sessions created for a Loop Goal record the session that started the Loop as creation

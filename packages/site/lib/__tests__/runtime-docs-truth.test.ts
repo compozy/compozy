@@ -120,6 +120,51 @@ function findMarkdownTable(content: string, requiredHeaders: string[]): string[]
   return [];
 }
 
+describe.each(["docs", "docs-pt-BR"])("runtime reference in %s", language => {
+  const read = (page: string) => readFileSync(resolve(contentRoot, language, page), "utf8");
+
+  it("lists the frontmatter keys the AGENT.md parser accepts", () => {
+    const source = readRepoFile("internal/config/agent.go");
+    const definition = /type parsedAgentDef struct \{([\s\S]+?)\n\}/.exec(source)?.[1] ?? "";
+    const fields = Array.from(definition.matchAll(/yaml:"(\w+)/g), match => match[1]);
+    expect(fields.length).toBeGreaterThan(0);
+    for (const page of ["configuration/agent-md.mdx", "agents/definitions.mdx"]) {
+      const rows = Array.from(read(page).matchAll(/^\|\s*`(\w+)`\s*\|/gm), match => match[1]);
+      expect(rows, page).toEqual(expect.arrayContaining(fields));
+    }
+  });
+
+  it("documents concrete lifecycle keys and links to specialized setting guides", () => {
+    const source = readRepoFile("internal/config/lifecycle/lifecycle.go");
+    const paths = new Map(
+      Array.from(
+        source.matchAll(/\b(path\w+)\s*=\s*"([^"]+)"/g),
+        match => [match[1], match[2]] as const
+      )
+    );
+    const rules = Array.from(source.matchAll(/\{Pattern:\s*([^,]+),/g), match => match[1]);
+    expect(rules.length).toBeGreaterThan(0);
+    const page = read("configuration/config-toml.mdx");
+    for (const rule of rules) {
+      const pattern = paths.get(rule) ?? rule.replaceAll('"', "");
+      // Retired keys have an archive procedure. A wildcard has no concrete leaf to document.
+      if (/^(task|autonomy)(\.|$)/.test(pattern) || pattern.endsWith("*")) continue;
+      expect(page, pattern).toContain(pattern.split(".").at(-1));
+    }
+    for (const slug of [
+      "browser/settings",
+      "terminal/platform-support",
+      "configuration/vault",
+      "sessions/lifecycle",
+      "agents/providers",
+      "sessions/permissions",
+      "configuration/mcp-json",
+    ]) {
+      expect(page).toContain("](/docs/" + slug + ")");
+    }
+  });
+});
+
 describe("runtime docs truth", () => {
   it("uses the canonical MCP server resource kind from the runtime codec", () => {
     const mcpResourceSource = readRepoFile("internal/config/mcp_resource.go");

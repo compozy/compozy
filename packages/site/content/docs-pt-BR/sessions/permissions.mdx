@@ -94,11 +94,11 @@ Por padrão, a hierarquia de um agente sempre ativo só pode responder a pedidos
 
 Nos modos `approve-edits` e `auto`, uma edição só é permitida se a requisição identificar pelo menos um arquivo dentro do workspace. Edições sem local de arquivo e requisições do tipo `other` ou sem tipo exigem confirmação.
 
-O sistema decide uma única vez sobre as ferramentas do CompozyOS, com base no risco declarado por cada ferramenta integrada. Em `approve-edits` e `auto`, ferramentas integradas que alteram o estado de coordenação do CompozyOS operam sem perguntar. Isso inclui monitores, sessões filhas, worktrees e seus vínculos, nomes e links de sessões, tarefas e layouts. Cada sessão filha usa o nível do próprio agente, independentemente do nível de quem a criou. As operações a seguir ainda exigem confirmação.
+O sistema decide uma única vez sobre as ferramentas do CompozyOS, com base no risco declarado por cada ferramenta integrada. Em `approve-edits` e `auto`, ferramentas integradas que alteram o estado de coordenação do CompozyOS operam sem perguntar. Isso inclui monitores, sessões filhas, worktrees e seus vínculos, nomes e links de sessões e layouts. Cada sessão filha usa o nível do próprio agente, independentemente do nível de quem a criou. As operações a seguir ainda exigem confirmação.
 
 - Ferramentas destrutivas, como as que removem um worktree, param ou arquivam uma sessão ou excluem qualquer item.
 - Ferramentas de alcance aberto, comandos ou entradas de terminal e ferramentas de Loop cujos critérios de comando executam comandos de shell.
-- Automações que salvam agendamentos para executar outros agentes e alterações do agente que executa uma tarefa.
+- Automações que salvam agendamentos para executar outros agentes.
 - Ferramentas que alteram o que o agente pode fazer. Isso inclui configurações, aprovações de ferramentas, hooks, extensões, definições de agentes e agentes persistentes, troca de sessão pai e respostas a solicitações de outra sessão. A hierarquia de um agente sempre ativo ainda responde aos próprios descendentes.
 
 Ferramentas de extensões e MCP pedem confirmação, exceto as de somente leitura. Um pedido de permissão do próprio provider para uma ferramenta do CompozyOS não gera uma segunda pergunta. O daemon reconhece o servidor de ferramentas hospedado pela identidade de servidor informada pelo provider, sem depender do título da ferramenta. Uma aprovação em uma etapa cobre a mesma chamada na outra.
@@ -123,7 +123,7 @@ No modo `approve-all`, o CompozyOS também aprova pedidos nativos de leitura e e
 
 ## Acesso entre workspaces
 
-Uma sessão pertence a um único escopo, seja um workspace ou o [escopo do usuário](/docs/user-scope) do perfil. Quando um agente pede acesso a outro escopo, o daemon submete a requisição a uma política única. Isso vale para chamadas de ferramentas nativas que indicam outro `workspace` (ou `@user` a partir de um projeto), consultas de identidade de agente, reivindicações de tarefa, criação de sessões e comandos de coordenação de workspace. O mesmo workspace em outro perfil também constitui um escopo diferente. Se o agente não tiver a [concessão irrestrita](#the-unrestricted-grant), o modo de permissão da própria sessão determina o resultado.
+Uma sessão pertence a um único escopo, seja um workspace ou o [escopo do usuário](/docs/user-scope) do perfil. Quando um agente pede acesso a outro escopo, o daemon submete a requisição a uma política única. Isso vale para chamadas de ferramentas nativas que indicam outro `workspace` (ou `@user` a partir de um projeto), consultas de identidade de agente, criação de sessões e comandos de coordenação de workspace. O mesmo workspace em outro perfil também constitui um escopo diferente. Se o agente não tiver a [concessão irrestrita](#the-unrestricted-grant), o modo de permissão da própria sessão determina o resultado.
 
 | Modo da sessão                           | Resultado do acesso entre workspaces                                                                                                     |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -205,12 +205,14 @@ O fluxo tem as seguintes etapas.
 
 ### Decisões automáticas e pendentes
 
-| Modo da sessão  | Tipo de requisição                             | Resultado imediato |
-| --------------- | ---------------------------------------------- | ------------------ |
-| `approve-all`   | Qualquer requisição válida dentro do workspace | `allow-once`       |
-| `approve-reads` | Requisição de leitura ACP                      | `allow-once`       |
-| `approve-reads` | Requisição ACP que não seja de leitura         | Aprovação pendente |
-| `deny-all`      | Qualquer requisição ACP                        | `reject-once`      |
+| Modo da sessão          | Tipo de requisição                                           | Resultado imediato |
+| ----------------------- | ------------------------------------------------------------ | ------------------ |
+| `approve-all`           | Qualquer requisição válida dentro do workspace               | `allow-once`       |
+| `approve-edits`, `auto` | Requisição de leitura ACP ou edição de arquivos do workspace | `allow-once`       |
+| `approve-edits`, `auto` | Qualquer outra requisição ACP                                | Aprovação pendente |
+| `approve-reads`         | Requisição de leitura ACP                                    | `allow-once`       |
+| `approve-reads`         | Requisição ACP que não seja de leitura                       | Aprovação pendente |
+| `deny-all`              | Qualquer requisição ACP                                      | `reject-once`      |
 
 O CompozyOS rejeita imediatamente caminhos fora do escopo de arquivos da sessão. A exceção de leitura e edição nativas do Antigravity vale em `approve-all`.
 

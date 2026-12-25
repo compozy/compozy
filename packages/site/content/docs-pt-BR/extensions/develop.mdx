@@ -357,7 +357,7 @@ Os contratos gerados dos SDKs definem esses tipos de resultado. Assim, código q
 
 ### Resultados paginados de execuções de Loops
 
-Declare `loops/executions/list`, `loops/executions/get` e `loops/executions/result` quando a extensão consultar tentativas de execução de Loops ou ler os bytes exatos indicados por `result_ref` de uma execução. Os três métodos pertencem a `loop:read` e só aceitam o perfil e o workspace da instância da extensão. O host rejeita substituições explícitas de escopo. O método `loops/executions/result` aceita `workspace_id`, `run_id`, `execution_id`, `offset` em bytes e `limit` (até `65536`). Retorna `LoopExecutionResultResponse` com `data_base64`, `offset`, `next_offset`, `eof` e `total_bytes`. Para texto UTF-8, reúna os bytes antes de decodificá-los. Chamadas aos métodos descontinuados `tasks/*` retornam `host_api_retired`.
+Declare `loops/executions/list`, `loops/executions/get` e `loops/executions/result` quando a extensão consultar tentativas de execução de Loops ou ler os bytes exatos do resultado de uma execução (`has_result: true`). Os três métodos pertencem a `loop:read` e só aceitam o perfil e o workspace da instância da extensão. O host rejeita substituições explícitas de escopo. O método `loops/executions/result` aceita `workspace_id`, `run_id`, `execution_id`, `offset` em bytes e `limit` (até `65536`). Retorna `LoopExecutionResultResponse` com `data_base64`, `offset`, `next_offset`, `eof` e `total_bytes`. Para texto UTF-8, reúna os bytes antes de decodificá-los. Chamadas aos métodos descontinuados `tasks/*` retornam `host_api_retired`.
 
 ### Leia a conversa de uma sessão
 

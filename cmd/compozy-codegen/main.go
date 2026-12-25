@@ -26,7 +26,7 @@ const (
 
 const usage = "usage: compozy-codegen " +
 	"<host-api|openapi|sdk-contracts|sdk-contracts-go|sdk-client-go|sdk-samples|loop-enums|terminal-wire|browser-wire|" +
-	"lifecycle-matrix|native-tool-catalog|all|check>"
+	"lifecycle-matrix|native-tool-catalog|native-tool-docs|all|check>"
 
 const defaultSDKContractsPath = "sdk/typescript/src/generated/contracts.ts"
 const defaultLoopEnumsPath = "web/src/generated/loop-enums.ts"
@@ -111,6 +111,8 @@ func runWithAllPaths(
 		return writeLifecycleMatrix(lifecycleMatrixPath)
 	case "native-tool-catalog":
 		return writeNativeToolCatalog(nativeToolCatalogPath)
+	case "native-tool-docs":
+		return nativeToolDocs(ctx, checkOnly)
 	case subcommandAll:
 		return writeAll(
 			ctx,

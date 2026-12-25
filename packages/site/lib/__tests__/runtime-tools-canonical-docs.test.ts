@@ -23,6 +23,44 @@ function expectExcludesAll(content: string, values: string[]): void {
 }
 
 describe("tool-first canonical surface docs", () => {
+  it.each(["docs", "docs-pt-BR"])(
+    "makes every native tool and toolset discoverable in %s",
+    language => {
+      const toolsRoot = resolve(siteRoot, "../../internal/tools");
+      const contentRoot = resolve(siteRoot, "content", language);
+      const read = (path: string) => readFileSync(resolve(contentRoot, path), "utf8");
+      const catalog = JSON.parse(
+        readFileSync(resolve(toolsRoot, "builtin/testdata/native-tool-catalog.json"), "utf8")
+      ) as Array<{ tool_id: string }>;
+      const definitions = ["builtin_ids.go", "builtin_ids_browser.go", "builtin_loop_ids.go"]
+        .map(path => readFileSync(resolve(toolsRoot, path), "utf8"))
+        .join("\n");
+      const toolsets = Array.from(
+        definitions.matchAll(/\bToolsetID\s*=\s*"(compozy__\w+)"/g),
+        match => match[1]
+      );
+      expect(toolsets.length).toBeGreaterThan(0);
+      const { pages } = JSON.parse(read("tools/reference/meta.json")) as { pages: string[] };
+      expect(read("tools/meta.json")).toContain('"reference"');
+      expect(read("meta.json")).toContain("](/docs/tools/reference)");
+      const overview = read("tools/toolsets.mdx");
+      const index = read("tools/reference/index.mdx");
+      for (const id of toolsets) {
+        const slug = id.slice("compozy__".length).replaceAll("_", "-");
+        expect(overview).toContain("`" + id + "`");
+        expect(pages).toContain(slug);
+        expect(index).toContain("](/docs/tools/reference/" + slug + ")");
+      }
+      const entries = pages.flatMap(page =>
+        Array.from(
+          read("tools/reference/" + page + ".mdx").matchAll(/^## `(compozy__\w+)`$/gm),
+          match => match[1]
+        )
+      );
+      expect(new Set(entries)).toEqual(new Set(catalog.map(({ tool_id }) => tool_id)));
+    }
+  );
+
   it("documents default discovery toolsets and the tool/operator split in agent docs", () => {
     const agentMd = readDoc("configuration/agent-md.mdx");
     const definitions = readDoc("agents/definitions.mdx");
@@ -71,22 +109,22 @@ describe("tool-first canonical surface docs", () => {
       "`compozy__hooks_create`",
       "`compozy__hooks_update`",
       "`compozy__hooks_delete`",
-      "HOOK_SOURCE_IMMUTABLE",
-      "HOOK_APPROVAL_REQUIRED",
+      "hook_source_immutable",
+      "tool_approval_required",
     ]);
     expectIncludesAll(hooksDecl, [
       "`compozy__hooks_list`",
       "`compozy__hooks_info`",
       "`compozy__hooks_events`",
       "`compozy__hooks_runs`",
-      "HOOK_SOURCE_IMMUTABLE",
+      "hook_source_immutable",
     ]);
     expectIncludesAll(automationIndex, [
       "`compozy__automation`",
       "`compozy__automation_jobs_create`",
       "`compozy__automation_triggers_create`",
-      "AUTOMATION_SCOPE_FORBIDDEN",
-      "AUTOMATION_SECRET_INPUT_FORBIDDEN",
+      "automation_scope_forbidden",
+      "automation_secret_input_forbidden",
       "webhook_secret_ref",
     ]);
     expectIncludesAll(extensionsInstall, [
@@ -98,8 +136,8 @@ describe("tool-first canonical surface docs", () => {
       "`resources/list`",
       "`resources/get`",
       "`resources/snapshot`",
-      "EXTENSION_SOURCE_FORBIDDEN",
-      "EXTENSION_APPROVAL_REQUIRED",
+      "extension_source_forbidden",
+      "tool_approval_required",
     ]);
     expect(extensionsInstall).not.toContain("`compozy__extensions_preview`");
     expectExcludesAll(extensionsInstall, ["compozy__bundles", "compozy__bundles_activate"]);

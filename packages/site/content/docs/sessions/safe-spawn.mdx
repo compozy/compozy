@@ -217,11 +217,11 @@ the resolved target equals the parent workspace, nothing changes. When it differ
 through the workspace-access policy on the `spawn` seam, and the parent session's effective
 permission mode decides:
 
-| Parent permission mode | Cross-workspace spawn                                                       |
-| ---------------------- | --------------------------------------------------------------------------- |
-| `approve-all`          | Allowed.                                                                    |
-| `approve-reads`        | Denied, unless the session already recorded a cross-workspace allow answer. |
-| `deny-all`             | Denied.                                                                     |
+| Parent permission mode                   | Cross-workspace spawn                                                       |
+| ---------------------------------------- | --------------------------------------------------------------------------- |
+| `approve-all`                            | Allowed.                                                                    |
+| `approve-reads`, `approve-edits`, `auto` | Denied, unless the session already recorded a cross-workspace allow answer. |
+| `deny-all`                               | Denied.                                                                     |
 
 **The spawn seam never prompts.** A denial the policy marks prompt-eligible is still returned as an
 error here — no approval request reaches the operator. The consent an `approve-reads` session can

@@ -7,7 +7,7 @@ Uma worktree é um checkout Git vinculado que pertence a um único workspace. Se
 
 ## Propriedade e identidade
 
-Cada registro contém `workspace_id`, `worktree_id`, caminho canônico, branch, identidade do repositório, origem, estado do ciclo de vida e identidade de execução opcional. Consultas pela API, UDS, SSE, cache, eventos, sessões e tarefas respeitam o limite do workspace pai. O workspace atual nunca resolve uma worktree de outro workspace por nome ou caminho.
+Cada registro contém `workspace_id`, `worktree_id`, caminho canônico, branch, identidade do repositório, origem, estado do ciclo de vida e identidade de execução opcional. Consultas pela API, UDS, SSE, cache, eventos e sessões respeitam o limite do workspace pai. O workspace atual nunca resolve uma worktree de outro workspace por nome ou caminho.
 
 Agentes, skills, permissões e configuração mantêm o escopo do workspace. Uma worktree altera apenas o checkout e o diretório atual. Ela não cria uma raiz adicional nem um workspace aninhado.
 
@@ -24,9 +24,9 @@ O status da preparação independe do estado do ciclo de vida. Uma falha no coma
 
 ## O vínculo é definido antes do início do trabalho
 
-Uma sessão define a worktree antes do primeiro prompt. Uma execução de tarefa registra a política resolvida ao entrar na fila. Uma ação de Loop resolve o ambiente antes de iniciar o agente. Esses vínculos permanecem intactos após mudanças na seleção da interface ou na configuração.
+Uma sessão define a worktree antes do primeiro prompt. Uma ação de Loop resolve o ambiente antes de iniciar o agente. Esses vínculos permanecem intactos após mudanças na seleção da interface ou na configuração.
 
-Para mudar de ambiente, crie outro trabalho. Derive uma sessão, coloque outra execução de tarefa na fila ou inicie outra execução de Loop. O processo atual nunca troca de checkout no meio de um turno ativo.
+Para mudar de ambiente, crie outro trabalho. Derive uma sessão ou inicie outra execução de Loop. O processo atual nunca troca de checkout no meio de um turno ativo.
 
 ## Concorrência e segurança
 

@@ -1,6 +1,6 @@
 ---
 title: Session Health
-description: Metadata-only session presence, attachability, wake eligibility, and boundaries with HEARTBEAT.md policy, and task leases.
+description: Metadata-only session presence, attachability, wake eligibility, and boundaries with HEARTBEAT.md policy and Loop execution leases.
 ---
 
 Session health is a metadata-only runtime primitive CompozyOS maintains for every active session. It
@@ -12,9 +12,9 @@ answers four questions without ever calling the model:
 4. Is the session eligible for synthetic wake from `HEARTBEAT.md` policy?
 
 <OperatorNote>
-  Session health is not authored content and not the same thing as `HEARTBEAT.md` wake policy or
-  task-run lease heartbeat. It is a daemon-owned metadata table consumed by wake decisions, the
-  `compozy session health|status|inspect` commands, and `GET
+  Session health is not authored content and not the same thing as `HEARTBEAT.md` wake policy or the
+  Loop execution lease heartbeat. It is a daemon-owned metadata table consumed by wake decisions,
+  the `compozy session health|status|inspect` commands, and `GET
   /api/workspaces/:workspace_id/sessions/:session_id/health|status|inspect`.
 </OperatorNote>
 
@@ -28,16 +28,9 @@ turn in flight is never stopped for inactivity; its agent process may instead be
 `session.supervision.idle_release_after` while the session stays active (see
 [idle runtime release](/docs/sessions/lifecycle#idle-runtime-release)).
 
-After a verified stop, an authoritative task binding can recover through one linked queued attempt.
-The existing `max_attempts` budget includes previous lease recoveries; setting it to `1` disables
-automatic retry. Exhausted work remains visible as `needs_attention` with
-`supervised_silence_exhausted`. Explicit cancellation and sessions without task ownership never
-create a retry. Recovery history uses `task.run_recovered`, reason `supervised_silence`, and action
-`requeue`; the existing Requeued total includes it.
+After a verified stop, CompozyOS releases each Loop execution that the session owned. The same execution returns to `queued` without its claim and session, and the daemon can claim it again. The `loop.execution.released` hook reports the reason `supervised_silence:<event id>`. An explicit cancellation, or a session that owns no execution, releases nothing. See [Executions and Recovery](/docs/loops/executions).
 
-The replacement keeps the task, profile, workspace, and worktree. Owned Loop
-`run-agent` work advances its node epoch; paused, quarantined and borrowed Goal bindings retain
-their existing control requirements. Committed files remain available. Workers must inspect partial
+The execution keeps its Loop run, node, attempt, profile, workspace, and worktree. Committed files remain available. Workers must inspect partial
 external effects before repeating them and use the destination's idempotency mechanism where
 available; automatic recovery does not make external effects exactly once.
 
@@ -59,8 +52,7 @@ the CLI/HTTP/UDS surfaces expose it, and `HEARTBEAT.md` consumes it but never im
 | `last_error`           | Redacted last error if any.                                                           |
 | `updated_at`           | Last health write.                                                                    |
 
-Health updates never inject prompts, never renew task leases, never call the model, and never
-change task ownership. Editing or deleting `HEARTBEAT.md` does not change health.
+Health updates never inject prompts, never renew Loop execution leases, never call the model, and never change who owns an execution. Editing or deleting `HEARTBEAT.md` does not change health.
 
 ## Where health comes from
 
@@ -133,8 +125,7 @@ These reasons appear in `compozy agent heartbeat status`, `compozy agent heartbe
 
 ## Boundaries
 
-- Session health is **not** task-run lease heartbeat. `task_runs` + `ClaimNextRun` +
-  `HeartbeatRunLease` remain the only authority for run ownership.
+- Session health is **not** the Loop execution lease heartbeat. The Loop execution service of the daemon is the only authority for execution ownership.
 - Session health is **not** `[session.supervision]`. Supervision drives the durable activity
   timers and runtime progress events; health is consumed metadata.
 - Session health is **not** `HEARTBEAT.md`. The authored file expresses wake/reentry preferences

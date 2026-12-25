@@ -10,16 +10,15 @@ lets you launch a run without opening a graph.
 ## The catalog
 
 The catalog is a daemon-owned projection of the effective definitions for the selected workspace,
-grouped into **Read-only** and **Workspace**. Filtering, ordering, totals, and the page cut happen in
-the runtime before the Web, CLI, or native-tool surface receives a row. It is a list, not a card
-wall. Each row shows:
+grouped into **Built-in** and **Custom**. Filtering, ordering, totals, and the page cut happen in
+the runtime before the Web, CLI, or native-tool surface receives a row. A view toggle switches between rows and cards. Each row shows:
 
-- the Loop's name, kind tag, and source (`compozy.loop/v1` or a slug);
-- a one-line goal;
-- shape metadata — node count, input count, and the iteration cap (or `human gate`);
-- a category and the last-run outcome;
-- a 30-day success rate;
-- an inline **Run** button.
+- the Loop's name and version;
+- its goal;
+- its category, **Asks you before finishing** when a person must approve the result, and the time of the last run;
+- the status of the last run;
+- the success rate and the number of runs of the last 30 days;
+- a **Run** button.
 
 Search by Loop name or goal, filter by kind, category, or latest-run status, and continue through
 the stable counted pages. The response includes exact facets and a `page` object with the total,
@@ -33,7 +32,7 @@ A fresh home has no default delivery Loops: spec and small-work delivery run thr
 [`spec-cycle` agents](/docs/examples/deliver-a-spec). Loops reach the catalog when you write or fork
 one, or when an extension ships one.
 
-The **Workspace** group stays empty until you create or fork a Loop. An empty catalog is the honest
+The **Custom** group appears after you create or fork a Loop. An empty catalog is the honest
 state — it never invents extra Loops to look fuller; it shows the real runs of the Loops you have.
 
 <OperatorNote label="Derived metrics">
@@ -45,24 +44,22 @@ state — it never invents extra Loops to look fuller; it shows the real runs of
 
 Opening a row shows everything about one Loop — its contract, its body, and its history.
 
-- **Contract** — the goal, definition-of-done, the verification rows (each labeled by method:
-  `command`, `agent-judge`, or `human`), and the seven terminal-outcome chips.
-- **Body** — a read-only DAG of the Loop's nodes. Gate nodes tint their verdict text; a fan-out
+- **Goal and finish line** — the **Goal**, **Done when**, and **How it checks the work**. Each check shows its method: **Command**, **Agent review**, or **You approve**. **Details** adds **How a run can end** and **Overlapping runs**.
+- **Steps** — a read-only DAG of the Loop's nodes. Gate nodes tint their verdict text; a fan-out
   shows its branch cluster. This is a view, not an editor.
 - **Recent runs** — the latest executions, linking to each [run page](/docs/loops/running).
-- **Declared inputs** — name, required marker, type badge, description, and default.
-- **Start bindings** — the declared `start[]` kinds as read-only chips, plus one row per attached
-  automation (schedule, webhook, or trigger) with its enabled state and a kind-specific detail line.
+- **Inputs** — name, required marker, type badge, description, and default.
+- **Automations** — one row per attached automation (schedule, webhook, or trigger) with its enabled state and a kind-specific detail line.
   Scheduled and event automations page independently, so loading another page of one never resets
-  the other. The **Automations** row reads "Manual only", or the number of automations that start
-  this Loop with a link to the Automations listing filtered to it. **Automate ▾** offers the starts
+  the other. A Loop without automations shows "Runs only when you start it." **Automate ▾** offers the starts
   the Loop allows (on a schedule, when something happens) and opens the
   [automation](/docs/automation) editor with **Start a Loop** locked to this Loop.
-- **Limits & budget** — every stop limit as `default / ceiling`, so the hard daemon
-  [ceiling](/docs/loops/guardrails#limits-budgets-and-ceilings) is always visible.
-- **Versions** and a 30-day stat grid.
+- **Limits** — every stop limit. Point to a limit to see its daemon
+  [ceiling](/docs/loops/guardrails#limits-budgets-and-ceilings).
 
-From here you can **Configure**, **Copy and edit**, or **Run** the Loop. Read-only resources are not
+The header shows the version, the success rate, and the runs of the last 30 days. It has **Run loop** and
+**Automate**. **More actions** has **Edit** (**Copy and edit** for a built-in Loop), **Configure**, and
+**Delete loop**. Read-only resources are not
 published in place — adapting one means forking it first.
 
 ## Manage it without the UI

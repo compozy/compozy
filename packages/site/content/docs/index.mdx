@@ -56,6 +56,9 @@ pages are always one link away.
     <PathLink href="/docs/tools/toolsets" icon="Plug">
       Tools and toolsets
     </PathLink>
+    <PathLink href="/docs/tools/reference" icon="Plug">
+      Native tools
+    </PathLink>
     <PathLink href="/docs/cli" icon="Terminal">
       CLI reference
     </PathLink>
@@ -174,15 +177,14 @@ context on every run.
 
 The same daemon-owned state is available through the CLI, HTTP/SSE, UDS, and the web UI. Managed
 agents use policy-filtered native tools, and trusted external MCP clients can receive a
-workspace-bound Host API projection through `compozy mcp serve`. Sessions, tasks, automation,
-and observability stay in one control plane instead of separate stores.
+workspace-bound Host API projection through `compozy mcp serve`. Sessions, Loops, automation, and observability stay in one control plane instead of separate stores.
 
 ## Why CompozyOS vs. other models
 
 The AI agent ecosystem is crowded. The useful question is not "which project exists," but "which
 operating model are you actually buying into?"
 
-CompozyOS combines local agent execution, durable state, workspace policy, tasks, Loops,
+CompozyOS combines local agent execution, durable state, workspace policy, Loops,
 automation, extensibility, an OS shell, and optional Live coordination. That integrated operating
 model is a different lane from a channel-native assistant, hosted gateway, standalone agent
 framework, or tool protocol.
@@ -191,7 +193,7 @@ framework, or tool protocol.
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Personal assistant or channel-native helper | You want one assistant persona inside chat tools and user-facing channels.                                              | CompozyOS focuses on durable work, shared state, policy, and coordination across agents.                                                 |
 | Hosted or multi-tenant gateway              | You need a centralized hosted control plane and shared tenancy.                                                         | Agents run on your own computers; Compozy Cloud only handles sign-in, plans, and connections between them, and never sees your sessions. |
-| Agent framework                             | You want to build custom reasoning graphs or orchestration from application code.                                       | CompozyOS manages existing agent CLIs and also owns deterministic Loops, tasks, and runtime state.                                       |
+| Agent framework                             | You want to build custom reasoning graphs or orchestration from application code.                                       | CompozyOS manages existing agent CLIs and also owns deterministic Loops and runtime state.                                               |
 | Tool protocol only                          | You need an agent to call tools and read resources.                                                                     | MCP integrates into CompozyOS; tool access is one part of a system that also owns execution, state, and governance.                      |
 | Agent operating system                      | You want loops, triggers, permissions, automation, and supervision built in instead of assembled and maintained by you. | This is CompozyOS's primary lane.                                                                                                        |
 
@@ -207,7 +209,7 @@ CompozyOS is a strong fit when you:
 - want replay, auditability, and observability without bolting on external control planes
 - need project-specific policies and behavior without rebuilding prompts every time
 - need people, managed agents, and trusted integrations to operate the same runtime state
-- need specialized agents to hand work through tasks and review gates
+- need specialized agents to hand work through subagents and review gates
 
 ### When another lane may fit better
 

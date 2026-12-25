@@ -30,7 +30,9 @@ function inventory(root: string): string[] {
 
 function navigation(raw: string): string[] {
   const { pages } = JSON.parse(raw) as { pages?: string[] };
-  return (pages ?? []).map(page => (page.startsWith("---") ? "---" : page));
+  return (pages ?? []).map(page =>
+    page.startsWith("---") ? "---" : page.replace(/^\[[^\]]+\]\((\/docs\/[^)]+)\)$/, "$1")
+  );
 }
 
 function targets(raw: string) {

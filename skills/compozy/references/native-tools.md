@@ -35,6 +35,18 @@ These rules apply to every family.
 - **Provider refusals.** `model_not_found`, `reasoning_effort_unsupported` and `speed_rejected` are final for that input. Select a listed value.
 - **Case results.** Your reply text is never read as the result of a case. State it with `compozy__case_conclude`.
 
+## Common lookups
+
+Use the [native tool reference](https://compozy.com/docs/tools/reference) to identify tools by purpose.
+Use the live descriptor for the current request.
+
+- Inspect activity with `compozy__agent_activity`. Draft instructions with `compozy__agent_draft_instructions`.
+- Read `compozy__agent_instance_reports` and `compozy__agent_instance_check_ins` before you change an instance.
+- Use `compozy__agent_instance_ensure_main` to establish its main session.
+- Use `compozy__agent_instance_away`, `compozy__agent_instance_pause` or `compozy__agent_instance_resume` for the requested state.
+- Use `compozy__config_path`, `compozy__config_list`, `compozy__config_show` and `compozy__config_diff` to inspect configuration.
+- Change pending input with `compozy__session_input_cancel`, `compozy__session_input_promote` or `compozy__session_input_replace`. Confirm the input ID first.
+
 ## Error Handling
 
 Branch on the structured error `code` and any specific `reason_codes`, not the human-readable

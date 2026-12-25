@@ -67,7 +67,7 @@ compozy session list --all --type system --parent <bound-session-id> -o json
 
 The equivalent catalog filter is `type=system&parent=<bound-session-id>`. Older judges without
 parent lineage remain available with `--type system` alone. Existing transcripts and verdicts are
-preserved; no archive, deletion or data migration is needed. Other system sessions, including automation and task workers that may need operator action, remain visible. Completed idle judges close their
+preserved; no archive, deletion or data migration is needed. Other system sessions, including automation workers that may need operator action, remain visible. Completed idle judges close their
 provider process with verified exit rather than raising a false cancellation-timeout warning.
 
 ## Queued messages during a Goal
@@ -220,8 +220,7 @@ Stopping the origin or current bound session pauses its session Goal before stop
 The Goal remains resumable, and resuming the session alone never resumes the Goal. Resume the session,
 then explicitly resume the Goal. Removing the session cancels its Goal before deleting history.
 If lifecycle settlement fails, the durable stop receipt remains pending; retrying Stop or restarting
-the daemon retries the settlement. Deletion cannot bypass a pending settlement. The Run, turns, and task audit stay
-inspectable. Closing only a window, disconnecting a stream, or restarting the daemon does not cancel
+the daemon retries the settlement. Deletion cannot bypass a pending settlement. The Run, turns, and execution history stay inspectable. Closing only a window, disconnecting a stream, or restarting the daemon does not cancel
 a committed Goal. Informational origins of catalog Loops retain their separate lifecycle.
 
 A canceled Goal shows a terminal `run_status: canceled`, `live: false`, and Goal status `paused`,
@@ -241,7 +240,7 @@ Cancellation is idempotent and does not require the missing session. A missing-s
 session controls and a connection refusal from an unavailable daemon are different failures;
 reconnect to the owning daemon before operating on its Run.
 
-Active task leases keep ongoing Goal work fresh even before its first completed coordinator pass.
+Active Loop execution leases keep ongoing Goal work fresh even before its first completed coordinator pass.
 Status reads do not extend those leases or wait deadlines. Real expired work, quarantine, approval,
 and intervention still surface Needs attention, including while the agent produces other progress.
 

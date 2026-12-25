@@ -474,7 +474,7 @@ Quando um token expira, a descoberta ou a execução de ferramentas o renova com
 
 Selecione **Editar configuração** na seção **Servidor** dos detalhes, **Editar configuração do servidor** no menu da linha em Instalados ou a ação de edição em Configurações. O editor mantém o nome do servidor, o responsável, o comando de inicialização e a declaração de autorização em modo somente leitura. Ele aceita variáveis de ambiente para um servidor local ou cabeçalhos e um endpoint opcional para um servidor remoto.
 
-Os valores salvos têm prioridade sobre a declaração da extensão no escopo da definição selecionada. Deixe o endpoint em branco para usar a URL do pacote. **Redefinir personalização** remove a personalização armazenada e restaura os valores do pacote. A extensão permanece instalada. Servidores manuais têm seu próprio editor e sua própria ação de remoção em Configurações.
+Os valores salvos têm prioridade sobre a declaração da extensão no escopo da definição selecionada. Deixe o endpoint em branco para usar a URL do pacote. **Restaurar padrões da extensão** remove a personalização armazenada e restaura os valores do pacote. A extensão permanece instalada. Servidores manuais têm seu próprio editor e sua própria ação de remoção em Configurações.
 
 ## Interfaces para agentes
 
@@ -503,7 +503,7 @@ Agentes podem gerenciar o ciclo de vida das extensões. O conjunto de ferramenta
 
 Somente o operador pode remover uma extensão integrada de forma permanente. Não há ferramenta para essa ação. Use `compozy extension remove <name> --permanent --global` na CLI ou a operação correspondente por HTTP ou UDS.
 
-Ferramentas que executam código do autor ou da extensão (`build`, `dev`, `reload`) exigem interação. A ferramenta `publish` também é `open_world`. A ferramenta `validate` permite apenas leitura. As recusas determinísticas incluem `EXTENSION_SOURCE_FORBIDDEN`, `EXTENSION_APPROVAL_REQUIRED`, `EXTENSION_NOT_INSTALLED` e `EXTENSION_VALIDATION_FAILED`. As entradas das ferramentas nunca contêm credenciais. O servidor obtém o token de publicação e o registra para ocultação.
+Ferramentas que executam código do autor ou da extensão (`build`, `dev`, `reload`) exigem interação. A ferramenta `publish` também é `open_world`. A ferramenta `validate` permite apenas leitura. As recusas determinísticas incluem `extension_source_forbidden`, `tool_approval_required`, `extension_not_installed` e `extension_validation_failed`. As entradas das ferramentas nunca contêm credenciais. O servidor obtém o token de publicação e o registra para ocultação.
 
 As ferramentas nativas `dev` e `reload` nunca fazem o build. Primeiro, chame `compozy__extensions_build` e passe o `generation_hash` que ela retornar.
 

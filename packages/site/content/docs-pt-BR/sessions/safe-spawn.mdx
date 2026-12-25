@@ -176,11 +176,11 @@ Primeiro, o daemon converte a referência no ID canônico do workspace. Se não 
 
 Se o destino for outro, o daemon aplica a política de acesso entre workspaces à operação `spawn`. O modo de permissão efetivo da sessão pai determina o resultado.
 
-| Modo de permissão da sessão pai | Criação em outro workspace                                                                     |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `approve-all`                   | Permitida.                                                                                     |
-| `approve-reads`                 | Negada, a menos que a sessão já tenha registrado uma autorização de acesso ao outro workspace. |
-| `deny-all`                      | Negada.                                                                                        |
+| Modo de permissão da sessão pai          | Criação em outro workspace                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `approve-all`                            | Permitida.                                                                                     |
+| `approve-reads`, `approve-edits`, `auto` | Negada, a menos que a sessão já tenha registrado uma autorização de acesso ao outro workspace. |
+| `deny-all`                               | Negada.                                                                                        |
 
 **A operação `spawn` nunca pede aprovação.** Mesmo quando a política permite pedir aprovação, essa operação retorna um erro sem consultar o operador.
 

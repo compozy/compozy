@@ -234,9 +234,9 @@ List and get results carry `last_run`. The list tools use the Web UI nouns in th
 person sees to the canonical tool.
 
 Mutations require approval, run through the same domain validators as CLI/HTTP, and reject raw
-webhook secrets with deterministic codes including `AUTOMATION_SCOPE_FORBIDDEN`,
-`AUTOMATION_SECRET_INPUT_FORBIDDEN`, `AUTOMATION_VALIDATION_FAILED`, and
-`AUTOMATION_APPROVAL_REQUIRED`. Webhook secret material stays write-only on mutation surfaces and is
+webhook secrets with deterministic codes including `automation_scope_forbidden`,
+`automation_secret_input_forbidden`, `automation_validation_failed`, and
+`tool_approval_required`. Webhook secret material stays write-only on mutation surfaces and is
 referenced through `webhook_secret_ref`.
 
 ## Upgrading from v0.3

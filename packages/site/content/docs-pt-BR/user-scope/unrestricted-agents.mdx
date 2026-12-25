@@ -132,8 +132,8 @@ O trabalho que o agente cria em um perfil pertence a esse perfil. Os hooks de `t
 ## Como você mantém o controle da permissão
 
 - **Só você pode concedê-la.** Se um agente tentar definir ou ampliar o campo com `compozy__agent_create`, uma ferramenta de atualização de agente ou HTTP com credenciais de agente, receberá `workspace_access_operator_only`. Agentes do marketplace e de extensões não podem incluir essa permissão. O sistema descarta o campo com `workspace_access_untrusted_source`.
-- **O acesso não se amplia por delegação.** Quando um agente inicia outra sessão, ela recebe no máximo o nível de acesso dele. Isso vale para spawn, subagentes, `compozy__session_create` e tarefas, automações ou Loops criados pelo agente.
-- **O trabalho agendado preserva os limites de quem o criou.** Tarefas, jobs e gatilhos de automação e execuções de Loops armazenam um limite de acesso ao serem salvos. Ao editar o prompt, destino, agente, agendamento ou entradas, um agente só pode reduzir esse limite. Registros anteriores à v0.4.0 ficam sem a permissão até você salvá-los novamente.
+- **O acesso não se amplia por delegação.** Quando um agente inicia outra sessão, ela recebe no máximo o nível de acesso dele. Isso vale para spawn, subagentes, `compozy__session_create` e automações ou Loops criados pelo agente.
+- **O trabalho agendado preserva os limites de quem o criou.** Jobs e gatilhos de automação e execuções de Loops armazenam um limite de acesso ao serem salvos. Ao editar o prompt, destino, agente, agendamento ou entradas, um agente só pode reduzir esse limite. Registros anteriores à v0.4.0 ficam sem a permissão até você salvá-los novamente.
 - **A permissão não isola processos.** Os processos de uma sessão ainda podem acessar seus arquivos pelas ferramentas do provider. A permissão controla apenas as interfaces do CompozyOS.
 
 ## Remova a permissão

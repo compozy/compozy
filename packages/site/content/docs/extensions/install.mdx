@@ -725,7 +725,7 @@ server name, owner, launch command and authorization declaration read-only. It a
 variables for a local server, or headers and an optional endpoint for a remote server.
 
 Saved values override the extension's declaration in the selected definition's scope. A blank endpoint
-uses the package URL. **Reset override** removes the stored override and restores the package values;
+uses the package URL. **Reset to extension defaults** removes the stored override and restores the package values;
 it does not uninstall the extension. Manual servers use their own editor and removal action in Settings.
 
 ## Agent surfaces
@@ -763,8 +763,8 @@ Permanent removal of a built-in has no tool and is operator-only: run
 
 Tools that execute author or extension code (`build`, `dev`, `reload`) are interaction-gated;
 `publish` is additionally `open_world`; `validate` is read-only. Deterministic denials include
-`EXTENSION_SOURCE_FORBIDDEN`, `EXTENSION_APPROVAL_REQUIRED`, `EXTENSION_NOT_INSTALLED`, and
-`EXTENSION_VALIDATION_FAILED`. Credentials never appear in tool inputs: the publish token is resolved
+`extension_source_forbidden`, `tool_approval_required`, `extension_not_installed`, and
+`extension_validation_failed`. Credentials never appear in tool inputs: the publish token is resolved
 server-side and registered for redaction.
 
 Native `dev` and `reload` never build. Call `compozy__extensions_build` first and pass its

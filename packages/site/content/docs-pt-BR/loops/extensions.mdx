@@ -58,7 +58,7 @@ extension.watchSource("acme.pull_request", {/* options */}, async (spec, expecte
 });
 ```
 
-A chamada `extension.watchSource()` declara automaticamente a capacidade `loop.watch_source` e registra o handler de `watch/poll`. O daemon faz uma chamada síncrona, com entrada `{ spec, expected_state_digest }` e saída `{ ready, event_key, state_digest, payload, settled_at }`. A própria tarefa do coordenador controla o ciclo de reivindicar, consultar, liberar e reivindicar de novo, sem manter uma goroutine em espera. Nesta versão, o coordenador faz consultas periódicas. A extensão não pode enviar eventos por iniciativa própria.
+A chamada `extension.watchSource()` declara automaticamente a capacidade `loop.watch_source` e registra o handler de `watch/poll`. O daemon faz uma chamada síncrona, com entrada `{ spec, expected_state_digest }` e saída `{ ready, event_key, state_digest, payload, settled_at }`. A própria execução do coordenador controla o ciclo de reivindicar, consultar, liberar e reivindicar de novo, sem manter uma goroutine em espera. Nesta versão, o coordenador faz consultas periódicas. A extensão não pode enviar eventos por iniciativa própria.
 
 <Callout type="warn" title="O campo event_key é obrigatório">
   O contrato recusa respostas sem `event_key`. Nenhum digest ou campo do payload substitui essa

@@ -146,9 +146,8 @@ first and can deny or narrow a granted call.
   `workspace_access_operator_only`. Marketplace and extension agents cannot ship it; the field is
   dropped with `workspace_access_untrusted_source`.
 - **It never spreads.** A session that another agent starts (spawn, subagent, `compozy__session_create`,
-  or a task, automation, or Loop the agent authored) gets at most the starting agent's own grant.
-- **Scheduled work remembers who wrote it.** Tasks, automation jobs and triggers, and Loop runs store a
-  grant ceiling when they are saved. An agent editing their prompt, target, agent, schedule, or
+  or an automation or Loop the agent authored) gets at most the starting agent's own grant.
+- **Scheduled work remembers who wrote it.** Automation jobs and triggers, and Loop runs store a grant ceiling when they are saved. An agent editing their prompt, target, agent, schedule, or
   inputs can only lower it. Records saved before v0.4.0 carry no grant until you save them again.
 - **It is not a sandbox.** Processes inside a session can still reach your files through the
   provider's own tools. The grant governs CompozyOS surfaces only.

@@ -325,8 +325,7 @@ an agent page, and a prompt sent from the command palette.
 
 Pinned Session windows and windows on other desktops are never reused. The conversation that was on
 screen keeps running and keeps its unsent draft; pick it again from the window's sessions sidebar.
-A session that already has its own window focuses that window. When you fork or continue a session,
-choose **New window** to keep both conversations on screen side by side.
+A session that already has its own window focuses that window. A fork opens in its own window, so both conversations stay on screen. A continuation with another agent replaces the source conversation in the same window.
 
 ## Switch agents from the composer
 
@@ -403,7 +402,7 @@ scope. Sessions stay on the computer that runs them.
 
 1. Open the **+** menu for the project and select **New folder**.
 2. Enter the folder name.
-3. Open a session's context menu and select **Move to folder**, or drag the session onto the folder header.
+3. Open a session's context menu, select **Move**, and select the folder. You can also drag the session onto the folder header.
 4. To reorder sessions, select **View options → Sort by → Manual**.
 5. Drag sessions to reorder them. From the keyboard, open the row menu with **Shift+F10**.
    Select **Move up** or **Move down**.
@@ -412,8 +411,7 @@ Right-click a folder header to start a **New session in folder**, rename the fol
 delete it. Deleting a folder moves its sessions back to the list; no session is deleted.
 
 To file several sessions at once, select them (checkbox, or **⌘**/**Ctrl**-click), then either drag
-any selected row onto a folder or back onto the list, or open **…** in the selection bar and choose
-**Move to folder**. The submenu lists your folders, **No folder** when a selected session is filed,
+any selected row onto a folder or back onto the list, or open **…** in the selection bar and choose **Move**. The **Folder** group lists your folders, **Remove from folder** when a selected session is filed,
 and **New folder…**, which names a new folder and moves the selection into it. The move is one
 change: either every selected session moves or none does, and a refused move keeps the selection so
 you can retry. Sessions already in the target stay where they are, and the moved sessions keep their
@@ -437,8 +435,7 @@ stays disabled there with the reason, and **Manual** sort shows a note until you
 ### Group projects into folders
 
 Under **All projects** with **Group by → Project**, folders can also hold whole projects. Choose
-**New folder** in the toolbar to add a root folder, then drag a project header onto it, or right-click
-the project header and choose **Move to folder**. Use the toolbar when the window shows one computer.
+**New folder** in the toolbar to add a root folder, then drag a project header onto it, or right-click the project header, choose **Move**, and choose the folder. Use the toolbar when the window shows one computer.
 Drag a project header between projects on the same computer to reorder
 them, or onto the list below the folders (or choose **Move out of folder**) to take it out. Drag a
 folder header to reorder folders. A project folder holds projects only and is one level deep; a
@@ -569,7 +566,7 @@ The move is refused, with the reason in the dialog, when the session:
 - has live descendants or unarchived descendants outside the original's subagent archive family (stop and archive them first)
 - is archived, nested under another session (make it top-level first), or is a subagent or spawned worker
 - has a worktree with uncommitted changes, a worktree another unarchived session still uses, a
-  detached checkout, or a worktree that belongs to a task run
+  detached checkout, or a worktree that belongs to a Loop run
 - has a worktree with ignored files that the move cannot read or copy, or with more than 200,000
   ignored files or 10 GiB of them (delete them, move them out of the worktree, or add their folder
   names to `session.move.ignored_regenerable`)
@@ -620,7 +617,7 @@ read-only and points to the new location.
 
 You need [Compozy Pro](/docs/computers) and at least two
 [linked computers](/docs/computers/controller). Both computers must run a CompozyOS release that
-supports session moves. The target must be connected and must run agents (**Run agents here**).
+supports session moves. The target must be connected and must run agents (**Run agents on this computer**).
 The target checks the source computer's identity with Compozy Cloud, so both computers must be
 signed in to the same account.
 
@@ -755,25 +752,25 @@ computer, with `controller: none` for a move that lost its controller.
 
 Common refusals:
 
-| Code                            | Meaning                                                             |
-| ------------------------------- | ------------------------------------------------------------------- |
-| `move_requires_linked_computer` | The computer must be linked to your account.                        |
-| `move_requires_pro`             | Continue on another computer is part of Compozy Pro.                |
-| `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents here** there.  |
-| `move_session_busy_interaction` | Answer the pending question first.                                  |
-| `move_queued_input`             | Clear or send the session's queued messages first.                  |
-| `move_live_descendants`         | Close side chats and stop subagents or child sessions.              |
-| `move_shallow_repository`       | Fetch the missing Git history on the source computer.               |
-| `move_operation_in_progress`    | Finish or abort the open merge or rebase on the source first.       |
-| `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
-| `move_policy_unsupported`       | The target cannot apply a workspace permission setting.             |
-| `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
-| `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
-| `move_timeout`                  | A step used all of `session.move.phase_timeout`. Set a longer time. |
-| `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
-| `move_committed`                | The move is committed and cannot be cancelled.                      |
-| `session_moved`                 | The session moved. Write to it on its new computer.                 |
-| `session_move_in_progress`      | The session is moving. Wait for the move to finish.                 |
+| Code                            | Meaning                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `move_requires_linked_computer` | The computer must be linked to your account.                                   |
+| `move_requires_pro`             | Continue on another computer is part of Compozy Pro.                           |
+| `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents on this computer** there. |
+| `move_session_busy_interaction` | Answer the pending question first.                                             |
+| `move_queued_input`             | Clear or send the session's queued messages first.                             |
+| `move_live_descendants`         | Close side chats and stop subagents or child sessions.                         |
+| `move_shallow_repository`       | Fetch the missing Git history on the source computer.                          |
+| `move_operation_in_progress`    | Finish or abort the open merge or rebase on the source first.                  |
+| `move_project_not_found`        | The target does not have the project. Use **Add project and move**.            |
+| `move_policy_unsupported`       | The target cannot apply a workspace permission setting.                        |
+| `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.                   |
+| `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.                          |
+| `move_timeout`                  | A step used all of `session.move.phase_timeout`. Set a longer time.            |
+| `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.                 |
+| `move_committed`                | The move is committed and cannot be cancelled.                                 |
+| `session_moved`                 | The session moved. Write to it on its new computer.                            |
+| `session_move_in_progress`      | The session is moving. Wait for the move to finish.                            |
 
 Extra directories registered with a project (`--add-dir`) are matched to the
 same directory on the target by name. When the target has no matching extra
@@ -836,7 +833,7 @@ operator client was visibly focused on the session, and the result has not been 
 new turn or entering a terminal lifecycle state outranks `done`; reading a session through the CLI or
 API never clears it.
 `waiting` means the turn is over but the session still waits on work it started: child sessions,
-an awaited reply, a Loop run, or a task lease (`waiting_on: "sessions"`), otherwise a
+an awaited reply, a Loop run, or a Loop execution lease (`waiting_on: "sessions"`), otherwise a
 [monitor](/docs/sessions/monitors) (`waiting_on: "monitor"`). It never raises a finished toast;
 `done` follows once the last of that work closes. The [sessions board](/docs/sessions/board) groups
 every badge into Needs you, Working, In review, and Done.
@@ -964,7 +961,7 @@ permissions for the two most common operator questions: "can I re-enter this liv
     href="/docs/sessions/health"
     label="Health"
     title="Session presence, attachability, and wake eligibility"
-    description="Use this page for metadata-only health, the authority boundary against task-run leases and HEARTBEAT.md, and the session health/status/inspect CLI/API surfaces."
+    description="Use this page for metadata-only health, the authority boundary against Loop execution leases and HEARTBEAT.md, and the session health/status/inspect CLI/API surfaces."
     meta="Liveness"
   />
   <RouteRow
@@ -992,7 +989,7 @@ permissions for the two most common operator questions: "can I re-enter this liv
     href="/docs/sessions/permissions"
     label="Permissions"
     title="Static modes, workspace boundaries, and approval flow"
-    description="Use this page to understand what `deny-all`, `approve-reads`, and `approve-all` actually permit and how interactive approvals work."
+    description="Use this page to understand what the five permission levels permit and how interactive approvals work."
     meta="Governance"
   />
   <RouteRow

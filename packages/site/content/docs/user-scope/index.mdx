@@ -1,6 +1,6 @@
 ---
 title: User scope
-description: Run sessions, Loops, terminals, tasks, and automations that belong to no project — in your home folder, without registering it as a project.
+description: Run sessions, Loops, terminals, and automations that belong to no project — in your home folder, without registering it as a project.
 ---
 
 Not every piece of work belongs to a repository. Planning your week, triaging an inbox, asking an
@@ -19,7 +19,7 @@ New here? [Start your first User session](/docs/user-scope/quickstart). It takes
 | Sessions: create, prompt, resume, fork, child sessions, and Goals | Worktrees                                     |
 | Loop runs and requests                                            | Workspace settings and workspace removal      |
 | Terminals and their journal                                       | Workspace and workspace-profile config layers |
-| Tasks and automations that target no project                      |                                               |
+| Automations that target no project                                |                                               |
 | Heartbeat and soul of User sessions                               |                                               |
 
 User work reads configuration from the bundled, marketplace, user, profile, and agent-local layers.
@@ -58,7 +58,7 @@ See [`[user_scope]`](/docs/configuration/config-toml#user_scope).
 
 `@user` always means the User scope of the profile you are acting as. An empty workspace value never
 means User. In responses, User items have an empty or absent `workspace_id`; sessions also carry
-`"scope": "user"`. Task and automation scope inputs accept `user`, `@user`, or `global`; rows keep reporting
+`"scope": "user"`. Automation scope inputs accept `user`, `@user`, or `global`; rows keep reporting
 `"scope": "global"` for the same thing. Scope is set at creation and cannot be changed by an update.
 
 ## Who can reach User

@@ -546,8 +546,7 @@ time instead of silently dropping pagination metadata.
 ### Paged Loop execution results
 
 Declare `loops/executions/list`, `loops/executions/get`, and `loops/executions/result` when an
-extension inspects Loop execution attempts or reads the exact bytes behind an execution's
-`result_ref`. All three belong to `loop:read` and bind strictly to the extension instance's owning
+extension inspects Loop execution attempts or reads the exact bytes of an execution result (`has_result: true`). All three belong to `loop:read` and bind strictly to the extension instance's owning
 profile and workspace (explicit scope overrides are rejected). `loops/executions/result` accepts
 `workspace_id`, `run_id`, `execution_id`, byte `offset`, and `limit` (up to `65536`), returning
 `LoopExecutionResultResponse` with `data_base64`, `offset`, `next_offset`, `eof`, and

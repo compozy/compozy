@@ -97,10 +97,30 @@ release, read [Update and roll back](/docs/operations/upgrade-and-rollback).
 | `[loops.defaults.watch]`                                     | Global/workspace seed defaults for `watch-source` Loops, including lifecycle policy.      | no iteration cap, retry attempts 3, silence window 30m, fan-out 2                                     |
 | `[loops.breaker]`                                            | Live target breaker shared across Loop kinds.                                             | 5 consecutive transport failures, 60s probe interval                                                  |
 | `[loops.inputs.<loop-name>]`                                 | Global/workspace defaults for declared inputs of one Loop.                                | empty map; per-key origin remains explicit                                                            |
-| `[goals]`                                                    | Goal defaults and durable session-event relay controls.                                   | 20 turns, context ratio 0.8, relay batch 50 every 100 ms                                              |
+| `[goals]`                                                    | Goal defaults and durable session-event relay controls.                                   | 20 turns, context ratio 0.8, relay batch 50 every 2 s                                                 |
 | `[[hooks.declarations]]`                                     | Config-defined runtime hooks.                                                             | empty list                                                                                            |
 | `[computers]`                                                | Local agent execution and automatic session placement.                                    | local execution on, Auto off, local weight `50`                                                       |
 | `[remote.push]`                                              | Phone notifications from this computer and the text they contain. Global-only.            | enabled, preview `full`                                                                               |
+
+### Additional settings
+
+| Path                                | Purpose                                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `observability.agent_probe_timeout` | Time limit for a daemon probe of a configured agent. Zero selects `2s`. Negative values are invalid.                                       |
+| `remote.hosted_listener`            | Local address for the hosted route. The default is `127.0.0.1:47824`.                                                                      |
+| `remote.require_device_approval`    | Require approval for device access. The default is `false`.                                                                                |
+| `remote.max_scopes`                 | Maximum set of access scopes for a remote device.                                                                                          |
+| `remote.ingress.public_url`         | Public URL for remote ingress, if configured.                                                                                              |
+| `vault.key_provider`                | Select `file` or `os-keyring`. Follow the [vault migration steps](/docs/configuration/vault) before you change this key.                   |
+| `terminal.appearance.*`             | See the [terminal display settings](/docs/terminal/platform-support).                                                                      |
+| `session.stop.cooperative_grace`    | Time for a session to stop cooperatively before escalation. See [Session lifecycle](/docs/sessions/lifecycle).                             |
+| `providers.<name>.reviewer_mode`    | Declare the provider reviewer for [automatic approval](/docs/sessions/permissions). Only the trusted global file accepts this field.       |
+| `providers.<name>.session_env`      | Pass declared variables to a provider process. Use [environment or vault references](/docs/agents/providers#declared-session-environment). |
+| `providers.<name>.auth_acp_method`  | Select the ACP sign-in method. Requires `harness = "acp"` and `auth_mode = "native_cli"`. See [Providers](/docs/agents/providers).         |
+| `fallback_chain[].session_env`      | Declare variables for one fallback route. The same [reference rules](/docs/agents/providers#declared-session-environment) apply.           |
+| `mcp_servers[].read_only_tools`     | Name the tools that the server can use for reads.                                                                                          |
+| `mcp_servers[].catalog_entry`       | Catalog entry ID that CompozyOS records during [installation](/docs/configuration/mcp-json). Leave this field unchanged.                   |
+| `mcp_servers[].catalog_version`     | Version of the installed catalog entry. CompozyOS manages this field.                                                                      |
 
 ## Load And Merge Order
 
@@ -2183,7 +2203,7 @@ ambiguous entries. Other tools remain available according to their policy. Run
 ## `[providers.<name>]`
 
 Provider keys override built-ins with the same name or create a custom provider. Built-ins are
-`claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`,
+`claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `agy`, `pi`,
 `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway`, and `xai`. The retired built-ins `hermes`,
 `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq`,
 and `minimax` still resolve with a `provider.retired_builtin` warning. A later release removes this
@@ -2381,6 +2401,7 @@ API-key wrappers such as OpenRouter, z.ai, Moonshot/Kimi, Vercel AI Gateway, and
 | `cursor`            | `acp`    | `cursor`            | none                        | `native_cli`   | provider login       |
 | `kimi-cli`          | `acp`    | `kimi-cli`          | none                        | `native_cli`   | provider login       |
 | `qwen-code`         | `acp`    | `qwen-code`         | `qwen3.6-plus`              | `native_cli`   | provider login       |
+| `agy`               | `acp`    | `agy`               | none                        | `native_cli`   | protocol login       |
 | `pi`                | `pi_acp` | `anthropic`         | `claude-opus-4-7`           | `native_cli`   | Pi `/login`          |
 | `openrouter`        | `pi_acp` | `openrouter`        | `openai/gpt-5.4`            | `bound_secret` | `OPENROUTER_API_KEY` |
 | `zai`               | `pi_acp` | `zai`               | `glm-4.6`                   | `bound_secret` | `ZAI_API_KEY`        |
@@ -2672,8 +2693,7 @@ rejected requests, server failures, and background repairs. The `surface` field 
 point, and a server failure carries its cause in `error`. Successful reads, reads that the client
 canceled, the presence signal of an open app, successful hook dispatches, and background sweeps
 that change nothing use `debug`. A state that repeats without a change also uses `debug`. Enable
-`debug` when investigating those paths. Hook dispatch records carry the available session,
-workspace, turn, Task, run, and Loop run identifiers for correlation.
+`debug` when investigating those paths. Hook dispatch records carry the available session, workspace, turn, execution, and Loop run identifiers for correlation.
 
 Request records contain the route template. They never contain the raw path, the query, a header,
 or a body.
@@ -2876,56 +2896,60 @@ restart action through structured config apply history.
 Overlays append jobs. Use a unique name for each job in its scope.
 See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent) for a CLI example.
 
-| Field                   | Type    | Default                                                              | Valid values                                                         | Description                                                                       |
-| ----------------------- | ------- | -------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `scope`                 | string  | required                                                             | `global` or `workspace`                                              | Binding scope.                                                                    |
-| `name`                  | string  | required                                                             | Non-empty.                                                           | Job name.                                                                         |
-| `agent`                 | string  | required for an Agent target without `task`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters). | Agent that handles the scheduled prompt.                                          |
-| `workspace`             | string  | required when `scope = "workspace"`, empty when `scope = "global"`   | Workspace ID or root accepted by the automation resolver.            | Workspace binding.                                                                |
-| `target_kind`           | string  | `agent`                                                              | `agent`, `agent_instance`, `loop`                                    | Execution target.                                                                 |
-| `target_instance_scope` | string  | inherited                                                            | `global` or the job workspace                                        | Optional scope for an instance.                                                   |
-| `prompt`                | string  | required for `agent`                                                 | Text                                                                 | Optional instruction for `agent_instance`.                                        |
-| `delivery_mode`         | string  | `check`                                                              | `check` or `report_always`                                           | Use `report_always` for an informational briefing.                                |
-| `respect_quiet_window`  | boolean | `true`                                                               | `true` or `false`                                                    | Set to `false` to override inactive weekdays and quiet hours.                     |
-| `expires_at`            | string  | none                                                                 | RFC3339                                                              | Stop new fires and pending checks at this time.                                   |
-| `schedule.timezone`     | string  | inherited                                                            | IANA time zone                                                       | Local time zone for this job's cron expression.                                   |
-| `schedule.mode`         | string  | required                                                             | `cron`, `every`, `at`                                                | Schedule mode.                                                                    |
-| `schedule.expr`         | string  | empty                                                                | Required only for `cron`; standard five-field cron.                  | Cron expression.                                                                  |
-| `schedule.interval`     | string  | empty                                                                | Required only for `every`; positive Go duration.                     | Repeating interval.                                                               |
-| `schedule.time`         | string  | empty                                                                | Required only for `at`; RFC3339 timestamp.                           | One-shot fire time.                                                               |
-| `task.title`            | string  | empty                                                                | Any string.                                                          | Task title when the job materializes a task instead of starting an agent session. |
-| `task.description`      | string  | empty                                                                | Any string.                                                          | Task description.                                                                 |
-| `task.owner`            | object  | empty                                                                | Task ownership object.                                               | Owner metadata validated by the task package.                                     |
-| `enabled`               | boolean | `true`                                                               | `true` or `false`                                                    | Enables this job.                                                                 |
-| `retry.strategy`        | string  | `none`                                                               | `none` or `backoff`                                                  | Retry behavior. Must be `none` when `task` is configured.                         |
-| `retry.max_retries`     | integer | `0`                                                                  | `0` for `none`; positive for `backoff`.                              | Maximum retry count.                                                              |
-| `retry.base_delay`      | string  | empty                                                                | Empty for `none`; positive Go duration for `backoff`.                | Base backoff delay.                                                               |
-| `fire_limit`            | object  | `[automation].default_fire_limit`                                    | `max` positive, `window` positive Go duration.                       | Per-job fire limit.                                                               |
-| `failure_limit`         | integer | `0`                                                                  | `0` to `1000`                                                        | Failed scheduled runs in a row that pause this job. `0` never pauses it.          |
+| Field                            | Type    | Default                                                            | Valid values                                                                        | Description                                                              |
+| -------------------------------- | ------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `scope`                          | string  | required                                                           | `global` or `workspace`                                                             | Binding scope.                                                           |
+| `name`                           | string  | required                                                           | Non-empty.                                                                          | Job name.                                                                |
+| `agent`                          | string  | required for `agent` and `agent_instance`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                | Agent that handles the scheduled prompt.                                 |
+| `workspace`                      | string  | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                           | Workspace binding.                                                       |
+| `target_kind`                    | string  | `agent`                                                            | `agent`, `agent_instance`, `loop`                                                   | Execution target.                                                        |
+| `target_instance_scope`          | string  | inherited                                                          | `global` or the job workspace                                                       | Optional scope for an instance.                                          |
+| `prompt`                         | string  | required for `agent`                                               | Text                                                                                | Optional instruction for `agent_instance`.                               |
+| `delivery_mode`                  | string  | `check`                                                            | `check` or `report_always`                                                          | Use `report_always` for an informational briefing.                       |
+| `respect_quiet_window`           | boolean | `true`                                                             | `true` or `false`                                                                   | Set to `false` to override inactive weekdays and quiet hours.            |
+| `expires_at`                     | string  | none                                                               | RFC3339                                                                             | Stop new fires and pending checks at this time.                          |
+| `schedule.timezone`              | string  | inherited                                                          | IANA time zone                                                                      | Local time zone for this job's cron expression.                          |
+| `schedule.mode`                  | string  | required                                                           | `cron`, `every`, `at`                                                               | Schedule mode.                                                           |
+| `schedule.expr`                  | string  | empty                                                              | Required only for `cron`; standard five-field cron.                                 | Cron expression.                                                         |
+| `schedule.interval`              | string  | empty                                                              | Required only for `every`; positive Go duration.                                    | Repeating interval.                                                      |
+| `schedule.time`                  | string  | empty                                                              | Required only for `at`; RFC3339 timestamp.                                          | One-shot fire time.                                                      |
+| `schedule.catch_up_policy`       | string  | `skip_missed`; `coalesce` for a Loop with a `watch-source` node    | `skip_missed`, `coalesce`, `replay`, `run_once_on_catchup`                          | What to do with fires missed while the daemon was down.                  |
+| `schedule.misfire_grace_seconds` | integer | `0`                                                                | Zero or positive; `cron` and `every` only.                                          | Maximum lateness that still dispatches one missed fire.                  |
+| `loop_target`                    | object  | empty                                                              | `workspace_id`, `loop_name`, `inputs`, `input_command`; required for a Loop target. | Loop that the job starts.                                                |
+| `required_reads`                 | array   | empty                                                              | Up to 64 rules with `id`, `tool`, `expected_args`, `require_complete`.              | Reads that must succeed before the job can report an absence.            |
+| `enabled`                        | boolean | `true`                                                             | `true` or `false`                                                                   | Enables this job.                                                        |
+| `retry.strategy`                 | string  | `none`                                                             | `none` or `backoff`                                                                 | Retry behavior.                                                          |
+| `retry.max_retries`              | integer | `0`                                                                | `0` for `none`; positive for `backoff`.                                             | Maximum retry count.                                                     |
+| `retry.base_delay`               | string  | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                               | Base backoff delay.                                                      |
+| `fire_limit`                     | object  | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                      | Per-job fire limit.                                                      |
+| `failure_limit`                  | integer | `0`                                                                | `0` to `1000`                                                                       | Failed scheduled runs in a row that pause this job. `0` never pauses it. |
 
 ## `[[automation.triggers]]`
 
 Triggers are appended by overlays; they do not replace earlier triggers with the same name.
 
-| Field                   | Type       | Default                                                            | Valid values                                                                                      | Description                                                                         |
-| ----------------------- | ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `scope`                 | string     | required                                                           | `global` or `workspace`                                                                           | Binding scope.                                                                      |
-| `name`                  | string     | required                                                           | Non-empty.                                                                                        | Trigger name.                                                                       |
-| `agent`                 | string     | required for an Agent target; empty for a Loop target              | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                              | Agent that handles the trigger prompt.                                              |
-| `workspace`             | string     | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                                         | Workspace binding.                                                                  |
-| `target_kind`           | string     | `agent`, or `loop` when `loop_target` is present                   | `agent`, `agent_instance`, `loop`                                                                 | Execution target.                                                                   |
-| `target_instance_scope` | string     | inherited                                                          | `global` or the trigger workspace                                                                 | Optional scope for an instance.                                                     |
-| `loop_target`           | object     | empty                                                              | `workspace_id` and `loop_name`; optional `inputs`, `input_command`, and `input_mapping`.          | Loop to start. Required for a Loop target; empty otherwise.                         |
-| `prompt`                | string     | required for `agent`; empty for a Loop target                      | Valid Go template over the activation envelope.                                                   | Prompt submitted when the trigger fires. Optional instruction for `agent_instance`. |
-| `event`                 | string     | required                                                           | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`.        | Producer-backed event name; surrounding whitespace and unknown names are rejected.  |
-| `filter`                | string map | empty                                                              | Keys `kind`, `scope`, `workspace_id`, `source`, or `data.<field>`; values non-empty.              | Activation-envelope filter.                                                         |
-| `enabled`               | boolean    | `true`                                                             | `true` or `false`                                                                                 | Enables this trigger.                                                               |
-| `retry.strategy`        | string     | `none`                                                             | `none` or `backoff`                                                                               | Retry behavior.                                                                     |
-| `retry.max_retries`     | integer    | `0`                                                                | `0` for `none`; positive for `backoff`.                                                           | Maximum retry count.                                                                |
-| `retry.base_delay`      | string     | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                                             | Base backoff delay.                                                                 |
-| `fire_limit`            | object     | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                                    | Per-trigger fire limit.                                                             |
-| `endpoint_slug`         | string     | empty                                                              | Required when `event = "webhook"`; empty otherwise.                                               | Webhook endpoint slug.                                                              |
-| `webhook_secret_ref`    | string     | empty                                                              | Required when `event = "webhook"`; must be `env:NAME` or `vault:automation/...`; empty otherwise. | Secret ref used to validate webhook requests.                                       |
+| Field                                     | Type                              | Default                                                            | Valid values                                                                                         | Description                                                                         |
+| ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `scope`                                   | string                            | required                                                           | `global` or `workspace`                                                                              | Binding scope.                                                                      |
+| `name`                                    | string                            | required                                                           | Non-empty.                                                                                           | Trigger name.                                                                       |
+| `agent`; `loop` when `loop_target` is set | `agent`, `agent_instance`, `loop` | Execution target.                                                  |
+| `target_instance_scope`                   | string                            | inherited                                                          | `global` or the trigger workspace; `agent_instance` only.                                            | Optional scope for an instance.                                                     |
+| `loop_target`                             | object                            | empty                                                              | `workspace_id`, `loop_name`, `inputs`, `input_mapping`, `input_command`; required for a Loop target. | Loop that the trigger starts.                                                       |
+| `agent`                                   | string                            | required for `agent` and `agent_instance`; empty for a Loop target | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                                 | Agent that handles the trigger prompt.                                              |
+| `workspace`                               | string                            | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                                            | Workspace binding.                                                                  |
+| `target_kind`                             | string                            | `agent`, or `loop` when `loop_target` is present                   | `agent`, `agent_instance`, `loop`                                                                    | Execution target.                                                                   |
+| `target_instance_scope`                   | string                            | inherited                                                          | `global` or the trigger workspace                                                                    | Optional scope for an instance.                                                     |
+| `loop_target`                             | object                            | empty                                                              | `workspace_id` and `loop_name`; optional `inputs`, `input_command`, and `input_mapping`.             | Loop to start. Required for a Loop target; empty otherwise.                         |
+| `prompt`                                  | string                            | required for `agent`; empty for a Loop target                      | Valid Go template over the activation envelope.                                                      | Prompt submitted when the trigger fires. Optional instruction for `agent_instance`. |
+| `event`                                   | string                            | required                                                           | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`.           | Producer-backed event name; surrounding whitespace and unknown names are rejected.  |
+| `filter`                                  | string map                        | empty                                                              | Keys `kind`, `scope`, `workspace_id`, `source`, or `data.<field>`; values non-empty.                 | Activation-envelope filter.                                                         |
+| `enabled`                                 | boolean                           | `true`                                                             | `true` or `false`                                                                                    | Enables this trigger.                                                               |
+| `retry.strategy`                          | string                            | `none`                                                             | `none` or `backoff`                                                                                  | Retry behavior.                                                                     |
+| `retry.max_retries`                       | integer                           | `0`                                                                | `0` for `none`; positive for `backoff`.                                                              | Maximum retry count.                                                                |
+| `retry.base_delay`                        | string                            | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                                                | Base backoff delay.                                                                 |
+| `fire_limit`                              | object                            | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                                       | Per-trigger fire limit.                                                             |
+| `endpoint_slug`                           | string                            | empty                                                              | Required when `event = "webhook"`; empty otherwise.                                                  | Webhook endpoint slug.                                                              |
+| `webhook_secret_ref`                      | string                            | empty                                                              | Required when `event = "webhook"`; must be `env:NAME` or `vault:automation/...`; empty otherwise.    | Secret ref used to validate webhook requests.                                       |
 
 See [Vault](/docs/configuration/vault) for the CLI, HTTP, UDS, web, and session-scoped
 surfaces that store and inspect encrypted CompozyOS-managed secret refs.
@@ -3145,43 +3169,7 @@ narrows `context.pre_compact` and `context.post_compact`, which observe real age
 `compaction_reason` and `compaction_strategy` are retired and archived on load. See
 [Hook declarations](/docs/hooks/declaration#matchers).
 
-Current hook events are:
-
-```text
-session.pre_create
-session.post_create
-session.pre_resume
-session.post_resume
-session.pre_stop
-session.post_stop
-input.pre_submit
-prompt.post_assemble
-event.pre_record
-event.post_record
-automation.job.pre_fire
-automation.job.post_fire
-automation.trigger.pre_fire
-automation.trigger.post_fire
-automation.run.completed
-automation.run.failed
-agent.pre_start
-agent.spawned
-agent.crashed
-agent.stopped
-turn.start
-turn.end
-message.start
-message.delta
-message.end
-tool.pre_call
-tool.post_call
-tool.post_error
-permission.request
-permission.resolved
-permission.denied
-context.pre_compact
-context.post_compact
-```
+Run `compozy hooks events` or read the [Hook Event Catalog](/docs/hooks/event-catalog) for the list of events.
 
 ## `[client]`
 

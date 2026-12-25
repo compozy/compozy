@@ -39,6 +39,7 @@
         "account",
         "configuration",
         "---Reference---",
+        "[Native tools](/docs/tools/reference)",
         "cli",
         "api",
         "sdk"

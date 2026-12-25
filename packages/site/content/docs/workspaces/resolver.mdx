@@ -285,8 +285,7 @@ Cache entries expire after 10 minutes of inactivity. The resolver also exposes a
 
 ## Isolation And Cross-Workspace Access
 
-A resolved workspace is also the home scope an agent session works in. Sessions, tasks, spawned
-children, native tool calls, and workspace coordination commands use that workspace unless a request
+A resolved workspace is also the home scope an agent session works in. Sessions, spawned children, native tool calls, and workspace coordination commands use that workspace unless a request
 explicitly names another registered workspace. The daemon sends that crossing through one policy.
 
 A Worktree never creates another ownership scope. Its record and execution paths keep the parent

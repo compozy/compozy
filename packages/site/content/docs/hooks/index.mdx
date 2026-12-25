@@ -42,8 +42,8 @@ Hooks are agent-manageable for mutable sources. The `compozy__hooks` toolset and
 
 Source-owned hooks (extension manifests, skill metadata, native daemon hooks) stay structurally
 immutable through agent tools. Mutating tools require approval and reject secret-bearing
-executor environments with deterministic codes such as `HOOK_SOURCE_IMMUTABLE`,
-`HOOK_SECRET_INPUT_FORBIDDEN`, `HOOK_VALIDATION_FAILED`, and `HOOK_APPROVAL_REQUIRED`.
+executor environments with deterministic codes such as `hook_source_immutable`,
+`hook_secret_input_forbidden`, `hook_validation_failed`, and `tool_approval_required`.
 
 ## Session lineage context
 

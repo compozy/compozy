@@ -117,7 +117,7 @@ owner (illustrative, output trimmed):
 }
 ```
 
-The same filter applies to tasks, loop runs, automations, usage, and
+The same filter applies to loop runs, automations, usage, and
 attention badges. The daemon applies it, not the client, and it fails closed: if the profile cannot
 be resolved, you get an error rather than unfiltered rows. Two surfaces are ruled exceptions —
 worktrees stay visible in every profile with an owner tag.
@@ -275,7 +275,7 @@ compozy profile list
 ```
 
 `*` marks the profile resolved for this invocation. `WORK` counts what each profile owns across
-sessions, tasks, loop runs, automations, and worktrees — children are never counted twice,
+sessions, loop runs, automations, and worktrees — children are never counted twice,
 and your `default` number will differ from the example. The terminal prints a dot for a profile
 identified by an icon and prints the character itself for an emoji profile; color and icon render in
 the web UI.

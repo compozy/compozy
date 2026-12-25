@@ -80,7 +80,7 @@ extension.watchSource("acme.pull_request", {/* options */}, async (spec, expecte
 
 `extension.watchSource()` auto-declares the `loop.watch_source` capability and registers the
 `watch/poll` handler. The daemon calls it synchronously — `{ spec, expected_state_digest }` in,
-`{ ready, event_key, state_digest, payload, settled_at }` out — driven by the coordinator's own task run
+`{ ready, event_key, state_digest, payload, settled_at }` out — driven by the coordinator's own Loop execution
 (claim → poll → yield → re-claim), never a parked goroutine. There is no push path in this version;
 the coordinator polls.
 

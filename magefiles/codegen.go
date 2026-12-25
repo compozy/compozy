@@ -34,6 +34,9 @@ func Codegen() error {
 	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "all"); err != nil {
 		return err
 	}
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "native-tool-docs"); err != nil {
+		return err
+	}
 	if err := CLIDocs(); err != nil {
 		return err
 	}
@@ -100,6 +103,9 @@ func CodegenCheck() error {
 		return err
 	}
 	if err := runCommandInDir(context.Background(), ".", "go", "run", "./cmd/compozy-manifest-check"); err != nil {
+		return err
+	}
+	if err := runCommandInDir(ctx, ".", "go", "run", "./cmd/compozy-codegen", "native-tool-docs", "--check"); err != nil {
 		return err
 	}
 	if err := CLIDocsCheck(); err != nil {

@@ -49,18 +49,20 @@ Patches de controle usam `deny` e `deny_reason`. Um patch de recusa interrompe a
 
 ## Eventos de sessão
 
-| Evento                               | Síncrono      | Payload                                  | Patch                              | Quando dispara                                                               |
-| ------------------------------------ | ------------- | ---------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------- |
-| `session.pre_create`                 | Sim           | `SessionPreCreatePayload`                | `SessionCreatePatch`               | Antes de o CompozyOS criar o registro de uma sessão.                         |
-| `session.post_create`                | Sim           | `SessionPostCreatePayload`               | `SessionPostCreatePatch`           | Depois que o CompozyOS cria o registro de uma sessão.                        |
-| `session.pre_resume`                 | Sim           | `SessionPreResumePayload`                | `SessionPreResumePatch`            | Antes de o CompozyOS retomar uma sessão existente.                           |
-| `session.post_resume`                | Sim           | `SessionPostResumePayload`               | `SessionPostResumePatch`           | Depois que o CompozyOS retoma uma sessão existente.                          |
-| `session.pre_stop`                   | Sim           | `SessionPreStopPayload`                  | `SessionPreStopPatch`              | Antes de o CompozyOS parar uma sessão.                                       |
-| `session.post_stop`                  | Sim           | `SessionPostStopPayload`                 | `SessionPostStopPatch`             | Depois que o CompozyOS para uma sessão.                                      |
-| `session.runtime_recovery.started`   | Só assíncrono | `SessionRuntimeRecoveryStartedPayload`   | `AuthoredContextObservationPatch`  | Antes de cada tentativa de recuperação automática.                           |
-| `session.runtime_recovery.succeeded` | Só assíncrono | `SessionRuntimeRecoverySucceededPayload` | `AuthoredContextObservationPatch`  | Depois que o runtime substituto aceita o turno.                              |
-| `session.runtime_recovery.exhausted` | Só assíncrono | `SessionRuntimeRecoveryExhaustedPayload` | `AuthoredContextObservationPatch`  | Após a falha da última tentativa de recuperação automática.                  |
-| `session.attention.changed`          | Só assíncrono | `SessionAttentionChangedPayload`         | `SessionAttentionObservationPatch` | Após a confirmação de uma transição canônica de estado de atenção da sessão. |
+| Evento                               | Síncrono      | Payload                                  | Patch                              | Quando dispara                                                                     |
+| ------------------------------------ | ------------- | ---------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `session.pre_create`                 | Sim           | `SessionPreCreatePayload`                | `SessionCreatePatch`               | Antes de o CompozyOS criar o registro de uma sessão.                               |
+| `session.post_create`                | Sim           | `SessionPostCreatePayload`               | `SessionPostCreatePatch`           | Depois que o CompozyOS cria o registro de uma sessão.                              |
+| `session.pre_resume`                 | Sim           | `SessionPreResumePayload`                | `SessionPreResumePatch`            | Antes de o CompozyOS retomar uma sessão existente.                                 |
+| `session.post_resume`                | Sim           | `SessionPostResumePayload`               | `SessionPostResumePatch`           | Depois que o CompozyOS retoma uma sessão existente.                                |
+| `session.pre_stop`                   | Sim           | `SessionPreStopPayload`                  | `SessionPreStopPatch`              | Antes de o CompozyOS parar uma sessão.                                             |
+| `session.post_stop`                  | Sim           | `SessionPostStopPayload`                 | `SessionPostStopPatch`             | Depois que o CompozyOS para uma sessão.                                            |
+| `session.runtime_recovery.started`   | Só assíncrono | `SessionRuntimeRecoveryStartedPayload`   | `AuthoredContextObservationPatch`  | Antes de cada tentativa de recuperação automática.                                 |
+| `session.runtime_recovery.succeeded` | Só assíncrono | `SessionRuntimeRecoverySucceededPayload` | `AuthoredContextObservationPatch`  | Depois que o runtime substituto aceita o turno.                                    |
+| `session.runtime_recovery.exhausted` | Só assíncrono | `SessionRuntimeRecoveryExhaustedPayload` | `AuthoredContextObservationPatch`  | Após a falha da última tentativa de recuperação automática.                        |
+| `session.attention.changed`          | Só assíncrono | `SessionAttentionChangedPayload`         | `SessionAttentionObservationPatch` | Após a confirmação de uma transição canônica de estado de atenção da sessão.       |
+| `session.message_persisted`          | Só assíncrono | `SessionMessagePersistedPayload`         | `AuthoredContextObservationPatch`  | Depois que o CompozyOS grava uma mensagem do agente no banco de eventos da sessão. |
+| `session.health.update.after`        | Só assíncrono | `SessionHealthUpdateAfterPayload`        | `AuthoredContextObservationPatch`  | Depois que o estado de saúde de uma sessão muda.                                   |
 
 Patches do ciclo de vida da sessão podem definir `session_name`, `session_type`, `agent_name`, `workspace_id` ou `workspace`. O evento `session.pre_create` não permite trocar o tipo de uma sessão para `spawned`, gerenciado pelo daemon, nem remover esse tipo. Após a criação, os hooks não podem alterar o tipo da sessão nem a identidade do workspace. Hooks anteriores à criação, à retomada e à parada também podem recusar a operação. O evento `session.attention.changed` permite apenas observação e inclui `from`, `to`, `class` e `at`. Falhas do hook não mudam o estado confirmado da sessão. Hooks de recuperação do runtime também permitem apenas observação. O payload inclui o turno, o limite de tentativas, a geração do runtime, o tipo de falha e uma descrição limitada com os dados sensíveis ocultos. Falhas de hooks nunca bloqueiam nem desfazem a recuperação.
 
@@ -98,6 +100,20 @@ Os patches anteriores ao disparo de automações podem substituir `prompt` ou de
 ## Eventos de execução de Loops, criação de sessões filhas e subagentes
 
 Os hooks de execução de Loops observam e controlam o ciclo de vida das execuções gerenciadas pelo daemon, incluindo tentativas de `coordinator`, `worker` e `goal_segment`. Os hooks de criação regulam a abertura segura de sessões filhas. Nenhum hook substitui a autoridade da concessão de execução ou da política de criação. Um hook `loop.execution.pre_claim` pode recusar uma reivindicação de execução ou restringir seus critérios. Os hooks não podem emitir tokens brutos de reivindicação, concluir uma execução pelo texto do prompt, ignorar o TTL, ampliar permissões das sessões filhas nem contornar os limites de profundidade e quantidade de sessões filhas.
+
+### Ciclo da execução de um Loop
+
+| Evento                 | Síncrono      | Payload                     | Patch                    | Quando dispara                                                                                      |
+| ---------------------- | ------------- | --------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `loop.started`         | Só assíncrono | `LoopStartedPayload`        | `LoopObservationPatch`   | Depois que uma execução começa.                                                                     |
+| `loop.generation.pre`  | Sim           | `LoopGenerationPrePayload`  | `LoopGenerationPrePatch` | Antes de o coordenador planejar uma geração. Uma recusa encerra a execução como `failed`.           |
+| `loop.generation.post` | Só assíncrono | `LoopGenerationPostPayload` | `LoopObservationPatch`   | Depois que o coordenador planeja uma geração.                                                       |
+| `loop.gate.pre`        | Sim           | `LoopGatePrePayload`        | `LoopGatePrePatch`       | Antes de confirmar uma decisão de gate ou de término. Uma recusa encerra a execução como `blocked`. |
+| `loop.gate.post`       | Só assíncrono | `LoopGatePostPayload`       | `LoopObservationPatch`   | Depois de uma decisão de gate.                                                                      |
+| `loop.node.terminal`   | Só assíncrono | `LoopNodeTerminalPayload`   | `LoopObservationPatch`   | Depois que a execução de um nó atinge um estado final.                                              |
+| `loop.terminal`        | Só assíncrono | `LoopTerminalPayload`       | `LoopObservationPatch`   | Depois que uma execução atinge um resultado final.                                                  |
+
+[Hooks de Loops](/docs/loops/hooks) lista os campos do payload e o efeito de uma recusa.
 
 ### Execução de Loops
 
@@ -165,6 +181,29 @@ O evento `subagent.settled` permite apenas observação. O hook não pode mudar 
 | `agent.stopped`   | Sim      | `AgentStoppedPayload`  | `AgentStoppedPatch` | Após a parada do processo do agente.                     |
 
 Patches de `agent.pre_start` podem substituir `command`, `args` ou `cwd` ou impedir a inicialização do processo. Os patches do ciclo de vida após a inicialização aceitam `labels` para observação.
+
+### Contexto do agente
+
+| Evento                            | Síncrono      | Payload                               | Patch                             | Quando dispara                                                                                             |
+| --------------------------------- | ------------- | ------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `agent.soul.snapshot.resolved`    | Só assíncrono | `AgentSoulSnapshotResolvedPayload`    | `AuthoredContextObservationPatch` | Depois que o daemon valida um arquivo `SOUL.md`.                                                           |
+| `agent.soul.mutation.after`       | Só assíncrono | `AgentSoulMutationAfterPayload`       | `AuthoredContextObservationPatch` | Depois de uma gravação, exclusão ou reversão gerenciada de `SOUL.md`.                                      |
+| `agent.heartbeat.policy.resolved` | Só assíncrono | `AgentHeartbeatPolicyResolvedPayload` | `AuthoredContextObservationPatch` | Depois que o daemon resolve a política de `HEARTBEAT.md` em uma inspeção, validação ou consulta de status. |
+| `agent.heartbeat.wake.before`     | Sim           | `AgentHeartbeatWakeBeforePayload`     | `AgentHeartbeatWakePatch`         | Antes de uma ativação do Heartbeat. `cancel: true` só cancela ativações `timer` e `instance_check`.        |
+| `agent.heartbeat.wake.after`      | Só assíncrono | `AgentHeartbeatWakeAfterPayload`      | `AuthoredContextObservationPatch` | Depois que o daemon decide uma ativação do Heartbeat.                                                      |
+
+Esses payloads contêm IDs, digests e dados do autor sem conteúdo sensível. Eles nunca contêm o texto de `SOUL.md` ou `HEARTBEAT.md`.
+
+### Agentes always-on
+
+| Evento                           | Síncrono      | Payload                | Patch                           | Quando dispara                                                                         |
+| -------------------------------- | ------------- | ---------------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
+| `agent.instance.created`         | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on recebe sua sessão principal.                            |
+| `agent.instance.adopted`         | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma sessão existente passa a ser a sessão principal de um agente always-on. |
+| `agent.instance.paused`          | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é pausado.                                              |
+| `agent.instance.resumed`         | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on pausado é retomado.                                     |
+| `agent.instance.archived`        | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que um agente always-on é arquivado.                                            |
+| `agent.instance.proposal.picked` | Só assíncrono | `AgentInstancePayload` | `AgentInstanceObservationPatch` | Depois que uma pessoa escolhe uma proposta de um relatório de check-in.                |
 
 ## Eventos de turnos e mensagens
 
@@ -399,10 +438,6 @@ Referências relacionadas
 
 ## Eventos de subagentes
 
-| Evento             | Síncrono | Payload                  | Patch                      | Quando                              |
-| ------------------ | -------- | ------------------------ | -------------------------- | ----------------------------------- |
-| `subagent.settled` | Não      | `SubagentSettledPayload` | `SubagentObservationPatch` | Um subagente atinge o estado final. |
-
 Essa família permite apenas observação. O payload inclui `workspace_id`, `subagent_id`, `parent_session_id`, `child_session_id` que pode ser nulo, `origin`, `status`, `runtime.provider`, `runtime.model` e `duration_ms`, além dos metadados comuns do evento.
 
 A delegação também usa `spawn.pre_create` com `spawn_role: "subagent"` e um objeto tipado `subagent` que contém `title`, `role`, `task_chars` e os campos somente leitura `isolation` e `worktree_id`. A delegação falha com `capability_denied` se o hook recusar a operação ou alterar os vínculos de isolamento ou worktree ou o TTL desse papel.
@@ -425,6 +460,47 @@ A delegação também usa `spawn.pre_create` com `spawn_role: "subagent"` e um o
 | `window_manager.stack.ungrouped` | Só assíncrono | `WindowManagerStackUngroupedPayload` | `WindowManagerObservationPatch` | Descontinuado. Ainda é carregado e nunca dispara.                                                 |
 
 Essa família permite apenas observação e dispara após a confirmação da alteração. Todo payload inclui `profile_id` (o perfil dono dos desktops), `workspace_id`, `revision`, `command_id`, `actor` (`kind`, `id`), `origin` opcional e `changes` com os IDs afetados pelo comando, `tab_ids`, `tab_split`, `tab_unsplit`, `desktop_ids`, `window_ids`, `node_ids` e `client_ids`. Os campos `group_ids`, `stack_grouped` e `stack_ungrouped` permanecem vazios até que uma versão futura os remova. Prévias do ponteiro, navegação, mudanças de foco e trocas de desktop não disparam hooks do gerenciador de janelas. O comando `compozy hooks list` avisa sobre hooks vinculados a eventos descontinuados ou obsoletos. Consulte [Gerenciamento de janelas](/docs/workspaces/window-management#retired-in-v070).
+
+## Eventos do navegador
+
+| Evento                    | Síncrono      | Payload          | Patch                     | Quando dispara                                                                                      |
+| ------------------------- | ------------- | ---------------- | ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `browser.pre_navigate`    | Sim           | `BrowserPayload` | `ControlPatch`            | Antes de cada solicitação de navegação, inclusive redirecionamentos, envios de formulário e popups. |
+| `browser.navigated`       | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que uma aba abre outro endereço.                                                             |
+| `browser.console_error`   | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que uma página registra um erro no console.                                                  |
+| `browser.control_taken`   | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que o controle de uma aba muda.                                                              |
+| `browser.login_requested` | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que um agente pede que uma pessoa faça login.                                                |
+| `browser.tab_opened`      | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que uma aba abre.                                                                            |
+| `browser.tab_closed`      | Só assíncrono | `BrowserPayload` | `BrowserObservationPatch` | Depois que uma aba fecha.                                                                           |
+
+[Hooks do navegador](/docs/browser/automation#browser-hooks) explica o controle de navegação.
+
+## Eventos do terminal
+
+| Evento                        | Síncrono      | Payload                            | Patch                      | Quando dispara                                                                               |
+| ----------------------------- | ------------- | ---------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| `terminal.opened`             | Só assíncrono | `TerminalOpenedPayload`            | `TerminalObservationPatch` | Depois que um terminal abre.                                                                 |
+| `terminal.closed`             | Só assíncrono | `TerminalClosedPayload`            | `TerminalObservationPatch` | Depois que um terminal fecha.                                                                |
+| `terminal.command_started`    | Só assíncrono | `TerminalCommandStartedPayload`    | `TerminalObservationPatch` | Depois que um comando começa.                                                                |
+| `terminal.command_finished`   | Só assíncrono | `TerminalCommandFinishedPayload`   | `TerminalObservationPatch` | Depois que um comando termina.                                                               |
+| `terminal.input_requested`    | Só assíncrono | `TerminalInputRequestedPayload`    | `TerminalObservationPatch` | Depois que um terminal ou agente pede uma entrada a uma pessoa.                              |
+| `terminal.input_provided`     | Só assíncrono | `TerminalInputProvidedPayload`     | `TerminalObservationPatch` | Depois que um pedido de entrada termina. O payload contém o tamanho da entrada, não o texto. |
+| `terminal.recording_started`  | Só assíncrono | `TerminalRecordingStartedPayload`  | `TerminalObservationPatch` | Depois que uma gravação começa.                                                              |
+| `terminal.recording_stopped`  | Só assíncrono | `TerminalRecordingStoppedPayload`  | `TerminalObservationPatch` | Depois que uma gravação para.                                                                |
+| `terminal.subscriber_evicted` | Só assíncrono | `TerminalSubscriberEvictedPayload` | `TerminalObservationPatch` | Depois que o daemon desconecta um cliente que não acompanha a saída.                         |
+| `terminal.limit_rejected`     | Só assíncrono | `TerminalLimitRejectedPayload`     | `TerminalObservationPatch` | Depois que um limite recusa um novo terminal ou cliente.                                     |
+
+## Eventos de worktrees
+
+| Evento                | Síncrono      | Payload                      | Patch                      | Quando dispara                                                               |
+| --------------------- | ------------- | ---------------------------- | -------------------------- | ---------------------------------------------------------------------------- |
+| `worktree.pre_create` | Sim           | `WorktreePreCreatePayload`   | `WorktreeControlPatch`     | Antes de o CompozyOS criar uma worktree. Uma recusa interrompe a operação.   |
+| `worktree.pre_remove` | Sim           | `WorktreePreRemovePayload`   | `WorktreeControlPatch`     | Antes de o CompozyOS remover uma worktree. Uma recusa interrompe a operação. |
+| `worktree.created`    | Só assíncrono | `WorktreeObservationPayload` | `WorktreeObservationPatch` | Depois que o CompozyOS cria uma worktree.                                    |
+| `worktree.adopted`    | Só assíncrono | `WorktreeObservationPayload` | `WorktreeObservationPatch` | Depois que o CompozyOS adota uma worktree existente.                         |
+| `worktree.removed`    | Só assíncrono | `WorktreeObservationPayload` | `WorktreeObservationPatch` | Depois que o CompozyOS remove uma worktree.                                  |
+
+[Eventos e hooks de worktrees](/docs/worktrees/agent-surface#durable-events-and-hooks) explica os dois controles.
 
 ## Eventos de push remoto
 
