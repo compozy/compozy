@@ -90,11 +90,15 @@ Use the verified installer for a standalone install on macOS or Linux:
 curl -fsSL https://compozy.com/install.sh | sh
 ```
 
-The installer pins the latest published release (currently <CurrentReleaseTag />), downloads a pinned
+The installer pins the latest stable release (currently <CurrentReleaseTag />), downloads a pinned
 temporary cosign verifier when `cosign` is not already on `PATH`, downloads the matching GitHub
 release archive, verifies `checksums.txt` against `checksums.txt.sigstore.json`, verifies the
 archive checksum, installs `compozy`, runs `compozy version`, and opens `compozy install` when an
 interactive terminal is available.
+
+If the target directory has a newer `compozy` than the default release, the installer stops and changes
+nothing. Pass `--version` to install the older release. Before you do that, read
+[Update and roll back](/docs/operations/upgrade-and-rollback).
 
 Use flags when you need a pinned or scripted install:
 

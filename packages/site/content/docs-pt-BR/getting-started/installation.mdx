@@ -57,7 +57,9 @@ Use o instalador verificado para uma instalação independente no macOS ou Linux
 curl -fsSL https://compozy.com/install.sh | sh
 ```
 
-O instalador fixa a versão publicada mais recente, atualmente <CurrentReleaseTag />. Se não encontrar `cosign` no `PATH`, baixa uma versão temporária específica do verificador cosign. Em seguida, baixa o arquivo da versão correspondente no GitHub, verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo. Por fim, instala `compozy`, executa `compozy version` e abre `compozy install` se houver um terminal interativo disponível.
+O instalador fixa a versão estável mais recente, atualmente <CurrentReleaseTag />. Se não encontrar `cosign` no `PATH`, baixa uma versão temporária específica do verificador cosign. Em seguida, baixa o arquivo da versão correspondente no GitHub, verifica `checksums.txt` com `checksums.txt.sigstore.json` e confere o checksum do arquivo. Por fim, instala `compozy`, executa `compozy version` e abre `compozy install` se houver um terminal interativo disponível.
+
+Se o diretório de destino tiver um `compozy` mais recente que a versão padrão, o instalador para e não altera nada. Para instalar a versão mais antiga, informe `--version`. Antes disso, leia [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback).
 
 Use flags para fixar a versão ou automatizar a instalação por script.
 

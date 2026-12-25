@@ -7,12 +7,17 @@ COSIGN_BASE_URL="https://github.com/sigstore/cosign/releases/download/${COSIGN_V
 COSIGN_CERT_IDENTITY_REGEXP='^https://github\.com/compozy/compozy/\.github/workflows/release\.yml@refs/heads/main$'
 COSIGN_CERT_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 VERSION="${COMPOZY_VERSION:-__COMPOZY_PINNED_VERSION__}"
+VERSION_EXPLICIT="false"
 INSTALL_DIR="${COMPOZY_INSTALL_DIR:-}"
 SKIP_BOOTSTRAP="false"
 DRY_RUN="false"
 COSIGN_BIN=""
 COSIGN_NAME=""
 COSIGN_SHA256=""
+
+if [ "${COMPOZY_VERSION:-}" != "" ]; then
+  VERSION_EXPLICIT="true"
+fi
 
 if [ "${COMPOZY_SKIP_BOOTSTRAP:-}" != "" ] && [ "${COMPOZY_SKIP_BOOTSTRAP:-}" != "0" ]; then
   SKIP_BOOTSTRAP="true"
@@ -142,16 +147,42 @@ need_arg() {
   fi
 }
 
+# Prints the version of the compozy at the target, or nothing when no command answers there.
+installed_version() {
+  if [ -x "$TARGET" ]; then
+    "$TARGET" version </dev/null 2>/dev/null | awk '$1 == "compozy" { print $2; exit }'
+  fi
+}
+
+# Compares only the numbers: a stable release replaces its own betas, and a local build has none.
+is_newer_version() {
+  awk -v installed="$1" -v requested="$2" 'BEGIN {
+    sub(/^v/, "", installed)
+    sub(/^v/, "", requested)
+    release = "^[0-9]+[.][0-9]+[.][0-9]+"
+    if (installed !~ release || requested !~ release) exit 1
+    split(installed, a, /[.+-]/)
+    split(requested, b, /[.+-]/)
+    for (i = 1; i <= 3; i++) {
+      if (a[i] + 0 > b[i] + 0) exit 0
+      if (a[i] + 0 < b[i] + 0) exit 1
+    }
+    exit 1
+  }'
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version)
       need_arg "$1" "${2:-}"
       VERSION="$2"
+      VERSION_EXPLICIT="true"
       shift 2
       ;;
     --version=*)
       VERSION="${1#*=}"
       [ "$VERSION" != "" ] || fail "--version requires a value" "A opção --version exige um valor."
+      VERSION_EXPLICIT="true"
       shift
       ;;
     --dir)
@@ -255,6 +286,14 @@ log "  release: ${RELEASE_REPO} ${VERSION}" "  versão: ${RELEASE_REPO} ${VERSIO
 log "  platform: ${OS}/${ARCH}" "  plataforma: ${OS}/${ARCH}"
 log "  archive: ${ARCHIVE_URL}" "  arquivo: ${ARCHIVE_URL}"
 log "  target: ${TARGET}" "  destino: ${TARGET}"
+
+# An older compozy cannot open the database of a newer one, so only an explicit version goes back.
+if [ "$VERSION_EXPLICIT" = "false" ]; then
+  INSTALLED_VERSION="$(installed_version)"
+  if is_newer_version "$INSTALLED_VERSION" "$VERSION"; then
+    fail "compozy ${INSTALLED_VERSION} at ${TARGET} is newer than ${VERSION}, the default of this installer. The installer changed nothing. To install ${VERSION} anyway, add --version ${VERSION}." "O compozy ${INSTALLED_VERSION} em ${TARGET} é mais recente que ${VERSION}, o padrão deste instalador. O instalador não alterou nada. Para instalar ${VERSION} mesmo assim, adicione --version ${VERSION}."
+  fi
+fi
 
 if [ "$DRY_RUN" = "true" ]; then
   log "  bootstrap: $([ "$SKIP_BOOTSTRAP" = "true" ] && printf 'skipped' || printf 'interactive when /dev/tty is available')" "  configuração inicial: $([ "$SKIP_BOOTSTRAP" = "true" ] && printf 'ignorada' || printf 'interativa quando /dev/tty estiver disponível')"
