@@ -45,7 +45,8 @@ New in the Automations spec (task 07; US-028–US-031). Covers the shell registr
 - With a configured zone different from the daemon host, verify the inline mismatch notice and
   use the machine-zone shortcut below the picker. The shortcut goes away at once and the focus moves
   to the picker. Save and confirm the notice disappears. The daemon host zone, not the browser zone,
-  owns this shortcut over remote connections.
+  owns this shortcut over remote connections. There is no shortcut while the schedules inherit the
+  machine zone.
 - The right edge of the picker is in line with the switches of the other rows, with and without the
   shortcut, in English and in Portuguese. A screen reader reads the name of the setting and then the
   zone on the picker.

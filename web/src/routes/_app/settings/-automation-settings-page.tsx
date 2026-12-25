@@ -296,7 +296,10 @@ function EngineSection({
             aria-label={m.web_routes_schedule_time_zone({}, { locale })}
             data-testid="settings-page-automation-timezone-picker"
             value={override}
-            hostTimezone={hostTimezone}
+            // Schedules that inherit the machine zone keep the inheritance, so the shortcut has no use.
+            hostTimezone={
+              !override && inheritedTimezone === hostTimezone ? undefined : hostTimezone
+            }
             inheritedTimezone={inheritedTimezone}
             inheritLabel={m.web_routes_use_your_compozyos_time_zone_inherited_timezone(
               { inherited_timezone: inheritedTimezone },

@@ -127,6 +127,28 @@ describe("AutomationSettingsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("Should offer no machine-zone shortcut while schedules inherit that zone", async () => {
+    const user = userEvent.setup();
+    const { runtime } = envelope;
+    envelope.runtime = { ...runtime, inherited_timezone: "America/Sao_Paulo" };
+    try {
+      render(<AutomationSettingsPage />);
+      expect(screen.getByRole("button", { name: /^Use this machine/ })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Schedule time zone UTC" }));
+      await user.click(
+        await screen.findByRole("option", {
+          name: "Use your CompozyOS time zone (America/Sao_Paulo)",
+        })
+      );
+      expect(
+        screen.getByRole("button", { name: "Schedule time zone America/Sao_Paulo (inherited)" })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Use this machine/ })).not.toBeInTheDocument();
+    } finally {
+      envelope.runtime = runtime;
+    }
+  });
+
   it.each(["Invalid/Zone", "+03:00"])(
     "Should preserve the zone for non-IANA search %s",
     async search => {
