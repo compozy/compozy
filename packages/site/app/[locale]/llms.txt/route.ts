@@ -1,11 +1,14 @@
 import { getDocsShell } from "@/lib/docs-shell";
+import * as site from "@compozy/i18n/messages/site";
 import * as m from "@compozy/i18n/messages/site_meta";
+import { legalDocuments } from "@/components/legal/legal-content";
+import type { Locale } from "@compozy/i18n";
 import { siteLocale } from "@/lib/site-route";
 import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
 import { allPosts } from "@/lib/blog";
 import { loadReleasesForStoredCopy } from "@/lib/changelog/stored-releases";
 import { DOCS_GROUP_BY_FOLDER, DOCS_ROOT_GROUP, docsGroupForUrl } from "@/lib/docs-navigation";
-import { absoluteUrl } from "@/lib/site-config";
+import { absoluteUrl, canonicalPath, docsMarkdownPath, siteConfig } from "@/lib/site-config";
 import { docsFor } from "@/lib/localized-source";
 import { selectCurrentReleaseTag } from "@/lib/release/current-release";
 
@@ -16,9 +19,37 @@ function section(title: string, lines: string[]): string {
   return `## ${title}\n\n${lines.join("\n")}\n`;
 }
 
-function docLine(title: string, url: string, description?: string): string {
+function linkLine(title: string, path: string, description?: string): string {
   const desc = description ? `: ${description}` : "";
-  return `- [${title}](${absoluteUrl(url)})${desc}`;
+  return `- [${title}](${absoluteUrl(canonicalPath(path))})${desc}`;
+}
+
+/** The public pages outside the documentation. */
+function productLines(locale: Locale): string[] {
+  const { privacy } = legalDocuments(locale);
+  const lines: [title: string, path: string, description: string][] = [
+    [siteConfig.name, "/", site.site_description({}, { locale })],
+    [
+      m.site_meta_download({}, { locale }),
+      "/download",
+      m.site_meta_download_summary({}, { locale }),
+    ],
+    [m.site_meta_pricing({}, { locale }), "/pricing", m.site_meta_pricing_summary({}, { locale })],
+    [
+      m.site_meta_marketplace_title({}, { locale }),
+      "/marketplace",
+      m.site_meta_marketplace({}, { locale }),
+    ],
+    [
+      m.site_meta_changelog({}, { locale }),
+      "/changelog",
+      m.site_meta_changelog_summary({}, { locale }),
+    ],
+    [privacy.title, privacy.route, privacy.summary],
+  ];
+  return lines.map(([title, path, description]) =>
+    linkLine(title, sitePath(path, locale), description)
+  );
 }
 
 function groupOrder(): string[] {
@@ -46,26 +77,28 @@ export async function GET(_request: Request, { params }: SitePageProps) {
       ? (shell.byUrl.get(page.url)?.section?.label ?? rootGroup)
       : docsGroupForUrl(page.url);
     const lines = linesByGroup.get(group) ?? [];
-    lines.push(docLine(page.data.title, sitePath(page.url, locale), page.data.description));
+    lines.push(
+      linkLine(page.data.title, docsMarkdownPath(page.slugs, locale), page.data.description)
+    );
     linesByGroup.set(group, lines);
   }
 
   const blogLines = posts.map(post =>
-    docLine(post.title, sitePath(post.permalink, locale), post.description)
+    linkLine(post.title, sitePath(post.permalink, locale), post.description)
   );
   const releaseLines = [
     ...(currentRelease
       ? [
-          docLine(
+          linkLine(
             m.site_meta_current({ version: currentRelease.version }, { locale }),
             sitePath(`/changelog/${encodeURIComponent(currentRelease.version)}`, locale),
             `${currentRelease.channel} — ${currentRelease.summary}`
           ),
         ]
       : []),
-    docLine(
+    linkLine(
       m.site_meta_migration({}, { locale }),
-      sitePath("/docs/migration", locale),
+      docsMarkdownPath(["migration"], locale),
       m.site_meta_migration_summary({}, { locale })
     ),
   ];
@@ -75,6 +108,7 @@ export async function GET(_request: Request, { params }: SitePageProps) {
     "",
     "> " + m.site_meta_docs_summary({}, { locale }),
     "",
+    section(m.site_meta_product({}, { locale }), productLines(locale)),
     section(m.site_meta_current_migration({}, { locale }), releaseLines),
     ...groups.map(group => section(group, linesByGroup.get(group) ?? [])),
     section("Blog", blogLines),

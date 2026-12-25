@@ -242,6 +242,9 @@ describe("public route metadata", () => {
         lastModified: post.updated ?? post.date,
       });
     }
+    expect(
+      entries.find(entry => entry.url === absoluteUrl("/changelog/v0.3.0-beta.1"))?.lastModified
+    ).toBe("2026-07-01T00:00:00Z");
     expect(entries.find(entry => entry.url === absoluteUrl("/"))?.lastModified).toBeUndefined();
   });
 
@@ -263,9 +266,39 @@ describe("public route metadata", () => {
     const headings = body.match(/^#{1,2} .+$/gm) ?? [];
 
     expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
-    for (const heading of ["# CompozyOS Documentation", "## Docs", "## Guides & examples"]) {
+    for (const heading of [
+      "# CompozyOS Documentation",
+      "## Product",
+      "## Docs",
+      "## Guides & examples",
+    ]) {
       expect(headings.filter(candidate => candidate === heading)).toHaveLength(1);
     }
+  });
+
+  it("links the Markdown of each docs page and the product pages from llms.txt, without a redirect", async () => {
+    const response = await llmsGET(...textRoute("/llms.txt"));
+    const links = Array.from(
+      (await response.text()).matchAll(/\]\(([^)\s]+)\)/g),
+      match => match[1]
+    );
+    const paths = links.map(link => expectSiteUrl(link ?? "").pathname);
+
+    for (const path of paths) expect(path).toBe(canonicalPath(path));
+    for (const page of [...mockedDocs.runtimePages, ...mockedDocs.protocolPages]) {
+      expect(paths).toContain(`/llms.mdx${page.url}/`);
+      expect(paths).not.toContain(`${page.url}/`);
+    }
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "/",
+        "/download/",
+        "/pricing/",
+        "/marketplace/",
+        "/changelog/",
+        "/legal/privacy/",
+      ])
+    );
   });
 
   it("serves Markdown only from the current docs tree", async () => {
@@ -279,6 +312,9 @@ describe("public route metadata", () => {
       params: Promise.resolve({ locale: "en", slug: ["docs", "how-to-use-these-docs"] }),
     });
     expect(response.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8");
+    expect(response.headers.get("Link")).toBe(
+      `<${absoluteUrl("/docs/how-to-use-these-docs/")}>; rel="canonical"`
+    );
     await expect(response.text()).resolves.toContain("# How to use these docs");
 
     for (const legacySlug of [["runtime"], ["protocol"]]) {
@@ -317,7 +353,7 @@ describe("public route metadata", () => {
     expect(markdown).toBe(
       [
         "# Session lifecycle",
-        `URL: ${absoluteUrl("/docs/sessions/lifecycle")}`,
+        `URL: ${absoluteUrl("/docs/sessions/lifecycle/")}`,
         "",
         "Start, stop and resume sessions.",
         "",
@@ -434,8 +470,8 @@ describe("public route metadata", () => {
         })
       ).text();
       const reference = index.slice(index.indexOf("## Reference"));
-      expect(reference).toContain(`[SDK Reference](${absoluteUrl("/docs/sdk")})`);
-      expect(reference).toContain(`[Sessions](${absoluteUrl("/docs/sdk/sessions")})`);
+      expect(reference).toContain(`[SDK Reference](${absoluteUrl("/llms.mdx/docs/sdk/")})`);
+      expect(reference).toContain(`[Sessions](${absoluteUrl("/llms.mdx/docs/sdk/sessions/")})`);
 
       const response = await llmsMarkdownGET(new NextRequest("https://compozy.com/llms.mdx"), {
         params: Promise.resolve({ locale: "en", slug: ["docs", "sdk", "sessions"] }),
@@ -510,6 +546,16 @@ describe("public route metadata", () => {
       expectSiteUrl(link);
       expect(feedLinks).toContain(link);
     }
+  });
+
+  it("publishes a changelog feed that links its page and each release without a redirect", async () => {
+    const response = await changelogFeedGET(...textRoute("/changelog/feed.xml"));
+    const document = parseXml(await response.text());
+
+    expect(document.querySelector("channel > link")?.textContent).toBe(absoluteUrl("/changelog/"));
+    expect(document.querySelector("item > link")?.textContent).toBe(
+      absoluteUrl("/changelog/v0.3.0-beta.1")
+    );
   });
 
   it("publishes RSS channel and item metadata aligned with generated posts", async () => {

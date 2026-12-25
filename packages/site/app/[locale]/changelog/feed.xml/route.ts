@@ -50,7 +50,7 @@ export async function GET(_request: Request, { params }: SitePageProps) {
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(siteConfig.name)} ${m.site_meta_changelog({}, { locale }).toLowerCase()}</title>
-    <link>${absoluteUrl(sitePath("/changelog", locale))}</link>
+    <link>${absoluteUrl(sitePath("/changelog/", locale))}</link>
     <description>${m.site_meta_release_summary({}, { locale })}</description>
     <language>${locale === "en" ? "en-us" : "pt-BR"}</language>
     <atom:link href="${absoluteUrl(sitePath("/changelog/feed.xml", locale))}" rel="self" type="application/rss+xml" />

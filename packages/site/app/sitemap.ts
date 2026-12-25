@@ -30,9 +30,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const categoryPaths = BLOG_CATEGORIES.flatMap(category =>
     postsByCategory(category).length > 0 ? [`/blog/categories/${category}`] : []
   );
-  const releasePaths = ((await loadReleasesForStoredCopy()) ?? []).map(
-    release => `/changelog/${encodeURIComponent(release.version)}`
+  const releaseModified = new Map(
+    ((await loadReleasesForStoredCopy()) ?? []).map(release => [
+      `/changelog/${encodeURIComponent(release.version)}`,
+      release.publishedAt,
+    ])
   );
+  const modified = new Map([...blogModified, ...releaseModified]);
   const marketplacePaths = [
     "/marketplace",
     ...bundledExtensions.map(extension => extension.path),
@@ -51,7 +55,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       "/legal/terms",
       "/legal/privacy",
       "/legal/refunds",
-      ...releasePaths,
+      ...releaseModified.keys(),
       ...docsPaths,
       ...marketplacePaths,
       ...blogPaths,
@@ -70,7 +74,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           "x-default": absoluteUrl(canonicalPath(path)),
         },
       },
-      ...(blogModified.has(path) ? { lastModified: blogModified.get(path) } : {}),
+      ...(modified.has(path) ? { lastModified: modified.get(path) } : {}),
     }))
   );
 }

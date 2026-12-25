@@ -3,6 +3,8 @@ import { docsFor } from "@/lib/localized-source";
 import { type NextRequest, NextResponse } from "next/server";
 import { notFound } from "next/navigation";
 import { getLLMText } from "@/lib/get-llm-text";
+import { absoluteUrl, canonicalPath } from "@/lib/site-config";
+import { sitePath } from "@/lib/site-locale";
 import { docsSource } from "@/lib/source";
 
 export const dynamic = "force-static";
@@ -28,6 +30,10 @@ export async function GET(
 
   const body = await getLLMText(page, locale);
   return new NextResponse(body, {
-    headers: { "Content-Type": "text/markdown; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/markdown; charset=utf-8",
+      // Search engines list the page and not its Markdown copy.
+      Link: `<${absoluteUrl(sitePath(canonicalPath(page.url), locale))}>; rel="canonical"`,
+    },
   });
 }

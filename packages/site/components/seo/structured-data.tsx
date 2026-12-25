@@ -87,7 +87,7 @@ export function TechArticleJsonLd({
     "@type": "TechArticle",
     headline: title,
     name: title,
-    url: absoluteUrl(path),
+    url: absoluteUrl(canonicalPath(path)),
     inLanguage: locale,
     isPartOf: {
       "@type": "WebSite",
