@@ -30,6 +30,10 @@ func (m *Manager) Delete(
 	if err != nil {
 		return DeleteResult{}, err
 	}
+	prepared, inventory, err := m.readDeleteInventory(ctx, name)
+	if err != nil {
+		return DeleteResult{}, err
+	}
 	var result DeleteResult
 	var deleted Profile
 	err = m.write(ctx, "delete profile", func(exec globaldb.ProfileWriteExecutor) error {
@@ -44,7 +48,10 @@ func (m *Manager) Delete(
 			return err
 		}
 		deleted = profile
-		plan, err := m.deletePlan(ctx, exec, profile)
+		if profile.ID != prepared.ID || profile.Name != prepared.Name {
+			return stalePlanError("delete")
+		}
+		plan, err := deletePlan(ctx, exec, profile, inventory)
 		if err != nil {
 			return err
 		}

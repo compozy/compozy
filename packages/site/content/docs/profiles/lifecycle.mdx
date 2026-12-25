@@ -20,6 +20,9 @@ Rename, archive, and delete are plan-based changes. The CLI first reads a plan, 
 confirmation is needed, then submits the returned `plan_revision`. The daemon rejects a stale plan instead
 of applying effects that were not previewed.
 
+The delete preview shows the current number of activity records. New activity alone does not invalidate the plan.
+Deletion checks the profile, file counts, saved desktops, and catalog again before it removes data.
+
 ```bash
 compozy profile rename dev eng --repos none
 compozy profile archive finance

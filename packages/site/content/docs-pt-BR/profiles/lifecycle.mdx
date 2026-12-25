@@ -16,6 +16,9 @@ Escolha entre `--icon` e `--emoji`. Você também pode atualizar a identidade de
 
 Renomear, arquivar e excluir exigem um plano. A CLI lê o plano, exibe os efeitos quando a operação exige confirmação e envia a `plan_revision` recebida. O daemon rejeita planos desatualizados para evitar efeitos que ficaram fora da prévia.
 
+A prévia de exclusão mostra o número atual de registros de atividade. Novas atividades por si só não invalidam o plano.
+Antes de excluir os dados, o daemon verifica novamente o perfil, as contagens de arquivos, as áreas de trabalho salvas e o catálogo.
+
 ```bash
 compozy profile rename dev eng --repos none
 compozy profile archive finance
