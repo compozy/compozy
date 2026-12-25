@@ -42,7 +42,7 @@ func (d *Daemon) bootProviderAuthStartup(ctx context.Context, state *bootState, 
 	if d.providerAuthVerdicts == nil {
 		return nil
 	}
-	options := providers.DaemonProbeEnvOptions{
+	options := &providers.DaemonProbeEnvOptions{
 		HomePaths:      d.homePaths,
 		ResolveCommand: providers.DefaultProviderAuthCommandResolver,
 		RunCommand:     providers.DefaultProviderAuthCommandRunner,

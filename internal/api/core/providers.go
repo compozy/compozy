@@ -371,7 +371,7 @@ func (h *BaseHandlers) providerProbeEnv(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (authproviders.ProbeEnv, error) {
-	return authproviders.DaemonProbeEnv(authproviders.DaemonProbeEnvOptions{
+	return authproviders.DaemonProbeEnv(&authproviders.DaemonProbeEnvOptions{
 		HomePaths:      h.HomePaths,
 		Vault:          h.Vault,
 		ResolveCommand: h.ProviderAuthCommandResolver,
