@@ -43,6 +43,22 @@ func newBrowserLoginSourceForTest(
 func TestBrowserLoginSourceCookies(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should read nothing until the copies of an earlier process are gone", func(t *testing.T) {
+		t.Parallel()
+		source, folder, _ := newBrowserLoginSourceForTest(t, macsectest.Allow)
+		folder.WriteCookies(t, "Default", chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		blocked := errors.New("the folder is in use")
+		cleanup := blocked
+		source.clean = func() error { return cleanup }
+		if sites, err := source.Sites(t.Context(), "Default"); !errors.Is(err, blocked) || sites != nil {
+			t.Fatalf("Sites() = %v, %v, want %v", sites, err, blocked)
+		}
+		cleanup = nil
+		if sites, err := source.Sites(t.Context(), "Default"); err != nil || len(sites) != 1 {
+			t.Fatalf("Sites() after the cleanup = %v, %v, want one site", sites, err)
+		}
+	})
+
 	t.Run("Should give both drivers the expiry and the partition of each login", func(t *testing.T) {
 		t.Parallel()
 		source, folder, _ := newBrowserLoginSourceForTest(t, macsectest.Allow)
