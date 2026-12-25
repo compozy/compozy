@@ -140,6 +140,8 @@
     "composer_the_queue_changed_review_it_before_clearing_again": "The queue changed. Review it before clearing again.",
     "composer_couldnt_clear_the_queue": "Couldn't clear the queue.",
     "composer_held_agent_archived": "Held · agent archived",
+    "composer_waits_for_the_provider": "Waits for the provider limit to reset",
+    "composer_waits_for_the_provider_until": "Waits for the provider until {time}",
     "composer_value_mb": "{value} MB",
     "composer_downloaded_value": "Downloaded, {value}",
     "composer_downloading_value_of_detail1": "Downloading, {value} of {detail1}",

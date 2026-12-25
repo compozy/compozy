@@ -182,6 +182,15 @@ describe("SessionThread queue stories", () => {
     expect(onSaveEdit).toHaveBeenCalledExactlyOnceWith(entry, "Review this failure");
   });
 
+  it("Should name the reset time on a wake that waits for the provider", async () => {
+    await mountStory(composed.ProviderLimit);
+    const rows = await screen.findAllByTestId("composer-queued-prompt-row");
+    expect(within(rows[0]!).queryByTestId("composer-queued-held")).not.toBeInTheDocument();
+    expect(within(rows[1]!).getByTestId("composer-queued-held")).toHaveTextContent(
+      "Waits for the provider until Nov 3, 09:00"
+    );
+  });
+
   it("Should attribute another actor's rows and drop their verbs (VC-02)", async () => {
     await mountStory(composed.OtherActor);
     const rows = await screen.findAllByTestId("composer-queued-prompt-row");

@@ -158,6 +158,7 @@ type Manager struct {
 	pendingSidePromotions         sync.Map
 	checkpoints                   *checkpointServices
 	childWakePending              sync.Map
+	deferredSpawnWakes            sync.Map
 	checkInToolsDisabled          bool
 	automaticProviderResolver     func(context.Context, *compozyconfig.Config) string
 	automaticProviderProbeTimeout time.Duration
@@ -229,6 +230,7 @@ type Manager struct {
 	asyncResumeWaitEntered  func()
 	pendingPromptAdmissions map[string]int
 	queuedInputSelectors    map[string]bool
+	providerLimits          providerLimits
 	spawnMu                 lifecycleMutex
 	managedInputMu          sync.Mutex
 	managedInputLeases      map[string]managedInputLease

@@ -578,6 +578,46 @@ func TestManagerBusyInputQueue(t *testing.T) {
 			t.Fatalf("peeks = %d, want a third pass after two bounded passes", got)
 		}
 	})
+	for _, operation := range []string{"peek", "claim"} {
+		t.Run("Should start queued input in an idle session after "+operation+" failures", func(t *testing.T) {
+			t.Parallel()
+			database := openManagerInputQueueStore(t)
+			queueStore := &queueTransientFailureStore{GlobalDB: database}
+			h := newHarness(t, WithSessionInputQueueStore(queueStore))
+			registerManagerInputQueueWorkspace(t, database, h)
+			sess := createSession(t, h)
+			registerManagerInputQueueSession(t, database, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: "waiting", SessionID: sess.ID, Text: "send once", QueueCap: 1,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			// The store stays busy for one bounded pass. No other turn or message kicks the queue after it.
+			failures := &queueStore.peekFailures
+			if operation == "claim" {
+				failures = &queueStore.claimFailures
+			}
+			failures.Store(maxQueuedInputSelectAttempts)
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+			if calls := managerPromptCalls(h); len(calls) != 0 {
+				t.Fatalf("prompt dispatch count = %d while the store is busy, want none", len(calls))
+			}
+			waitForCondition(t, "queued input dispatched after the store recovered", func() bool {
+				return len(managerPromptCalls(h)) > 0
+			})
+			if err := h.manager.WaitForPromptDrains(testutil.Context(t)); err != nil {
+				t.Fatal(err)
+			}
+			if calls := managerPromptCalls(
+				h,
+			); len(calls) != 1 ||
+				!promptRequestEndsWith(calls[0].Message, "send once") {
+				t.Fatalf("provider prompts = %+v, want the queued input once", calls)
+			}
+		})
+	}
 	t.Run("Should surface queue entry entropy failure before persistence", func(t *testing.T) {
 		t.Parallel()
 
@@ -4582,6 +4622,48 @@ func (s *steerResolveFailureStore) ResolveSessionSteer(
 	return s.GlobalDB.ResolveSessionSteer(ctx, sessionID, entryID, delivery, now)
 }
 
+// queueTransientFailureStore fails the next armed calls of one queue operation, as a busy database does.
+type queueTransientFailureStore struct {
+	*globaldb.GlobalDB
+	peekFailures    atomic.Int32
+	claimFailures   atomic.Int32
+	releaseFailures atomic.Int32
+}
+
+func takeQueueFailure(remaining *atomic.Int32) error {
+	if remaining.Add(-1) >= 0 {
+		return errors.New("database is locked")
+	}
+	return nil
+}
+
+func (s *queueTransientFailureStore) PeekNextSessionInput(
+	ctx context.Context, sessionID string, deferredWakeIDs ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	if err := takeQueueFailure(&s.peekFailures); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return s.GlobalDB.PeekNextSessionInput(ctx, sessionID, deferredWakeIDs...)
+}
+
+func (s *queueTransientFailureStore) ClaimSelectedSessionInput(
+	ctx context.Context, sessionID string, inputID string, now time.Time, deferredWakeIDs ...string,
+) (store.SessionInputQueueEntry, bool, error) {
+	if err := takeQueueFailure(&s.claimFailures); err != nil {
+		return store.SessionInputQueueEntry{}, false, err
+	}
+	return s.GlobalDB.ClaimSelectedSessionInput(ctx, sessionID, inputID, now, deferredWakeIDs...)
+}
+
+func (s *queueTransientFailureStore) ReleaseSessionInput(
+	ctx context.Context, sessionID string, entryID string, now time.Time,
+) error {
+	if err := takeQueueFailure(&s.releaseFailures); err != nil {
+		return err
+	}
+	return s.GlobalDB.ReleaseSessionInput(ctx, sessionID, entryID, now)
+}
+
 // queuePeekDisagreementStore substitutes a ghost for its first disagreements eligible peeks.
 type drainQueueClaimStore struct {
 	*globaldb.GlobalDB
@@ -5490,9 +5572,9 @@ func TestSubagentCanceledErrorPrecedence(t *testing.T) {
 				events <- event
 			}
 			close(events)
-			canceled, failed := (&Manager{}).drainSubagentInputEvents(events)
-			if !canceled || failed {
-				t.Fatal(canceled, failed)
+			canceled, failed, limited := (&Manager{}).drainSubagentInputEvents(events)
+			if !canceled || failed || limited {
+				t.Fatal(canceled, failed, limited)
 			}
 		})
 	}

@@ -331,7 +331,7 @@ transcript epoch and attention revision; a newer revision must invalidate the pr
    now. Register two timer monitors that end before the reset.
 2. The first wake starts one turn, and the provider refuses it. Both wakes then stay in the queue. The
    message box shows **Waits for the provider until** and the time. `compozy session input list` reports
-   `held: true`, `held_reason: "provider_limit"` and `held_until`. The session needs no attention.
+   `held: true`, `held_reason: "provider_limit"` and `held_until`. The session has no `held_input` signal.
 3. Send a prompt before the reset. It starts at once and shows the refusal. The wakes stay in the queue.
 4. Let the provider accept prompts after the reset. Each wake runs once without another action.
 5. Repeat steps 1 and 2, then select another provider for the session. The wakes run at once.

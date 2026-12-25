@@ -5312,6 +5312,30 @@ describe("SessionThread transcript states", () => {
     expect(screen.getByTestId("session-message-error")).toHaveTextContent("connection stalled");
   });
 
+  it("Should show the cause of a classified failure without its JSON and its metadata", async () => {
+    const transcript = [
+      {
+        id: "assistant-transient-failure",
+        role: "assistant",
+        status: {
+          type: "incomplete",
+          reason: "error",
+          error:
+            '{"code":-32603,"message":"Internal error","data":{"details":"Selected model is at capacity"}}; provider_failure_kind=transient; next_action=retry; guidance=retry after the provider recovers',
+        },
+        parts: [
+          { type: "text", text: "Partial answer.", state: "done" },
+        ] as unknown as SessionMessage["parts"],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    expect(await screen.findByTestId("session-message-error")).toHaveTextContent(
+      /^Selected model is at capacity$/
+    );
+  });
+
   it("Should expose Goal only on settled successful assistant text while preserving copy", async () => {
     // Copy remains available for non-streaming partial/error output, but Goal prefill
     // requires an independently settled successful assistant response.
@@ -12124,6 +12148,7 @@ describe("SessionThread session messages", () => {
           }),
           inboundMessage("second", "Checked the queue."),
           wake("subagent", { kind: "subagent_wake", reason: "subagent_settled" }),
+          wake("children", { kind: "session_child", reason: "children_coalesced" }),
         ]),
       },
       clientWithPeers()
@@ -12132,6 +12157,7 @@ describe("SessionThread session messages", () => {
     expect(child).toHaveTextContent("Billing reviewer");
     expect(child).toHaveTextContent("Needs attention");
     expect(screen.getByTestId("session-subagent-wake")).toHaveTextContent("Subagent update");
+    expect(screen.getByTestId("session-children-wake")).toHaveTextContent("Child session updates");
     expect(screen.getAllByTestId("session-message-card")).toHaveLength(2);
     expect(screen.queryByText("Internal wake instructions")).not.toBeInTheDocument();
     expect(screen.queryByTestId("user-message-actions")).not.toBeInTheDocument();
