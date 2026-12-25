@@ -122,6 +122,7 @@ remains a failed result after the answer.
   from a resumed session survive that cleanup.
 - Archive/delete with terminate retain verified-stop cleanup after caller disconnect.
 - Unauthorized process identities return an ownership-neutral result.
+- A stop of a listed process that exited after the last scan returns `already_exited`, not `unproven`.
 
 - In a partially successful bulk delete, Retry rereads and deletes only failed targets;
   already deleted targets are not fetched again. Readable targets proceed even if another

@@ -548,6 +548,39 @@ func TestUnauthorizedTerminationTargets(t *testing.T) {
 			}
 		}
 	})
+	for _, tc := range []struct{ name, owner, outcome string }{
+		{"Should report the exit of a process that the caller already saw", "sess-caller", "already_exited"},
+		{"Should not report the exit of a process of another session", "sess-other", "unproven"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if runtime.GOOS == "windows" {
+				t.Skip("process inspection unsupported")
+			}
+			exitedProcess, err := procutil.InspectProcess(os.Getpid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			exitedProcess.StartedAt = exitedProcess.StartedAt.Add(-time.Hour)
+			service := &Service{
+				runCtx: t.Context(), source: attributionSource{}, store: discardObservations{},
+				observations: make(map[Identity]Observation), logger: slog.New(slog.DiscardHandler),
+				snapshot: Snapshot{Supported: true, Processes: []Process{
+					{ScannedProcess: exitedProcess, Owner: Owner{SessionID: tc.owner}},
+				}},
+			}
+			results, err := service.Terminate(
+				t.Context(), "sess-caller", []Identity{identity(exitedProcess)}, Targets,
+				func(o Owner) bool { return o.SessionID == "sess-caller" },
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(results) != 1 || results[0].Outcome != tc.outcome {
+				t.Fatalf("Terminate() = %+v, want outcome %q", results, tc.outcome)
+			}
+		})
+	}
 }
 
 // Invariant: cleanup registered before a resume cannot signal the new run's processes.

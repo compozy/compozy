@@ -33,6 +33,9 @@ func (s *Service) Terminate(
 	scope Scope,
 	allowed func(Owner) bool,
 ) ([]Result, error) {
+	s.mu.RLock()
+	previous := s.snapshot.Processes
+	s.mu.RUnlock()
 	snap, err := s.Refresh(ctx)
 	if err != nil {
 		return nil, err
@@ -40,12 +43,7 @@ func (s *Service) Terminate(
 	if (scope == AllLeftRunning || scope == AllIncludingTools) && sessionID == "" {
 		return nil, errors.New("all requires a session")
 	}
-	indexed := make(map[Identity]Process)
-	for _, p := range snap.Processes {
-		if (sessionID == "" || p.Owner.SessionID == sessionID) && allowed(p.Owner) {
-			indexed[identity(p.ScannedProcess)] = p
-		}
-	}
+	indexed := authorizedProcesses(snap.Processes, sessionID, allowed)
 	targets = expandTrees(snap.Processes, indexed, targets, scope)
 	// Serialize signaling and the durable audit against periodic observation publication.
 	if err := s.lockScan(ctx); err != nil {
@@ -53,8 +51,26 @@ func (s *Service) Terminate(
 	}
 	results, err := s.terminateTargets(ctx, targets, indexed)
 	s.scanGate.Release(1)
+	known := authorizedProcesses(previous, sessionID, allowed)
+	for i, result := range results {
+		_, seen := known[result.Identity]
+		// Only a process that the caller could already see may reveal that it exited.
+		if _, current := indexed[result.Identity]; seen && !current && exited(result.Identity) {
+			results[i] = Result{Identity: result.Identity, Outcome: "already_exited"}
+		}
+	}
 	_, refreshErr := s.Refresh(ctx)
 	return results, errors.Join(err, refreshErr)
+}
+
+func authorizedProcesses(rows []Process, sessionID string, allowed func(Owner) bool) map[Identity]Process {
+	indexed := make(map[Identity]Process)
+	for _, p := range rows {
+		if (sessionID == "" || p.Owner.SessionID == sessionID) && allowed(p.Owner) {
+			indexed[identity(p.ScannedProcess)] = p
+		}
+	}
+	return indexed
 }
 
 func (s *Service) terminateTargets(
