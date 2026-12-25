@@ -201,10 +201,17 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 		}
 		// Access needs no skill catalog, but a direct edit of browser.enabled must apply to the next call.
 		resolved, err := s.workspaceResolver.ResolveCurrentAgentConfig(ctx, a.WorkspaceID, name)
+		registration := a.WorkspaceID
+		if a.Kind == browser.ActorHuman && workspacepkg.IsRootUnavailable(err) {
+			// Tabs and the journal are in the CompozyOS home. A person can read and close them while the
+			// project folder is away, and the settings of the profile apply.
+			registration = ""
+			resolved, err = s.workspaceResolver.ResolveCurrentAgentConfig(ctx, workspaceaccess.UserSelector, name)
+		}
 		if err != nil {
 			return browserResolutionError(err, denied)
 		}
-		if resolved.ID != a.WorkspaceID {
+		if resolved.ID != registration {
 			return denied
 		}
 		enabled = resolved.Config.Browser.Enabled

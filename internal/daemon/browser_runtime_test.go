@@ -204,6 +204,73 @@ func TestBrowserRuntimeStorage(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep the tabs of a project available while its folder is missing", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		registry, resolver, home, rows := runtimeRootFixture(ctx, t, 1)
+		profiles, err := profilepkg.NewManager(
+			profilepkg.WithStore(registry.GlobalDB), profilepkg.WithHomePaths(home),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := &bootState{workspaceResolver: resolver, profiles: profiles, logger: discardLogger()}
+		openDatabase := func(workspaceID string) (*workspacedb.DB, error) {
+			t.Helper()
+			pool, err := newTerminalDatabasePool(home.HomeDir, state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := pool.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			return pool.Open(ctx, workspaceID)
+		}
+		project := rows[len(rows)-1]
+		tab := workspacedb.BrowserTab{
+			ID: "brw_saved", ProfileID: store.DefaultProfileID, BrowserProfile: "default",
+			CreatorKind: "human", CreatorID: "operator", LastURL: "https://example.org/",
+			ViewportJSON: "{}", TaintedSecretRefsJSON: "[]",
+		}
+		db, err := openDatabase(project.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.SaveBrowserTab(ctx, tab, true); err != nil {
+			t.Fatal(err)
+		}
+		renameBootTestWorkspace(t, project.RootDir)
+
+		// Each new pool resolves the project again, like the daemon after a restart.
+		db, err = openDatabase(project.ID)
+		if err != nil {
+			t.Fatalf("open the database without the project folder: %v", err)
+		}
+		if got, err := db.GetBrowserTab(ctx, tab.ProfileID, tab.ID); err != nil || got.LastURL != tab.LastURL {
+			t.Fatalf("saved tab without the project folder = %+v, %v", got, err)
+		}
+		person := browser.Actor{
+			Kind: browser.ActorHuman, ID: "operator", IsOperator: true,
+			ProfileID: store.DefaultProfileID, WorkspaceID: project.ID,
+		}
+		if err := state.authorizeBrowser(ctx, person); err != nil {
+			t.Fatalf("access of a person without the project folder = %v", err)
+		}
+		agent := browser.Actor{
+			Kind: browser.ActorAgent, ID: "agent", RunID: "run", RunGeneration: 1,
+			ProfileID: store.DefaultProfileID, WorkspaceID: project.ID,
+		}
+		wantDenied := &browser.Error{Code: browser.ErrorCodePermissionDenied}
+		if err := state.authorizeBrowser(ctx, agent); !errors.Is(err, wantDenied) {
+			t.Fatalf("access of an agent without the project folder = %v, want denied", err)
+		}
+		const unregistered = "ws_ffffffffffffffff"
+		if _, err := openDatabase(unregistered); !errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
+			t.Fatalf("open an unregistered project = %v, want %v", err, workspacepkg.ErrWorkspaceNotFound)
+		}
+	})
 	t.Run("Should publish new browser defaults and launch options together on settings apply", func(t *testing.T) {
 		t.Parallel()
 		previous := compozyconfig.DefaultWithHome(compozyconfig.HomePaths{})
