@@ -231,6 +231,8 @@ func driverError(err error) error {
 	case errors.Is(err, cdp.ErrTargetDetached):
 		// The element belonged to a frame that went away.
 		return staleRef()
+	case errors.Is(err, cdp.ErrFrameTooLarge):
+		return failure(ErrorCodeResultTooLarge, "The answer of the page is too large.")
 	case errors.Is(err, context.DeadlineExceeded):
 		return failure(ErrorCodeTimeout, "The browser operation exceeded its deadline.")
 	default:

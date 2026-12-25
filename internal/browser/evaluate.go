@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/browser/cdp"
 )
 
 const EvaluateLimit = 64 << 10
@@ -85,6 +87,9 @@ func Evaluate(
 			Message: "The expression exceeded its deadline.",
 			Err:     errors.Join(context.DeadlineExceeded, stopErr),
 		}
+	}
+	if errors.Is(err, cdp.ErrFrameTooLarge) {
+		return nil, tooLarge()
 	}
 	if err != nil {
 		return nil, err
