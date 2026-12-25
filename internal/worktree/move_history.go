@@ -117,11 +117,14 @@ func (estimate *MoveEstimate) CheckHistory(known []string) error {
 	return nil
 }
 
-// CheckMoveHistory rechecks HEAD after a pending turn, before stopping any writers.
+// CheckMoveHistory rechecks HEAD and open Git operations after a pending turn, before stopping any writers.
 func (s *Service) CheckMoveHistory(ctx context.Context, wt Worktree, known []string) error {
 	git, err := s.moveGit(wt.Path)
 	if err != nil {
 		return fmt.Errorf("open move source repository: %w", err)
+	}
+	if err := git.checkMoveOperation(ctx); err != nil {
+		return err
 	}
 	head, err := git.resolveMoveRef(ctx, "HEAD")
 	if err != nil {

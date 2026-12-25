@@ -403,10 +403,12 @@ Recusas comuns
 | `move_queued_input`             | Limpe ou envie primeiro as mensagens na fila da sessão.                    |
 | `move_live_descendants`         | Feche as conversas paralelas e pare os subagentes ou as sessões filhas.    |
 | `move_shallow_repository`       | Obtenha o histórico Git ausente no computador de origem.                   |
+| `move_operation_in_progress`    | Conclua ou aborte primeiro o merge ou rebase aberto na origem.             |
 | `move_project_not_found`        | O destino ainda não tem o projeto. Use **Adicionar projeto e mover**.      |
 | `move_policy_unsupported`       | O destino não consegue aplicar uma configuração de permissão do workspace. |
 | `move_branch_diverged`          | A branch é diferente nos dois computadores. Reconcilie-a primeiro.         |
 | `move_bundle_too_large`         | As alterações ultrapassam `session.move.max_bundle_bytes`.                 |
+| `move_timeout`                  | Uma etapa usou todo o `session.move.phase_timeout`. Aumente esse prazo.    |
 | `move_source_key_unavailable`   | O destino não conseguiu confirmar a identidade da origem. Tente novamente. |
 | `move_committed`                | A transferência já foi efetivada e não pode ser cancelada.                 |
 | `session_moved`                 | A sessão mudou de computador. Envie as mensagens no novo computador.       |

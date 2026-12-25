@@ -1,11 +1,14 @@
 package sessionmove
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 func TestMovePolicyUnsupportedMessageNamesBlockingPath(t *testing.T) {
@@ -47,6 +50,39 @@ func TestMovePolicyRecovery(t *testing.T) {
 			failure := Failure(&session.MoveError{Code: "move_policy_unsupported", Cause: tc.cause})
 			if failure.Code != "move_policy_unsupported" || !strings.Contains(failure.Message, tc.hint) {
 				t.Fatalf("unexpected refusal: %+v", failure)
+			}
+		})
+	}
+}
+
+func TestMoveSourceRecovery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		err   error
+		code  string
+		hints []string
+	}{
+		{
+			"Should name the Git command and the setting of a local time limit",
+			fmt.Errorf("estimate: %w", &worktree.ErrMoveGitTimeout{Command: "rev-list", Cause: context.DeadlineExceeded}),
+			"move_timeout", []string{"rev-list", "session.move.phase_timeout"},
+		},
+		{
+			"Should tell how to continue after an open merge", worktree.ErrMoveOperationInProgress,
+			"move_operation_in_progress", []string{"Finish or abort the merge"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			failure := Failure(tc.err)
+			if failure.Code != tc.code {
+				t.Fatalf("Failure() code = %q, want %q", failure.Code, tc.code)
+			}
+			for _, hint := range tc.hints {
+				if !strings.Contains(failure.Message, hint) {
+					t.Fatalf("Failure() message = %q, want %q in it", failure.Message, hint)
+				}
 			}
 		})
 	}

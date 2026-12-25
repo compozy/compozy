@@ -81,11 +81,12 @@ func (s *MoveService) freeze(ctx context.Context, id string) error {
 	if err := s.freezeSource(freezeCtx, &row); err != nil {
 		cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer done()
-		code := moveFailureCode(err)
+		code, message := moveFailureCode(err), err.Error()
 		if freezeCtx.Err() == context.DeadlineExceeded || !s.manager.now().Before(row.DeadlineAt) {
 			code = moveTimeoutCode
+			message = "The source computer did not finish in the time limit of session.move.phase_timeout. " + message
 		}
-		row.ErrorMessage = diagnostics.RedactAndBound(err.Error(), 2048)
+		row.ErrorMessage = diagnostics.RedactAndBound(message, 2048)
 		_, abortErr := s.decideSource(
 			cleanup,
 			&row,
@@ -262,6 +263,9 @@ func moveFailureCode(err error) string {
 	}
 	if errors.Is(err, worktree.ErrMoveShallowRepository) {
 		return worktree.ErrMoveShallowRepository.Error()
+	}
+	if errors.Is(err, worktree.ErrMoveOperationInProgress) {
+		return worktree.ErrMoveOperationInProgress.Error()
 	}
 	if errors.Is(err, worktree.ErrMoveCaptureUnstable) {
 		return "move_capture_unstable"

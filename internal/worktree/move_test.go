@@ -120,11 +120,18 @@ func (f moveFixture) expectFile(dir, path, content string) {
 type moveInterceptRunner struct {
 	*RealGitRunner
 	after    func(string, []string)
+	fail     func([]string) error
 	commands [][]string
+	limits   []time.Duration
 }
 
 func (r *moveInterceptRunner) runMoveGit(ctx context.Context, dir string, opts moveGitOptions, args ...string) error {
-	r.commands = append(r.commands, slices.Clone(args))
+	r.commands, r.limits = append(r.commands, slices.Clone(args)), append(r.limits, opts.timeout)
+	if r.fail != nil {
+		if err := r.fail(args); err != nil {
+			return err
+		}
+	}
 	err := r.RealGitRunner.runMoveGit(ctx, dir, opts, args...)
 	if err == nil && r.after != nil {
 		r.after(dir, args)
@@ -241,10 +248,32 @@ func TestMoveImport(t *testing.T) {
 		}
 		checkMoveEqual(t, f.git(f.target, "for-each-ref", "refs/remotes/origin"), before)
 		checkMoveEqual(t, f.git(f.target, "for-each-ref", "refs/compozy/move"), "")
-		for _, args := range runner.commands {
+		for i, args := range runner.commands {
 			if slices.Contains(args, "push") {
 				t.Fatalf("unexpected containment of %q in %v", "push", args)
 			}
+			// A large bundle needs more than the default limit of the runner. The phase of the move is shorter.
+			if limit := runner.limits[i]; limit < config.DefaultSessionMoveConfig().PhaseTimeout {
+				t.Fatalf("limit of %v = %v, want at least the phase of a move", args, limit)
+			}
+		}
+	})
+	t.Run("Should name the Git command that reached its time limit", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		runner := &moveInterceptRunner{RealGitRunner: f.runner, fail: func(args []string) error {
+			if slices.Contains(args, "bundle") {
+				return context.DeadlineExceeded
+			}
+			return nil
+		}}
+		_, err := f.service(runner, config.DefaultWorktreesConfig()).CaptureForMove(
+			t.Context(), Worktree{Path: f.source},
+			CaptureOptions{MoveID: "slow", BundlePath: filepath.Join(f.root, "slow.bundle")},
+		)
+		slow, ok := errors.AsType[*ErrMoveGitTimeout](err)
+		if !ok || slow.Command != "bundle" || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("CaptureForMove() error = %v, want the time limit of git bundle", err)
 		}
 	})
 }
@@ -338,6 +367,24 @@ func TestMoveRefusals(t *testing.T) {
 		expected error
 	}{
 		{"Should refuse a detached checkout", func(f moveFixture) { f.git(f.source, "switch", "--detach") }, ErrMoveDetachedHead},
+		{"Should refuse an open merge", func(f moveFixture) {
+			f.git(f.source, "commit", "--allow-empty", "-m", "ours")
+			theirs := f.git(f.source, "commit-tree", "HEAD^{tree}", "-p", "HEAD~1", "-m", "theirs")
+			f.git(f.source, "merge", "--no-commit", theirs)
+		}, ErrMoveOperationInProgress},
+		{"Should refuse an open cherry-pick", func(f moveFixture) {
+			f.git(f.source, "update-ref", "CHERRY_PICK_HEAD", "HEAD")
+		}, ErrMoveOperationInProgress},
+		{"Should refuse an open revert", func(f moveFixture) {
+			f.git(f.source, "update-ref", "REVERT_HEAD", "HEAD")
+		}, ErrMoveOperationInProgress},
+		{"Should refuse an open rebase", func(f moveFixture) {
+			f.git(f.source, "commit", "--allow-empty", "-m", "stop here")
+			f.git(f.source, "-c", "sequence.editor=sed -i.bak s/^pick/edit/", "rebase", "-i", "--keep-empty", "HEAD~1")
+		}, ErrMoveOperationInProgress},
+		{"Should refuse an open patch series", func(f moveFixture) {
+			f.write(f.source, ".git/rebase-apply/applying", "")
+		}, ErrMoveOperationInProgress},
 		{"Should refuse a repository without origin", func(f moveFixture) { f.git(f.source, "remote", "remove", "origin") }, ErrMoveNoOrigin},
 		{"Should refuse an unpushed LFS pointer", func(f moveFixture) {
 			f.write(f.source, "asset", "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 919\n")

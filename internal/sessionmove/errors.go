@@ -83,6 +83,10 @@ func Failure(err error) *Error {
 		failure.Preview = &preview
 		return failure
 	}
+	if slow, ok := errors.AsType[*worktree.ErrMoveGitTimeout](err); ok {
+		return refusal("move_timeout", "The Git command "+slow.Command+" did not finish in the time limit of "+
+			"session.move.phase_timeout. Set a longer limit on the two computers, then try again.")
+	}
 	switch {
 	case errors.Is(err, worktree.ErrMoveReleasePreviewStale):
 		return refusal("release_preview_stale", "The worktree changed after review.")
@@ -148,6 +152,8 @@ func moveSourceMessage(code string) string {
 		return "Finish or clear this session’s goal, then try again."
 	case "move_detached_head":
 		return "Create or switch to a branch in the source checkout, then try again."
+	case "move_operation_in_progress":
+		return worktree.MoveOperationAdvice
 	case "move_no_origin":
 		return "Set an HTTPS or SSH origin for the project, then try again."
 	case "move_not_git":

@@ -333,7 +333,8 @@ func MoveErrorCode(err error) string {
 		return "move_clone_failed"
 	}
 	for _, refusal := range []error{
-		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead, worktree.ErrMoveShallowRepository,
+		worktree.ErrMoveNotGit, worktree.ErrMoveNoOrigin, worktree.ErrMoveDetachedHead,
+		worktree.ErrMoveOperationInProgress, worktree.ErrMoveShallowRepository,
 		worktree.ErrMoveLFSUnpushed, worktree.ErrMoveCaptureUnstable,
 		worktree.ErrMoveBundlePrerequisiteMissing, worktree.ErrMoveBranchRace,
 	} {

@@ -175,6 +175,14 @@ Walk:
     Repeat with a queued message and close the dialog while blocked. Confirm the periodic
     preview requests stop. Once the queue drains, reopen and confirm the picker is available.
 
+23. In the source checkout, stop a merge before its commit. Verify every surface refuses the move with
+    `move_operation_in_progress` and tells to finish or abort it. Repeat with a cherry-pick, a revert
+    and a rebase that stop at a conflict. Abort the operation and verify the move is available. Start
+    a merge during a pending turn. Verify the move ends and the session keeps running on the source.
+24. Move a session whose bundle is near `session.move.max_bundle_bytes` from a computer with a slow
+    disk. Verify one Git command can run longer than 30 seconds. Then set `session.move.phase_timeout`
+    to `1m` and repeat. Verify the failure names the Git command and the setting.
+
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.
 
 ## Session labels

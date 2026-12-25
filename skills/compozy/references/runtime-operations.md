@@ -1453,6 +1453,9 @@ Lifecycle facts for diagnosis:
 - Before the commit, the source aborts by itself at `deadline_at` (`session.move.phase_timeout`,
   plus the target setup allowance while setup runs). After the commit, the move always completes;
   any controller's recovery worker delivers the recorded decision.
+- `move_operation_in_progress` means the source checkout has an open merge, cherry-pick, revert or
+  rebase. Finish or abort it, then try again. `move_timeout` names the step that used all of
+  `session.move.phase_timeout`. A large repository can need a longer limit on the two computers.
 - The source removes its worktree only when it equals the sent snapshot. Else it keeps it with a
   `reason` (`changed_after_move`, `shared`, `cleanup_failed`, `changed_after_release_preview`).
   The branch ref and the project root never change. The sent copy stays for

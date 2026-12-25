@@ -86,6 +86,10 @@ func (s *Service) moveSourceGit(ctx context.Context, wt Worktree) (moveGit, erro
 	} else if err != nil {
 		return moveGit{}, err
 	}
+	// A rebase detaches HEAD, so this check comes before the branch.
+	if err := git.checkMoveOperation(ctx); err != nil {
+		return moveGit{}, err
+	}
 	if _, err := git.moveHeadBranch(ctx); gitExitedWithCode(err, 1) {
 		return moveGit{}, ErrMoveDetachedHead
 	} else if err != nil {
@@ -95,6 +99,45 @@ func (s *Service) moveSourceGit(ctx context.Context, wt Worktree) (moveGit, erro
 		return moveGit{}, err
 	}
 	return git, nil
+}
+
+// checkMoveOperation refuses an open merge, cherry-pick, revert or rebase. A move carries commits and files, so the
+// operation stays behind, and the next commit on the target loses the second parent of a merge.
+func (g moveGit) checkMoveOperation(ctx context.Context) error {
+	open, err := g.moveOperationOpen(ctx)
+	if err != nil {
+		return fmt.Errorf("read the open Git operation: %w", err)
+	}
+	if open {
+		return refusal(ErrMoveOperationInProgress, MoveOperationAdvice)
+	}
+	return nil
+}
+
+func (g moveGit) moveOperationOpen(ctx context.Context) (bool, error) {
+	for _, head := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
+		_, err := g.resolveMoveRef(ctx, head)
+		if err == nil {
+			return true, nil
+		}
+		if !gitExitedWithCode(err, 1) {
+			return false, err
+		}
+	}
+	for _, folder := range []string{"rebase-merge", "rebase-apply"} {
+		path, err := g.moveGitPath(ctx, folder)
+		if err != nil {
+			return false, err
+		}
+		_, err = os.Lstat(path)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func (s *Service) CaptureForMove(ctx context.Context, wt Worktree, opts CaptureOptions) (_ MoveCapture, err error) {
