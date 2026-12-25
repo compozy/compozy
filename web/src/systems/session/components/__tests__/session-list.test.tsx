@@ -6303,6 +6303,8 @@ describe("SessionList breadth and Group by", () => {
       view: { ...view, badgeOf, catalog: sessionListCatalogFixture({ failed: true, retry }) },
     });
     expect(screen.getByText("Couldn’t load sessions.")).toBeVisible();
+    // A list that nobody could read is not an empty one.
+    expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
     const buttons = screen.getAllByRole("button", { name: /Retry/ });
     expect(buttons).toHaveLength(1);
     await userEvent.setup().click(buttons[0]!);

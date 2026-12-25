@@ -5,6 +5,7 @@ import { TriangleAlert, WifiOff } from "@compozy/ui/icons";
 import { Alert, AlertActions, AlertDescription, Button } from "@compozy/ui";
 
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
+import { sessionListReadFailed } from "./session-list-empty-message";
 
 /** What the list can't currently vouch for: the stream, the catalog, and the folders. */
 export function SessionListStatus({
@@ -16,8 +17,6 @@ export function SessionListStatus({
 }) {
   const locale = useLocale();
 
-  // Label sections report the failed group and own its retry action.
-  const flatCatalog = view.labelView?.groupBy ? undefined : view.catalog;
   return (
     <>
       {disconnected ? (
@@ -28,14 +27,14 @@ export function SessionListStatus({
           </AlertDescription>
         </Alert>
       ) : null}
-      {!view.partitions && flatCatalog?.failed && flatCatalog.sessions.length === 0 ? (
+      {sessionListReadFailed(view) ? (
         <Alert className="mx-3 my-1 w-auto px-2.5 py-2" role="status" variant="warning">
           <TriangleAlert aria-hidden="true" />
           <AlertDescription>
             {m.session_sidebar_couldnt_load_sessions_2({}, { locale })}
           </AlertDescription>
           <AlertActions>
-            <Button size="xs" type="button" variant="secondary" onClick={flatCatalog.retry}>
+            <Button size="xs" type="button" variant="secondary" onClick={view.catalog?.retry}>
               {m.session_sidebar_retry({}, { locale })}
             </Button>
           </AlertActions>

@@ -436,6 +436,24 @@ describe("useSessionSearch", () => {
     });
   });
 
+  it("Should ask only the computer that failed again on a retry", async () => {
+    const down = new Set(["local"]);
+    answerExcept(down);
+    const { result } = setup(["studio"]);
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(result.current.failed).toBe(true);
+
+    down.clear();
+    search.mockClear();
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.messages).toHaveLength(2);
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.lastCall?.[2]).toBeUndefined();
+  });
+
   it("Should name only the linked computers that failed for another reason than a refused text", async () => {
     search.mockImplementation(async (_request, _signal, computerId) => {
       throw new SessionApiError("Failed", computerId === "cmp_attic" ? 500 : 400);
