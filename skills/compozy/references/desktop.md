@@ -59,8 +59,9 @@ returns its control error.
 `--bundle` writes a local archive only when `--yes` explicitly confirms the write. The default
 location is `$COMPOZY_HOME/support-bundles/`; `--bundle-output` selects a new `.gz` file path and
 refuses existing files or symbolic links. The archive has `manifest.json` containing the redacted
-report and may include bounded, redacted tails from the current boot's `desktop.log` and
-`desktop-bootstrap.jsonl`. It never includes `compozy.log`, raw logs, databases, configuration,
+report and may include bounded, redacted tails from `desktop.log` and `desktop-bootstrap.jsonl`. The
+tails cover the current boot and a boot that crashed before it, and `error` names the cause of a
+failure. The archive never includes `compozy.log`, raw logs, databases, configuration,
 credentials, sessions, or transcripts. It is never uploaded automatically and is separate from
 `compozy support bundle`, which is a daemon-owned runtime-support operation.
 

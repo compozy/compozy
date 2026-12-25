@@ -54,3 +54,11 @@ the same entry on `COMPOZY_HOME\app`. `status` and `diagnose` must return
 launch must repair the folder. Repeat `status` with a CLI of the previous release, which reads the
 copies in the home. The owning automated checks are `control-server.test.ts`, `TestAppControlWindows`
 and `TestWindowsPrivateFiles`.
+
+QA impact 2026-12-24 (diagnostic archive, walk pending): make the start fail, then export the archive
+from the boot window and with `compozy app diagnose --bundle --yes -o json`. The lines of `desktop.log`
+must have the cause in `error`, without the path of the home and without a secret. End the app with
+`SIGKILL`, open it and export again. The archive must also have the lines of the run that ended. Repeat
+after a data upgrade that wrote more than 16 KiB to `desktop-bootstrap.jsonl`. The command must succeed
+and keep the newest lines. Quit the app and confirm that `desktop.log` has one `desktop shutdown
+completed` line for the quit.

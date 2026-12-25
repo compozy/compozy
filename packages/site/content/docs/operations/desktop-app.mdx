@@ -34,8 +34,9 @@ compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz
 ```
 
 `--yes` confirms the local write. The command refuses an existing output file or symbolic link.
-The archive contains `manifest.json` and may include bounded, redacted tails from the current
-boot's `desktop.log` and `desktop-bootstrap.jsonl`. It excludes `compozy.log`, raw logs,
+The archive contains `manifest.json` and may include bounded, redacted tails from `desktop.log` and
+`desktop-bootstrap.jsonl`. The tails cover the current boot and a boot that crashed before it, with
+the cause of each error. The archive excludes `compozy.log`, raw logs,
 databases, configuration, credentials, sessions, and transcripts.
 
 ## Log paths
@@ -47,7 +48,8 @@ Both supported desktop platforms use the active `COMPOZY_HOME`:
 | macOS    | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
 | Linux    | `$COMPOZY_HOME/logs/desktop.log` | `$COMPOZY_HOME/logs/compozy.log` |
 
-The default home is `~/.compozy`.
+The default home is `~/.compozy`. `desktop.log` and `desktop-bootstrap.jsonl` rotate at 1 MiB and
+keep one earlier file with the suffix `.1`.
 
 ## Linux launch failures
 
