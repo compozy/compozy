@@ -356,7 +356,8 @@ func (m *Manager) showProviderHolds(session *Session, entries []store.SessionInp
 // requeueRefusedWakes returns the wakes of a turn that the provider refused before any work. Their
 // rows are already sent, so each wake gets a new row, which waits for the reset. The reset can already be
 // over or the session can have another runtime now, and then the wake runs at once. The subagent service
-// retries its own wakes.
+// retries its own wakes. A proposal pick is bound to its row, and the refused turn already closed its case
+// attempt, so a new row would do the work outside the case.
 func (m *Manager) requeueRefusedWakes(session *Session, target string, head queuedInput) {
 	if session.isInternalRole() {
 		return
@@ -369,7 +370,8 @@ func (m *Manager) requeueRefusedWakes(session *Session, target string, head queu
 	}
 	for _, entry := range append([]queuedInput{head}, head.batch...) {
 		if entry.sessionGeneration != generation || !wakeWaitsForProviderReset(entry.syntheticPrompt) ||
-			queuedSyntheticKind(entry.syntheticPrompt) == subagentWakeKind {
+			queuedSyntheticKind(entry.syntheticPrompt) == subagentWakeKind ||
+			strings.HasPrefix(entry.messageID, pickMessagePrefix) {
 			continue
 		}
 		if err := m.requeueRefusedWake(ctx, target, entry); err != nil {

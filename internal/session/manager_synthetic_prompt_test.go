@@ -420,6 +420,26 @@ func TestSyntheticWakesWaitForProviderReset(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not queue a refused proposal pick again outside its case", func(t *testing.T) {
+		t.Parallel()
+		f := newProviderLimitHarness(t)
+		f.refuse.Store(true)
+		if _, err := f.manager.EnqueueSyntheticWake(t.Context(), f.session.ID, SyntheticPromptOpts{
+			MessageID: "pick:report:0", Message: "picked work",
+			Metadata: acp.PromptSyntheticMeta{Reason: "proposal_pick"},
+		}); err != nil {
+			t.Fatalf("EnqueueSyntheticWake(pick) error = %v", err)
+		}
+		f.waitForMessages(t, "picked work")
+		f.wake(t, f.session, "second")
+		f.waitForHeldWakes(t, f.session, f.reset, "second")
+
+		f.refuse.Store(false)
+		f.clock.Set(f.reset)
+		f.manager.checkProviderRoute(f.session.turnProviderRoute(""))
+		f.waitForMessages(t, "picked work", "second")
+	})
+
 	t.Run("Should not hold a wake when the provider names no reset time", func(t *testing.T) {
 		t.Parallel()
 		f := newProviderLimitHarness(t)
