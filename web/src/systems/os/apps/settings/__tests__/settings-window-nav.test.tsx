@@ -7,6 +7,8 @@
 // section's code loads. A section that fails to render shows its own error inside the section
 // area; the nav keeps working and another section still opens. A window still stored at the old
 // `/settings/layouts?command=<id>` shows Shortcuts focused on that command and replaces its route.
+// The nav, which scrolls, shows the open section when the window opens, when another section opens
+// and when a new width turns the rail into a strip.
 // Owner: Settings window navigation.
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -149,11 +151,11 @@ async function renderLoadedSettingsWindow() {
   return view;
 }
 
-async function renderNav(initialPath: string) {
+async function renderNav(initialPath: string, activeSlug = "general") {
   const onNavigate = vi.fn();
   const rootRoute = createRootRoute({
     component: () => (
-      <SettingsWindowNav activeSlug="general" connection="connected" onNavigate={onNavigate} />
+      <SettingsWindowNav activeSlug={activeSlug} connection="connected" onNavigate={onNavigate} />
     ),
   });
   const router = createRouter({
@@ -242,6 +244,56 @@ describe("SettingsWindowNav", () => {
       "href",
       "/settings/profiles"
     );
+  });
+});
+
+describe("Settings nav scroll position", () => {
+  it("Should show the open section when the window opens and when another section opens", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    cleanups.push(() => scroll.mockRestore());
+
+    const { queryClient, snapshotKey } = await renderSettingsWindow("/settings/shortcuts");
+    expect(scroll.mock.contexts).toContain(screen.getByTestId("settings-section-shortcuts"));
+    await screen.findByTestId("shortcuts-focus");
+
+    act(() => {
+      queryClient.setQueryData(
+        snapshotKey,
+        parseWindowManagerSnapshot(windowManagerStorySnapshot("/settings/labels"))
+      );
+    });
+    expect(scroll.mock.contexts).toContain(screen.getByTestId("settings-section-labels"));
+    await screen.findByTestId("labels-owner");
+  });
+
+  it("Should show the open section again only when the rail turns into a strip", async () => {
+    const callbacks = new Map<Element, ResizeObserverCallback>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          callbacks.set(target, this.callback);
+        }
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    cleanups.push(() => vi.unstubAllGlobals());
+    await renderNav("/settings/profiles", "profiles");
+    const nav = screen.getByTestId("settings-section-nav");
+    const open = screen.getByTestId("settings-section-profiles");
+    const scroll = vi.spyOn(open, "scrollIntoView");
+    const resize = () => callbacks.get(nav)?.([], {} as ResizeObserver);
+
+    resize();
+    expect(scroll).not.toHaveBeenCalled();
+
+    // The container query of the takeover width is what changes this in a browser.
+    nav.style.flexDirection = "row";
+    resize();
+    resize();
+    expect(scroll).toHaveBeenCalledOnce();
   });
 });
 

@@ -136,6 +136,7 @@ export function RemoteSettingsShell({
       <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-0 flex-1 flex-col @min-settings-takeover:flex-row">
           <SettingsNavFrame
+            activeSlug={activeSection}
             footer={
               <ConnectionIndicator
                 label={settingsConnectionLabel(connection)}

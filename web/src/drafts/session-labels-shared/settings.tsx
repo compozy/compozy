@@ -52,6 +52,7 @@ function Navigation() {
   );
   return (
     <SettingsNavFrame
+      activeSlug="labels"
       search={
         <SearchInput
           placeholder="Search settings"

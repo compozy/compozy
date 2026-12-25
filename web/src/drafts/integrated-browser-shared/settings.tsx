@@ -42,6 +42,7 @@ export function SettingsNavigation() {
   );
   return (
     <SettingsNavFrame
+      activeSlug="browser"
       search={
         <div className="pt-3">
           <SearchInput
@@ -67,6 +68,7 @@ export function SettingsNavigation() {
                 <span
                   key={item.slug}
                   aria-current={item.slug === "browser" ? "page" : undefined}
+                  data-active={item.slug === "browser" ? "true" : undefined}
                   className={cn(
                     SETTINGS_NAV_ITEM_CLASS,
                     settingsNavItemTone(item.slug === "browser")
