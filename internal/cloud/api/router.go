@@ -32,6 +32,7 @@ type EndpointStore interface {
 
 type Router struct {
 	currentKeys func(context.Context) (remoteproto.JWKS, error)
+	probeKeys   func(context.Context) error
 	revision    string
 	metrics     *observe.Metrics
 	reporter    *observe.Sentry
@@ -83,8 +84,11 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mux.ServeHTTP(observed, req)
 }
 
-func (r *Router) UseSigningKeySource(source func(context.Context) (remoteproto.JWKS, error)) {
-	r.currentKeys = source
+// UseSigningKeySource sets the key reader of the requests and the key check of the readiness route.
+func (r *Router) UseSigningKeySource(
+	source func(context.Context) (remoteproto.JWKS, error), probe func(context.Context) error,
+) {
+	r.currentKeys, r.probeKeys = source, probe
 }
 
 func (r *Router) jwks(w http.ResponseWriter, request *http.Request) {

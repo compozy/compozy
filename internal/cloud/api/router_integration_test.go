@@ -121,10 +121,23 @@ func TestCloudPublicEndpoints(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		err := replica.App.Store.Transaction(ctx, func(*store.Queries) error {
-			short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
-			defer stop()
-			if _, err := replica.App.Store.GatePolicy(short); !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("request with no free connection = %v", err)
+			// Anyone can read the public keys, so that read must not take a readiness connection either.
+			for name, read := range map[string]func(context.Context) error{
+				"gate policy": func(ctx context.Context) error {
+					_, err := replica.App.Store.GatePolicy(ctx)
+					return err
+				},
+				"public keys": func(ctx context.Context) error {
+					_, err := replica.App.Store.RetiredSigningKeys(ctx)
+					return err
+				},
+			} {
+				short, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+				err := read(short)
+				stop()
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("%s request with no free connection = %v", name, err)
+				}
 			}
 			body, _ := getCloud(t, replica.Server.Client(), replica.Server.URL+"/healthz")
 			if body != `{"status":"ok"}` {
