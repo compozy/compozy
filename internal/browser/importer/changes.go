@@ -30,9 +30,10 @@ func (s *Service) Update(ctx context.Context, caller Caller, update LoginImportU
 		}
 	}
 	saved, err := s.edit(ctx, caller.ProfileID, func(row *browserdata.LoginImport) (bool, error) {
-		// An import can end after the first read, so only this row says which key the prompt opens. A notice
-		// without a source named Chrome.
-		if allow && update.PromptAnnounced && cmp.Or(update.Source, SourceChrome) != s.currentSource(*row) {
+		// An import can end after the first read, so only this row says which browser the sync reads. The operator
+		// agreed to the browser in the notice, also if this row needs no prompt. A notice without a source named
+		// Chrome.
+		if on && update.PromptAnnounced && cmp.Or(update.Source, SourceChrome) != s.currentSource(*row) {
 			return false, errOtherSource()
 		}
 		dismissed := s.dismiss(row, update.OfferDismissed)
@@ -74,7 +75,7 @@ func (s *Service) changeable(
 	return s.busy()
 }
 
-// errOtherSource asks for a new click, because the operator agreed to the key of a different browser.
+// errOtherSource asks for a new click, because the operator agreed to a different browser.
 func errOtherSource() error { return sourceFailure(ErrPromptRequired) }
 
 func errMissing() error {

@@ -456,6 +456,42 @@ func TestServiceSources(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not start the sync of a browser that the notice did not name", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.put("alpha.example", "chrome")
+		h.dia.install()
+		h.dia.put("alpha.example", "one")
+		h.importAll(t)
+		once := fromDia
+		once.KeepInSync = new(false)
+		if operation := h.run(t, once); operation.Result != OperationDone {
+			t.Fatalf("import = %+v, want done", operation)
+		}
+		h.dia.put("alpha.example", "two")
+		changes := len(h.jars.changes())
+
+		// A second window still shows the notice of the Chrome import.
+		allow := LoginImportUpdate{Source: SourceChrome, KeepInSync: new(true), PromptAnnounced: true}
+		_, err := h.service.Update(t.Context(), testWindow, allow)
+		requireCode(t, err, browser.ErrorCodeLoginImportPromptRequired)
+		if row := h.row(t); row.KeepInSync || row.Source != SourceDia {
+			t.Fatalf("import = %+v, want the one from Dia without the sync", row)
+		}
+		h.tick(t)
+		if got := len(h.jars.changes()); got != changes {
+			t.Fatalf("changes = %d, want %d", got, changes)
+		}
+
+		allow.Source = SourceDia
+		if _, err := h.service.Update(t.Context(), testWindow, allow); err != nil {
+			t.Fatal(err)
+		}
+		if !h.row(t).KeepInSync {
+			t.Fatal("the notice of the current browser did not start the sync")
+		}
+	})
+
 	t.Run("Should import from Dia on a computer without Chrome", func(t *testing.T) {
 		t.Parallel()
 		h := newTestHome(t, macsectest.AlwaysAllow)
