@@ -59,6 +59,13 @@ export function notifySessionPromptNotSent(
   );
 }
 
+/** Tells the operator a prompt without an answer waits in its session for Retry. */
+export function notifySessionPromptUnconfirmed(sessionId: string, locale: Locale): void {
+  toast.error(m.transcript_status_couldnt_confirm_the_message_was_sent_retry({}, { locale }), {
+    id: `session-prompt-refusal-${sessionId}`,
+  });
+}
+
 /** Clears only this session's obsolete refusal after a prompt is accepted. */
 export function dismissSessionPromptNotSent(sessionId: string): void {
   toast.dismiss(`session-prompt-refusal-${sessionId}`);

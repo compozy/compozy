@@ -13,8 +13,12 @@ import {
   type BrowserKeyStore,
 } from "@/lib/hosted-browser-auth";
 
+import { resetSessionPromptRecovery, sessionPromptRecovery } from "@/systems/session";
+import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+
 import { HostedBrowserAccessBoundary } from "../hosted-browser-access-boundary";
 import { HostedComputerMenu } from "../hosted-computer-menu";
+import { HostedPhoneSessionView } from "../hosted-phone-session-view";
 import { useHostedBrowserContext } from "../../hooks/use-hosted-browser-context";
 
 function createMemoryKeyStore(): BrowserKeyStore {
@@ -521,6 +525,41 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
     expect(screen.getByTestId("phone-tab-sessions")).toBeInTheDocument();
     expect(screen.getByTestId("phone-tab-approvals")).toBeInTheDocument();
     expect(screen.queryByTestId("phone-tab-terminal")).not.toBeInTheDocument();
+  });
+
+  // Invariant: a send that lost its answer keeps its text and offers Retry on the phone too.
+  // Owner: the hosted phone session view.
+  it("Should offer Retry on the phone for a send that lost its answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>().mockImplementation(async () => jsonResponse({}, 404))
+    );
+    resetSessionPromptRecovery();
+    sessionPromptRecovery.retainUnconfirmed(
+      { workspaceId: primarySessionFixture.workspace_id!, sessionId: primarySessionFixture.id },
+      {
+        action: "prompt",
+        attachments: [],
+        expectedTurnId: null,
+        identity: { idempotencyKey: "key-lost", messageId: "msg-lost" },
+        runtime: null,
+        text: "Sent from the train",
+      }
+    );
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <HostedPhoneSessionView
+          canOperateTerminal={false}
+          onBack={vi.fn()}
+          projectName="Atlas"
+          session={primarySessionFixture}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByTestId("composer-queued-retry")).toBeEnabled();
+    expect(screen.getByText("Sent from the train")).toBeInTheDocument();
   });
 
   it("offers a document reload if the phone import fails after resizing a ready desktop", async () => {

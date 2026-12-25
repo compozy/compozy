@@ -216,6 +216,7 @@
     "transcript_status_couldnt_send_the_message_your_draft_was_kept": "Não foi possível enviar a mensagem. Seu rascunho foi mantido.",
     "transcript_status_message_not_sent_sentence_your_draft_was_kept": "Mensagem não enviada: {sentence} Seu rascunho foi mantido.",
     "transcript_status_couldnt_confirm_the_message_was_sent_your_draft": "Não foi possível confirmar o envio da mensagem. Seu rascunho foi mantido.",
+    "transcript_status_couldnt_confirm_the_message_was_sent_retry": "Não foi possível confirmar o envio da mensagem. Tente novamente ou descarte-a na sessão.",
     "transcript_status_an_attachment_is_no_longer_available_send_again": "Um anexo não está mais disponível. Envie de novo para carregar o arquivo mantido",
     "transcript_status_rate_limited": "limite de requisições atingido",
     "transcript_status_sign_in_expired": "login expirado",

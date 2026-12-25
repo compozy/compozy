@@ -5,13 +5,16 @@ import { ArrowLeft, TerminalSquare } from "@compozy/ui/icons";
 import { Button, StatusDot } from "@compozy/ui";
 
 import { SessionThread } from "@/components/assistant-ui/session-thread";
+import { useSessionPageControls } from "@/hooks/routes/use-session-page-controls";
 import {
   canPromptSession,
+  getSessionPromptRuntimeSnapshot,
   useSessionDisplayTitle,
   isSessionRunning,
   SessionChatRuntimeProvider,
   SessionPromptRuntimeProvider,
   type SessionPayload,
+  useSessionPromptRuntimeContext,
 } from "@/systems/session";
 
 export interface HostedPhoneSessionViewProps {
@@ -20,6 +23,50 @@ export interface HostedPhoneSessionViewProps {
   canOperateTerminal: boolean;
   onBack: () => void;
   onOpenTerminal?: () => void;
+}
+
+/**
+ * The phone thread keeps the sends that lost their answer: a phone that sleeps or changes networks
+ * is where that happens most. It does not manage the queue, so it reads none.
+ */
+function HostedPhoneSessionThread({
+  session,
+  workspaceId,
+  canPrompt,
+  readOnly,
+}: {
+  session: SessionPayload;
+  workspaceId: string;
+  canPrompt: boolean;
+  readOnly: boolean;
+}) {
+  const promptRuntime = useSessionPromptRuntimeContext();
+  const controls = useSessionPageControls(session.id, session, {
+    getRuntimeSnapshot: () => getSessionPromptRuntimeSnapshot(promptRuntime),
+    liveDataEnabled: false,
+    workspaceId,
+  });
+  return (
+    <SessionThread
+      acpSessionId={session.runtime.acp_session_id}
+      agentName={session.agent_name}
+      canPrompt={canPrompt}
+      failure={session.failure}
+      isSessionRunning={isSessionRunning(session)}
+      liveDataEnabled={!readOnly}
+      messageTrail={false}
+      onDiscardUnconfirmedSend={controls.handleDiscardUnconfirmedSend}
+      onRemoveQueuedPrompt={controls.handleRemoveQueuedPrompt}
+      onRetryUnconfirmedSend={controls.handleRetryUnconfirmedSend}
+      onSteerQueuedPrompt={controls.handleSteerQueuedPrompt}
+      readOnly={readOnly}
+      sessionId={session.id}
+      sessionState={session.state}
+      statusSession={session}
+      unconfirmedSends={controls.unconfirmedSends}
+      workspaceId={workspaceId}
+    />
+  );
 }
 
 /**
@@ -88,18 +135,10 @@ export function HostedPhoneSessionView({
             sessionId={session.id}
             workspaceId={workspaceId}
           >
-            <SessionThread
-              acpSessionId={session.runtime.acp_session_id}
-              agentName={session.agent_name}
+            <HostedPhoneSessionThread
               canPrompt={canPrompt}
-              failure={session.failure}
-              isSessionRunning={running}
-              liveDataEnabled={!readOnly}
-              messageTrail={false}
               readOnly={readOnly}
-              sessionId={session.id}
-              sessionState={session.state}
-              statusSession={session}
+              session={session}
               workspaceId={workspaceId}
             />
           </SessionChatRuntimeProvider>
