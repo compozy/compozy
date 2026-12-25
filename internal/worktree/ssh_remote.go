@@ -138,23 +138,6 @@ func parseSSHRemote(raw string) (*url.URL, bool) {
 	return parsed, true
 }
 
-// ForgeOrigin replaces the host of an SSH origin with the forge of the repository key. It gives a computer that
-// does not know the alias of another computer an address that it can clone.
-func ForgeOrigin(origin, repository string) string {
-	parsed, ok := parseSSHRemote(origin)
-	host, _, _ := strings.Cut(repository, "/")
-	if !ok || forgeHost(host) != host {
-		return origin
-	}
-	parsed.Host = host
-	return parsed.String()
-}
-
-// OriginKey returns the repository key of an origin. An SSH host alias of a known forge gives the key of the forge.
-func (s *Service) OriginKey(ctx context.Context, origin string) (string, error) {
-	return NormalizeRepoKey(s.hosts.remote(ctx, origin))
-}
-
 // aliasForge gives the provider the forge address of each remote. The plan and the delivery journal keep the
 // original remote, which is the push destination.
 type aliasForge struct {

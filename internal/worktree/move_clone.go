@@ -43,7 +43,7 @@ func (s *Service) CloneOrigin(ctx context.Context, root, origin string) (_ strin
 	if err != nil {
 		return "", err
 	}
-	key, err := s.OriginKey(ctx, origin)
+	key, err := NormalizeRepoKey(origin)
 	if err != nil {
 		return "", moveCloneFailure(err)
 	}
@@ -109,7 +109,7 @@ func (s *Service) resolveMoveCloneURL(
 	if err != nil {
 		return "", err
 	}
-	if effectiveKey, err := s.OriginKey(ctx, effective); err != nil || effectiveKey != key {
+	if effectiveKey, err := NormalizeRepoKey(effective); err != nil || effectiveKey != key {
 		return "", moveCloneFailure(errors.New("the target Git URL rewrite changes the project identity"))
 	}
 	return effective, nil

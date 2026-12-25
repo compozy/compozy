@@ -47,9 +47,12 @@ func NormalizeRepoKey(remote string) (string, error) {
 	return strings.ToLower(parsed.Hostname() + "/" + path), nil
 }
 
+// RepositoryKey returns the key that computers compare to find the same project. It keeps an SSH host alias,
+// because a computer with an earlier version sends and expects the alias.
 func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error) {
 	if s.pullRequests != nil {
-		return s.pullRequests.RepoKey(ctx, root)
+		repo := s.pullRequests.repository(ctx, root)
+		return repo.key, repo.err
 	}
 	if s.runner == nil {
 		return "", ErrGitUnavailable
@@ -58,34 +61,44 @@ func (s *Service) RepositoryKey(ctx context.Context, root string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return s.OriginKey(ctx, string(out))
+	return NormalizeRepoKey(string(out))
 }
 
+// RepoKey returns the key of the repository on its forge, so an SSH host alias gives the key of the forge.
 func (s *PullRequestService) RepoKey(ctx context.Context, root string) (string, error) {
+	repo := s.repository(ctx, root)
+	return repo.forgeKey, repo.err
+}
+
+func (s *PullRequestService) repository(ctx context.Context, root string) repoKeyCache {
 	s.mu.Lock()
 	cached, ok := s.repos[root]
 	s.mu.Unlock()
 	if ok && s.now().Before(cached.until) {
-		return cached.key, cached.err
+		return cached
 	}
 	out, _, err := s.runner.Run(ctx, root, "remote", "get-url", "origin")
 	if _, isExitError := errors.AsType[*exec.ExitError](err); err != nil && !isExitError {
-		return "", fmt.Errorf("%w: %w", ErrOriginLookupFailed, err)
+		return repoKeyCache{err: fmt.Errorf("%w: %w", ErrOriginLookupFailed, err)}
 	}
-	key := ""
-	if err == nil {
-		key, err = NormalizeRepoKey(s.hosts.remote(ctx, string(out)))
+	repo := repoKeyCache{err: err}
+	if repo.err == nil {
+		repo.key, repo.err = NormalizeRepoKey(string(out))
+	}
+	if repo.err == nil {
+		repo.forgeKey, repo.err = NormalizeRepoKey(s.hosts.remote(ctx, string(out)))
 	}
 	// Cancellation belongs to this reader, not to the repository's identity.
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return key, err
+	if ctx.Err() != nil || errors.Is(repo.err, context.Canceled) || errors.Is(repo.err, context.DeadlineExceeded) {
+		return repo
 	}
+	repo.until = s.now().Add(time.Minute)
 	s.mu.Lock()
 	// Missing/local origins are stable observations too. Otherwise every catalog
 	// and detail read starts Git again for a workspace that cannot have a hosted PR.
-	s.repos[root] = repoKeyCache{key: key, err: err, until: s.now().Add(time.Minute)}
+	s.repos[root] = repo
 	s.mu.Unlock()
-	return key, err
+	return repo
 }
 
 // IsDefaultBranch uses the local remote HEAD; absent metadata falls back to the

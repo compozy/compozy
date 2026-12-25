@@ -364,7 +364,7 @@ A caixa de diálogo mostra estas notas apenas quando se aplicam.
 
 - **Arquivos ignorados.** Remover o worktree antigo exclui os arquivos ignorados nele. A caixa de diálogo mostra a quantidade e o tamanho dos itens ignorados. A contagem exclui pastas da raiz que a configuração do projeto recria, como `node_modules` (`session.move.ignored_regenerable`).
 - **Novo nome de branch.** Quando a raiz do projeto no destino já usa a branch, a sessão continua em uma branch derivada, como `fix/coupon-before-tax-moved-3f2a`.
-- **Ainda sem projeto.** Se o projeto não existir no destino, o botão exibe **Adicionar projeto e mover**. O destino clona `origin` em `session.move.clone_root`. Só é possível clonar origens `https` e `ssh`. Se a origem usa um alias de host SSH de `github.com`, `gitlab.com` ou `bitbucket.org` que o destino não tem, o destino clona dessa plataforma com a própria chave.
+- **Ainda sem projeto.** Se o projeto não existir no destino, o botão exibe **Adicionar projeto e mover**. O destino clona `origin` em `session.move.clone_root`. Só é possível clonar origens `https` e `ssh`.
 - **Liberar e mover.** Se o worktree que essa sessão manteve no destino ocupar a branch, a caixa de diálogo lista os arquivos desse worktree que não participaram da transferência. Eles são excluídos após o sucesso da operação. Em caso de falha, o worktree permanece.
 - **Turno em execução.** Quando há um turno em andamento, a sessão é movida depois dele. A linha de status exibe **Será movida para \{computer\} após este turno**. Se você enviar uma mensagem antes do fim do turno, a transferência é cancelada e a sessão permanece na origem.
 

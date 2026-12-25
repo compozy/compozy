@@ -650,6 +650,15 @@ func TestPullRequestService(t *testing.T) {
 						t.Fatalf("identity of %s = %q, %v; want %q", root, key, err, testCase.want)
 					}
 				}
+				// Computers compare this key, and an earlier version sends the alias.
+				literal, err := NormalizeRepoKey(testCase.remote)
+				if err != nil {
+					t.Fatal(err)
+				}
+				worktrees := NewService(newMemoryWorktreeStore(), runner, WithPullRequests(service))
+				if key, err := worktrees.RepositoryKey(t.Context(), "/workspace"); err != nil || key != literal {
+					t.Fatalf("project key = %q, %v; want %q", key, err, literal)
+				}
 				if lookups != testCase.lookups {
 					t.Fatalf("SSH lookups = %d, want %d", lookups, testCase.lookups)
 				}

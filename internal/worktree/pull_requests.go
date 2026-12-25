@@ -51,9 +51,11 @@ type pullRequestFlight struct {
 	err      error
 }
 type repoKeyCache struct {
-	key   string
-	err   error
-	until time.Time
+	key string
+	// forgeKey is key with the forge in place of an SSH host alias.
+	forgeKey string
+	err      error
+	until    time.Time
 }
 
 // PullRequestService is the sole writer of canonical display observations. Exact
