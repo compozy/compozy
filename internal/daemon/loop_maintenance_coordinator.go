@@ -26,6 +26,11 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 	if err := s.enqueueDueWatchPolls(ctx, principal.Origin, now); err != nil {
 		sweepErrs = append(sweepErrs, err)
 	}
+	if s.eventWaits != nil {
+		if err := s.eventWaits.RecoverParkedEventWaits(ctx); err != nil {
+			sweepErrs = append(sweepErrs, err)
+		}
+	}
 	if err := s.enqueueDueLoopRetryWakes(ctx, principal.Origin, now); err != nil {
 		sweepErrs = append(sweepErrs, err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -121,6 +122,7 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 			WorkspaceID: "ws-1", LoopRunID: "loop-run-source",
 			Payload: map[string]any{"run_status": "failed"},
 		}
+		watchStore.appendLedger(event)
 
 		if err := observer.matchAndWake(t.Context(), event); err != nil {
 			t.Fatalf("matchAndWake(event wait) error = %v", err)
@@ -172,6 +174,118 @@ func TestLoopWatchEventsObserverShouldMatchAndWake(t *testing.T) {
 		}
 		if len(watchStore.snapshotWaitResumes()) != 0 {
 			t.Fatalf("wait resume calls = %d, want cursor-fenced event ignored", len(watchStore.snapshotWaitResumes()))
+		}
+	})
+
+	t.Run("Should let the ledger decide when a live event matches a wait only by its kind", func(t *testing.T) {
+		t.Parallel()
+
+		fixedNow := time.Date(2026, 7, 8, 17, 15, 0, 0, time.UTC)
+		watchStore := newRecordingLoopWatchEventsStore()
+		watchStore.setWaits([]looppkg.ParkedWatchEventSubscription{
+			watchEventsParkedWaitForTest(
+				"loop-run-1", `event.loop_run_id == nodes.start_child.output.loop_run_id`,
+			),
+		})
+		observer := newLoopWatchEventsObserverForTest(
+			t, watchStore, &recordingWatchEventsBackstop{}, fixedNow,
+		)
+
+		if err := observer.OnLoopNodeTerminal(
+			t.Context(), watchEventsLoopNodeTerminalPayloadForTest("ws-1", "node-target", "failed", fixedNow),
+		); err != nil {
+			t.Fatalf("OnLoopNodeTerminal(foreign event) error = %v", err)
+		}
+		if resumes := watchStore.snapshotWaitResumes(); len(resumes) != 0 {
+			t.Fatalf("wait resumes = %#v, want none because the ledger has no matching event", resumes)
+		}
+	})
+}
+
+func TestLoopWatchEventsObserverShouldRecoverParkedEventWaits(t *testing.T) {
+	t.Parallel()
+
+	fixedNow := time.Date(2026, 7, 8, 17, 20, 0, 0, time.UTC)
+
+	t.Run("Should resume a wait whose event came before the live index knew it", func(t *testing.T) {
+		t.Parallel()
+
+		watchStore := newRecordingLoopWatchEventsStore()
+		backstop := &recordingWatchEventsBackstop{}
+		observer := newLoopWatchEventsObserverForTest(t, watchStore, backstop, fixedNow)
+		watchStore.setWaits([]looppkg.ParkedWatchEventSubscription{watchEventsParkedWaitForTest("loop-run-1", "")})
+		watchStore.setWaitResumeResult(looppkg.WaitResumeResult{Won: true})
+		watchStore.appendLedger(watchEventsLedgerEventForTest(hookspkg.HookLoopNodeTerminal, 43))
+
+		if err := observer.RecoverParkedEventWaits(t.Context()); err != nil {
+			t.Fatalf("RecoverParkedEventWaits() error = %v", err)
+		}
+		resumes := watchStore.snapshotWaitResumes()
+		if len(resumes) != 1 || resumes[0].RunID != "loop-run-1" ||
+			resumes[0].ClaimedByID != looppkg.WatchEventsLoopStream+":43" {
+			t.Fatalf("wait resumes = %#v, want the missed event 43", resumes)
+		}
+		if got := backstop.callCount(); got != 1 {
+			t.Fatalf("coordinator starts = %d, want 1", got)
+		}
+	})
+
+	t.Run("Should resume the next wait after one wait fails", func(t *testing.T) {
+		t.Parallel()
+
+		brokenErr := errors.New("stored wait is not readable")
+		matchErr := errors.New("definition is not available")
+		broken := looppkg.ParkedWatchEventSubscription{
+			WorkspaceID: "ws-1", LoopRunID: "loop-run-broken", NodeID: "wait_for_event", Broken: brokenErr,
+		}
+		watchStore := newRecordingLoopWatchEventsStore()
+		watchStore.setWaits([]looppkg.ParkedWatchEventSubscription{
+			broken,
+			watchEventsParkedWaitForTest("loop-run-failing", ""),
+			watchEventsParkedWaitForTest("loop-run-healthy", ""),
+		})
+		watchStore.setWaitMatchError("loop-run-failing", matchErr)
+		watchStore.setWaitResumeResult(looppkg.WaitResumeResult{Won: true})
+		watchStore.appendLedger(watchEventsLedgerEventForTest(hookspkg.HookLoopNodeTerminal, 43))
+		observer := newLoopWatchEventsObserverForTest(
+			t, watchStore, &recordingWatchEventsBackstop{}, fixedNow,
+		)
+
+		err := observer.RecoverParkedEventWaits(t.Context())
+		if !errors.Is(err, brokenErr) || !errors.Is(err, matchErr) {
+			t.Fatalf("RecoverParkedEventWaits() error = %v, want both wait failures", err)
+		}
+		resumes := watchStore.snapshotWaitResumes()
+		if len(resumes) != 1 || resumes[0].RunID != "loop-run-healthy" {
+			t.Fatalf("wait resumes = %#v, want only the healthy run", resumes)
+		}
+	})
+
+	t.Run("Should reach every wait page by page and continue each read after its last position", func(t *testing.T) {
+		t.Parallel()
+
+		watchStore := newRecordingLoopWatchEventsStore()
+		waits := make([]looppkg.ParkedWatchEventSubscription, 0, loopEventWaitScanPageSize+1)
+		for idx := range loopEventWaitScanPageSize + 1 {
+			waits = append(waits, watchEventsParkedWaitForTest(fmt.Sprintf("loop-run-%04d", idx), ""))
+		}
+		watchStore.setWaits(waits)
+		watchStore.appendLedger(watchEventsLedgerEventForTest(hookspkg.HookLoopTerminal, 50))
+		observer := newLoopWatchEventsObserverForTest(
+			t, watchStore, &recordingWatchEventsBackstop{}, fixedNow,
+		)
+
+		for pass := range 3 {
+			if err := observer.RecoverParkedEventWaits(t.Context()); err != nil {
+				t.Fatalf("RecoverParkedEventWaits(%d) error = %v", pass, err)
+			}
+		}
+		last := fmt.Sprintf("loop-run-%04d", loopEventWaitScanPageSize)
+		if got, want := watchStore.snapshotWaitReads(last), []int64{41}; !slices.Equal(got, want) {
+			t.Fatalf("read positions of the last wait = %v, want %v", got, want)
+		}
+		if got, want := watchStore.snapshotWaitReads("loop-run-0000"), []int64{41, 50}; !slices.Equal(got, want) {
+			t.Fatalf("read positions of the first wait = %v, want %v", got, want)
 		}
 	})
 }
@@ -666,7 +780,9 @@ func newLoopWatchEventsObserverForTest(
 	now time.Time,
 ) *loopWatchEventsObserver {
 	t.Helper()
-	observer, err := newLoopWatchEventsObserver(watchStore, backstop, func() time.Time { return now })
+	observer, err := newLoopWatchEventsObserver(
+		watchStore, watchStore, backstop, func() time.Time { return now },
+	)
 	if err != nil {
 		t.Fatalf("newLoopWatchEventsObserver() error = %v", err)
 	}
@@ -682,6 +798,23 @@ func watchEventsParkedSubscriptionForTest(filter string) looppkg.ParkedWatchEven
 		looppkg.WatchEventsLoopStream,
 		filter,
 	)
+}
+
+// watchEventsParkedWaitForTest is one event wait that already read the loop stream up to event 41.
+func watchEventsParkedWaitForTest(loopRunID string, filter string) looppkg.ParkedWatchEventSubscription {
+	wait := watchEventsParkedSubscriptionForTest(filter)
+	wait.LoopRunID = loopRunID
+	wait.NodeID = "wait_for_event"
+	wait.Cursors[looppkg.WatchEventsLoopStream] = 41
+	wait.Wait = &looppkg.ParkedNodeWaitEvent{AdmissionAttempts: 3}
+	return wait
+}
+
+func watchEventsLedgerEventForTest(kind hookspkg.HookEvent, seq int64) looppkg.WatchEvent {
+	return looppkg.WatchEvent{
+		Kind: string(kind), Seq: seq, Stream: looppkg.WatchEventsLoopStream,
+		WorkspaceID: "ws-1", LoopRunID: "loop-run-source",
+	}
 }
 
 func watchEventsParkedSubscriptionForKindForTest(
@@ -756,6 +889,9 @@ type recordingLoopWatchEventsStore struct {
 	waitResumes     []looppkg.WaitResumeMutation
 	waitResume      looppkg.WaitResumeResult
 	waitResumeErr   error
+	ledger          []looppkg.WatchEvent
+	waitMatchErrs   map[string]error
+	waitReads       map[string][]int64
 	summaries       []store.EventSummary
 	wakeErr         error
 	seenKeys        map[string]struct{}
@@ -771,7 +907,9 @@ type recordingWatchEventsWake struct {
 }
 
 func newRecordingLoopWatchEventsStore() *recordingLoopWatchEventsStore {
-	return &recordingLoopWatchEventsStore{seenKeys: map[string]struct{}{}}
+	return &recordingLoopWatchEventsStore{
+		seenKeys: map[string]struct{}{}, waitMatchErrs: map[string]error{}, waitReads: map[string][]int64{},
+	}
 }
 
 func (s *recordingLoopWatchEventsStore) setParked(entries []looppkg.ParkedWatchEventSubscription) {
@@ -800,6 +938,25 @@ func (s *recordingLoopWatchEventsStore) setWaitResumeResult(result looppkg.WaitR
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.waitResume = result
+}
+
+func (s *recordingLoopWatchEventsStore) setWaitMatchError(loopRunID string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waitMatchErrs[loopRunID] = err
+}
+
+func (s *recordingLoopWatchEventsStore) appendLedger(event looppkg.WatchEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ledger = append(s.ledger, event)
+}
+
+// snapshotWaitReads returns the loop stream position of each ledger read for the wait of one run.
+func (s *recordingLoopWatchEventsStore) snapshotWaitReads(loopRunID string) []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.waitReads[loopRunID])
 }
 
 func (s *recordingLoopWatchEventsStore) setWakeError(err error) {
@@ -880,6 +1037,49 @@ func (s *recordingLoopWatchEventsStore) ListParkedLoopWaitEventSubscriptionsForL
 		}
 	}
 	return cloneParkedWatchEventSubscriptionsForTest(entries), nil
+}
+
+func (s *recordingLoopWatchEventsStore) ListParkedLoopEventWaitsPage(
+	_ context.Context,
+	after int64,
+	limit int,
+) ([]looppkg.ParkedWatchEventSubscription, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	start := min(int(after), len(s.waits))
+	end := min(start+limit, len(s.waits))
+	page := cloneParkedWatchEventSubscriptionsForTest(s.waits[start:end])
+	if end-start < limit {
+		return page, 0, nil
+	}
+	return page, int64(end), nil
+}
+
+// MatchParkedEventWait selects by the kind only, because the runner owns the filter.
+func (s *recordingLoopWatchEventsStore) MatchParkedEventWait(
+	_ context.Context,
+	subscription *looppkg.ParkedWatchEventSubscription,
+) (looppkg.ParkedEventWaitMatch, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waitReads[subscription.LoopRunID] = append(
+		s.waitReads[subscription.LoopRunID], subscription.Cursors[looppkg.WatchEventsLoopStream],
+	)
+	if err := s.waitMatchErrs[subscription.LoopRunID]; err != nil {
+		return looppkg.ParkedEventWaitMatch{}, err
+	}
+	cursors := maps.Clone(subscription.Cursors)
+	for idx := range s.ledger {
+		event := s.ledger[idx]
+		if event.Seq <= cursors[event.Stream] {
+			continue
+		}
+		if event.Kind == subscription.Subscriptions[0].Kind {
+			return looppkg.ParkedEventWaitMatch{Event: &event, Cursors: cursors}, nil
+		}
+		cursors[event.Stream] = event.Seq
+	}
+	return looppkg.ParkedEventWaitMatch{Cursors: cursors}, nil
 }
 
 func (s *recordingLoopWatchEventsStore) ResumeWait(

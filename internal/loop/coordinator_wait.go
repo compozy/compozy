@@ -41,10 +41,10 @@ func evaluateWaitNode(
 		quarantined, qErr := quarantineRetiredWatchNode(eval, plan, output, node, *retiredHit, now)
 		return quarantined, nil, qErr
 	}
-	var aheadRejectFence json.RawMessage
+	var eventFence json.RawMessage
 	var aheadRejectCursors map[string]int64
 	if params.Event != nil && params.AheadArrival != dsl.WaitAheadReject {
-		consumed, consumedOutput, err := consumeAheadWaitEvent(
+		consumed, consumedOutput, fence, err := consumeAheadWaitEvent(
 			eval, plan, output, node, params, hasAmendment, outputs, outputBlobs, now,
 		)
 		if err != nil {
@@ -53,14 +53,15 @@ func evaluateWaitNode(
 		if consumed {
 			return consumedOutput, nil, nil
 		}
+		eventFence = fence
 	} else if params.Event != nil {
 		fence, cursors, captureErr := captureRejectedAheadWaitEvents(eval, params, hasAmendment)
 		if captureErr != nil {
 			return GenerationOutput{}, nil, captureErr
 		}
-		aheadRejectFence, aheadRejectCursors = fence, cursors
+		eventFence, aheadRejectCursors = fence, cursors
 	}
-	return parkWaitNode(eval, plan, output, node, params, aheadRejectFence, aheadRejectCursors, now)
+	return parkWaitNode(eval, plan, output, node, params, eventFence, aheadRejectCursors, now)
 }
 
 func resolveWaitEventAmendment(
@@ -96,7 +97,7 @@ func parkWaitNode(
 	output GenerationOutput,
 	node dsl.Node,
 	params dsl.WaitParams,
-	aheadRejectFence json.RawMessage,
+	eventFence json.RawMessage,
 	aheadRejectCursors map[string]int64,
 	now time.Time,
 ) (GenerationOutput, *CoordinatorTerminal, error) {
@@ -116,7 +117,7 @@ func parkWaitNode(
 	output.NextAttemptAt = nil
 	output.Epoch++
 	intent.IssuedEpoch = output.Epoch
-	intent.AheadPayload = aheadRejectFence
+	intent.AheadPayload = eventFence
 	payload, err := GenerationSnapshotPayloadFrom(plan.Snapshot.Payload)
 	if err != nil {
 		return GenerationOutput{}, nil, err
@@ -198,13 +199,15 @@ func captureRejectedAheadWaitEvents(
 			cursors[stream] = cursor
 		}
 	}
-	fence, err := encodeWaitAheadRejectFence(cursors)
+	fence, err := encodeWaitEventFence(dsl.WaitAheadReject, cursors)
 	if err != nil {
 		return nil, nil, err
 	}
 	return fence, cloneInt64Map(cursors), nil
 }
 
+// consumeAheadWaitEvent resumes the wait with an event that the run already missed. Without such an
+// event it returns the last position that it read, and the parked wait continues from there.
 func consumeAheadWaitEvent(
 	eval *controlEvalContext,
 	plan *CoordinatorCompletionPlan,
@@ -215,62 +218,31 @@ func consumeAheadWaitEvent(
 	outputs []GenerationOutput,
 	outputBlobs *[]GenerationOutputBlob,
 	now time.Time,
-) (bool, GenerationOutput, error) {
-	runtime := eval.watchEventsRuntime
-	if runtime.ledger == nil || params.Event == nil {
-		return false, output, nil
+) (bool, GenerationOutput, json.RawMessage, error) {
+	if eval.watchEventsRuntime.ledger == nil || params.Event == nil {
+		return false, output, nil, nil
 	}
-	contracts := effectiveWatchEventsContracts(eval.resolved.WatchEventsContracts, hasAmendment)
-	subscriptions := []watch.EventSubscriptionRef{{
-		Kind: strings.TrimSpace(params.Event.Kind), Filter: strings.TrimSpace(params.Event.Filter),
-	}}
-	streams, kinds, err := watchEventsInitialStreamsAndKinds(
-		subscriptions,
-		eval.run.Inputs,
-		contracts,
+	search, err := newWaitEventSearch(eval, *params.Event, eval.resolved.WatchEventsContracts, hasAmendment)
+	if err != nil {
+		return false, output, nil, err
+	}
+	expect, err := marshalWaitExpect(params)
+	if err != nil {
+		return false, output, nil, err
+	}
+	search.node, search.output, search.outputs, search.expect = node, output, outputs, expect
+	match, found, err := search.find()
+	if err != nil {
+		return false, output, nil, err
+	}
+	if !found {
+		fence, err := encodeWaitEventFence(dsl.WaitAheadConsumeOnEntry, search.cursors)
+		return false, output, fence, err
+	}
+	updated, err := recordAheadWaitEvent(
+		plan, output, node, params, match.event, match.payload, outputBlobs, now,
 	)
-	if err != nil {
-		return false, output, err
-	}
-	rows, err := runtime.ledger.ReadMatches(eval.ctx, WatchEventsQuery{
-		WorkspaceID: string(eval.run.WorkspaceID),
-		ReadScope:   store.ReadScope{ProfileID: strings.TrimSpace(eval.run.ProfileID)},
-		Streams:     streams,
-		Kinds:       kinds,
-		Limit:       LoopWatchEventPageLimit,
-	})
-	if err != nil {
-		return false, output, fmt.Errorf("loop: read ahead wait events for node %q: %w", node.ID, err)
-	}
-	state := watch.EventsPendingState{Subscriptions: subscriptions, Cursors: streams}
-	matches, _, _, terminal, err := filterWatchEventsRows(&watchEventsEvaluationContext{
-		control: *eval, plan: plan, outputs: outputs,
-	}, output, node, state, contracts, hasAmendment, rows)
-	if err != nil {
-		return false, output, err
-	}
-	if terminal != nil {
-		return false, output, fmt.Errorf("%w: wait event filter cannot exit the loop", ErrValidation)
-	}
-	if len(matches) == 0 {
-		return false, output, nil
-	}
-	payload, err := json.Marshal(matches[0].EventMap())
-	if err != nil {
-		return false, output, fmt.Errorf("loop: marshal ahead wait event: %w", err)
-	}
-	var expect json.RawMessage
-	if len(params.Expect) > 0 {
-		expect, err = json.Marshal(params.Expect)
-		if err != nil {
-			return false, output, fmt.Errorf("loop: marshal ahead wait expect: %w", err)
-		}
-	}
-	if err := ValidateWaitPayload(expect, payload); err != nil {
-		return false, output, err
-	}
-	updated, err := recordAheadWaitEvent(plan, output, node, params, matches[0], payload, outputBlobs, now)
-	return err == nil, updated, err
+	return err == nil, updated, nil, err
 }
 
 func recordAheadWaitEvent(

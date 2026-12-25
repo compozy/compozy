@@ -143,7 +143,7 @@ func ValidateWaitPayload(expect json.RawMessage, payload json.RawMessage) error 
 		return fmt.Errorf("%w: decode wait schema: %v", ErrValidation, err)
 	}
 	if err := validateJSONSchema(schema, payload); err != nil {
-		return fmt.Errorf("%w: wait payload does not match expect: %v", ErrValidation, err)
+		return fmt.Errorf("%w: wait payload does not match expect: %w", ErrValidation, err)
 	}
 	return nil
 }

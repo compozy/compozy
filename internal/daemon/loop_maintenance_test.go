@@ -300,6 +300,16 @@ func (s *recordingMaintenanceSweepStore) SweepAdmissionClaims(
 	return 0, nil
 }
 
+type recordingEventWaitRecoverer struct {
+	order *[]string
+	err   error
+}
+
+func (r *recordingEventWaitRecoverer) RecoverParkedEventWaits(context.Context) error {
+	*r.order = append(*r.order, "event_waits")
+	return r.err
+}
+
 func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 	var order []string
 	nextCursor := looppkg.ParkedWatchEventScanCursor{
@@ -314,11 +324,13 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 		watchGapNext:      nextCursor,
 		watchGapErr:       watchGapErr,
 	}
+	eventWaitErr := errors.New("event wait failed")
 	watchState := newLoopWatchEventsGapScanState()
 	source := loopMaintenanceSource{
 		store:                  sweepStore,
 		watchEventsGapScan:     watchState,
 		watchPollScan:          newLoopWatchPollScanState(),
+		eventWaits:             &recordingEventWaitRecoverer{order: &order, err: eventWaitErr},
 		loopRetryDueScan:       newLoopRetryDueScanState(),
 		loopWaitDueScan:        newLoopWaitDueScanState(),
 		loopWaitEscalationScan: newLoopWaitEscalationScanState(),
@@ -335,8 +347,8 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 		time.Date(2026, 4, 28, 12, 0, 0, 0, time.UTC),
 		principal,
 	)
-	if !errors.Is(err, watchGapErr) {
-		t.Fatalf("RunLoopCoordinatorBackstop() error = %v, want %v", err, watchGapErr)
+	if !errors.Is(err, watchGapErr) || !errors.Is(err, eventWaitErr) {
+		t.Fatalf("RunLoopCoordinatorBackstop() error = %v, want %v and %v", err, watchGapErr, eventWaitErr)
 	}
 	if started != 1 {
 		t.Fatalf("RunLoopCoordinatorBackstop() started = %d, want 1", started)
@@ -347,6 +359,7 @@ func TestLoopMaintenanceSourceIsolatesWatchGapErrors(t *testing.T) {
 	want := []string{
 		"watch_gap",
 		"watch_poll",
+		"event_waits",
 		"retry_due",
 		"wait_resume",
 		"wait_escalate",

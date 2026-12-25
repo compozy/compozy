@@ -121,6 +121,7 @@ type bootState struct {
 	voiceModels           *localmodel.Store
 	marketplaceNotifier   marketplacepkg.Notifier
 	loops                 *loopRuntime
+	loopEventWaits        parkedEventWaitRecoverer
 	subprocessHealth      *subprocessHealthEscalator
 	spawnReaper           *spawnReaper
 	accessPolicy          workspaceaccess.Policy

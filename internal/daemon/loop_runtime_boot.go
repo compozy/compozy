@@ -96,7 +96,7 @@ func installLoopExecutionRuntime(
 		loopMaintenanceSource{coordinators: coordinators, executions: executions, store: store},
 	)
 	coordinatorBackstop.signIn = signInCheck
-	if err := installLoopObservers(ctx, state, store, coordinatorBackstop, now); err != nil {
+	if err := installLoopObservers(ctx, state, store, coordinatorRunner, coordinatorBackstop, now); err != nil {
 		return nil, nil, err
 	}
 	loopActions, err := installLoopActionRuntime(state, store, coordinatorRunner, now, executions)
@@ -110,13 +110,14 @@ func installLoopObservers(
 	ctx context.Context,
 	state *bootState,
 	store loopRuntimeStore,
+	waits parkedEventWaitMatcher,
 	backstop loopCoordinatorBackstopRunner,
 	now func() time.Time,
 ) error {
 	if err := installLoopNativeHookObserver(state, store, backstop, now); err != nil {
 		return err
 	}
-	return installLoopWatchEventsObserver(ctx, state, store, backstop, now)
+	return installLoopWatchEventsObserver(ctx, state, store, waits, backstop, now)
 }
 
 func newBootLoopExecutionService(
@@ -233,6 +234,7 @@ func installLoopWatchEventsObserver(
 	ctx context.Context,
 	state *bootState,
 	store loopRuntimeStore,
+	waits parkedEventWaitMatcher,
 	backstop loopCoordinatorBackstopRunner,
 	now func() time.Time,
 ) error {
@@ -246,7 +248,7 @@ func installLoopWatchEventsObserver(
 		}
 		return nil
 	}
-	observer, err := newLoopWatchEventsObserver(watchStore, backstop, now)
+	observer, err := newLoopWatchEventsObserver(watchStore, waits, backstop, now)
 	if err != nil {
 		return err
 	}
@@ -258,6 +260,7 @@ func installLoopWatchEventsObserver(
 	state.notifier.AddLoopNodeTerminalObserver(observer)
 	state.notifier.AddAutomationRunWatchObserver(observer)
 	state.notifier.AddEventRecordWatchObserver(observer)
+	state.loopEventWaits = observer
 	return nil
 }
 

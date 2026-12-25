@@ -32,6 +32,7 @@ func (d *Daemon) bootLoopMaintenance(ctx context.Context, state *bootState, clea
 			store:                  state.loops.store,
 			watchEventsGapScan:     newLoopWatchEventsGapScanState(),
 			watchPollScan:          newLoopWatchPollScanState(),
+			eventWaits:             state.loopEventWaits,
 			loopRetryDueScan:       newLoopRetryDueScanState(),
 			loopWaitDueScan:        newLoopWaitDueScanState(),
 			loopWaitEscalationScan: newLoopWaitEscalationScanState(),

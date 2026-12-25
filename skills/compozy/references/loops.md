@@ -622,6 +622,12 @@ through Loop status, the node roster, and `route_causes`. A `wait` declares exac
 `until`, `event`, or `monitor`, with optional `expect`, `ahead_arrival`, and `expires`. Source kinds: `input`,
 `file-import`, `watch-source`, `watch-events`.
 
+An `event` wait reads the event ledger of the project, and all runs of the project write to it. Always
+add a `filter` that names the run or the execution, for example
+`event.loop_run_id == nodes.start_build.output.loop_run_id` after a detached `run-loop`. With
+`consume_on_entry`, the wait looks back only to the start of its own run. An event that does not
+satisfy `expect` is ignored, and the wait stays parked.
+
 `monitor` observes native external work in the daemon instead of spending an agent or Goal turn. Its
 `kind` is one of `terminal`, `timer`, `pull_request`, or `session`, and `expires.after` is required:
 

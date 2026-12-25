@@ -40,6 +40,7 @@ type loopMaintenanceSource struct {
 	store                  loopRuntimeStore
 	watchEventsGapScan     *loopWatchEventsGapScanState
 	watchPollScan          *loopWatchPollScanState
+	eventWaits             parkedEventWaitRecoverer
 	loopRetryDueScan       *loopRetryDueScanState
 	loopWaitDueScan        *loopWaitDueScanState
 	loopWaitEscalationScan *loopWaitEscalationScanState

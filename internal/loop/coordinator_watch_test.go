@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -788,15 +789,214 @@ func TestCoordinatorRunnerEventWaitAheadArrival(t *testing.T) {
 		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimWaiting {
 			t.Fatalf("ahead reject waits = %#v, want one waiting intent", payload.Waits)
 		}
-		cursors, rejected, err := DecodeWaitAheadRejectCursors(payload.Waits[0].AheadPayload)
-		if err != nil || !rejected || cursors[WatchEventsLoopStream] != 8 {
-			t.Fatalf("ahead reject fence = %#v/%v/%v, want task cursor 8", cursors, rejected, err)
+		fence, found, err := DecodeWaitEventFence(payload.Waits[0].AheadPayload)
+		if err != nil || !found || fence.Policy != dsl.WaitAheadReject ||
+			fence.Cursors[WatchEventsLoopStream] != 8 {
+			t.Fatalf("ahead reject fence = %#v/%v/%v, want reject cursor 8", fence, found, err)
 		}
 		if len(payload.Events) != 1 || payload.Events[0].AheadArrival != string(dsl.WaitAheadReject) ||
 			payload.Events[0].AheadCursors[WatchEventsLoopStream] != 8 {
 			t.Fatalf("ahead reject event = %#v, want durable diagnostic fence", payload.Events)
 		}
 	})
+
+	t.Run("Should read past the first page and skip an event that does not satisfy expect", func(t *testing.T) {
+		t.Parallel()
+
+		runStart := time.Date(2026, time.August, 4, 18, 0, 0, 0, time.UTC)
+		rows := make([]WatchEvent, 0, LoopWatchEventPageLimit+2)
+		for seq := range LoopWatchEventPageLimit {
+			rows = append(rows, watchTaskStatusEventForTest(int64(seq+1), "task-other", "ready"))
+		}
+		rows = append(rows,
+			watchTaskStatusEventForTest(LoopWatchEventPageLimit+1, "task-42", "ready"),
+			watchTaskStatusEventForTest(LoopWatchEventPageLimit+2, "task-42", "blocked"),
+		)
+		ledger := &watchEventsLedgerForTest{rows: rows, honorCursors: true}
+		payload := runEventWaitForTest(t, eventWaitForBlockedTaskForTest(), runStart, ledger)
+
+		wantClaim := fmt.Sprintf("%s:%d", WatchEventsLoopStream, LoopWatchEventPageLimit+2)
+		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimResumed ||
+			payload.Waits[0].ClaimedByID != wantClaim {
+			t.Fatalf("wait intent = %#v, want a resume by %s", payload.Waits, wantClaim)
+		}
+		if len(ledger.matchQueries) != 2 {
+			t.Fatalf("ledger reads = %d, want 2 pages", len(ledger.matchQueries))
+		}
+		for idx := range ledger.matchQueries {
+			if got := ledger.matchQueries[idx].Since; !got.Equal(runStart) {
+				t.Fatalf("ledger read %d starts at %v, want the run start %v", idx, got, runStart)
+			}
+		}
+	})
+
+	t.Run("Should store the last read position when no event satisfies the wait", func(t *testing.T) {
+		t.Parallel()
+
+		runStart := time.Date(2026, time.August, 4, 19, 0, 0, 0, time.UTC)
+		ledger := &watchEventsLedgerForTest{honorCursors: true, rows: []WatchEvent{
+			watchTaskStatusEventForTest(7, "task-other", "blocked"),
+			watchTaskStatusEventForTest(9, "task-42", "ready"),
+		}}
+		payload := runEventWaitForTest(t, eventWaitForBlockedTaskForTest(), runStart, ledger)
+
+		if len(payload.Waits) != 1 || payload.Waits[0].ClaimState != WaitClaimWaiting {
+			t.Fatalf("wait intent = %#v, want one parked wait", payload.Waits)
+		}
+		fence, found, err := DecodeWaitEventFence(payload.Waits[0].AheadPayload)
+		if err != nil || !found || fence.Policy != dsl.WaitAheadConsumeOnEntry ||
+			fence.Cursors[WatchEventsLoopStream] != 9 {
+			t.Fatalf("wait fence = %#v/%v/%v, want the read position 9", fence, found, err)
+		}
+	})
+}
+
+// Invariant: the event ledger decides when a parked event wait resumes, with the same filter
+// namespace as the wait entry. Owning layer: CoordinatorRunner. Canonical suite: this file.
+func TestCoordinatorRunnerShouldMatchParkedEventWait(t *testing.T) {
+	t.Parallel()
+
+	const childFilter = `event.execution_id == nodes.start_child.output.task_id`
+
+	t.Run("Should evaluate a node output filter for each event after the stored position", func(t *testing.T) {
+		t.Parallel()
+
+		match := matchParkedEventWaitForTest(t, childFilter, 5, []WatchEvent{
+			watchTaskStatusEventForTest(4, "task-42", "blocked"),
+			watchTaskStatusEventForTest(6, "task-other", "blocked"),
+			watchTaskStatusEventForTest(7, "task-42", "blocked"),
+		})
+		if match.Event == nil || match.Event.Seq != 7 || match.Cursors[WatchEventsLoopStream] != 6 {
+			t.Fatalf("parked wait match = %#v, want event 7 after position 6", match)
+		}
+	})
+
+	t.Run("Should stay parked when only events of other tasks arrive", func(t *testing.T) {
+		t.Parallel()
+
+		match := matchParkedEventWaitForTest(t, childFilter, 5, []WatchEvent{
+			watchTaskStatusEventForTest(6, "task-other", "blocked"),
+		})
+		if match.Event != nil || match.Cursors[WatchEventsLoopStream] != 6 {
+			t.Fatalf("parked wait match = %#v, want no event and position 6", match)
+		}
+	})
+
+	t.Run("Should continue after an event that the filter cannot evaluate", func(t *testing.T) {
+		t.Parallel()
+
+		withDetails := watchTaskStatusEventForTest(7, "task-42", "blocked")
+		withDetails.Payload["details"] = "ready for review"
+		match := matchParkedEventWaitForTest(t, `event.payload.details == "ready for review"`, 5, []WatchEvent{
+			watchTaskStatusEventForTest(6, "task-42", "blocked"),
+			withDetails,
+		})
+		if match.Event == nil || match.Event.Seq != 7 {
+			t.Fatalf("parked wait match = %#v, want event 7", match)
+		}
+	})
+}
+
+func matchParkedEventWaitForTest(
+	t *testing.T,
+	filter string,
+	position int64,
+	rows []WatchEvent,
+) ParkedEventWaitMatch {
+	t.Helper()
+	definition := eventWaitDefinitionForTest(dsl.WaitAheadConsumeOnEntry)
+	definition.Graph.Nodes[0].Params["event"] = map[string]any{
+		"kind": string(hooks.HookLoopExecutionCompleted), "filter": filter,
+	}
+	definition.Graph.Nodes = append(definition.Graph.Nodes, dsl.Node{
+		ID: "start_child", Class: dsl.NodeClassAction, Kind: string(dsl.ActionTransform),
+		Params: dsl.NodeParams{"map": map[string]any{"task_id": map[string]any{"value": "task-42"}}},
+	})
+	definition.Graph.Edges = append(definition.Graph.Edges, dsl.Edge{From: "start_child", To: "wait_for_task"})
+	resolved, err := NewCompiler().Compile(definition)
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	loopRun := controlLoopRun("looprun-parked-event-wait", nil)
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newWatchEventsCoordinatorRunnerForTest(
+		t,
+		loopRun,
+		&coordinatorRun,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{
+				Generation: 1,
+				NodeID:     "start_child",
+				Status:     generationOutputSucceeded,
+				OutputRef:  `{"task_id":"task-42"}`,
+			},
+			{Generation: 1, NodeID: "wait_for_task", Status: generationOutputWaiting, Epoch: 1},
+			{Generation: 1, NodeID: "summarize", Status: generationOutputPending},
+		}}},
+		resolved,
+		&watchEventsLedgerForTest{rows: rows, honorCursors: true},
+	)
+	match, err := runner.MatchParkedEventWait(t.Context(), &ParkedWatchEventSubscription{
+		WorkspaceID: string(loopRun.WorkspaceID), LoopRunID: string(loopRun.ID), NodeID: "wait_for_task",
+		Generation: 1,
+		Subscriptions: []watchpkg.EventSubscriptionRef{{
+			Kind: string(hooks.HookLoopExecutionCompleted), Filter: filter,
+		}},
+		Cursors:   map[string]int64{WatchEventsLoopStream: position},
+		Contracts: resolved.WatchEventsContracts,
+		Wait:      &ParkedNodeWaitEvent{IssuedEpoch: 1, AdmissionAttempts: 3},
+	})
+	if err != nil {
+		t.Fatalf("MatchParkedEventWait() error = %v", err)
+	}
+	return match
+}
+
+// eventWaitForBlockedTaskForTest waits for task-42 and accepts only its blocked state.
+func eventWaitForBlockedTaskForTest() dsl.Definition {
+	definition := eventWaitDefinitionForTest(dsl.WaitAheadConsumeOnEntry)
+	definition.Graph.Nodes[0].Params["expect"] = map[string]any{
+		"type":     "object",
+		"required": []any{"payload"},
+		"properties": map[string]any{"payload": map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"to_status": map[string]any{"const": "blocked"}},
+		}},
+	}
+	return definition
+}
+
+func runEventWaitForTest(
+	t *testing.T,
+	definition dsl.Definition,
+	runStart time.Time,
+	ledger WatchEventsLedger,
+) GenerationSnapshotPayload {
+	t.Helper()
+	resolved, err := NewCompiler().Compile(definition)
+	if err != nil {
+		t.Fatalf("Compile() error = %v", err)
+	}
+	loopRun := controlLoopRun("looprun-event-wait", nil)
+	loopRun.CreatedAt = runStart
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newWatchEventsCoordinatorRunnerForTest(
+		t,
+		loopRun,
+		&coordinatorRun,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{Generation: 1, NodeID: "wait_for_task", Status: generationOutputPending, Attempt: 1},
+			{Generation: 1, NodeID: "summarize", Status: generationOutputPending, Attempt: 1},
+		}}},
+		resolved,
+		ledger,
+	)
+	runner.now = func() time.Time { return runStart.Add(time.Minute) }
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	return coordinatorSnapshotPayloadForTest(t, plan)
 }
 
 func eventWaitDefinitionForTest(ahead dsl.WaitAheadArrival) dsl.Definition {
@@ -981,6 +1181,8 @@ type watchEventsLedgerForTest struct {
 	rows          []WatchEvent
 	cursorQueries []WatchEventsQuery
 	matchQueries  []WatchEventsQuery
+	// honorCursors returns one page of the rows after the cursors, as the durable ledger does.
+	honorCursors bool
 }
 
 func (l *watchEventsLedgerForTest) ReadCursors(
@@ -996,7 +1198,16 @@ func (l *watchEventsLedgerForTest) ReadMatches(
 	query WatchEventsQuery,
 ) ([]WatchEvent, error) {
 	l.matchQueries = append(l.matchQueries, cloneWatchEventsQueryForTest(query))
-	return append([]WatchEvent(nil), l.rows...), nil
+	if !l.honorCursors {
+		return append([]WatchEvent(nil), l.rows...), nil
+	}
+	page := make([]WatchEvent, 0, query.Limit)
+	for idx := range l.rows {
+		if len(page) < query.Limit && l.rows[idx].Seq > query.Streams[l.rows[idx].Stream] {
+			page = append(page, l.rows[idx])
+		}
+	}
+	return page, nil
 }
 
 func cloneWatchEventsQueryForTest(query WatchEventsQuery) WatchEventsQuery {
@@ -1006,6 +1217,7 @@ func cloneWatchEventsQueryForTest(query WatchEventsQuery) WatchEventsQuery {
 		Streams:     cloneInt64Map(query.Streams),
 		Kinds:       append([]string(nil), query.Kinds...),
 		Limit:       query.Limit,
+		Since:       query.Since,
 	}
 }
 

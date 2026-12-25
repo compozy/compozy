@@ -223,6 +223,12 @@ func RetireParkedWatches(
 				LoopRunID:   sub.LoopRunID,
 				NodeID:      sub.NodeID,
 			}
+			if sub.Broken != nil {
+				report.Errors = append(report.Errors, ParkedWatchRetirementError{
+					WorkspaceID: sub.WorkspaceID, LoopRunID: sub.LoopRunID, NodeID: sub.NodeID, Err: sub.Broken,
+				})
+				continue
+			}
 			hit, retiredFound := DetectRetiredWatchSubscriptions(sub.Subscriptions)
 			if !retiredFound {
 				continue
