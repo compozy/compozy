@@ -136,7 +136,7 @@ vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
 
 import { homePrefsStore } from "../hooks/use-home-prefs-store";
 import { useHomeDashboard } from "../hooks/use-home-dashboard";
-import { localTimeZone } from "../lib/home-summaries";
+import { localDayKey, localTimeZone } from "../lib/home-summaries";
 import { buildHomeSystemModel } from "../lib/home-system";
 
 function wrapper() {
@@ -412,6 +412,46 @@ describe("useHomeDashboard", () => {
     });
     expect(result.current.hasNoWork).toBe(false);
   });
+
+  // Home shows its zones on this answer, so the slow overview does not hold them back. A fresh
+  // install gives no such answer and keeps one loading shape until the overview names it.
+  it.each([
+    {
+      source: "Needs you",
+      arrange: () => useHomeNeedsYou.mockReturnValue({ ...emptyNeedsYou(), total: 1 }),
+      seen: true,
+    },
+    {
+      source: "Working now",
+      arrange: () => useHomeWorkingNow.mockReturnValue({ ...emptyWorkingNow(), total: 1 }),
+      seen: true,
+    },
+    {
+      source: "the sessions finished today",
+      arrange: () =>
+        getHomeFinishedSessionsSummary.mockResolvedValue({
+          days: [{ date: localDayKey(new Date()), finished: 2 }],
+        }),
+      seen: true,
+    },
+    { source: "no other read", arrange: () => undefined, seen: false },
+  ])(
+    "Should report work from $source while the overview is still out",
+    async ({ arrange, seen }) => {
+      getHomeOverview.mockReturnValue(new Promise<HomeOverview>(() => {}));
+      arrange();
+
+      const { result } = renderHook(() => useHomeDashboard(), { wrapper: wrapper() });
+      await waitFor(() => {
+        expect(result.current.outcomesStatus).toBe("ready");
+        expect(result.current.finishedToday.loading).toBe(false);
+      });
+
+      expect(result.current.overviewStatus).toBe("loading");
+      expect(result.current.hasNoWork).toBe(false);
+      expect(result.current.hasSeenWork).toBe(seen);
+    }
+  );
 
   it("Should surface an error status with the adapter message", async () => {
     getHomeOverview.mockRejectedValue(new Error("daemon unavailable"));
