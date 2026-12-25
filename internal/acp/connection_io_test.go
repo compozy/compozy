@@ -59,6 +59,8 @@ func TestAgentConnectionSurvivesAnOversizedMessage(t *testing.T) {
 		active := beginACPTestRun(t, proc, "turn-oversized")
 		image := strings.Repeat("A", 6<<20)
 		const update = `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-direct","update":`
+		handle.send(t, update+
+			`{"sessionUpdate":"tool_call","toolCallId":"image","title":"Take a screenshot","status":"pending"}}}`)
 		handle.send(t, update+`{"sessionUpdate":"tool_call_update","toolCallId":"image","status":"completed",`+
 			`"content":[{"type":"content","content":{"type":"image","mimeType":"image/png","data":"`+image+`"}}],`+
 			`"rawOutput":{"result":"`+image+`"}}}}`)
@@ -74,7 +76,7 @@ func TestAgentConnectionSurvivesAnOversizedMessage(t *testing.T) {
 		for connected := false; !connected; {
 			select {
 			case event := <-active.events:
-				sawTool = sawTool || event.ToolCallID == "image"
+				sawTool = sawTool || (event.Type == EventTypeToolResult && event.ToolCallID == "image")
 				if event.Type == EventTypeAgentMessage {
 					if event.Text != "still connected" {
 						t.Fatalf("message has %d bytes, want only the short one", len(event.Text))

@@ -1328,7 +1328,7 @@ func TestServiceLifecycleLoggingOfFailureAndInterruption(t *testing.T) {
 				if err := json.Unmarshal(line, &row); err != nil {
 					t.Fatal(err)
 				}
-				if row["event"] == "monitor.wake_failed" {
+				if row["msg"] == "monitor.wake_failed" {
 					failed = row
 				}
 			}

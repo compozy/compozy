@@ -774,8 +774,12 @@ func TestBrowserOperationWaitBudget(t *testing.T) {
 					}),
 				},
 			}
-			args := append([]string{"browser", "-o", "json"}, tc.args...)
-			if _, _, err := executeRootCommand(t, newTestDeps(t, client), args...); err != nil {
+			// The command gets no deadline of its own, because it can be shorter than the budget.
+			cmd := newRootCommand(newTestDeps(t, client))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(append([]string{"browser", "-o", "json"}, tc.args...))
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			const setup = 5 * time.Second

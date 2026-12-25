@@ -995,13 +995,17 @@ func TestRunDaemonForegroundRecordsFailure(t *testing.T) {
 			if err != nil {
 				t.Fatalf("os.ReadFile(daemon log) error = %v", err)
 			}
+			wantText := wantErr.Error()
+			if test.configErr != nil {
+				wantText += "; run `compozy config validate`"
+			}
 			var record struct{ Level, Msg, Error string }
 			if err := json.Unmarshal(data, &record); err != nil {
 				t.Fatalf("daemon log = %q, error = %v, want one record", data, err)
 			}
 			if record.Level != test.wantLevel || record.Msg != "daemon: exited with an error" ||
-				record.Error != wantErr.Error() {
-				t.Fatalf("record = %#v, want %s with %q", record, test.wantLevel, wantErr)
+				record.Error != wantText {
+				t.Fatalf("record = %#v, want %s with %q", record, test.wantLevel, wantText)
 			}
 		})
 	}
@@ -1659,7 +1663,7 @@ func TestDaemonStartLanguage(t *testing.T) {
 		}
 		got, ok := renderHumanExecutionError(err)
 		if !ok || !strings.Contains(got, "a espera pelo daemon pid=1234 terminou") ||
-			!strings.Contains(got, "operação cancelada") {
+			!strings.Contains(got, "interrompido pelo usuário") {
 			t.Fatalf("human error = %q", got)
 		}
 	})

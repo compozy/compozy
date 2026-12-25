@@ -193,7 +193,7 @@ func TestClassifyPath(t *testing.T) {
 			path:          "remote.push.preview",
 			wantLifecycle: Live,
 			wantDiffClass: DiffClassLive,
-			wantPattern:   "remote.push.*",
+			wantPattern:   "remote.*",
 		},
 		{
 			name:          "Should classify the client request budget as live",

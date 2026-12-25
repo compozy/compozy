@@ -780,7 +780,7 @@ func TestPoolAcquire(t *testing.T) {
 						t.Error(err)
 					}
 				})
-				first := Profile{ProfileID: "a"}
+				first := Profile{ProfileID: "a"}.key()
 				slow, err := p.acquire(t.Context(), first, "", cfg)
 				if err != nil {
 					t.Fatal(err)
@@ -800,7 +800,7 @@ func TestPoolAcquire(t *testing.T) {
 				synctest.Wait()
 				go func() { removed <- p.CloseIdleProcess(first) }()
 				go func() {
-					_, err := p.acquire(t.Context(), Profile{ProfileID: tc.profile}, "", cfg)
+					_, err := p.acquire(t.Context(), Profile{ProfileID: tc.profile}.key(), "", cfg)
 					opened <- err
 				}()
 				synctest.Wait()

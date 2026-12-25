@@ -142,7 +142,9 @@ func TestPermissionDispatchOrdering(t *testing.T) {
 					permission <- struct{}{}
 				}
 			}
-			New(WithLogger(slog.New(slog.NewTextHandler(logWriter, nil)))).configureAgentConnection(proc, handle, nil)
+			// The connection reports an unknown notification at the debug level.
+			logger := slog.New(slog.NewTextHandler(logWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			New(WithLogger(logger)).configureAgentConnection(proc, handle, nil)
 			write := func(message string) {
 				t.Helper()
 				if _, err := io.WriteString(handle.stdoutWriter, message+"\n"); err != nil {

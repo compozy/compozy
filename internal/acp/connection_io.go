@@ -21,7 +21,10 @@ const (
 	// maxHeldFrameBytes bounds the memory for a line above that limit. It is the limit of the
 	// reference ACP SDK, so a correct adapter sends no longer line.
 	maxHeldFrameBytes = 32 << 20
-	frameReadBytes    = 64 << 10
+	// maxTrimmedUpdateBytes keeps a trimmed update below the limit of the queue of a turn. A larger
+	// event ends the turn.
+	maxTrimmedUpdateBytes = defaultIngestMaxBytes - 64<<10
+	frameReadBytes        = 64 << 10
 
 	// outboundFailureWait is how long a caller waits for the result of its own write.
 	outboundFailureWait = 250 * time.Millisecond
@@ -203,7 +206,7 @@ func trimToolUpdate(line []byte) []byte {
 		if err != nil {
 			return nil
 		}
-		if len(trimmed) < maxConnectionFrameBytes {
+		if len(trimmed) < maxTrimmedUpdateBytes {
 			return append(trimmed, '\n')
 		}
 	}

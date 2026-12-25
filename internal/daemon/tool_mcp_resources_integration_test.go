@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -730,8 +731,8 @@ env = { LOOKUP_MODE = "{{env:`+source+`}}" }
 	provider := extensionManifestToolMCPDeclarationProvider(registry, func() extensionRuntime { return manager },
 		nil, profiles, extensionInputReader{})
 	desired, err := provider(t.Context())
-	if err != nil {
-		t.Fatalf("declarations error = %v, want the other extension published", err)
+	if !isExtensionProjectionError(err) || !strings.Contains(err.Error(), "key-reader") {
+		t.Fatalf("declarations error = %v, want a partial failure that names the refused extension", err)
 	}
 	if len(desired.mcpServers) != 1 || desired.mcpServers[0].spec.Owner != "extension:neighbor" {
 		t.Fatalf("published servers = %#v, want only the server of the other extension", desired.mcpServers)
