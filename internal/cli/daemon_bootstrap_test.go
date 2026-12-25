@@ -246,6 +246,7 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 			installedPath := bootstrapRuntimePath(homePaths)
 			bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
 			writeFile(t, installedPath, "current-runtime")
+			writeFile(t, filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"0011223344556677"), "older-runtime")
 			if !test.missingBundle {
 				writeFile(t, bundlePath, "replacement-runtime")
 			}
@@ -337,8 +338,9 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					} else {
 						assertErrorContains(t, err, "stopped progressing at 1024 of 2048 rows")
 					}
-					copies, globErr := filepath.Glob(filepath.Join(homePaths.BinDir, ".compozy-bootstrap-backup-*"))
-					if restarts != 1 || globErr != nil || len(copies) != 1 {
+					// The copy of an earlier failure stays too, because this run did not succeed.
+					copies, globErr := filepath.Glob(filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"*"))
+					if restarts != 1 || globErr != nil || len(copies) != 2 {
 						t.Fatalf(
 							"restart failure lost recovery copy: restarts=%d, copies=%v, err=%v",
 							restarts,
@@ -358,16 +360,16 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					replaced, execution.bundleRequired, test.replaced, test.bundleRequired,
 				)
 			}
-			wantRestarts := 0
+			wantRestarts, wantCopies := 0, 1
 			if test.replaced {
-				wantRestarts = 1
+				wantRestarts, wantCopies = 1, 0
 			}
 			if restarts != wantRestarts {
 				t.Fatalf("restart requests = %d, want %d", restarts, wantRestarts)
 			}
-			copies, err := filepath.Glob(filepath.Join(homePaths.BinDir, ".compozy-bootstrap-backup-*"))
-			if err != nil || len(copies) != 0 {
-				t.Fatalf("successful replacement left recovery copies %v, %v", copies, err)
+			copies, err := filepath.Glob(filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"*"))
+			if err != nil || len(copies) != wantCopies {
+				t.Fatalf("recovery copies = %v, %v, want %d", copies, err, wantCopies)
 			}
 			if test.migration == "advancing" {
 				assertBootstrapMigrationEvents(t, events.String(), []int{0, 0, 50, 100})

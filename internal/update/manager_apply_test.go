@@ -41,6 +41,40 @@ func TestRuntimeInstallPath(t *testing.T) {
 	}
 }
 
+func TestManagerFinalize(t *testing.T) {
+	t.Parallel()
+	t.Run("Should remove the copies that earlier failed updates of this binary kept", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		target := filepath.Join(dir, compozyBinaryName)
+		own := siblingBackupPath(target, time.Unix(200, 0))
+		older := siblingBackupPath(target, time.Unix(100, 0))
+		kept := []string{
+			target,
+			siblingBackupPath(target, time.Unix(300, 0)),
+			siblingBackupPath(filepath.Join(dir, "other"), time.Unix(100, 0)),
+		}
+		for _, path := range append([]string{own, older}, kept...) {
+			if err := os.WriteFile(path, []byte("runtime"), 0o700); err != nil {
+				t.Fatalf("WriteFile(%q) error = %v", path, err)
+			}
+		}
+		if err := (&Manager{}).Finalize(AppliedBinary{TargetPath: target, BackupPath: own}); err != nil {
+			t.Fatalf("Finalize() error = %v", err)
+		}
+		for _, path := range []string{own, older} {
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat %q error = %v, want a removed copy", path, err)
+			}
+		}
+		for _, path := range kept {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("stat %q error = %v, want an unrelated file kept", path, err)
+			}
+		}
+	})
+}
+
 func TestManagerApplyRelease(t *testing.T) {
 	t.Run("Should rewrite desktop provenance to the replacement binary identity", func(t *testing.T) {
 		t.Parallel()

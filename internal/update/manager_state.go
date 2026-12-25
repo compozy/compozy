@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 
 	"strings"
 	"time"
@@ -56,7 +58,33 @@ func (m *Manager) Finalize(applied AppliedBinary) error {
 	if err := os.Remove(applied.BackupPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("update: remove backup binary %q: %w", applied.BackupPath, err)
 	}
+	removeOlderBackups(applied.BackupPath)
 	return nil
+}
+
+// removeOlderBackups removes the recovery copies that earlier failed updates of this binary kept. The
+// update succeeded, so a copy that stays behind is only reported.
+func removeOlderBackups(backupPath string) {
+	installPath, createdAt, ok := splitBackupPath(backupPath)
+	if !ok {
+		return
+	}
+	dir := filepath.Dir(backupPath)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		slog.Warn("update: list older recovery copies", "directory", dir, "error", err)
+		return
+	}
+	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
+		target, copiedAt, ok := splitBackupPath(path)
+		if !ok || target != installPath || copiedAt >= createdAt || !entry.Type().IsRegular() {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("update: remove an older recovery copy", "path", path, "error", err)
+		}
+	}
 }
 
 func (m *Manager) composeState(install installInfo, latest *Release, checkedAt *time.Time) State {
