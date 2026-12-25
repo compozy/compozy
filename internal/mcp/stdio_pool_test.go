@@ -598,7 +598,6 @@ func TestMCPStdioPoolHelperProcess(t *testing.T) {
 				os.Exit(holdStdioPoolChild(t.Context(), address))
 			}
 			if err := startStdioPoolChild(t.Context()); err != nil {
-				_, _ = fmt.Fprintln(os.Stderr, "fixture could not start its child:", err)
 				os.Exit(26)
 			}
 		}
