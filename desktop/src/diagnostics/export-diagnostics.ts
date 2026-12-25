@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 import { create as createTar } from "tar";
 
+import { rotatedLogPath } from "../files/log-file";
 import type { DiagnosticReport } from "../state/app-state";
 import { publicSafeText } from "../state/public-safe-text";
 
-const MAXIMUM_SOURCE_BYTES = 64 * 1024;
+// `compozy app diagnose --bundle` refuses an archive above these limits, so they must stay equal to
+// the ones in internal/cli/app_diagnose_bundle_archive.go.
+const MAXIMUM_LOG_BYTES = 16 * 1024;
+const MAXIMUM_CONTENT_BYTES = 48 * 1024;
+const REDACTED = "[redacted]";
 const NON_SHAREABLE = /authorization|credential|password|secret|token|compozy\.db|sqlite/iu;
 
 export interface DiagnosticBundleResult {
@@ -23,47 +28,82 @@ interface DiagnosticExportOptions {
   readonly now?: Date;
 }
 
-async function safeLogTail(path: string, bootId: string): Promise<string> {
+async function readLogLines(path: string): Promise<string[]> {
   let metadata;
   try {
     metadata = await lstat(path);
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return "";
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
     throw error;
   }
-  if (!metadata.isFile() || metadata.isSymbolicLink()) return "";
-  const bytes = await readFile(path);
-  const tail = bytes.subarray(Math.max(0, bytes.length - MAXIMUM_SOURCE_BYTES)).toString("utf8");
-  const output: string[] = [];
-  for (const line of tail.split(/\r?\n/u)) {
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
-    const record = value as Record<string, unknown>;
-    if (
-      record.boot_id !== bootId ||
-      typeof record.timestamp !== "string" ||
-      !Number.isFinite(Date.parse(record.timestamp)) ||
-      typeof record.level !== "string" ||
-      typeof record.message !== "string" ||
-      NON_SHAREABLE.test(record.message)
-    ) {
-      continue;
-    }
-    output.push(
-      JSON.stringify({
-        timestamp: new Date(record.timestamp).toISOString(),
-        level: record.level.toLowerCase(),
-        boot_id: bootId,
-        message: publicSafeText(record.message, "Desktop event"),
-      })
-    );
+  if (!metadata.isFile() || metadata.isSymbolicLink()) return [];
+  return (await readFile(path, "utf8")).split(/\r?\n/u);
+}
+
+/** A text of a log line without home paths. Text about credentials or databases stays out. */
+function shareableText(value: string, home: string): string {
+  if (NON_SHAREABLE.test(value)) return "";
+  let text = value;
+  for (const path of [home, homedir()]) {
+    if (path.length > 1) text = text.replaceAll(path, REDACTED);
   }
-  return output.length > 0 ? `${output.join("\n")}\n` : "";
+  return publicSafeText(text, "");
+}
+
+/** One log line as the bundle shows it, or `null` for a line of another run or an unsafe line. */
+function shareableLine(line: string, home: string, bootIds: ReadonlySet<unknown>): string | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (
+    !bootIds.has(record.boot_id) ||
+    typeof record.timestamp !== "string" ||
+    !Number.isFinite(Date.parse(record.timestamp)) ||
+    typeof record.level !== "string" ||
+    typeof record.message !== "string"
+  ) {
+    return null;
+  }
+  const message = shareableText(record.message, home);
+  if (!message) return null;
+  const details: Record<string, string> = {};
+  for (const name of ["error", "step", "phase", "status"]) {
+    const detail = record[name];
+    if (typeof detail !== "string" || !detail.trim()) continue;
+    details[name] = shareableText(detail, home) || REDACTED;
+  }
+  return JSON.stringify({
+    timestamp: new Date(record.timestamp).toISOString(),
+    level: record.level.toLowerCase(),
+    boot_id: record.boot_id,
+    message,
+    ...details,
+  });
+}
+
+/** The newest shareable lines of a log, oldest first. An earlier rotation can hold the start. */
+async function safeLogTail(
+  path: string,
+  home: string,
+  bootIds: ReadonlySet<unknown>
+): Promise<string> {
+  const newest: string[] = [];
+  let bytes = 0;
+  for (const file of [path, rotatedLogPath(path)]) {
+    for (const line of (await readLogLines(file)).toReversed()) {
+      const shareable = shareableLine(line, home, bootIds);
+      if (shareable === null) continue;
+      bytes += Buffer.byteLength(shareable) + 1;
+      if (bytes > MAXIMUM_LOG_BYTES) return newest.toReversed().join("");
+      newest.push(`${shareable}\n`);
+    }
+  }
+  return newest.toReversed().join("");
 }
 
 function bundleName(now: Date): string {
@@ -87,14 +127,19 @@ export async function exportDiagnostics(
       generated_at: (options.now ?? new Date()).toISOString(),
       report: options.report,
     };
-    await writeFile(join(staging, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, {
+    const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+    await writeFile(join(staging, "manifest.json"), manifestText, {
       encoding: "utf8",
       mode: 0o600,
     });
     const entries = ["manifest.json"];
+    const bootIds = new Set([options.report.boot_id, options.report.previous_crash?.boot_id]);
+    bootIds.delete(undefined);
+    let total = Buffer.byteLength(manifestText);
     for (const source of ["desktop.log", "desktop-bootstrap.jsonl"] as const) {
-      const tail = await safeLogTail(join(options.logs, source), options.report.boot_id);
-      if (!tail) continue;
+      const tail = await safeLogTail(join(options.logs, source), options.home, bootIds);
+      total += Buffer.byteLength(tail);
+      if (!tail || total > MAXIMUM_CONTENT_BYTES) continue;
       await writeFile(join(staging, source), tail, { encoding: "utf8", mode: 0o600 });
       entries.push(source);
     }
