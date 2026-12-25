@@ -300,17 +300,33 @@ Apenas as classes `transport` e `attempt_timeout` permitem novas tentativas auto
 ### Controle de espera persistente
 
 ```yaml
-- id: wait_for_completion
-  class: control
-  kind: wait
-  params:
-    event: { kind: loop.execution.completed }
-    ahead_arrival: consume_on_entry
+nodes:
+  - id: start_build
+    class: action
+    kind: run-loop
+    params: { loop: build, mode: detach }
+  - id: wait_for_build
+    class: control
+    kind: wait
+    params:
+      event:
+        kind: loop.terminal
+        filter: "event.loop_run_id == nodes.start_build.output.loop_run_id"
+      ahead_arrival: consume_on_entry
+edges:
+  - { from: start_build, to: wait_for_build }
 ```
 
 Os tipos de evento devem constar no [catálogo de eventos de hooks](/docs/hooks/event-catalog). Execute `compozy hooks events` para consultar o catálogo ativo do daemon antes de criar uma assinatura.
 
 Escolha exatamente uma origem da espera — `for` (duração), `until` (data e hora) ou `event` (assinatura). O campo `expect` contém o esquema JSON do payload de retomada manual ou por evento. O campo `ahead_arrival` aceita `consume_on_entry` ou `reject`. O campo `expires.after` é opcional. Quando o prazo expira, o sistema pode enfileirar efeitos `escalate`, seguir para um nó da definição ou fazer ambos. Sem `expires`, a espera continua por tempo indeterminado.
+
+Uma espera por `event` lê o registro persistente de eventos:
+
+- Todas as execuções do projeto gravam nesse registro. Adicione um `filter` que identifique a execução, como no exemplo. Sem ele, um evento de outra execução pode retomar a espera.
+- `consume_on_entry` também aceita um evento anterior à espera, mas só a partir do início desta execução. `reject` aceita somente um evento que chega depois do início da espera.
+- O primeiro evento que atende ao `filter` e ao `expect` retoma a espera. Os outros eventos não encerram a espera.
+- Um evento perdido é recuperado. O daemon lê o registro de novo após uma reinicialização e a cada ciclo de manutenção.
 
 ### Nós de origem
 

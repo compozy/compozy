@@ -7,6 +7,8 @@ export interface BrowserDownloadRow {
   status?: "progress" | "done" | "failed" | "kept";
   /** Bytes that arrived, while the file downloads. */
   received?: number;
+  /** The page sends this file to the daemon. Only the page can start it again. */
+  transfer?: true;
   /** The agent that downloaded the file. */
   agent?: string;
   /** Why the download failed. */

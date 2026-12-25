@@ -1173,6 +1173,43 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 	})
 
+	t.Run("Should save a file that Chromium cannot show and keep its page", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body := `<!doctype html><title>Reports</title><a href="/orders.csv">Orders</a>`
+			if r.URL.Path == "/orders.csv" {
+				w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+				body = "item,quantity\napple,1\n"
+			}
+			if _, err := io.WriteString(w, body); err != nil {
+				t.Errorf("write response: %v", err)
+			}
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `document.querySelector("a").click()`})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		var saved string
+		requireOK(t, live.until(ctx, func() (bool, error) {
+			rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
+			for _, row := range rows {
+				saved = fmt.Sprintf("%s with %d bytes", row.Filename, row.Bytes)
+			}
+			return saved != "", err
+		}))
+		title, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: "document.title"})
+		requireOK(t, err)
+		if saved != "orders.csv with 22 bytes" || string(title.Value) != `"Reports"` {
+			t.Fatalf("Artifact = %s, page = %s", saved, title.Value)
+		}
+	})
+
 	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)

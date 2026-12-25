@@ -11,9 +11,11 @@ import (
 	"image/jpeg"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -1529,6 +1531,216 @@ func TestBrowserMediaEvents(t *testing.T) {
 			if !handled || len(methods) != 1 || methods[0] != "Fetch.continueRequest" {
 				t.Fatalf("resource %q, handled = %t, calls = %v", kind, handled, methods)
 			}
+		}
+	})
+	t.Run("Should download only a document that Chromium cannot show", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			kind     string
+			status   int
+			download bool
+		}{
+			{"", 200, false},
+			{"csv", 200, false},
+			{"text/html; charset=utf-8", 200, false},
+			{"text/markdown", 200, false},
+			{"image/svg+xml", 200, false},
+			{"video/mp4", 200, false},
+			{"application/vnd.api+json", 200, false},
+			{"application/pdf", 200, false},
+			{"text/csv", 200, true},
+			{"image/tiff", 200, true},
+			{"application/zip", 200, true},
+			{"application/octet-stream", 200, true},
+			{"application/vnd.openxmlformats-officedocument.wordprocessingml.document", 200, true},
+			{"application/zip", http.StatusNoContent, false},
+			{"application/zip", http.StatusNotFound, false},
+		} {
+			page := &mediaPage{body: "data", resolved: make(chan string, 1)}
+			s := testInputStream(t, AttachOperate, page)
+			s.tab.profile.Ephemeral = true
+			params := fmt.Sprintf(`{"requestId":"file","frameId":"child","resourceType":"Document",`+
+				`"request":{"url":"https://example.test/files/report.bin?token=1"},"responseStatusCode":%d,`+
+				`"responseHeaders":[{"name":"content-type","value":%q}]}`, tc.status, tc.kind)
+			handled, err := s.tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(params)})
+			requireOK(t, err)
+			s.tab.workers.Wait()
+			continued := slices.Contains(page.recordedMethods(), "Fetch.continueRequest")
+			if !handled || continued == tc.download || tc.download != (s.tab.media.downloadName == "report.bin") {
+				t.Fatalf("%q with status %d: continued = %t, download = %q",
+					tc.kind, tc.status, continued, s.tab.media.downloadName)
+			}
+			s.tab.control.Close()
+		}
+	})
+	t.Run("Should report each file until it is ready or until its server stops", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			reads := make(map[string]int)
+			page := mockPage{
+				PageDriver: new(servicePage),
+				call: func(ctx context.Context, _ string, _ uint64, method string, params, out any) error {
+					switch method {
+					case "Fetch.takeResponseBodyAsStream":
+						id := params.(map[string]string)[fieldRequestID]
+						return json.Unmarshal([]byte(`{"stream":"`+id+`"}`), out)
+					case "IO.read":
+						id := params.(map[string]any)["handle"].(string)
+						reads[id]++
+						if id == "stalled" && reads[id] > 1 {
+							<-ctx.Done()
+							return ctx.Err()
+						}
+						// The complete download takes more than five minutes.
+						time.Sleep(50 * time.Second)
+						return json.Unmarshal(fmt.Appendf(nil, `{"data":"four","eof":%t}`, reads[id] == 8), out)
+					}
+					return nil
+				},
+			}
+			s := testInputStream(t, AttachOperate, page)
+			defer s.tab.control.Close()
+			s.tab.profile.Ephemeral = true
+			s.tab.hub.viewers[s.viewer] = struct{}{}
+			type event struct {
+				Type, State, Filename, Reason string
+				Transfer                      string `json:"transfer_id"`
+				Download                      string `json:"download_id"`
+				Received, Size                int64
+			}
+			read := func(window *wire.FrameWindow) (events []event) {
+				t.Helper()
+				messages, err := window.Flush(time.Now())
+				requireOK(t, err)
+				for _, message := range messages {
+					var e event
+					requireOK(t, json.Unmarshal(message.Data, &e))
+					if e.Type == mediaDownload {
+						events = append(events, e)
+					}
+				}
+				return events
+			}
+			for _, id := range []string{"stalled", "steady"} {
+				params := `{"requestId":"` + id + `","resourceType":"Document","responseStatusCode":200,` +
+					`"request":{"url":"https://example.test/` + id + `"},"responseHeaders":[` +
+					`{"name":"Content-Type","value":"application/zip"},{"name":"Content-Length","value":"32"}]}`
+				_, err := s.tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(params)})
+				requireOK(t, err)
+			}
+			time.Sleep(55 * time.Second)
+			synctest.Wait()
+			late := wire.NewFrameWindow(nil)
+			requireOK(t, s.tab.replayMedia(&Viewer{window: late}))
+			waiting := read(late)
+			if len(waiting) != 2 || waiting[0].State != downloadProgress || waiting[0].Received != 4 ||
+				waiting[0].Size != 32 || waiting[1].State != downloadStarted || waiting[1].Filename != "steady" {
+				t.Fatalf("Files for a late viewer = %+v", waiting)
+			}
+			s.tab.workers.Wait()
+			states := make(map[string][]string)
+			last := make(map[string]event)
+			names := map[string]string{waiting[0].Transfer: "stalled", waiting[1].Transfer: "steady"}
+			for _, e := range read(s.window) {
+				name := names[e.Transfer]
+				states[name] = append(states[name], e.State)
+				last[name] = e
+			}
+			if !slices.Equal(
+				slices.Compact(states["stalled"]),
+				[]string{downloadStarted, downloadProgress, downloadFailed},
+			) ||
+				last["stalled"].Reason != transferStalled ||
+				last["stalled"].Download != "" {
+				t.Fatalf("Stalled file = %v, last = %+v", states["stalled"], last["stalled"])
+			}
+			if !slices.Equal(
+				slices.Compact(states["steady"]),
+				[]string{downloadStarted, downloadProgress, downloadReady},
+			) ||
+				last["steady"].Download == "" ||
+				last["steady"].Size != 32 {
+				t.Fatalf("Steady file = %v, last = %+v", states["steady"], last["steady"])
+			}
+			if len(s.tab.media.active) != 0 {
+				t.Fatalf("Files after the last download = %+v", s.tab.media.active)
+			}
+		})
+	})
+	t.Run("Should refuse only the files over the limit of the queue", func(t *testing.T) {
+		t.Parallel()
+		reading, release := make(chan struct{}, 1), make(chan struct{})
+		var refused atomic.Int32
+		page := mockPage{
+			PageDriver: new(servicePage),
+			call: func(ctx context.Context, _ string, _ uint64, method string, _, out any) error {
+				switch method {
+				case "Fetch.takeResponseBodyAsStream":
+					return json.Unmarshal([]byte(`{"stream":"file"}`), out)
+				case "IO.read":
+					select {
+					case reading <- struct{}{}:
+					default:
+					}
+					select {
+					case <-release:
+						return json.Unmarshal([]byte(`{"eof":true,"data":"file"}`), out)
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				case cdpFailRequest:
+					refused.Add(1)
+				}
+				return nil
+			},
+		}
+		s := testInputStream(t, AttachOperate, page)
+		defer s.tab.control.Close()
+		s.tab.profile.Ephemeral = true
+		s.tab.hub.viewers[s.viewer] = struct{}{}
+		request := func() {
+			t.Helper()
+			_, err := s.tab.mediaResponse(t.Context(), CDPEvent{Params: json.RawMessage(
+				`{"requestId":"file","resourceType":"Document","responseStatusCode":200,` +
+					`"responseHeaders":[{"name":"Content-Type","value":"application/zip"}]}`,
+			)})
+			requireOK(t, err)
+		}
+		request()
+		select {
+		case <-reading:
+		case <-time.After(5 * time.Second):
+			t.Fatal("The first download did not start.")
+		}
+		for range maxWaitingTransfers {
+			request()
+		}
+		if refused.Load() != 0 {
+			t.Fatal("The queue refused a file before its limit.")
+		}
+		request()
+		if refused.Load() != 1 {
+			t.Fatalf("Refused files = %d", refused.Load())
+		}
+		close(release)
+		s.tab.workers.Wait()
+		messages, err := s.window.Flush(time.Now())
+		requireOK(t, err)
+		var ready int
+		var reasons []string
+		for _, message := range messages {
+			var notice transferNotice
+			requireOK(t, json.Unmarshal(message.Data, &notice))
+			switch {
+			case notice.Type != mediaDownload:
+			case notice.State == downloadReady:
+				ready++
+			case notice.State == downloadFailed:
+				reasons = append(reasons, notice.Reason)
+			}
+		}
+		if ready != maxWaitingTransfers+1 || !slices.Equal(reasons, []string{transferQueueFull}) {
+			t.Fatalf("Ready files = %d, reasons = %v", ready, reasons)
 		}
 	})
 	t.Run("Should handle dialogs during a download and abort the stream once on close", func(t *testing.T) {

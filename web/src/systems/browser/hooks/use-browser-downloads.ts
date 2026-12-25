@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { browserApi } from "../adapters/browser-api";
 import { browserDesktopBridge } from "../lib/browser-desktop";
 import { saveBrowserFile, type BrowserDownloadRow } from "../lib/browser-download";
+import type { BrowserWireEvent } from "../lib/browser-wire-client";
 import { browserKeys } from "../lib/query-keys";
 import { browserFeatureUnavailable, browserQueries } from "../lib/query-options";
 import { browserDownloadsStore } from "../stores/browser-downloads-store";
@@ -14,6 +15,22 @@ import { browserTabKey } from "../stores/browser-tab-view-store";
 import type { BrowserScope, BrowserTab } from "../types";
 
 const noRows: readonly BrowserDownloadRow[] = [];
+
+function transferError(reason: string | undefined) {
+  const locale = getLocale();
+  switch (reason) {
+    case "stalled":
+      return m.browser_the_site_stopped_sending_the_file({}, { locale });
+    case "too_large":
+      return m.browser_the_file_is_too_large_to_download({}, { locale });
+    case "page_changed":
+      return m.browser_the_page_changed_before_the_download_ended({}, { locale });
+    case "queue_full":
+      return m.browser_too_many_files_wait_for_download({}, { locale });
+    default:
+      return undefined;
+  }
+}
 
 async function dismissFiles(
   scope: BrowserScope,
@@ -116,6 +133,15 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
     if ((!supported || list.isPending) && !known) show(file);
     if (supported) refresh();
   }
+  /** The daemon receives the file of a page first. This row leaves when the file is ready. */
+  function transfer(event: Extract<BrowserWireEvent, { type: "download" }>) {
+    const { transfer_id: file, filename: name, state, size, received, reason } = event;
+    if (blocked || !file) return;
+    const row = { id: file, name: name || "download", size, transfer: true } as const;
+    if (state === "failed") show({ ...row, status: "failed", error: transferError(reason) });
+    else if (state === "ready") browserDownloadsStore.trigger.transferEnded({ key, id: file });
+    else show({ ...row, received, status: "progress" });
+  }
   const clear = useMutation({
     mutationFn: async () => {
       operation.current?.abort();
@@ -146,6 +172,9 @@ export function useBrowserDownloads(scope: BrowserScope, tab: BrowserTab, blocke
   const native = tab.runtime === "desktop" && Boolean(browserDesktopBridge());
   return {
     receive,
+    transfer,
+    /** A new stream names each file that is not ready, so an earlier row can be old. */
+    attached: () => browserDownloadsStore.trigger.transferEnded({ key }),
     view: {
       items: blocked ? noRows : [...own, ...waiting],
       onSave: (file: BrowserDownloadRow) =>

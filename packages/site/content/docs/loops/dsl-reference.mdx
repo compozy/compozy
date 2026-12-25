@@ -429,12 +429,21 @@ classification, and delivery guarantees.
 ### Durable wait control
 
 ```yaml
-- id: wait_for_completion
-  class: control
-  kind: wait
-  params:
-    event: { kind: loop.execution.completed }
-    ahead_arrival: consume_on_entry
+nodes:
+  - id: start_build
+    class: action
+    kind: run-loop
+    params: { loop: build, mode: detach }
+  - id: wait_for_build
+    class: control
+    kind: wait
+    params:
+      event:
+        kind: loop.terminal
+        filter: "event.loop_run_id == nodes.start_build.output.loop_run_id"
+      ahead_arrival: consume_on_entry
+edges:
+  - { from: start_build, to: wait_for_build }
 ```
 
 Event kinds must belong to the [hook event catalog](/docs/hooks/event-catalog). Run
@@ -444,6 +453,17 @@ Choose exactly one wait source: `for` (duration), `until` (timestamp), or `event
 `expect` is the JSON schema for a manual or event resume payload. `ahead_arrival` is
 `consume_on_entry` or `reject`. `expires.after` is optional; expiry may enqueue `escalate` effects
 and/or route to one authored node. Without `expires`, the wait remains parked indefinitely.
+
+An `event` wait reads the durable event ledger:
+
+- Each run of the project writes to the ledger. Add a `filter` that names the run or the execution,
+  as in the example. Without it, an event of another run can resume the wait.
+- `consume_on_entry` also accepts an event from before the wait, but only since this run started.
+  `reject` accepts only an event that comes after the wait starts.
+- The first event that satisfies the `filter` and `expect` resumes the wait. Other events do not end
+  the wait.
+- A missed event is not lost. The daemon reads the ledger again after a restart and at each
+  maintenance pass.
 
 ### Source nodes
 
