@@ -10,6 +10,13 @@ import {
   parseRgbaColor,
   type Rgb,
 } from "@compozy/client-core/identity";
+import { codeThemes } from "../lib/code-themes";
+import {
+  MOTION_DURATION_BASE,
+  MOTION_DURATION_FAST,
+  MOTION_DURATION_SLOW,
+  MOTION_EASE_OUT,
+} from "../lib/motion";
 import {
   TERMINAL_TOKENS_CSS,
   THEMES,
@@ -84,6 +91,19 @@ describe("motion tier reach contract", () => {
       )
     );
     expect(tiers.filter(tier => adapters.get(tier) !== tier)).toEqual([]);
+  });
+
+  // `motion` takes numbers, so popovers, tooltips and sheets read a copy of the ladder.
+  it.each<[string, number]>([
+    ["duration-fast", MOTION_DURATION_FAST],
+    ["duration-base", MOTION_DURATION_BASE],
+    ["duration-slow", MOTION_DURATION_SLOW],
+  ])("Should run JavaScript motion at --%s", (token, seconds) => {
+    expect(seconds).toBe(Number.parseFloat(readToken(token)) / 1000);
+  });
+
+  it("Should run JavaScript motion on the --ease-out curve", () => {
+    expect(readToken("ease-out")).toBe(`cubic-bezier(${MOTION_EASE_OUT.join(", ")})`);
   });
 });
 
@@ -433,6 +453,41 @@ describe.each(THEMES)("brand text contrast pairs (%s theme)", theme => {
       );
     });
   }
+});
+
+/**
+ * Syntax ink floor, per theme. Code is text: every ink of the Shiki pair must clear AA on the code
+ * plate, on the canvas of the file viewer and on both diff tints. A rule that brings its own
+ * background is a full pair and is not measured here.
+ */
+const CODE_SURFACES = [
+  "color-code-bg",
+  "color-canvas",
+  "color-success-tint",
+  "color-destructive-tint",
+] as const;
+
+describe.each(THEMES)("syntax ink contrast floor (%s theme)", theme => {
+  const rules = codeThemes[theme].tokenColors ?? [];
+  const inks = rules.flatMap(({ settings }) =>
+    settings.foreground && !settings.background ? [settings.foreground] : []
+  );
+
+  it(`Should hold ≥${AA_TEXT_CONTRAST}:1 for every syntax ink on every code surface`, () => {
+    expect(inks.length).toBeGreaterThan(20);
+    for (const ink of new Set(inks)) {
+      const rgb = parseHexColor(ink.slice(0, 7));
+      if (!rgb) throw new Error(`expected a hex syntax ink, got "${ink}"`);
+      const alpha = ink.length === 9 ? Number.parseInt(ink.slice(7), 16) / 255 : 1;
+      for (const surface of CODE_SURFACES) {
+        const plate = surfaceRgb(surface, theme);
+        const ratio = contrastRatio(compositeOver(rgb, alpha, plate), plate);
+        expect(ratio, `${ink} on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+          AA_TEXT_CONTRAST
+        );
+      }
+    }
+  });
 });
 
 /**

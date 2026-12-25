@@ -1,5 +1,3 @@
-import vitesseDark from "@shikijs/themes/vitesse-dark";
-import vitesseLight from "@shikijs/themes/vitesse-light";
 import {
   createHighlighterCore,
   type HighlighterCore,
@@ -17,6 +15,7 @@ import {
   type CompozyCodeThemeName,
   type CodeBlockResolvedTheme,
 } from "./code-theme";
+import { codeThemes } from "./code-themes";
 
 const FONT_STYLE_ITALIC = 1;
 const FONT_STYLE_BOLD = 2;
@@ -98,7 +97,7 @@ export interface HighlightCompozyCodeOptions {
 
 const highlighterPromise = createHighlighterCore({
   engine: createJavaScriptRegexEngine(),
-  themes: [vitesseLight, vitesseDark],
+  themes: [codeThemes.light, codeThemes.dark],
   langs: [],
   warnings: false,
 });
