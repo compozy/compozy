@@ -462,7 +462,7 @@ describe("authorization target", () => {
 });
 
 describe("composeMCPRowStatus", () => {
-  it("composes four independent cells for a needs-login remote with no false green", () => {
+  it("composes independent cells for a needs-login remote with no false green", () => {
     const status = composeMCPRowStatus(
       makeEntry({
         transport: "http",
@@ -471,11 +471,6 @@ describe("composeMCPRowStatus", () => {
         runtimeStatus: { state: "auth_required", probe: "skipped" },
       })
     );
-    expect(status.config).toEqual({
-      label: "Configured",
-      tone: "neutral",
-      code: "configured=true",
-    });
     expect(status.auth).toEqual({ label: "Needs login", tone: "warning", code: "token absent" });
     expect(status.runtime.tone).toBe("warning");
     expect(status.runtime.label).toBe("Auth required");
@@ -513,7 +508,20 @@ describe("composeMCPRowStatus", () => {
       })
     );
 
-    expect(status.runtime.code).toBe("protocol 2026-07-28 · ready");
+    expect(status.runtime.code).toBe("protocol 2026-07-28");
+  });
+
+  it("does not repeat the runtime state under its label when the daemon gives no detail", () => {
+    const status = composeMCPRowStatus(
+      makeEntry({
+        transport: "stdio",
+        authStatus: null,
+        runtimeStatus: { state: "ready", probe: "succeeded", tool_count: 3 },
+      })
+    );
+
+    expect(status.runtime.label).toBe("Ready");
+    expect(status.runtime.code).toBeUndefined();
   });
 
   it("renders a dead workspace runtime as unavailable with its redacted diagnostic", () => {
