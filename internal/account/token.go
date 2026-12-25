@@ -3,7 +3,6 @@ package account
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/compozy/compozy/internal/cloudclient"
 	"github.com/compozy/compozy/internal/remoteproto"
@@ -90,7 +89,7 @@ func (s *Service) saveTokenIdentityLocked(ctx context.Context, result remoteprot
 			return err
 		}
 		s.installation = next
-		s.retryAt, s.backoff, s.retryErr = time.Time{}, 0, nil
+		s.retry = refreshRetry{}
 		return nil
 	}
 	next.State, next.Source, next.SignedOutReason = SignedIn, SourceToken, ""
