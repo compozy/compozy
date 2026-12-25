@@ -104,7 +104,8 @@ func windowBelongsToSession(window Window, sessionIDs map[string]bool) bool {
 }
 
 func windowShowsSession(window Window, sessionIDs map[string]bool) bool {
-	return !window.Route.Remote() && (sessionIDs[valueOrZero(window.InstanceKey)] || routeShowsSession(window.Route, sessionIDs))
+	return !window.Route.Remote() &&
+		(sessionIDs[valueOrZero(window.InstanceKey)] || routeShowsSession(window.Route, sessionIDs))
 }
 
 // routeShowsSession reads the session of "/agents/<agent>/sessions/<id>" and of "/sessions/<id>". A route

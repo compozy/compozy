@@ -1472,7 +1472,11 @@ func TestWindowBindingValidation(t *testing.T) {
 		if _, err := env.manager.Execute(t.Context(), request); err != nil {
 			t.Fatalf("Execute(remote binding) error = %v", err)
 		}
-		if err := env.manager.ReconcileUnregisteredWorkspace(t.Context(), GlobalDesktopWorkspaceID, "ws-remote-only"); err != nil {
+		if err := env.manager.ReconcileUnregisteredWorkspace(
+			t.Context(),
+			GlobalDesktopWorkspaceID,
+			"ws-remote-only",
+		); err != nil {
 			t.Fatal(err)
 		}
 		retained := mustSnapshot(t, env.manager, GlobalDesktopWorkspaceID).Windows["remote-bound"]

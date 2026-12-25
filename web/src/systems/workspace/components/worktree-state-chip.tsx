@@ -1,16 +1,13 @@
-import type { Locale } from "@compozy/i18n";
-import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
 import { cn } from "@compozy/ui";
 
+import { worktreeStateLabel, type WorktreeChipState } from "../lib/worktree-state-label";
 import type { WorktreeDisplayState } from "../types";
 
 /**
  * Ready is calm: it never carries a chip, in full rows or nests alike. The chip
  * exists to mark a state that changes what the user can do.
  */
-export type WorktreeChipState = Exclude<WorktreeDisplayState, "ready">;
-
 const CHIP_TONE: Record<WorktreeChipState, string> = {
   pending: "bg-warning-tint text-warning",
   // Discovered is taxonomy, not live state, so it stays neutral.
@@ -29,23 +26,6 @@ const CHIP_GLYPH: Record<WorktreeChipState, string> = {
   error: "size-1.5 rounded-[1.5px] bg-current",
   failed: "size-1.5 rounded-[1.5px] bg-current",
 };
-
-/**
- * `error` is a status read failure — it blocks dependent actions and does not
- * mean "dirty". `failed` is the distinct lifecycle state of a creation that
- * rolled back (TechSpec N-004); the two are never merged.
- */
-const CHIP_LABEL = {
-  pending: m.workspace_worktree_state_pending,
-  discovered: m.workspace_worktree_state_discovered,
-  missing: m.workspace_worktree_state_missing,
-  error: m.workspace_worktree_state_error,
-  failed: m.workspace_worktree_state_failed,
-};
-
-export function worktreeStateLabel(state: WorktreeChipState, locale: Locale) {
-  return CHIP_LABEL[state]({}, { locale });
-}
 
 export interface WorktreeStateChipProps extends Omit<React.ComponentProps<"span">, "children"> {
   state: WorktreeDisplayState;
