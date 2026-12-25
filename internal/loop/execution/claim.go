@@ -38,7 +38,8 @@ type Claim struct {
 // - profile lifecycle eligibility (archived profiles stay unclaimable with no per-row pause);
 // - watching Loops stay eligible for coordinator claims while workers stay parked;
 // - at most one active coordinator lease daemon-wide;
-// - workspaceActiveRunCap shared across profiles for project workspaces and exempt for User scope ("").
+// - workspaceActiveRunCap shared across profiles for project workspaces and exempt for User scope ("");
+// - the cap limits the actions that work: coordinators and Goals in a verified wait do not use a place.
 type ClaimMutation struct {
 	previous              Lease
 	principal             actor.Context

@@ -280,7 +280,8 @@ restart-required, `@user` exempt). When unset in a config layer, CompozyOS trans
 
 `loops.max_active_executions_per_workspace` defaults to `16` (`0` disables) and is
 restart-required. It bounds active daemon-owned Loop executions per project workspace; User-scope
-(`@user`) executions are exempt.
+(`@user`) executions are exempt. Only node workers and Goal segments that work use a place.
+Coordinators and Goals in a verified wait do not.
 
 `loops.reconcile_interval` defaults to `1m`, accepts only positive durations, and is
 restart-required. The interval controls the daemon sweep that settles execution records owned by a

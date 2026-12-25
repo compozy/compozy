@@ -1065,6 +1065,9 @@ one started turn; if it ends without an explicit `complete` or `blocked` claim, 
 a judge verdict. The count then stays flat until the wait ends. A model's claim that it is waiting
 is insufficient: the daemon checks its own monitor and child state.
 
+A waiting Goal does not use a place in `loops.max_active_executions_per_workspace`. It checks its
+wait every five seconds, so its next turn can start a few seconds after the wait ends.
+
 A delivered wake runs through the ordinary session input queue before the next Goal prompt and
 consumes no Goal turn. A delegated child keeps the Goal waiting through result delivery, including
 the handoff after the child stops. Delivery, acknowledgement, or disposal releases that wait.

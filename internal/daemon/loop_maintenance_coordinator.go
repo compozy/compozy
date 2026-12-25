@@ -103,8 +103,7 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 			LeaseDuration: execution.DefaultLeaseDuration,
 			At:            now,
 		}, claimActor)
-		if errors.Is(err, execution.ErrNoClaimableExecution) ||
-			errors.Is(err, execution.ErrWorkspaceActiveRunCapReached) {
+		if errors.Is(err, execution.ErrNoClaimableExecution) {
 			return started, nil
 		}
 		if err != nil {

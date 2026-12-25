@@ -81,6 +81,8 @@ reconcile_interval = "1m"
 
 O padrão de `max_active_executions_per_workspace` é `16`. O valor `0` desativa o limite. O limite abrange os perfis de um mesmo workspace de projeto e não se aplica ao escopo do usuário (`@user`). O padrão de `reconcile_interval` é `1m`. O valor deve ser uma duração positiva e a mudança exige reiniciar o daemon. O daemon também faz a mesma correção uma vez na inicialização, antes de começar a recuperar as concessões.
 
+O limite conta apenas as execuções que trabalham. Consulte [Capacidade do workspace](/docs/loops/executions#workspace-capacity-and-scheduler-controls) para ver quais execuções não ocupam uma vaga.
+
 O painel Configurar ainda não edita a política de ciclo de vida. Defina estes padrões do operador em `[loops.defaults.delivery]` e `[loops.defaults.watch]` no arquivo `config.toml`.
 
 | Grupo        | Chaves                                           | Valores padrão                               |

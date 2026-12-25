@@ -16,8 +16,20 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: TA-049; TA-044; TA-024
 ---
 
-Added by the Hermes comparison claim/cap milestone. The limit counts claimed, starting, and running
-worker/coordinator runs with live leases in the selected run's workspace. `0` disables the bound.
+Added by the Hermes comparison claim/cap milestone. The limit counts the claimed, starting, and
+running worker and Goal segment executions with live leases in the workspace of the selected run.
+Coordinators and Goals in the `waiting` phase do not use a place. `0` disables the bound.
+
+Waiting Goals and coordinators (added 2026-12-24):
+
+1. Set the limit to `1` and restart the daemon. Start a Goal that creates a 180-second monitor.
+2. When the Goal shows `waiting`, start a second Loop with one worker. The worker must start before
+   the monitor ends.
+3. Start a third Loop while the worker runs. Its coordinator must plan the first generation, and its
+   worker must stay `queued`. The daemon log must contain one wait record for that execution.
+4. When the monitor ends, the Goal must continue although the worker still runs. The third worker
+   starts only after the active executions are below the limit.
+5. During the wait, `budget_version` of the Goal run must not increase.
 
 Flag only: the later Hermes comparison QA cycle owns execution and evidence.
 

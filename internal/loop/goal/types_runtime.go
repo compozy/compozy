@@ -54,9 +54,13 @@ type BudgetBoundarySnapshot struct {
 	TokensReported       bool
 }
 
-// BudgetGuard synchronously flushes usage and returns a short-lived durable decision.
+// BudgetGuard owns the budget fences of a Goal.
 type BudgetGuard interface {
+	// FlushAndCheck synchronously flushes usage and returns a short-lived durable decision.
 	FlushAndCheck(context.Context, BudgetBoundarySnapshot) (BudgetDecision, error)
+	// BudgetAllows applies the rule of FlushAndCheck to the recorded usage without a write.
+	// Its answer authorizes no effect: only a decision of FlushAndCheck does.
+	BudgetAllows(context.Context, BudgetBoundarySnapshot) (bool, error)
 }
 
 // ExecutorStore is the durable Goal state needed by the convergence worker.

@@ -3495,6 +3495,87 @@ func TestExecutorShouldSuspendForVerifiedWaits(t *testing.T) {
 	}
 }
 
+// Invariant: a Goal that only waits uses no writer lock and no place of another action, and the
+// budget of its run still stops it. Owner: Goal wait loop.
+func TestExecutorShouldWaitWithoutBudgetWritesOrActionSlot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should record usage once and take a slot again before the next turn", func(t *testing.T) {
+		t.Parallel()
+		store := newFakeExecutorStore()
+		binder := newFakeManagedBinder(store, scriptedEndTurn("ready", 1))
+		judge := &fakeJudge{results: []JudgeResult{judgeResult(gate.VerdictOutcomeApproved, 1)}}
+		budget := &fakeBudgetGuard{}
+		executor := newTestExecutor(t, store, binder, judge, budget)
+		executor.waitInterval = time.Nanosecond
+		acquired := 0
+		slot := &fakeActionSlot{held: true, onAcquire: func() {
+			acquired++
+			if prompts := len(binder.preparedRequests()); prompts != 0 {
+				t.Errorf("prompts before the Goal has a slot = %d, want 0", prompts)
+			}
+		}}
+		const liveChecks = 4
+		checks := 0
+		executor.waits = waitReaderFunc(func(context.Context, loop.ActionSessionBinding) (bool, error) {
+			checks++
+			if checks > 1 && checks <= liveChecks+1 && slot.held {
+				t.Errorf("check %d of a live wait holds an action slot", checks)
+			}
+			return checks <= liveChecks, nil
+		})
+
+		raw, err := executor.Execute(
+			loop.ContextWithActionSlot(t.Context(), slot), testGoalNode(3), testGoalInput(t),
+		)
+		if err != nil || raw.Control == nil || raw.Control.Disposition != loop.ActionDispositionSucceeded {
+			t.Fatalf("result = %#v, %v", raw, err)
+		}
+		if !slot.held || slot.releases != 1 || acquired != 1 {
+			t.Fatalf("slot after the wait: held=%t releases=%d acquired=%d, want true/1/1",
+				slot.held, slot.releases, acquired)
+		}
+		flushes := 0
+		for _, snapshot := range budget.boundaries() {
+			if snapshot.Phase == checkpointPhaseWaiting {
+				flushes++
+			}
+		}
+		if flushes != 1 || budget.readCount() != liveChecks-1 {
+			t.Fatalf("budget checks of one wait: writes=%d reads=%d, want 1/%d",
+				flushes, budget.readCount(), liveChecks-1)
+		}
+	})
+
+	t.Run("Should stop when the run uses its budget during the wait", func(t *testing.T) {
+		t.Parallel()
+		store := newFakeExecutorStore()
+		binder := newFakeManagedBinder(store)
+		judge := &fakeJudge{}
+		budget := &fakeBudgetGuard{decisions: map[BudgetBoundary][]BudgetDecision{
+			BudgetBeforeWork: {
+				{Allowed: true, BudgetVersion: 1},
+				{
+					Disposition: loop.ActionDispositionExhausted,
+					Cause:       loop.ReasonCodeGoalBudgetFenced,
+				},
+			},
+		}}
+		executor := newTestExecutor(t, store, binder, judge, budget)
+		executor.waitInterval = time.Nanosecond
+		executor.waits = waitReaderFunc(
+			func(context.Context, loop.ActionSessionBinding) (bool, error) { return true, nil },
+		)
+		raw, err := executor.Execute(t.Context(), testGoalNode(3), testGoalInput(t))
+		if err != nil || raw.Control == nil || raw.Control.Cause != loop.ReasonCodeGoalBudgetFenced {
+			t.Fatalf("result = %#v, %v", raw, err)
+		}
+		if len(binder.preparedRequests()) != 0 || judge.callCount() != 0 {
+			t.Fatal("a Goal without a budget started provider work")
+		}
+	})
+}
+
 func TestExecutorShouldPreserveClaimsWhileWaiting(t *testing.T) {
 	for _, status := range []string{reportStatusComplete, reportStatusBlocked} {
 		t.Run("Should retain an explicit "+status+" report with a live wait", func(t *testing.T) {

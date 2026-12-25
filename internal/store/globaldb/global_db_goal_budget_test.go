@@ -141,6 +141,77 @@ func TestGlobalDBGoalBudgetGuardShouldMaxFlushCumulativeUsageWithoutHeartbeat(t 
 	})
 }
 
+func TestGlobalDBGoalBudgetAllowsShouldMatchTheDecisionWithoutAWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		budgetTokens int
+		wallExpired  bool
+		grant        *goal.ControlGrant
+		want         bool
+	}{
+		{name: "Should allow usage below the token limit", budgetTokens: 6, want: true},
+		{name: "Should refuse usage at the token limit", budgetTokens: 5},
+		{name: "Should refuse an expired wall clock", wallExpired: true},
+		{
+			name:         "Should allow an approved turn at the token limit",
+			budgetTokens: 5,
+			grant: &goal.ControlGrant{
+				ID: 7, Kind: goal.ControlGrantBudget, Cause: looppkg.ReasonCodeGoalBudgetFenced,
+				Turn: 1, Scope: goal.ControlGrantScopeWorkAndSettle,
+			},
+			want: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			globalDB, key, executionID, now := seedGoalBudgetGuardTest(
+				t, dsl.BudgetExceededHalt, tc.budgetTokens, tc.grant,
+			)
+			ctx := testutil.Context(t)
+			if tc.wallExpired {
+				if _, err := globalDB.db.ExecContext(
+					ctx,
+					`UPDATE loop_runs SET budget_wall_sec = 1, started_at = ? WHERE id = ?`,
+					store.FormatTimestamp(now.Add(-2*time.Second)),
+					string(key.LoopRunID),
+				); err != nil {
+					t.Fatalf("configure Goal wall budget error = %v", err)
+				}
+			}
+			snapshot := goalBudgetSnapshotForTest(t, globalDB, goal.BudgetBoundarySnapshot{
+				Key: key, ExecutionID: executionID, Boundary: goal.BudgetBeforeWork, Phase: "waiting",
+				Turn: 1, OperationID: "goal-wait:1", LiveTokensUsed: 5, TokensReported: true,
+			})
+			budgetVersion := func() int64 {
+				t.Helper()
+				var version int64
+				if err := globalDB.db.QueryRowContext(
+					ctx, `SELECT budget_version FROM loop_runs WHERE id = ?`, string(key.LoopRunID),
+				).Scan(&version); err != nil {
+					t.Fatalf("query budget version error = %v", err)
+				}
+				return version
+			}
+
+			decision, err := globalDB.FlushAndCheck(ctx, snapshot)
+			if err != nil || decision.Allowed != tc.want {
+				t.Fatalf("FlushAndCheck() = %#v, %v, want allowed=%t", decision, err, tc.want)
+			}
+			allowed, err := globalDB.BudgetAllows(ctx, snapshot)
+			if err != nil || allowed != tc.want {
+				t.Fatalf("BudgetAllows() = %t, %v, want %t", allowed, err, tc.want)
+			}
+			if got := budgetVersion(); got != decision.BudgetVersion {
+				t.Fatalf("budget version after the read = %d, want %d", got, decision.BudgetVersion)
+			}
+		})
+	}
+}
+
 func TestGlobalDBGoalBudgetGuardShouldRejectStaleCheckpointOwner(t *testing.T) {
 	t.Run("Should leave usage and budget version unchanged after the segment loses ownership", func(t *testing.T) {
 		t.Parallel()

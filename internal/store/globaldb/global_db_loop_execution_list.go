@@ -277,7 +277,8 @@ func (g *LoopExecutionRepo) ListLoopRunExecutions(
 	return out, nil
 }
 
-// CountActiveWorkspaceExecutionLeases counts active leases in one project workspace across profiles.
+// CountActiveWorkspaceExecutionLeases counts the actions that work in one project workspace across
+// profiles. Coordinators and Goals in a verified wait hold a lease but do not use a place.
 // User scope ("") is exempt from workspace caps and always returns 0.
 func (g *LoopExecutionRepo) CountActiveWorkspaceExecutionLeases(
 	ctx context.Context,

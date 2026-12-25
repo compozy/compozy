@@ -8,11 +8,21 @@ WHERE kind = 'coordinator'
 
 -- name: CountActiveWorkspaceExecutionLeases :one
 SELECT COUNT(1)
-FROM loop_executions
-WHERE workspace_id = sqlc.arg(workspace_id)
-  AND status IN ('claimed', 'starting', 'running')
-  AND lease_until IS NOT NULL
-  AND lease_until > sqlc.arg(now);
+FROM loop_executions AS e
+WHERE e.workspace_id = sqlc.arg(workspace_id)
+  AND e.kind <> 'coordinator'
+  AND e.status IN ('claimed', 'starting', 'running')
+  AND e.lease_until IS NOT NULL
+  AND e.lease_until > sqlc.arg(now)
+  AND NOT EXISTS (
+      SELECT 1 FROM loop_goal_checkpoints AS gc
+      WHERE gc.loop_run_id = e.loop_run_id
+        AND gc.generation = e.generation
+        AND gc.node_id = e.node_id
+        AND gc.item_index = e.item_index
+        AND gc.execution_id = e.id
+        AND gc.phase = 'waiting'
+  );
 
 -- name: CheckLoopExecutionClaimEligibility :one
 SELECT EXISTS (
