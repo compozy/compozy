@@ -93,9 +93,10 @@ export const TREE_UNSAFE_CSS = [
   // The chevron guides the eye to a folder. It is quieter than the folder's name.
   '[data-icon-name="file-tree-icon-chevron"] { width: 12px; height: 12px; color: var(--color-subtle); }',
   // A lock or a link is a note: the size and weight of the status letter, in the letter's lane while
-  // the row has no letter.
+  // the row has no letter. The conflict letter takes the same lane, at the weight of the others.
   '[data-item-section="decoration"] svg { width: 12px; height: 12px; color: var(--color-subtle); }',
-  '[data-item-section="decoration"]:has(svg):has(+ [data-item-section="git"]:empty) { margin-inline-end: calc(-1 * (var(--trees-git-lane-width) + var(--trees-item-row-gap))); }',
+  '[data-item-section="decoration"] > span[title] > span:last-child { flex: none; width: var(--trees-git-lane-width); margin-inline-start: var(--trees-item-row-gap); text-align: center; font-weight: var(--trees-font-weight-semibold); }',
+  '[data-item-section="decoration"]:has(svg, > span[title]):has(+ [data-item-section="git"]:empty) { margin-inline-end: calc(-1 * (var(--trees-git-lane-width) + var(--trees-item-row-gap))); }',
   // The name's huge shrink factor makes it take the whole shortfall until it hits its minimum,
   // so rows keep their true depth unless the name would otherwise vanish. (A sub-1 factor on
   // the indent instead would let flexbox absorb only that fraction of the shortfall.)
@@ -261,8 +262,8 @@ export function buildRowDecoration(
     });
   }
   if (decoration.status === "conflicted") {
-    if (parts.length > 0) parts.push({ text: " " });
-    parts.push({ text: "C", color: "var(--color-destructive)" });
+    // The letter's lane makes the gap, so this space collapses and only separates the text.
+    parts.push({ text: parts.length > 0 ? " C" : "C", color: "var(--color-destructive)" });
   }
   if (parts.length > 0) {
     const title =

@@ -82,7 +82,7 @@ export interface FileTreeProps extends Omit<
   decorations?: FileTreeDecorations;
   /** Hides rows that do not match; matching runs over loaded paths only. */
   filter?: string;
-  /** Shown over the tree when `filter` matches nothing. */
+  /** Shown instead of the tree when `filter` matches nothing. */
   filterEmpty?: React.ReactNode;
   /** Shown instead of the tree when `paths` is empty. */
   empty?: React.ReactNode;
@@ -149,6 +149,9 @@ function FileTree({
     });
   React.useImperativeHandle(treeRef, () => ({ collapse }), [collapse]);
   const isEmpty = paths.length === 0;
+  // Pierre draws the complete tree when a filter matches nothing, and it sets an inline `display`.
+  // An invisible tree keeps its measured size, takes no focus and leaves its place to the message.
+  const isCovered = isEmpty || !filterMatches;
 
   return (
     <div
@@ -180,7 +183,7 @@ function FileTree({
       <PierreFileTree
         model={model}
         aria-label={ariaLabel}
-        className={cn("block min-h-0 flex-1", isEmpty && "hidden")}
+        className={cn("block min-h-0 flex-1", isCovered && "invisible")}
         renderContextMenu={
           rowMenu
             ? (item, context) => {
@@ -202,10 +205,12 @@ function FileTree({
             : undefined
         }
       />
-      {isEmpty ? empty : null}
-      {!isEmpty && !filterMatches ? (
-        <div data-slot="file-tree-filter-empty" className="absolute inset-x-0 top-0">
-          {filterEmpty}
+      {isCovered ? (
+        <div
+          data-slot={isEmpty ? "file-tree-empty" : "file-tree-filter-empty"}
+          className="absolute inset-x-0 top-0"
+        >
+          {isEmpty ? empty : filterEmpty}
         </div>
       ) : null}
     </div>

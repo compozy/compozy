@@ -111,6 +111,7 @@ export const FilterNoMatch: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await typeFilter(canvasElement, "zzz");
     await expect(await canvas.findByText("No files match")).toBeVisible();
+    await expect(canvasElement.querySelector("file-tree-container")).not.toBeVisible();
   },
 };
 
@@ -166,6 +167,7 @@ export const ChangedOnlyEmpty: Story = {
   play: async ({ canvasElement }) => {
     await showChangedOnly(canvasElement);
     await expect(await within(canvasElement).findByText("No changed files")).toBeVisible();
+    await expect(canvasElement.querySelector("file-tree-container")).not.toBeVisible();
   },
 };
 
