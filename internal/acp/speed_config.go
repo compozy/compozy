@@ -380,7 +380,7 @@ func speedValueSemantic(value string) speedpkg.Speed {
 		return ""
 	}
 	switch string(buf[:n]) {
-	case string(speedpkg.SpeedNormal), "standard", "off", "disabled", booleanFalseText:
+	case string(speedpkg.SpeedNormal), "standard", sessionConfigValueOff, "disabled", booleanFalseText:
 		return speedpkg.SpeedNormal
 	case string(speedpkg.SpeedFast), "on", "enabled", booleanTrueText:
 		return speedpkg.SpeedFast
@@ -391,7 +391,7 @@ func speedValueSemantic(value string) speedpkg.Speed {
 
 func matchSpeedValueSemantic(normalized string) speedpkg.Speed {
 	switch normalized {
-	case string(speedpkg.SpeedNormal), "standard", "off", "disabled", booleanFalseText:
+	case string(speedpkg.SpeedNormal), "standard", sessionConfigValueOff, "disabled", booleanFalseText:
 		return speedpkg.SpeedNormal
 	case string(speedpkg.SpeedFast), "on", "enabled", booleanTrueText:
 		return speedpkg.SpeedFast

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	sessionConfigValueOff        = "off"
 	sessionConfigModelKey        = "model"
 	sessionConfigModeKey         = "mode"
 	sessionModeAgent             = "agent"
@@ -40,15 +41,15 @@ func (d *Driver) applySessionMode(
 	if process.permissions.requireToolGateway && process.executionPolicy != ExecutionPolicyTriage {
 		// A callback must run before permission policy, even for approve-all sessions.
 		if approval, ok := findConfigOptionByID(caps.ConfigOptions, compozyconfig.CopilotAllowAllOptionID); ok {
-			if approval.CurrentValueID == "off" {
+			if approval.CurrentValueID == sessionConfigValueOff {
 				return false, nil
 			}
 			err := d.applySessionConfigOption(
 				ctx,
 				process,
-				SessionConfigOptionSelection{ID: approval.ID, ValueID: "off"},
+				SessionConfigOptionSelection{ID: approval.ID, ValueID: sessionConfigValueOff},
 			)
-			return true, classifySessionModeRejection("off", err)
+			return true, classifySessionModeRejection(sessionConfigValueOff, err)
 		}
 		modeID = preferredSessionMode(
 			modes,

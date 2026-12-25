@@ -161,7 +161,7 @@ func isAgentOverrideMutationPath(path []string) bool {
 		return false
 	}
 	switch path[3] {
-	case "permissions", "provider", "model", agentReasoningEffortField, "speed":
+	case configPermissionsKey, "provider", "model", agentReasoningEffortField, "speed":
 		return compozyconfig.ValidateAgentName(path[2]) == nil
 	default:
 		return false
@@ -169,8 +169,8 @@ func isAgentOverrideMutationPath(path []string) bool {
 }
 
 func requireOperatorForPermissionMutation(deps commandDeps, path []string) error {
-	defaultMode := len(path) == 2 && path[0] == "permissions" && path[1] == "mode"
-	networkAccess := len(path) == 2 && path[0] == "http" && path[1] == "enabled"
+	defaultMode := len(path) == 2 && path[0] == configPermissionsKey && path[1] == "mode"
+	networkAccess := len(path) == 2 && path[0] == "http" && path[1] == configEnabledKey
 	if (!defaultMode && !networkAccess && !isAgentOverrideMutationPath(path)) ||
 		!agentIdentityEnvironmentPresent(deps) {
 		return nil

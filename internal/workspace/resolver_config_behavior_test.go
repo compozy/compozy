@@ -437,8 +437,11 @@ Review this work.`
 	cfg.ProjectApprovals = []compozyconfig.ProjectApproval{
 		{Root: root, File: file, SHA256: compozyconfig.ProjectFileDigest([]byte(body))},
 	}
-	if agent := read(); agent.Command != "project-provider" || agent.Permissions != "approve-all" ||
-		len(agent.Hooks) != 1 {
+	agent := compozyconfig.CloneAgentDef(read())
+	agent.SetACPOptions(nil)
+	agent.SetSpeed("")
+	cfg.RestrictProjectAgent(&agent)
+	if agent.Command != "project-provider" || agent.Permissions != "approve-all" || len(agent.Hooks) != 1 {
 		t.Fatal("approved agent did not receive its reviewed settings")
 	}
 	writeFile(t, path, strings.Replace(body, "sample-hook", "changed-hook", 1))

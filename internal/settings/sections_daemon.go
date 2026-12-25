@@ -39,15 +39,7 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	if cfg.Permissions.Mode != desired.Permissions.Mode {
 		changed = append(changed, "permissions.mode")
 	}
-	if desired.HTTP.Enabled != nil && cfg.HTTP.TCPEnabled() != *desired.HTTP.Enabled {
-		changed = append(changed, "http.enabled")
-	}
-	if cfg.HTTP.Host != desired.HTTP.Host {
-		changed = append(changed, "http.host")
-	}
-	if cfg.HTTP.Port != desired.HTTP.Port {
-		changed = append(changed, "http.port")
-	}
+	changed = append(changed, diffHTTPSettings(cfg.HTTP, desired.HTTP)...)
 	if cfg.Daemon.Socket != desired.Daemon.Socket {
 		changed = append(changed, "daemon.socket")
 	}
@@ -72,6 +64,20 @@ func diffGeneralSettings(cfg *compozyconfig.Config, desired GeneralSettings) []s
 	}
 	changed = append(changed, diffBrowserSettings(cfg.Browser, desired.Browser)...)
 	changed = append(changed, diffVoiceSettings(cfg.Session.Voice, desired.Voice)...)
+	return changed
+}
+
+func diffHTTPSettings(current, desired compozyconfig.HTTPConfig) []string {
+	var changed []string
+	if desired.Enabled != nil && current.TCPEnabled() != *desired.Enabled {
+		changed = append(changed, "http.enabled")
+	}
+	if current.Host != desired.Host {
+		changed = append(changed, "http.host")
+	}
+	if current.Port != desired.Port {
+		changed = append(changed, "http.port")
+	}
 	return changed
 }
 

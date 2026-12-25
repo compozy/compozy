@@ -118,6 +118,16 @@ func (o providerOverlay) changesExecution() bool {
 		o.SessionMCP != nil || o.SessionMCPTransport != nil
 }
 
+func (a *AgentDef) setProjectDigest(digest string) {
+	if digest == "" {
+		return
+	}
+	if a.AgentRuntimeDefaults == nil {
+		a.AgentRuntimeDefaults = &AgentRuntimeDefaults{}
+	}
+	a.projectDigest = digest
+}
+
 // RestrictProjectAgent applies the same approval boundary to project and additional agent roots.
 func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 	switch agent.SourceLayer {
@@ -126,7 +136,7 @@ func (c *Config) RestrictProjectAgent(agent *AgentDef) {
 	default:
 		return
 	}
-	if c.ProjectFileApproved(agent.SourcePath, agent.projectDigest) {
+	if agent.AgentRuntimeDefaults != nil && c.ProjectFileApproved(agent.SourcePath, agent.projectDigest) {
 		return
 	}
 	pending := len(agent.Hooks) > 0 || agent.Command != "" || len(agent.SessionEnv) > 0

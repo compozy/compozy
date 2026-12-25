@@ -11,7 +11,6 @@ type AgentDefinitionRef struct {
 // CloneAgentDef returns a normalized deep copy of an agent definition.
 func CloneAgentDef(agent AgentDef) AgentDef {
 	cloned := AgentDef{
-		projectDigest:     agent.projectDigest,
 		SessionEnv:        MergeSessionEnv(nil, agent.SessionEnv),
 		AutoCompactWindow: cloneAutoCompactWindow(agent.AutoCompactWindow),
 		Name:              strings.TrimSpace(agent.Name),
@@ -50,5 +49,8 @@ func CloneAgentDef(agent AgentDef) AgentDef {
 	cloned.SetAccepts(agent.AcceptsValue())
 	cloned.SetSpeed(agent.SpeedValue())
 	cloned.SetACPOptions(agent.ACPOptionsValue())
+	if agent.AgentRuntimeDefaults != nil {
+		cloned.setProjectDigest(agent.projectDigest)
+	}
 	return cloned
 }

@@ -51,12 +51,7 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 	return applyConfigOverlayTracked(dst, overlay, roleSource, nil)
 }
 
-func applyConfigOverlayTracked(
-	dst *Config,
-	overlay *configOverlay,
-	roleSource string,
-	cacheable *bool,
-) error {
+func applyProjectApprovals(dst *Config, overlay *configOverlay, roleSource string) error {
 	if len(overlay.ProjectApprovals) != 0 {
 		if roleSource != RoleFieldSourceGlobal {
 			return errors.New("config: project_approvals belongs in the user config")
@@ -65,6 +60,18 @@ func applyConfigOverlayTracked(
 			return err
 		}
 		dst.ProjectApprovals = slices.Clone(overlay.ProjectApprovals)
+	}
+	return nil
+}
+
+func applyConfigOverlayTracked(
+	dst *Config,
+	overlay *configOverlay,
+	roleSource string,
+	cacheable *bool,
+) error {
+	if err := applyProjectApprovals(dst, overlay, roleSource); err != nil {
+		return err
 	}
 	if roleSource != RoleFieldSourceGlobal {
 		// Listener and device policy belong to the installation's operator.
