@@ -130,6 +130,7 @@
     "web_core_usage_unknown_9": "uso desconhecido",
     "web_core_limit_reached_9": "limite atingido",
     "web_core_loading_provider_usage": "Carregando uso dos provedores",
+    "web_core_error_with_details": "{summary} Detalhes: {detail}",
     "web_core_value_more_open_usage_for_details": "Mais {value}. Abra Uso para ver os detalhes.",
     "web_core_provider_name_usage_still_needs_attention_profile": "O uso de {provider_name} ainda requer atenção ({profile})",
     "web_core_length_providers_still_need_attention_profile": "{length} provedores ainda requerem atenção ({profile})",

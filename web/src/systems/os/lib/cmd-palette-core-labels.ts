@@ -203,6 +203,11 @@ function profileFields(command: CmdPaletteStructuralCommand, locale: Locale) {
   };
 }
 
+/** The runtime's fixed reasons in the language of the user. Extension reasons stay verbatim. */
+export function localizedCommandReason(reason: string, locale: Locale) {
+  return reasons.get(reason)?.({}, { locale }) ?? reason;
+}
+
 // Keep extension labels, user aliases, invocation fields and ranking groups intact.
 export function localizeCoreCommand(
   command: CmdPaletteStructuralCommand,
@@ -216,7 +221,7 @@ export function localizeCoreCommand(
   return {
     title,
     keywords: [...(command.keywords ?? []), command.title, ...(terms ? [terms] : [])],
-    reason: reasons.get(availability.reason)?.({}, { locale }) ?? availability.reason,
+    reason: localizedCommandReason(availability.reason, locale),
     ...(command.id.startsWith("profile.") ? profileFields(command, locale) : {}),
   };
 }

@@ -56,13 +56,11 @@ async function request<T>(computer: string, path: string, init: RequestInit): Pr
       );
     }
     throw new BrowserSettingsError(
-      error && typeof error === "object" && "message" in error && typeof error.message === "string"
-        ? error.message
-        : defaultApiErrorMessage(
-            m.web_routes_could_not_complete_the_browser_operation({}, { locale: getLocale() }),
-            response,
-            error
-          ),
+      defaultApiErrorMessage(
+        m.web_routes_could_not_complete_the_browser_operation({}, { locale: getLocale() }),
+        response,
+        error
+      ),
       response.status,
       code
     );

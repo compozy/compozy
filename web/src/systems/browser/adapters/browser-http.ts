@@ -1,6 +1,11 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
-import { computerApiBaseUrl, computerApiPath, daemonFetch } from "@/lib/api-client";
+import {
+  apiErrorMessage,
+  computerApiBaseUrl,
+  computerApiPath,
+  daemonFetch,
+} from "@/lib/api-client";
 import type { OperationResponse } from "@/lib/api-contract";
 import { isAutoComputerId, isRemoteComputerId } from "@/lib/computer-scope";
 import type { BrowserCloseReason, BrowserScope, BrowserProfileScope } from "../types";
@@ -115,13 +120,9 @@ async function failure(response: Response) {
         ? m.browser_active_profile_runtime({ runtime: active }, { locale: getLocale() })
         : error?.code === LOGIN_REMOVAL_PENDING
           ? m.browser_login_import_removal_pending({}, { locale: getLocale() })
-          : typeof error === "string"
-            ? error
-            : error?.message;
+          : apiErrorMessage(data);
   return new BrowserApiError(
-    typeof message === "string"
-      ? message
-      : m.browser_the_browser_request_failed({}, { locale: getLocale() }),
+    message ?? m.browser_the_browser_request_failed({}, { locale: getLocale() }),
     response.status,
     String(error?.code ?? data?.code ?? "browser_failed"),
     error?.remediation_command,

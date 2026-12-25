@@ -179,7 +179,7 @@ describe("api client trace propagation", () => {
 });
 
 describe("api client helpers", () => {
-  it("loads the catalog only on a non-English failure and preserves provider and daemon detail", async () => {
+  it("loads the catalog only for a failure that needs it and keeps provider text", async () => {
     const previous = getLocalePreference();
     const payload = {
       code: "session_not_found",
@@ -207,11 +207,11 @@ describe("api client helpers", () => {
         daemonFetch("/api/status"),
       ]);
       expect(catalogLoaded).toHaveBeenCalledTimes(1);
-      expect(apiErrorMessage(typed.error)).toBe("Sessão não encontrada. Unknown session 27");
+      expect(apiErrorMessage(typed.error)).toBe("Sessão não encontrada.");
       expect(await raw.json()).toEqual(payload);
-      expect(apiErrorMessage(payload)).toBe("Sessão não encontrada. Unknown session 27");
+      expect(apiErrorMessage(payload)).toBe("Sessão não encontrada.");
       expect(apiErrorDiagnosticMessage(payload)).toBe(
-        "A configuração é inválida. Configuration: Wrong key"
+        "A configuração é inválida. Detalhes: Configuration: Wrong key"
       );
       expect(
         apiErrorMessage({ code: "config_invalid", error: "The configuration is invalid." })
@@ -240,7 +240,7 @@ describe("api client helpers", () => {
     }
   });
 
-  it("translates known refusals and keeps identifiers and external details intact", async () => {
+  it("translates known refusals and separates an external cause from the sentence", async () => {
     const previous = getLocalePreference();
     const refusal = { code: "agent_has_instances", error: "agent_has_instances" };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(refusal, { status: 409 })));
@@ -266,7 +266,7 @@ describe("api client helpers", () => {
           code: "source_unreachable",
           error: "source_unreachable: github.com: ECONNRESET",
         })
-      ).toBe("Não foi possível acessar a fonte. github.com: ECONNRESET");
+      ).toBe("Não foi possível acessar a fonte. Detalhes: github.com: ECONNRESET");
       expect(
         apiErrorMessage({
           error: { code: "extension_unavailable", message: "session panel service is unavailable" },
@@ -276,7 +276,9 @@ describe("api client helpers", () => {
       expect(apiErrorMessage({ error: nested })).toBe(
         "O valor de limit deve ser um número inteiro positivo."
       );
-      expect(apiErrorMessage({ error: { ...nested, provider_error: "upstream" } })).toBeUndefined();
+      expect(apiErrorMessage({ error: { ...nested, provider_error: "upstream" } })).toBe(
+        nested.message
+      );
       expect(
         apiErrorMessage({
           error: { code: "profile_invalid", message: "target_profile is required" },
@@ -284,13 +286,76 @@ describe("api client helpers", () => {
       ).toBe("Informe o perfil de destino em target_profile.");
       expect(
         apiErrorMessage({ error: { code: "extension_custom", message: "not our text" } })
-      ).toBeUndefined();
+      ).toBe("not our text");
       setLocalePreference("en");
       expect(payload).toEqual(refusal);
-      expect(apiErrorMessage(payload)).toBe(refusal.error);
     } finally {
       vi.unstubAllGlobals();
       setLocalePreference(previous);
+    }
+  });
+
+  it.each([
+    ["a flat body", { code: "profile_archived", error: "profile_archived" }],
+    ["a flat body with a sentence", { code: "profile_archived", error: "Profile p1 is archived." }],
+    ["a nested body", { error: { code: "profile_archived", message: "Profile p1 is archived." } }],
+    [
+      "a body without an envelope",
+      { code: "profile_archived", message: "Profile p1 is archived." },
+    ],
+    ["a code as the error", { error: "profile_archived", message: "Profile p1 is archived." }],
+    ["a code with its internal cause", { code: "profile_archived", error: "profile_archived: x" }],
+  ])("reads the same localized sentence from %s", async (_shape, body) => {
+    const previous = getLocalePreference();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(body, { status: 409 })));
+    try {
+      setLocalePreference("pt-BR");
+      await daemonFetch("/api/profiles/p1");
+      expect(apiErrorMessage(body)).toBe("Este perfil está arquivado. Desarquive-o primeiro.");
+    } finally {
+      vi.unstubAllGlobals();
+      setLocalePreference(previous);
+    }
+  });
+
+  it("replaces machine text with a sentence in English and keeps the daemon sentence", async () => {
+    const sentence = { code: "agent_has_instances", error: "Agent r1 has 2 instances." };
+    const refusal = { code: "agent_has_instances", error: "agent_has_instances" };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(sentence, { status: 409 }))
+        .mockResolvedValueOnce(Response.json(refusal, { status: 409 }))
+    );
+    // A new page has not loaded the catalog.
+    vi.resetModules();
+    catalogLoaded.mockClear();
+    const i18n = await import("@compozy/i18n");
+    const client = await import("@/lib/api-client");
+    const previous = i18n.getLocalePreference();
+    try {
+      i18n.setLocalePreference("en");
+      await client.daemonFetch("/api/agents/reviewer");
+      expect(catalogLoaded).not.toHaveBeenCalled();
+      expect(client.apiErrorMessage(sentence)).toBe("Agent r1 has 2 instances.");
+
+      const response = await client.daemonFetch("/api/agents/reviewer");
+      expect(await response.json()).toEqual(refusal);
+      expect(client.apiErrorMessage(refusal)).toBe("This agent still has instances.");
+      expect(client.apiErrorMessage(sentence)).toBe("Agent r1 has 2 instances.");
+      expect(
+        client.apiErrorMessage({
+          code: "source_unreachable",
+          error: "source_unreachable: github.com: ECONNRESET",
+        })
+      ).toBe("Could not reach the source. Details: github.com: ECONNRESET");
+      expect(client.apiErrorMessage({ code: "extension_custom", error: "extension_custom" })).toBe(
+        "extension_custom"
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      i18n.setLocalePreference(previous);
     }
   });
 

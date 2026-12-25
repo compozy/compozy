@@ -1,6 +1,12 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
-import { clientID, computerApiBaseUrl, daemonFetch, type ComputerId } from "@/lib/api-client";
+import {
+  apiErrorMessage,
+  clientID,
+  computerApiBaseUrl,
+  daemonFetch,
+  type ComputerId,
+} from "@/lib/api-client";
 import type { ZodType } from "zod";
 
 import {
@@ -109,7 +115,7 @@ export function terminalResponseError(response: Response, body: unknown): Termin
   const parsed = terminalErrorEnvelopeSchema.safeParse(body);
   if (parsed.success) {
     return new TerminalApiError(
-      parsed.data.error.message,
+      apiErrorMessage(body) ?? parsed.data.error.message,
       response.status,
       parsed.data.error.code,
       parsed.data.error.details
@@ -118,7 +124,7 @@ export function terminalResponseError(response: Response, body: unknown): Termin
   const remoteParsed = remoteTerminalErrorEnvelopeSchema.safeParse(body);
   if (remoteParsed.success) {
     return new TerminalApiError(
-      remoteParsed.data.error,
+      apiErrorMessage(body) ?? remoteParsed.data.error,
       response.status,
       remoteParsed.data.code,
       remoteParsed.data.details

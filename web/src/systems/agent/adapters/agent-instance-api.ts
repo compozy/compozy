@@ -1,6 +1,13 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
-import { apiBaseUrl, clientID, computerApiPath, daemonFetch } from "@/lib/api-client";
+import {
+  apiBaseUrl,
+  apiErrorCode,
+  clientID,
+  computerApiPath,
+  daemonFetch,
+  defaultApiErrorMessage,
+} from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
 import { AgentInstanceApiError } from "./agent-instance-error";
 
@@ -40,15 +47,11 @@ export function isAgentInstanceRouteMissing(error: unknown) {
 }
 
 async function failure(response: Response, fallback: string) {
-  const body = (await response.json().catch(() => null)) as {
-    code?: string;
-    message?: string;
-    error?: string;
-  } | null;
+  const body: unknown = await response.json().catch(() => null);
   return new AgentInstanceApiError(
-    body?.message ?? body?.error ?? `${fallback}: ${response.status}`,
+    defaultApiErrorMessage(fallback, response, body),
     response.status,
-    body?.code
+    apiErrorCode(body)
   );
 }
 

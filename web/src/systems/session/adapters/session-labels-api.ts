@@ -78,13 +78,11 @@ export interface SessionRootLabelsScope {
 
 function parseErrorBody(raw: unknown): {
   code?: string;
-  message?: string;
   currentRevision?: string;
   details?: Record<string, string>;
 } {
   if (!raw || typeof raw !== "object") return {};
   let code = apiErrorCode(raw);
-  let message: string | undefined;
   const nestedError = Reflect.get(raw, "error");
   if (nestedError && typeof nestedError === "object" && !Array.isArray(nestedError)) {
     if (!code) {
@@ -92,10 +90,6 @@ function parseErrorBody(raw: unknown): {
       if (typeof nestedCode === "string" && nestedCode.trim() !== "") {
         code = nestedCode.trim();
       }
-    }
-    const nestedMessage = Reflect.get(nestedError, "message");
-    if (typeof nestedMessage === "string" && nestedMessage.trim() !== "") {
-      message = nestedMessage.trim();
     }
   }
   const rawRev = Reflect.get(raw, "current_revision");
@@ -111,7 +105,7 @@ function parseErrorBody(raw: unknown): {
         details[key] = String(value);
     }
   }
-  return { code, message, currentRevision, details };
+  return { code, currentRevision, details };
 }
 
 async function decodeJsonResponse<T>(
@@ -129,9 +123,9 @@ async function decodeJsonResponse<T>(
     }
   }
   if (!response.ok) {
-    const { code, message, currentRevision, details } = parseErrorBody(parsed);
+    const { code, currentRevision, details } = parseErrorBody(parsed);
     throw new SessionLabelApiError(
-      message ?? defaultApiErrorMessage(fallback, response, parsed),
+      defaultApiErrorMessage(fallback, response, parsed),
       response.status,
       sessionId,
       { code, currentRevision, details }
