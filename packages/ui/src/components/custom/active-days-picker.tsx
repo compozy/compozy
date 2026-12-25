@@ -131,7 +131,7 @@ function ActiveDaysGrid({
               size === "sm" ? "h-8 text-eyebrow" : "h-9 text-small-body",
               active
                 ? "border-line-strong bg-selected text-fg-strong shadow-inset-strong"
-                : "border-line-soft bg-sunken text-subtle hover:border-line hover:bg-surface-2 hover:text-fg",
+                : "border-line-soft bg-sunken text-subtle not-disabled:hover:border-line not-disabled:hover:bg-surface-2 not-disabled:hover:text-fg",
               disabled && "cursor-not-allowed opacity-50"
             )}
             data-day={day.key}

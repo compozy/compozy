@@ -104,6 +104,36 @@ export const FieldLabel: Story = {
   },
 };
 
+/** The field states match `Select`. `quiet` has no plate, so a disabled one is only dim. */
+export const TriggerStates: Story = {
+  args: {},
+  render: () => (
+    <div className="flex flex-col items-start gap-3">
+      <CommandSelect>
+        <CommandSelectTrigger label="claude-opus" selected />
+      </CommandSelect>
+      <CommandSelect>
+        <CommandSelectTrigger aria-invalid placeholder="Select model" />
+      </CommandSelect>
+      <CommandSelect>
+        <CommandSelectTrigger disabled label="claude-opus" selected />
+      </CommandSelect>
+      <CommandSelect>
+        <CommandSelectTrigger className="w-auto" label="claude-opus" selected variant="quiet" />
+      </CommandSelect>
+      <CommandSelect>
+        <CommandSelectTrigger
+          className="w-auto"
+          disabled
+          label="claude-opus"
+          selected
+          variant="quiet"
+        />
+      </CommandSelect>
+    </div>
+  ),
+};
+
 export const MultiSelectChips: Story = {
   args: {},
   render: () => <MultiHarness />,

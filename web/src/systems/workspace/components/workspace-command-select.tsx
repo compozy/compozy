@@ -113,6 +113,7 @@ export function WorkspaceCommandSelect({
             : "h-12 w-full gap-2.5 border-0 bg-transparent px-2 py-0 shadow-none hover:bg-hover focus-visible:border-0 focus-visible:shadow-none [&>svg:last-child]:hidden",
           className
         )}
+        variant="quiet"
       >
         <span
           className={cn(

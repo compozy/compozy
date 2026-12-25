@@ -72,6 +72,7 @@ export function CreateDestinationPicker({
           "inline-flex h-auto w-auto min-w-0 gap-0.5 rounded-sm border-transparent bg-transparent px-0.5 py-0 align-baseline font-medium text-fg shadow-none",
           "hover:bg-surface-2 focus-visible:border-transparent [&>svg:last-child]:hidden"
         )}
+        variant="quiet"
       >
         <span className="min-w-0 truncate">
           {selected?.label ?? m.workspace_choose({}, { locale })}

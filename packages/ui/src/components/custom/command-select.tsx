@@ -24,7 +24,15 @@ interface CommandSelectTriggerProps extends Omit<
   label?: React.ReactNode;
   placeholder?: React.ReactNode;
   selected?: boolean;
+  /** `quiet` has no field plate: for a picker inside a sentence, a composer or a chrome row. */
+  variant?: "outline" | "quiet";
 }
+
+const TRIGGER_VARIANT = {
+  outline:
+    "border-line bg-canvas hover:border-line-strong focus-visible:border-line-strong disabled:border-line-soft disabled:bg-sunken disabled:text-disabled disabled:**:text-disabled aria-invalid:border-destructive data-popup-open:border-line-strong",
+  quiet: "border-transparent bg-transparent disabled:opacity-50",
+};
 
 type CommandSelectShellProps = React.ComponentProps<typeof PopoverContent> & {
   commandProps?: React.ComponentProps<typeof Command>;
@@ -56,6 +64,7 @@ function CommandSelectTrigger({
   placeholder,
   selected,
   type = "button",
+  variant = "outline",
   ...props
 }: CommandSelectTriggerProps) {
   const generatedId = React.useId();
@@ -79,7 +88,8 @@ function CommandSelectTrigger({
       id={triggerId}
       type={type}
       className={cn(
-        "flex h-input w-full items-center justify-between gap-2 rounded-md border border-line bg-canvas px-3 py-2 text-small-body text-fg transition-colors outline-none hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:border-line-strong focus-visible:shadow-focus-ring",
+        "flex h-input w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-small-body text-fg transition-colors outline-none disabled:cursor-not-allowed focus-visible:outline-none focus-visible:shadow-focus-ring",
+        TRIGGER_VARIANT[variant],
         className
       )}
       {...props}

@@ -334,6 +334,7 @@ export function AgentCommandSelect({
         disabled={disabled || loadingFirstPage}
         className={cn(variant === "composer" && COMPOSER_TRIGGER_CLASS, className)}
         selected={selectedAgent !== null}
+        variant={variant === "composer" ? "quiet" : "outline"}
       >
         <AgentCommandSelectValue
           selectedAgent={selectedAgent}
