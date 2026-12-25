@@ -12,6 +12,8 @@ import { marketplacePlugins, marketplacePluginPath } from "../lib/marketplace-pl
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = resolve(root, "../../.tmp/site-screenshots");
 const baseURL = "http://127.0.0.1:3139";
+/** Vercel rejects a page above 20 MB, and a browser suffers long before that. */
+const maxPageBytes = 6_000_000;
 const paths = [
   "/",
   "/download/",
@@ -40,6 +42,9 @@ async function visit(page: Page, path: string, locale: Locale) {
   const url = sitePath(path, locale);
   const response = await page.goto(url, { waitUntil: "domcontentloaded" });
   if (!response?.ok()) throw new Error(`GET ${url} returned ${response?.status()}.`);
+  const size = (await response.body()).byteLength;
+  if (size > maxPageBytes)
+    throw new Error(`GET ${url} returned ${size} bytes. The limit is ${maxPageBytes} bytes.`);
   await page.locator(`html[lang="${locale}"] main`).first().waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
@@ -67,6 +72,12 @@ async function capture(page: Page, locale: Locale, width: number) {
     if (path === "/docs/cli/session/resume/") {
       const label = locale === "en" ? "Copy to clipboard" : "Copiar para a área de transferência";
       await page.getByRole("button", { name: label, exact: true }).first().waitFor();
+    }
+    if (path === "/docs/api/sessions/") {
+      // The page carries plain samples, and Shiki colours one when the reader comes near it.
+      const sample = page.locator("main pre").first();
+      await sample.evaluate(element => element.scrollIntoView());
+      await sample.locator(".line").first().waitFor();
     }
     if (path === "/changelog/") {
       const release = await page
@@ -158,7 +169,13 @@ async function main() {
             reducedMotion: "reduce",
           });
           page.setDefaultTimeout(15000);
+          const violations: string[] = [];
+          page.on("console", message => {
+            if (message.text().includes("Content Security Policy"))
+              violations.push(`${page.url()}: ${message.text()}`);
+          });
           await capture(page, locale, viewport.width);
+          if (violations.length > 0) throw new Error(violations.join("\n"));
           await page.close();
         }
       }

@@ -53,7 +53,7 @@ function compiledPage(page: string) {
   const nodes: (typeof tree | (typeof tree.children)[number])[] = [tree];
   for (const node of nodes) {
     if (node.type === "heading") ids.add(node.data?.hProperties?.id);
-    if (node.type === "link") links.push(node.url);
+    if (node.type === "link" || node.type === "definition") links.push(node.url);
     if (node.type === "mdxJsxFlowElement" || node.type === "mdxJsxTextElement") {
       for (const attribute of node.attributes) {
         if (attribute.type !== "mdxJsxAttribute" || typeof attribute.value !== "string") continue;

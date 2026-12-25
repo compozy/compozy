@@ -8,10 +8,11 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
  * library's hooks, so nothing here keeps a second copy of the API.
  */
 import { Button, Disclosure, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "@compozy/ui";
-import { useComponents, useOpenAPI, type OperationItem } from "fumadocs-openapi";
+import { useOpenAPI, type OperationItem } from "fumadocs-openapi";
 import { useCodeUsage, useOperation, type ResponseTab } from "fumadocs-openapi/operation";
 import { useState, type ComponentProps, type ReactNode } from "react";
 
+import { ApiCode } from "@/components/docs/api-code";
 import { BELOW_HEADER, FOCUS, LINE } from "@/components/docs/docs-classes";
 import { CodeFrame } from "@/components/docs/docs-prose";
 import { useOpenAtFragment } from "@/components/docs/hooks/use-open-at-fragment";
@@ -208,28 +209,12 @@ export function ApiResponses({ schema }: { schema: ReactNode }) {
   );
 }
 
-/** Shiki through the page's own highlighter, inside the docs code frame. */
-function HighlightedCode({ code, lang }: { code: string; lang: string }) {
-  const { CodeBlock } = useComponents();
-  return (
-    <CodeBlock
-      lang={lang}
-      code={code}
-      codeblock={{
-        allowCopy: false,
-        keepBackground: false,
-        className: "api-code m-0 rounded-none border-0 bg-transparent shadow-none",
-      }}
-    />
-  );
-}
-
 function SampleCode({ id, lang }: { id: string; lang: string }) {
   const locale = useSiteLocale();
   const code = useCodeUsage(id) ?? "";
   return (
     <CodeFrame code={code} label={m.docs_reference_request({}, { locale })} shell={lang === "bash"}>
-      <HighlightedCode code={code} lang={lang} />
+      <ApiCode code={code} lang={lang} />
     </CodeFrame>
   );
 }
@@ -300,7 +285,7 @@ export function ResponseExample({ tabs }: { tabs: readonly ResponseTab[] }) {
             ))}
           </div>
         ) : null}
-        <HighlightedCode code={code} lang="json" />
+        <ApiCode code={code} lang="json" />
       </CodeFrame>
     </div>
   );

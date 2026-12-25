@@ -1,48 +1,8 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { siteRoot } from "../content-test-utils";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { absoluteUrl } from "../site-config";
 
-const headersPath = resolve(siteRoot, "public/_headers");
-
-type HeaderBlock = {
-  route: string;
-  headers: Map<string, string>;
-};
-
-function parseHeadersFile(content: string): HeaderBlock[] {
-  const blocks: HeaderBlock[] = [];
-  let current: HeaderBlock | null = null;
-
-  for (const line of content.split("\n")) {
-    if (line.trim() === "") {
-      continue;
-    }
-    if (!line.startsWith(" ")) {
-      current = { route: line.trim(), headers: new Map() };
-      blocks.push(current);
-      continue;
-    }
-    if (!current) {
-      continue;
-    }
-
-    const trimmed = line.trim();
-    const separatorIndex = trimmed.indexOf(":");
-    if (separatorIndex === -1) {
-      continue;
-    }
-    current.headers.set(trimmed.slice(0, separatorIndex), trimmed.slice(separatorIndex + 1).trim());
-  }
-
-  return blocks;
-}
-
-function headersByRoute(): Map<string, Map<string, string>> {
-  return new Map(
-    parseHeadersFile(readFileSync(headersPath, "utf8")).map(block => [block.route, block.headers])
-  );
-}
+let headersOf: (path: string) => Promise<Headers>;
 
 function cspDirectives(value: string): Map<string, string[]> {
   return new Map(
@@ -58,42 +18,50 @@ function cspDirectives(value: string): Map<string, string[]> {
 }
 
 describe("public security headers", () => {
-  it("keeps the global security header block strict for public pages", () => {
-    const globalHeaders = headersByRoute().get("/*");
-    expect(globalHeaders).toBeDefined();
-
-    const csp = cspDirectives(globalHeaders?.get("Content-Security-Policy") ?? "");
-    expect(csp.get("default-src")).toEqual(["'self'"]);
-    expect(csp.get("base-uri")).toEqual(["'self'"]);
-    expect(csp.get("object-src")).toEqual(["'none'"]);
-    expect(csp.get("frame-ancestors")).toEqual(["'none'"]);
-    expect(csp.get("form-action")).toEqual(["'self'"]);
-    expect(csp.get("font-src")).toEqual(["'self'"]);
-    expect(csp.get("connect-src")).toEqual(["'self'"]);
-    expect(csp.get("img-src")).toEqual(["'self'", "data:", "blob:"]);
-    expect(csp.get("media-src")).toEqual(["'self'", "data:"]);
-    expect(csp.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
-    expect(csp.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
-    expect([...csp.values()].flat()).not.toContain("'unsafe-eval'");
-
-    expect(globalHeaders?.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
-    expect(globalHeaders?.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(globalHeaders?.get("X-Frame-Options")).toBe("DENY");
-    expect(globalHeaders?.get("Permissions-Policy")).toBe(
-      "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-    );
+  beforeAll(async () => {
+    // Next.js reads this global when the routing helper loads.
+    vi.stubGlobal("AsyncLocalStorage", AsyncLocalStorage);
+    const { unstable_getResponseFromNextConfig } = await import("next/experimental/testing/server");
+    const { default: nextConfig } = await import("../../next.config.mjs");
+    headersOf = async path =>
+      (await unstable_getResponseFromNextConfig({ url: absoluteUrl(path), nextConfig })).headers;
   });
 
-  // install.sh is no longer a static asset: the /install.sh route renders the
-  // installer and owns its headers, asserted in public-install-contract.test.ts.
-
-  it("declares content types for static export assets without reliable local inference", () => {
-    const openGraphHeaders = headersByRoute().get("/opengraph-image");
-    expect(openGraphHeaders).toBeDefined();
-    expect(openGraphHeaders?.get("Content-Type")).toBe("image/png");
-
-    const feedHeaders = headersByRoute().get("/blog/feed.xml");
-    expect(feedHeaders).toBeDefined();
-    expect(feedHeaders?.get("Content-Type")).toBe("application/rss+xml; charset=utf-8");
+  afterAll(() => {
+    vi.unstubAllGlobals();
   });
+
+  it.each(["/", "/docs/api/sessions/", "/pt-BR/changelog/v0.8.17", "/install.sh"])(
+    "sends the strict policy with %s",
+    async path => {
+      const headers = await headersOf(path);
+      const csp = cspDirectives(headers.get("Content-Security-Policy") ?? "");
+      expect(csp.get("default-src")).toEqual(["'self'"]);
+      expect(csp.get("base-uri")).toEqual(["'self'"]);
+      expect(csp.get("object-src")).toEqual(["'none'"]);
+      expect(csp.get("frame-ancestors")).toEqual(["'none'"]);
+      expect(csp.get("form-action")).toEqual(["'self'"]);
+      expect(csp.get("font-src")).toEqual(["'self'"]);
+      expect(csp.get("connect-src")).toEqual(["'self'"]);
+      expect(csp.get("img-src")).toEqual([
+        "'self'",
+        "data:",
+        "blob:",
+        // Marketplace icons, blog authors and release contributors.
+        "https://raw.githubusercontent.com",
+        "https://github.com",
+        "https://avatars.githubusercontent.com",
+      ]);
+      expect(csp.get("media-src")).toEqual(["'self'", "data:"]);
+      expect(csp.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
+      expect(csp.get("style-src")).toEqual(["'self'", "'unsafe-inline'"]);
+
+      expect(headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+      expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(headers.get("X-Frame-Options")).toBe("DENY");
+      expect(headers.get("Permissions-Policy")).toBe(
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+      );
+    }
+  );
 });

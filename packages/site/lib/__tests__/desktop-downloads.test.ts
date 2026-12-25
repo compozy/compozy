@@ -4,9 +4,9 @@ import type { ChangelogRelease } from "../changelog/types";
 import {
   LATEST_RELEASE_URL,
   detectVisitorPlatform,
-  getDesktopRelease,
   selectDesktopRelease,
 } from "../release/desktop-downloads";
+import { getDesktopRelease } from "../release/desktop-release";
 import {
   choiceFor,
   commandGroups,
