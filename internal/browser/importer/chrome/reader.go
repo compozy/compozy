@@ -1,5 +1,5 @@
-// Package chrome reads the profiles and cookies of the installed Google Chrome on macOS.
-// It never writes in the Chrome folder, and it knows nothing about destinations.
+// Package chrome reads the profiles and cookies of Google Chrome, and of browsers with its format, on macOS.
+// It never writes in the folder of the browser, and it knows nothing about destinations.
 package chrome
 
 import (
@@ -12,8 +12,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -66,7 +64,8 @@ type State struct {
 
 // Config connects a Reader. All fields except App are required.
 type Config struct {
-	// UserDataDir is the folder with the Chrome profiles.
+	Browser Browser
+	// UserDataDir is the folder with the profiles of the browser.
 	UserDataDir string
 	// App reads the same folder if macOS denies it to this process. It is optional.
 	App Folder
@@ -80,6 +79,7 @@ type Config struct {
 // Reader reads one Chrome folder.
 type Reader struct {
 	folder         Folder
+	keychainItem   macsec.Item
 	privateDir     string
 	keychain       macsec.Keychain
 	fingerprintKey func() ([]byte, error)
@@ -92,29 +92,12 @@ func New(config Config) *Reader {
 			own: &localFolder{userDataDir: config.UserDataDir, copyFile: copyStoreFile},
 			app: config.App,
 		},
+		keychainItem:   config.Browser.item,
 		privateDir:     config.PrivateDir,
 		keychain:       config.Keychain,
 		fingerprintKey: config.FingerprintKey,
 		now:            time.Now,
 	}
-}
-
-// UserDataDir returns the Chrome folder of a user on macOS.
-func UserDataDir(home string) string {
-	return filepath.Join(home, "Library", "Application Support", "Google", "Chrome")
-}
-
-// Installed says if the Chrome app is present. It reads nothing in the Chrome folder.
-func Installed(home string) bool {
-	if runtime.GOOS != "darwin" {
-		return false
-	}
-	for _, folder := range []string{"/Applications", filepath.Join(home, "Applications")} {
-		if info, err := os.Stat(filepath.Join(folder, "Google Chrome.app")); err == nil && info.IsDir() {
-			return true
-		}
-	}
-	return false
 }
 
 // Clean deletes copies that a stopped process left. Call it at the start, before the first read.
@@ -285,7 +268,7 @@ func (r *Reader) readKey(ctx context.Context, interactive bool) ([]byte, error) 
 	if interactive {
 		read = r.keychain.ReadInteractive
 	}
-	password, err := read(ctx, keychainItem)
+	password, err := read(ctx, r.keychainItem)
 	if err != nil {
 		return nil, keyError(err, interactive)
 	}

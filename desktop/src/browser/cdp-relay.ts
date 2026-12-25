@@ -374,7 +374,12 @@ export class CdpRelay {
         this.#requests.answer(frame.request_id, frame);
         return;
       case "chrome_files_req":
-        if (this.#capabilities.has("chrome_files")) this.#answerChrome(frame);
+        if (
+          this.#capabilities.has(
+            frame.chrome_files?.source === "dia" ? "dia_files" : "chrome_files"
+          )
+        )
+          this.#answerChrome(frame);
         return;
       case "pending_partition_purges":
         for (const row of frame.purges ?? []) void this.#purge(row.purge_id, row.partition);

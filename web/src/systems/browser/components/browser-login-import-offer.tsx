@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/browser";
 import { useLocale } from "@compozy/i18n/react";
 import { Button, Spinner } from "@compozy/ui";
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
-import { canRetryImport } from "../lib/browser-login-import";
+import { canRetryImport, loginBrowserName } from "../lib/browser-login-import";
 import {
   BrowserLoginImportConsent,
   BrowserLoginImportFailureAlert,
@@ -16,12 +16,14 @@ function runs({ phase }: BrowserLoginImport) {
 /** What happens now, or what the operator must know before the next click. */
 export function BrowserLoginImportOffer({ login }: { login: BrowserLoginImport }) {
   const { failure, phase, target } = login;
-  if (runs(login)) return <BrowserLoginImportProgress phase={phase} />;
+  if (runs(login)) return <BrowserLoginImportProgress phase={phase} browser={login.browser} />;
   const retriesSites = phase === "failed" && target?.kind === "sites";
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       {/* The dialog shows the failure of a start that it holds open. */}
-      {!login.sites.open && <BrowserLoginImportFailureAlert failure={failure} />}
+      {!login.sites.open && (
+        <BrowserLoginImportFailureAlert failure={failure} browser={login.browser} />
+      )}
       {canRetryImport(failure) && (
         <BrowserLoginImportConsent cover={{ kind: retriesSites ? "sites" : "all" }} login={login} />
       )}
@@ -54,7 +56,10 @@ export function BrowserLoginImportActions({
           {login.phase === "starting" && <Spinner aria-hidden className="size-3.5" />}
           {failed
             ? m.browser_try_again({}, { locale })
-            : m.browser_login_import_import_from_chrome({}, { locale })}
+            : m.browser_login_import_import_from_chrome(
+                { browser: loginBrowserName(login.browser) },
+                { locale }
+              )}
         </Button>
       )}
     </div>

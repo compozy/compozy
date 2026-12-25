@@ -25,7 +25,7 @@ const meta: Meta<typeof BrowserNeedsYouCard> = {
     docs: {
       description: {
         component:
-          "One sign-in request of an agent. The operator opens the page, declines, or imports the Chrome login of the site. The import is absent if the page cannot use it.",
+          "One sign-in request of an agent. The operator opens the page, declines, or imports the browser login of the site. The import is absent if the page cannot use it.",
       },
     },
   },

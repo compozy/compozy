@@ -7,8 +7,37 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 )
 
-// SourceChrome is the only source of version 1.
-const SourceChrome = "chrome"
+// Browsers that can be the source of an import. A request without a source means Chrome.
+const (
+	SourceChrome = "chrome"
+	SourceDia    = "dia"
+)
+
+// SourceIDs lists the sources in the order that the operator sees.
+func SourceIDs() []string { return []string{SourceChrome, SourceDia} }
+
+// SourceName returns the short name of a source.
+func SourceName(id string) string {
+	name, _ := sourceName(id)
+	return name
+}
+
+// sourceName returns the short name of a browser and the name of its application, which macOS shows.
+func sourceName(id string) (name, app string) {
+	if id == SourceDia {
+		return "Dia", "Dia"
+	}
+	return "Chrome", "Google Chrome"
+}
+
+// recordSource identifies a source profile in a login record. Two browsers can both have a profile "Default". A
+// Chrome record has no prefix, because the records before the second source have none. A profile never has a slash.
+func recordSource(source, profile string) string {
+	if source == "" || source == SourceChrome {
+		return profile
+	}
+	return source + "/" + profile
+}
 
 // KeyAccess says if macOS may ask the operator.
 type KeyAccess int
@@ -79,31 +108,47 @@ var (
 	ErrSourceUnsupported = errors.New("the source is not supported on this computer")
 )
 
+// SourceError names the browser of a failed read.
+type SourceError struct {
+	Source string
+	Err    error
+}
+
+func (e *SourceError) Error() string { return e.Source + ": " + e.Err.Error() }
+
+func (e *SourceError) Unwrap() error { return e.Err }
+
 // sourceFailure converts a failed read to the public code of _dx.md. An unknown error stays private.
 func sourceFailure(err error) error {
-	code, message := browser.ErrorCodeImportUnavailable, "CompozyOS could not import the Chrome logins. Try again."
+	id := SourceChrome
+	if failed, ok := errors.AsType[*SourceError](err); ok {
+		id = failed.Source
+	}
+	name, app := sourceName(id)
+	code, message := browser.ErrorCodeImportUnavailable, "CompozyOS could not import the "+name+" logins. Try again."
 	switch {
 	case errors.Is(err, ErrPromptRequired):
 		code, message = browser.ErrorCodeLoginImportPromptRequired,
 			"macOS must ask for access. Read the notice and try again."
 	case errors.Is(err, ErrKeyDenied), errors.Is(err, ErrKeyUnavailable), errors.Is(err, browser.ErrLoginKeyLocked):
-		code, message = browser.ErrorCodeImportKeychainDenied, "macOS did not allow access to the Chrome logins."
+		code, message = browser.ErrorCodeImportKeychainDenied, "macOS did not allow access to the "+name+" logins."
 	case errors.Is(err, ErrSourceMissing):
-		code, message = browser.ErrorCodeInvalidRequest, "This Chrome profile does not exist."
+		code, message = browser.ErrorCodeInvalidRequest, "This "+name+" profile does not exist."
 	case errors.Is(err, ErrFileAccess):
-		code, message = browser.ErrorCodeImportFileAccess, "macOS blocks the Chrome folder. "+
+		code, message = browser.ErrorCodeImportFileAccess, "macOS blocks the "+name+" folder. "+
 			"In System Settings, open Privacy & Security, then Files & Folders. "+
-			"Turn on Google Chrome for CompozyOS, then try again."
+			"Turn on "+app+" for CompozyOS, then try again."
 	case errors.Is(err, ErrAppRequired):
 		code, message = browser.ErrorCodeImportFileAccess,
-			"macOS lets only the CompozyOS app read Chrome. Open the app, then try again."
+			"macOS lets only the CompozyOS app read "+name+". Open the app, then try again."
 	case errors.Is(err, ErrFormatUnknown):
 		code, message = browser.ErrorCodeImportFormatUnknown,
-			"This version of CompozyOS cannot read the logins of this Chrome. Update CompozyOS."
+			"This version of CompozyOS cannot read the logins of this "+name+". Update CompozyOS."
 	case errors.Is(err, ErrSourceEmpty):
-		code, message = browser.ErrorCodeImportEmpty, "No logins found in this Chrome profile."
+		code, message = browser.ErrorCodeImportEmpty, "No logins found in this "+name+" profile."
 	case errors.Is(err, ErrSourceUnsupported):
-		code, message = browser.ErrorCodeUnsupportedPlatform, "CompozyOS can import logins only from Chrome on a Mac."
+		code, message = browser.ErrorCodeUnsupportedPlatform,
+			"CompozyOS can import logins only from an installed Chrome or Dia on a Mac."
 	}
 	return &browser.Error{Code: code, Message: message, Err: err}
 }

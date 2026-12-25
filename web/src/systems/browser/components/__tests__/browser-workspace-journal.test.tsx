@@ -182,7 +182,7 @@ describe("BrowserWorkspaceJournal", () => {
     expect(await screen.findByRole("option", { name: /Checkout/ })).toBeVisible();
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByRole("button", { name: "Imported Chrome logins" }));
+    await userEvent.click(screen.getByRole("button", { name: "Imported browser logins" }));
     const drawer = await screen.findByRole("dialog", { name: "Entry details" });
     expect(within(drawer).getByText("Completed")).toBeVisible();
     expect(within(drawer).queryByText("Tab")).not.toBeInTheDocument();

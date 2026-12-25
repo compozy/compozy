@@ -1,11 +1,11 @@
 ---
 id: BR-browser-import-chrome-logins
 area: BR
-title: Import Chrome logins, keep them in sync and remove them
+title: Import Chrome or Dia logins, keep them in sync and remove them
 persona: Dora
 journey: J-integrated-browser
 expected: One import gives Default and Agents the chosen logins. Accounts in use stay, the sync never opens a macOS prompt, and a removal takes every imported login back.
-entry_points: Browser start view; Settings → Browser → Profiles and sign-ins → Chrome logins; compozy browser logins
+entry_points: Browser start view; Settings → Browser → Profiles and sign-ins → Browser logins; compozy browser logins
 qa_status: untested
 bug_ids:
 fix_status:
@@ -16,15 +16,16 @@ last_report:
 overlaps: BR-browser-resolve-login; BR-browser-isolate-accounts
 ---
 
-Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-003
+Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-003 · issue #2561
 
 ## Safety
 
 - Use a synthetic Chrome folder, synthetic cookies and fixture sites. Point `COMPOZY_BROWSER_CHROME_USER_DATA_DIR` at that folder.
-- Never read a personal Chrome profile. Never open a keychain prompt on a shared Mac.
+- For the steps with Dia, point `COMPOZY_BROWSER_DIA_USER_DATA_DIR` at a second synthetic folder.
+- Never read a personal Chrome or Dia profile. Never open a keychain prompt on a shared Mac.
 - Use a daemon with a synthetic key for every step outside **Check the macOS prompt**.
 - Only the operator walks **Check the macOS prompt**, with a signed build and a disposable macOS account.
-- Keep cookie values, site names and Chrome profile names out of the evidence.
+- Keep cookie values, site names and browser profile names out of the evidence.
 
 ## Import all sites
 
@@ -52,6 +53,23 @@ Browser login import · US-001 to US-003 · US-005 to US-007 · E2E-001 to E2E-0
 5. Sign in to a chosen site with a different account and import it again. Verify that the Chrome account replaces it.
 6. Add a new site to the synthetic Chrome folder. Verify that the sync does not add it.
 7. Repeat with at least 2,000 sites. Verify that the list scrolls and the search responds without a delay.
+
+## Choose the source browser
+
+1. Start the daemon with the Chrome folder only. Open the start view. Verify **Import from Chrome** and no list of browsers.
+   Repeat with the Dia folder only. Verify **Import from Dia**.
+2. Start the daemon with both folders and no import. Verify a list with **Chrome** and **Dia**, and that Chrome is the default.
+   Verify that a screen reader reads its name as "Source browser".
+3. Choose **Dia**. Verify that the action, the consent text and the macOS notice name Dia. Import.
+   Verify the Dia account in **Default** and in **Agents**.
+4. Open **Settings → Browser**. Verify that **Browser logins** shows Dia and its profile. Change a login in each folder.
+   Verify that the sync copies only the change from Dia.
+5. Use the same profile ID in both folders. Import from Dia, then select **Choose sites** and choose **Chrome**.
+   Verify the list of Chrome. Import one site. Verify that the sync now follows Chrome and only that site.
+   Verify that the sites from Dia stay and no longer change. Verify the notice about a different source.
+6. With an import from Dia, have an agent request a sign-in. Verify **Import from Dia** on the card and no list of browsers.
+7. Remove the Dia folder. Verify the paused state with the name of the Dia profile. Verify that the imported logins stay.
+8. Repeat steps 2 to 4 in Brazilian Portuguese.
 
 ## Keep in sync
 
@@ -125,11 +143,13 @@ The operator walks this section with a signed build.
 4. Select **Try again**, then **Allow**. Verify the import, the paused sync and **Allow sync** in Settings.
 5. Select **Allow sync**, then **Always Allow**. Verify that the sync continues.
 6. Restart the daemon. Verify that the sync continues with no prompt.
+7. On a Mac with Dia, choose **Dia**. Verify that macOS asks for **Dia Safe Storage**. Select **Always Allow** and verify the import.
+   Verify that the earlier answer for Chrome is still valid.
 
 ## Check the macOS folder access
 
 The operator walks this section with a signed build on macOS 27 or later, with a disposable profile in the real Chrome folder.
-Do not set `COMPOZY_BROWSER_CHROME_USER_DATA_DIR`, because macOS protects only the real folder.
+Do not set `COMPOZY_BROWSER_CHROME_USER_DATA_DIR` or `COMPOZY_BROWSER_DIA_USER_DATA_DIR`, because macOS protects only the real folders.
 
 1. Turn off Full Disk Access for `compozy` and for the terminal that starts it.
 2. Turn off **Google Chrome** for **CompozyOS** in **System Settings → Privacy & Security → Files & Folders**.
@@ -138,3 +158,4 @@ Do not set `COMPOZY_BROWSER_CHROME_USER_DATA_DIR`, because macOS protects only t
 4. Select **Try again**. Verify the import. Change a login in Chrome and verify that the sync copies it.
 5. Quit the app. Verify that the sync stays active and changes nothing. Open the app. Verify that the sync continues.
 6. From an agent session, list the Chrome folder. Expect a denial.
+7. Repeat steps 2 to 6 with a disposable profile in the real Dia folder. Verify that the text and **Files & Folders** name **Dia**.

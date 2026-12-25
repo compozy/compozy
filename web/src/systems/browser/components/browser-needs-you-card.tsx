@@ -9,7 +9,7 @@ import { AgentMark } from "@/systems/agent/components/agent-mark";
 
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
 import { browserLocation } from "../lib/browser-address";
-import { canRetryImport } from "../lib/browser-login-import";
+import { canRetryImport, loginBrowserName } from "../lib/browser-login-import";
 import { browserSignInTitle, type BrowserSignInRequest } from "../lib/browser-sign-in";
 import {
   BrowserLoginImportConsent,
@@ -26,7 +26,7 @@ export interface BrowserNeedsYouCardProps {
   readOnly?: boolean;
   /** An answer is on its way, or the page of the request is not known yet. */
   pending?: boolean;
-  /** Present only if the page can continue with the Chrome login of its site. */
+  /** Present only if the page can continue with the browser login of its site. */
   login?: BrowserLoginImport;
   /** The import of this card ended, but the page did not load and the request still waits. */
   pageNotLoaded?: boolean;
@@ -152,7 +152,10 @@ function PendingActions({
       {login && onImport && offersImport(login) ? (
         <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={onImport}>
           {login.phase === "starting" ? <Spinner aria-hidden className="size-3.5" /> : null}
-          {m.browser_login_import_import_from_chrome({}, { locale })}
+          {m.browser_login_import_import_from_chrome(
+            { browser: loginBrowserName(login.browser) },
+            { locale }
+          )}
         </Button>
       ) : null}
       <Button type="button" size="sm" disabled={disabled} onClick={onOpenTab}>
@@ -194,10 +197,14 @@ function RequestLoginImport({
   return (
     <div className="flex min-w-0 basis-full flex-col gap-2.5 empty:hidden">
       {login.active && (login.phase === "prompt" || login.phase === "importing") ? (
-        <BrowserLoginImportProgress phase={login.phase} />
+        <BrowserLoginImportProgress phase={login.phase} browser={login.browser} />
       ) : (
         <>
-          <BrowserLoginImportFailureAlert failure={login.failure} host={host} />
+          <BrowserLoginImportFailureAlert
+            failure={login.failure}
+            browser={login.browser}
+            host={host}
+          />
           {pageNotLoaded ? <PageNotLoadedAlert /> : null}
           {offersImport(login) ? (
             <BrowserLoginImportConsent

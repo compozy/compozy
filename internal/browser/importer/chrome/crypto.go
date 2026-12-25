@@ -9,8 +9,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
-
-	"github.com/compozy/compozy/internal/macsec"
 )
 
 // Values from the Chromium source, read on 2026-12-23:
@@ -23,9 +21,6 @@ const (
 	keySize       = 16
 	fixedIV       = "                "
 )
-
-// keychainItem is from components/os_crypt/common/keychain_password_mac.mm.
-var keychainItem = macsec.Item{Service: "Chrome Safe Storage", Account: "Chrome"}
 
 // emptyKey opens values that Chrome wrote without Keychain access (crbug.com/40055416).
 var emptyKey = []byte{

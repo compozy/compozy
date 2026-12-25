@@ -5342,7 +5342,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Remove the imported logins from CompozyOS. Chrome does not change.
+   * Remove the imported logins from CompozyOS. The source browser does not change.
    */
   public browserLoginImportRemove<ThrowOnError extends boolean = true>(
     options?: Options<BrowserLoginImportRemoveData, ThrowOnError>
@@ -5415,7 +5415,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * Import logins from Chrome. Only an app window can start it.
+   * Import logins from Chrome or Dia. Only an app window can start it.
    */
   public browserLoginImportStart<ThrowOnError extends boolean = true>(
     options: Options<BrowserLoginImportStartData, ThrowOnError>
@@ -5465,7 +5465,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * List the sites with logins in a Chrome profile
+   * List the sites with logins in a Chrome or Dia profile
    */
   public browserLoginImportSites<ThrowOnError extends boolean = true>(
     options: Options<BrowserLoginImportSitesData, ThrowOnError>
@@ -5488,7 +5488,7 @@ export class workspaces extends HeyApiClient {
   }
 
   /**
-   * List the Chrome profiles of this Mac
+   * List the Chrome or Dia profiles of this Mac
    */
   public browserLoginImportSourceProfiles<ThrowOnError extends boolean = true>(
     options?: Options<BrowserLoginImportSourceProfilesData, ThrowOnError>

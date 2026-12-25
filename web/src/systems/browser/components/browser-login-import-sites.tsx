@@ -23,6 +23,7 @@ import {
   canRetryImport,
   folderIsBlocked,
   importSitesText,
+  loginBrowserName,
   loginImportFailureText,
 } from "../lib/browser-login-import";
 import type { BrowserLoginSite } from "../types";
@@ -48,7 +49,7 @@ export function BrowserLoginImportSites({ login }: { login: BrowserLoginImport }
           <DialogTitle>{m.browser_login_import_choose_sites({}, { locale })}</DialogTitle>
         </DialogHeader>
         <BrowserLoginSourceSelect login={login} />
-        <SitesBody key={login.source ?? ""} login={login} />
+        <SitesBody key={`${login.browser}/${login.source ?? ""}`} login={login} />
       </DialogContent>
     </Dialog>
   );
@@ -61,7 +62,9 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
     return (
       <Alert variant="warning">
         <AlertTriangle aria-hidden />
-        <AlertTitle>{loginImportFailureText(sites.error, locale)}</AlertTitle>
+        <AlertTitle>
+          {loginImportFailureText(sites.error, locale, { source: login.browser })}
+        </AlertTitle>
         {canRetryImport(sites.error) && (
           <AlertActions>
             {folderIsBlocked(sites.error) && <BrowserLoginFolderSettings />}
@@ -82,7 +85,7 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
   if (!sites.items.length)
     return (
       <p className="text-small-body text-muted-foreground">
-        {m.browser_login_import_empty({}, { locale })}
+        {m.browser_login_import_empty({ browser: loginBrowserName(login.browser) }, { locale })}
       </p>
     );
   return <SiteChoice login={login} items={sites.items} />;
@@ -138,7 +141,7 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items: Browse
           </p>
         )}
       </div>
-      <BrowserLoginImportFailureAlert failure={failure} />
+      <BrowserLoginImportFailureAlert failure={failure} browser={login.browser} />
       <BrowserLoginImportConsent cover={{ kind: "sites" }} login={login} />
       <DialogFooter>
         <Button

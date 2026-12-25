@@ -470,7 +470,7 @@ describe("Session Browser controls", () => {
       { status: "completed", completed_by: "operator" },
       "You signed in from another window. Atlas continues.",
     ],
-    [{ status: "completed", completed_by: "import" }, "Atlas continues with your Chrome login"],
+    [{ status: "completed", completed_by: "import" }, "Atlas continues with your imported login"],
   ] as const)(
     "keeps a request that ended as %o until the operator dismisses it",
     async (end, text) => {

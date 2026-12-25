@@ -132,7 +132,11 @@ export {
 } from "./components/browser-login-import-offer";
 export { BrowserSignInCard } from "./components/browser-sign-in-card";
 export { BrowserLoginImportSites } from "./components/browser-login-import-sites";
-export { canRetryImport, loginImportFailureText } from "./lib/browser-login-import";
+export {
+  canRetryImport,
+  loginBrowserName,
+  loginImportFailureText,
+} from "./lib/browser-login-import";
 export { BrowserTabDrawer } from "./components/browser-tab-drawer";
 export {
   BrowserWorkspaceJournal,

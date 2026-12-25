@@ -247,7 +247,7 @@ type BrowserLoginImportRemoveParams struct {
 	Profile     *string `url:"profile"`
 }
 
-// BrowserLoginImportRemove Remove the imported logins from CompozyOS. Chrome does not change.
+// BrowserLoginImportRemove Remove the imported logins from CompozyOS. The source browser does not change.
 func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLoginImportRemoveParams) (*LoginImportRemoval, error) {
 	path := "/api/browser/logins"
 	query := url.Values{}
@@ -269,14 +269,18 @@ func (c *Client) BrowserLoginImportRemove(ctx context.Context, params BrowserLog
 
 // BrowserLoginImportSitesParams carries the path, query, and header parameters.
 type BrowserLoginImportSitesParams struct {
+	Source        *string `url:"source"`
 	SourceProfile string  `url:"source_profile"`
 	Profile       *string `url:"profile"`
 }
 
-// BrowserLoginImportSites List the sites with logins in a Chrome profile
+// BrowserLoginImportSites List the sites with logins in a Chrome or Dia profile
 func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLoginImportSitesParams) (*LoginImportSites, error) {
 	path := "/api/browser/logins/sites"
 	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
 	query.Set("source_profile", params.SourceProfile)
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -293,13 +297,17 @@ func (c *Client) BrowserLoginImportSites(ctx context.Context, params BrowserLogi
 
 // BrowserLoginImportSourceProfilesParams carries the path, query, and header parameters.
 type BrowserLoginImportSourceProfilesParams struct {
+	Source  *string `url:"source"`
 	Profile *string `url:"profile"`
 }
 
-// BrowserLoginImportSourceProfiles List the Chrome profiles of this Mac
+// BrowserLoginImportSourceProfiles List the Chrome or Dia profiles of this Mac
 func (c *Client) BrowserLoginImportSourceProfiles(ctx context.Context, params BrowserLoginImportSourceProfilesParams) (*LoginImportProfiles, error) {
 	path := "/api/browser/logins/source-profiles"
 	query := url.Values{}
+	if params.Source != nil {
+		query.Set("source", *params.Source)
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}
@@ -318,7 +326,7 @@ type BrowserLoginImportStartParams struct {
 	Profile *string `url:"profile"`
 }
 
-// BrowserLoginImportStart Import logins from Chrome. Only an app window can start it.
+// BrowserLoginImportStart Import logins from Chrome or Dia. Only an app window can start it.
 func (c *Client) BrowserLoginImportStart(ctx context.Context, params BrowserLoginImportStartParams, body LoginImportRequest) (*LoginImportStatus, error) {
 	path := "/api/browser/logins/import"
 	query := url.Values{}
@@ -431,16 +439,4 @@ func (c *Client) BrowserLoginResolve(ctx context.Context, params BrowserLoginRes
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserLogsParams carries the path, query, and header parameters.
-type BrowserLogsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	TabID       string  `url:"tab_id"`
-	Kind        *string `url:"kind"`
-	Level       *string `url:"level"`
-	FailedOnly  *bool   `url:"failed_only"`
-	AfterSeq    *string `url:"after_seq"`
-	Limit       *int    `url:"limit"`
-	Profile     *string `url:"profile"`
 }

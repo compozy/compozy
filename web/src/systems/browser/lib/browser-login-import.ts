@@ -22,7 +22,7 @@ export interface BrowserLoginImportFailure {
 
 export type BrowserLoginImportPhase =
   | "idle"
-  /** Chrome has more than one profile, and the operator chooses one. */
+  /** The source browser has more than one profile, and the operator chooses one. */
   | "source"
   | "starting"
   /** The macOS prompt is open. */
@@ -30,6 +30,22 @@ export type BrowserLoginImportPhase =
   | "importing"
   | "done"
   | "failed";
+
+const DEFAULT_BROWSER = "chrome";
+
+/** The short name of a source browser, and the name of its application, which macOS shows. */
+const loginBrowsers: Record<string, { name: string; app: string }> = {
+  [DEFAULT_BROWSER]: { name: "Chrome", app: "Google Chrome" },
+  dia: { name: "Dia", app: "Dia" },
+};
+
+function loginBrowser(id: string | undefined) {
+  return loginBrowsers[id ?? DEFAULT_BROWSER] ?? { name: id ?? "", app: id ?? "" };
+}
+
+export function loginBrowserName(id: string | undefined) {
+  return loginBrowser(id).name;
+}
 
 export const emptyLoginSource: BrowserLoginImportFailure = { code: EMPTY_SOURCE, message: "" };
 export const remoteFailure: BrowserLoginImportFailure = {
@@ -65,25 +81,26 @@ export function canRetryImport(failure: BrowserLoginImportFailure | undefined) {
   return !failure || !FINAL_FAILURES.has(failure.code);
 }
 
-/** `host` names the site of a sign-in request. */
+/** `source` is the browser that the import reads. `host` names the site of a sign-in request. */
 export function loginImportFailureText(
   { code, message }: BrowserLoginImportFailure,
   locale: Locale,
-  host?: string
+  { source, host }: { source?: string; host?: string } = {}
 ) {
+  const { name: browser, app } = loginBrowser(source);
   switch (code) {
     case KEYCHAIN_DENIED:
-      return m.browser_login_import_denied({}, { locale });
+      return m.browser_login_import_denied({ browser }, { locale });
     case EMPTY_SOURCE:
       return host
-        ? m.browser_login_import_no_login_for_host({ host }, { locale })
-        : m.browser_login_import_empty({}, { locale });
+        ? m.browser_login_import_no_login_for_host({ browser, host }, { locale })
+        : m.browser_login_import_empty({ browser }, { locale });
     case BUSY:
       return m.browser_login_import_busy({}, { locale });
     case FILE_ACCESS:
-      return m.browser_login_import_file_access({}, { locale });
+      return m.browser_login_import_file_access({ browser, app }, { locale });
     case "browser_import_format_unknown":
-      return m.browser_login_import_format_unknown({}, { locale });
+      return m.browser_login_import_format_unknown({ browser }, { locale });
     case "browser_cookie_import_disabled":
       return m.browser_login_import_off({}, { locale });
     case "browser_unsupported_platform":
@@ -147,12 +164,22 @@ export function hasLoginImport(status: BrowserLoginImportStatus | undefined) {
   return Boolean(status?.source_profile?.id) && status?.state !== "none";
 }
 
-/** The current source first, then the Chrome profile that the operator used last. */
+/** The browser of the current import, or the first one on this Mac. An older daemon knows only Chrome. */
+export function defaultLoginBrowser(status: BrowserLoginImportStatus | undefined) {
+  const installed = status?.sources ?? [];
+  const current = hasLoginImport(status) ? status?.source : undefined;
+  if (current && (!installed.length || installed.some(({ id }) => id === current))) return current;
+  return installed[0]?.id ?? DEFAULT_BROWSER;
+}
+
+/** The current source first, then the profile that the operator used last in that browser. */
 export function defaultLoginSource(
   sources: readonly BrowserLoginSource[],
-  status: BrowserLoginImportStatus | undefined
+  status: BrowserLoginImportStatus | undefined,
+  browser: string
 ) {
-  const current = hasLoginImport(status) ? status?.source_profile?.id : undefined;
+  const current =
+    hasLoginImport(status) && status?.source === browser ? status.source_profile?.id : undefined;
   const source =
     sources.find(item => item.id === current) ?? sources.find(item => item.last_used) ?? sources[0];
   return source?.id;

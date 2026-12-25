@@ -21,7 +21,7 @@ const meta: Meta<typeof BrowserLoginImportCard> = {
     docs: {
       description: {
         component:
-          "The offer on the start view to import the Chrome logins, and the dialog that limits it to some sites. The macOS notice appears before each click that can open the macOS prompt.",
+          "The offer on the start view to import the logins of Chrome or Dia, and the dialog that limits it to some sites. The macOS notice appears before each click that can open the macOS prompt.",
       },
     },
   },
@@ -41,6 +41,12 @@ function story(login: Partial<BrowserLoginImport>): Story {
 
 export const Offer: Story = story(LOGIN_CARD_STATES.offer);
 
+/** The Mac has Chrome and Dia, so the operator can select the browser. */
+export const SourceBrowser: Story = story(LOGIN_CARD_STATES["source-browser"]);
+
+/** Dia has more than one profile. */
+export const SourceBrowserProfile: Story = story(LOGIN_CARD_STATES["source-browser-profile"]);
+
 /** Chrome has more than one profile. The selector appears after the first click. */
 export const ChromeProfile: Story = story(LOGIN_CARD_STATES["chrome-profile"]);
 
@@ -57,6 +63,9 @@ export const Denied: Story = story(LOGIN_CARD_STATES.denied);
 
 export const FileAccess: Story = story(LOGIN_CARD_STATES["file-access"]);
 
+/** The message has the name that macOS shows for the browser. */
+export const FileAccessDia: Story = story(LOGIN_CARD_STATES["file-access-dia"]);
+
 export const FormatUnknown: Story = story(LOGIN_CARD_STATES["format-unknown"]);
 
 export const NoLogins: Story = story(LOGIN_CARD_STATES.empty);
@@ -64,6 +73,8 @@ export const NoLogins: Story = story(LOGIN_CARD_STATES.empty);
 export const SitesLoading: Story = story(LOGIN_SITES_STATES.loading);
 
 export const Sites: Story = story(LOGIN_SITES_STATES.list);
+
+export const SitesSourceBrowser: Story = story(LOGIN_SITES_STATES["source-browser"]);
 
 export const ManySites: Story = story(LOGIN_SITES_STATES["many-sites"]);
 

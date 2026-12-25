@@ -10,6 +10,18 @@ import (
 	"strings"
 )
 
+// BrowserLogsParams carries the path, query, and header parameters.
+type BrowserLogsParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	TabID       string  `url:"tab_id"`
+	Kind        *string `url:"kind"`
+	Level       *string `url:"level"`
+	FailedOnly  *bool   `url:"failed_only"`
+	AfterSeq    *string `url:"after_seq"`
+	Limit       *int    `url:"limit"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserLogs Browser logs
 func (c *Client) BrowserLogs(ctx context.Context, params BrowserLogsParams) (*LogsResult, error) {
 	path := "/api/workspaces/{workspace_id}/browsers/{tab_id}/logs"
@@ -434,10 +446,4 @@ func (c *Client) BrowserProfileImportForProfile(ctx context.Context, params Brow
 		return nil, err
 	}
 	return &out, nil
-}
-
-// BrowserProfilesParams carries the path, query, and header parameters.
-type BrowserProfilesParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	Profile     *string `url:"profile"`
 }

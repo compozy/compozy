@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// BrowserProfilesParams carries the path, query, and header parameters.
+type BrowserProfilesParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // BrowserProfiles Browser profiles (deprecated, remove in v0.8.15)
 func (c *Client) BrowserProfiles(ctx context.Context, params BrowserProfilesParams) (*BrowserProfilesResult, error) {
 	path := "/api/workspaces/{workspace_id}/browser-profiles"

@@ -226,15 +226,21 @@ export const browserLoginQueries = {
       retry: false,
     }),
   /**
-   * It has no automatic start, because only a click of the operator can read Chrome. A surface keeps
-   * its own answer, so the operator chooses the Chrome profile on the surface of the click.
+   * It has no automatic start, because only a click of the operator can read a browser. A surface
+   * keeps its own answer, so the operator chooses the profile on the surface of the click.
    */
-  sources: (scope: BrowserProfileScope, surface: string, proof: () => BrowserWindowProof) =>
+  sources: (
+    scope: BrowserProfileScope,
+    surface: string,
+    browser: string,
+    proof: () => BrowserWindowProof
+  ) =>
     queryOptions({
-      queryKey: keys.loginImportSources(scope, surface),
-      queryFn: ({ signal }) => browserLoginsApi.sources(scope, proof(), signal),
+      queryKey: keys.loginImportSources(scope, surface, browser),
+      queryFn: ({ signal }) => browserLoginsApi.sources(scope, browser, proof(), signal),
       enabled: false,
       gcTime: 0,
+      staleTime: 0,
       retry: false,
     }),
   /**
@@ -244,13 +250,13 @@ export const browserLoginQueries = {
   sites: (
     scope: BrowserProfileScope,
     dialog: { surface: string; opening: number },
-    source: string,
+    source: { browser: string; profile: string },
     proof: () => BrowserWindowProof
   ) =>
     queryOptions({
       queryKey: keys.loginImportSites(scope, dialog.surface, dialog.opening, source),
       queryFn: ({ signal }) => browserLoginsApi.sites(scope, source, proof(), signal),
-      enabled: Boolean(source),
+      enabled: Boolean(source.profile),
       gcTime: 0,
       staleTime: Infinity,
       retry: false,

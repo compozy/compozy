@@ -10,7 +10,8 @@ import (
 
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/browser/browserdata"
-	"github.com/compozy/compozy/internal/browser/importer/chrome"
+	"github.com/compozy/compozy/internal/browser/driver/desktoprelay"
+	"github.com/compozy/compozy/internal/browser/importer"
 	"github.com/compozy/compozy/internal/macsec"
 	"github.com/compozy/compozy/internal/store/globaldb"
 )
@@ -21,8 +22,17 @@ const (
 	metadataBrowserLoginApp = "browser.login.app_cookie_encryption"
 	// metadataBrowserLoginChromeKey is the last known answer to a silent read of the Chrome key.
 	metadataBrowserLoginChromeKey = "browser.login.chrome_key_granted"
+	metadataBrowserLoginDiaKey    = "browser.login.dia_key_granted"
 	metadataBrowserLoginKeyID     = "browser.login.record_key_id"
 )
+
+// browserLoginKeyFact names the stored answer for the key of one source.
+func browserLoginKeyFact(source string) string {
+	if source == importer.SourceDia {
+		return metadataBrowserLoginDiaKey
+	}
+	return metadataBrowserLoginChromeKey
+}
 
 type browserLoginMetadata interface {
 	GetAppMetadata(ctx context.Context, key string) (string, bool, error)
@@ -156,8 +166,8 @@ type browserLogins struct {
 	store *globaldb.BrowserLogins
 	key   *browserLoginRecordKey
 	gate  *browserLoginGate
-	// folder reads the Chrome folder through the desktop app.
-	folder chrome.Folder
+	// app reads the folder of a browser if macOS denies it to the daemon.
+	app *desktoprelay.Hub
 }
 
 func newBrowserLogins(
@@ -176,12 +186,12 @@ func newBrowserLogins(
 	}
 }
 
-// appFolder returns nil if the daemon has no database for the logins.
-func (l *browserLogins) appFolder() chrome.Folder {
+// appHub returns nil if the daemon has no database for the logins.
+func (l *browserLogins) appHub() *desktoprelay.Hub {
 	if l == nil {
 		return nil
 	}
-	return l.folder
+	return l.app
 }
 
 // config connects the browser to the rows, the key and the condition of each jar.

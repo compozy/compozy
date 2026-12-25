@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// LoginRequest is a daemon API value.
+type LoginRequest struct {
+	Reason             string `json:"reason"`
+	ExpectedURLPattern string `json:"expected_url_pattern"`
+	TimeoutSeconds     int    `json:"timeout_seconds"`
+}
+
 // LoginResolution is a daemon API value.
 type LoginResolution struct {
 	Outcome string `json:"outcome"`
@@ -432,19 +439,4 @@ type LoopGateDecision string
 type LoopGateDiagnosticWarning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
-}
-
-// LoopGateVerdictEventPayload is a daemon API value.
-type LoopGateVerdictEventPayload struct {
-	NodeID         string                          `json:"node_id"`
-	Generation     int64                           `json:"generation"`
-	GateID         string                          `json:"gate_id"`
-	ItemIndex      int                             `json:"item_index"`
-	Verdict        string                          `json:"verdict"`
-	Reason         string                          `json:"reason"`
-	Route          string                          `json:"route"`
-	BlockingIssues []LoopGateBlockingIssuePayload  `json:"blocking_issues"`
-	Criteria       []LoopGateCriterionEventPayload `json:"criteria"`
-	Score          *float64                        `json:"score,omitzero"`
-	BestGeneration *int64                          `json:"best_generation,omitzero"`
 }

@@ -365,6 +365,7 @@ type LoginImportRemoval struct {
 
 // LoginImportRequest is a daemon API value.
 type LoginImportRequest struct {
+	Source          string                  `json:"source,omitempty"`
 	SourceProfile   string                  `json:"source_profile"`
 	Sites           []string                `json:"sites,omitzero"`
 	KeepInSync      *bool                   `json:"keep_in_sync,omitempty"`
@@ -391,6 +392,12 @@ type LoginImportSites struct {
 	Sites []LoginImportSite `json:"sites"`
 }
 
+// LoginImportSource is a daemon API value.
+type LoginImportSource struct {
+	ID               string `json:"id"`
+	NeedsMacOSPrompt bool   `json:"needs_macos_prompt"`
+}
+
 // LoginImportSourceProfile is a daemon API value.
 type LoginImportSourceProfile struct {
 	ID   string `json:"id"`
@@ -403,6 +410,7 @@ type LoginImportStatus struct {
 	Enabled              bool                      `json:"enabled"`
 	State                ImporterState             `json:"state"`
 	Source               string                    `json:"source"`
+	Sources              []LoginImportSource       `json:"sources"`
 	SourceProfile        *LoginImportSourceProfile `json:"source_profile,omitempty"`
 	KeepInSync           bool                      `json:"keep_in_sync"`
 	SiteCount            int                       `json:"site_count"`
@@ -439,10 +447,3 @@ type LoginPage struct {
 
 // LoginPausedReason is a daemon API value.
 type LoginPausedReason string
-
-// LoginRequest is a daemon API value.
-type LoginRequest struct {
-	Reason             string `json:"reason"`
-	ExpectedURLPattern string `json:"expected_url_pattern"`
-	TimeoutSeconds     int    `json:"timeout_seconds"`
-}

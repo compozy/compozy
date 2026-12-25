@@ -81,7 +81,7 @@ Use a synthetic Chrome folder and fixture sites. Follow the safety rules of **BR
 
 1. With no earlier import, have an agent request sign-in on a fixture site. Verify **Decline**, **Import from Chrome** and **Open tab**.
    Check the site, the destinations, the sentence about agents and **Keep in sync** before any click.
-2. Select **Import from Chrome**. Verify "{agent} continues with your Chrome login".
+2. Select **Import from Chrome**. Verify "{agent} continues with your imported login".
    Verify that the page reloads and that the agent receives `completed` once.
 3. Verify that **Default** and **Agents** have only the login of that site.
 4. Request sign-in on a site that has no login in the folder. Select **Import from Chrome**.
@@ -94,7 +94,7 @@ Use a synthetic Chrome folder and fixture sites. Follow the safety rules of **BR
 10. Import a site, then sign in by hand on a new request and select **Done signing in**. Change that login in the folder.
     Verify that this browser profile keeps the account of the operator.
 11. Import from a request, and stop the fixture site before the page loads again. Verify that the request stays open.
-    Verify "Your Chrome login is imported, but the page did not load" on the card, with no second import.
+    Verify "Your login is imported, but the page did not load" on the card, with no second import.
     Start the site, select **Open tab**, load the page and select **Done signing in**. Verify `completed` once.
     After that, change the login in the folder. Verify that this browser profile receives the change.
 12. Request sign-in again on the site of step 11. Verify that the card does not show the text about the page.

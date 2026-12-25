@@ -157,6 +157,28 @@
 - **QA.** `ET-files-app` gets steps 14–25, `ET-files-search` steps 15 and 16, and `APP-open-in-targets` steps 11–13.
   `ET-transcript-paths-files-app` and `APP-open-transcript-paths-in-editor` carry an impact note. No new step is walked.
 
+## Import of Dia logins in the Browser (issue #2561) — 2026-12-25
+
+- **Behavior.** The operator chooses Chrome or Dia as the source of a login import. With one browser installed, no choice appears. One
+  CompozyOS profile still has one import, so a new source replaces the earlier one. The logins that came from the earlier source stay.
+- **User state / SQLite (L-040).** No migration. `browser_login_imports.source` exists and has no list of values. Records from Dia use the
+  source `dia/<profile>`. Records from Chrome keep the plain profile ID. An earlier version ignores `source` and reads an import from Dia as
+  the Chrome profile with the same ID. After a downgrade, turn off the sync or import again.
+- **HTTP, UDS and CLI.** `source` is a new optional field of the import, source and site requests. A request without it means Chrome. An
+  unknown value is a validation error. The status gains `sources`, and its `source` can be `dia`. `compozy browser logins status` shows the browser. No route
+  or code is new.
+- **Desktop relay.** The optional capability `dia_files` is separate from `chrome_files`. An older app or daemon keeps its behavior.
+- **Native tools, hooks, extensions and config.** No change. `browser.cookie_import_enabled` applies to both browsers. The environment
+  variable `COMPOZY_BROWSER_DIA_USER_DATA_DIR` is for tests only.
+- **Permissions and isolation.** The rules of the Chrome import apply. macOS asks for `Dia Safe Storage` separately, and the answer is stored
+  for each source. Logs, events, notices and Journal entries do not name the source profile.
+- **Web.** The start card, the site list, the request card, Settings, notices and Journal labels use the name of the browser in English and
+  Brazilian Portuguese. The group is now **Browser logins**.
+- **Docs and skill.** The Browser pages in both languages, the glossary entry **Login import** and the official `browser.md` reference name
+  both browsers. The page keeps its address.
+- **QA.** `BR-browser-import-chrome-logins` gains **Choose the source browser** and steps for macOS. They are not walked. The prompt and the
+  folder access of Dia need the operator and a signed build.
+
 ## Import of Chrome logins in the Browser (`browser-login-import`, PR #2508) — 2026-12-23
 
 - **Behavior.** On a Mac, the operator imports Chrome logins into **Default** and **Agents** from the start view, Settings or a sign-in

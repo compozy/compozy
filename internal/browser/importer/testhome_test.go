@@ -32,6 +32,7 @@ const (
 
 var (
 	testChromeKey = macsec.Item{Service: "test chrome", Account: "test"}
+	testDiaKey    = macsec.Item{Service: "test dia", Account: "test"}
 	testRecordKey = macsec.Item{Service: "test records", Account: "test"}
 
 	testWindow   = Caller{Kind: CallerOperator, ProfileID: testProfile, AppWindow: true, ID: "window-1"}
@@ -42,8 +43,10 @@ var (
 // testHome is a service with a real database and a real Keychain queue. The source, the jars and the sign-in
 // requests are fakes.
 type testHome struct {
-	service  *Service
-	source   *testSource
+	service *Service
+	source  *testSource
+	// dia is not installed until a test needs a second browser.
+	dia      *testSource
 	keychain *macsectest.Backend
 	jars     *testJars
 	signIns  *testSignIns
@@ -57,7 +60,7 @@ type testHome struct {
 	mu      sync.Mutex
 	at      time.Time
 	enabled bool
-	granted bool
+	granted map[string]bool
 	events  []Event
 }
 
@@ -75,6 +78,7 @@ func newTestHome(t *testing.T, answer macsectest.Answer) *testHome {
 	})
 	keychain := macsectest.New()
 	keychain.AddForeign(testChromeKey, []byte("synthetic-chrome-key"))
+	keychain.AddForeign(testDiaKey, []byte("synthetic-dia-key"))
 	if err := keychain.Create(testRecordKey, []byte("synthetic-record-key")); err != nil {
 		t.Fatal(err)
 	}
@@ -82,11 +86,8 @@ func newTestHome(t *testing.T, answer macsectest.Answer) *testHome {
 	system := macsec.New(keychain)
 	logins := &globaldb.BrowserLogins{DB: db.DB(), ReadDB: db.ReadDB()}
 	h := &testHome{
-		source: &testSource{
-			keychain: system, installed: true,
-			profiles: []SourceProfile{{ID: testSourceID, Name: testSourceName, LastUsed: true}},
-			cookies:  make(map[string]map[string]string),
-		},
+		source:   newTestSource(system, testChromeKey, true),
+		dia:      newTestSource(system, testDiaKey, false),
 		keychain: keychain,
 		jars:     &testJars{store: logins, catalog: &globaldb.BrowserCatalog{DB: db.DB()}},
 		signIns:  &testSignIns{},
@@ -97,6 +98,7 @@ func newTestHome(t *testing.T, answer macsectest.Answer) *testHome {
 		known:    make(map[string]*syncMemory),
 		at:       time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC),
 		enabled:  true,
+		granted:  make(map[string]bool),
 	}
 	h.start(t)
 	return h
@@ -106,8 +108,8 @@ func newTestHome(t *testing.T, answer macsectest.Answer) *testHome {
 func (h *testHome) start(t *testing.T) {
 	t.Helper()
 	service := New(t.Context(), Config{
-		Source: h.source, Records: h.logins, Destinations: h.jars, SignIns: h.signIns,
-		RecordKey: h.key, Gate: h.gate, KeyAnswer: h,
+		Sources: map[string]Source{SourceChrome: h.source, SourceDia: h.dia}, Records: h.logins, Destinations: h.jars,
+		SignIns: h.signIns, RecordKey: h.key, Gate: h.gate, KeyAnswer: h,
 		Enabled: func() bool {
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -138,16 +140,16 @@ func (h *testHome) stop(t *testing.T, service *Service) {
 	}
 }
 
-func (h *testHome) KeyGranted(context.Context) (bool, error) {
+func (h *testHome) KeyGranted(_ context.Context, source string) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.granted, nil
+	return h.granted[source], nil
 }
 
-func (h *testHome) SetKeyGranted(_ context.Context, granted bool) error {
+func (h *testHome) SetKeyGranted(_ context.Context, source string, granted bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.granted = granted
+	h.granted[source] = granted
 	return nil
 }
 
@@ -289,9 +291,10 @@ func requireFailure(t *testing.T, operation LoginImportOperation, want browser.E
 	}
 }
 
-// testSource is a Chrome folder in memory. Its key is in the test Keychain.
+// testSource is the folder of a browser in memory. Its key is in the test Keychain.
 type testSource struct {
 	keychain macsec.Keychain
+	key      macsec.Item
 
 	mu        sync.Mutex
 	installed bool
@@ -307,6 +310,20 @@ type testSource struct {
 }
 
 var _ Source = (*testSource)(nil)
+
+func newTestSource(keychain macsec.Keychain, key macsec.Item, installed bool) *testSource {
+	return &testSource{
+		keychain: keychain, key: key, installed: installed,
+		profiles: []SourceProfile{{ID: testSourceID, Name: testSourceName, LastUsed: true}},
+		cookies:  make(map[string]map[string]string),
+	}
+}
+
+func (s *testSource) install() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.installed = true
+}
 
 // put changes the login of one host in the first source profile.
 func (s *testSource) put(host, value string) { s.putIn(testSourceID, host, value) }
@@ -452,7 +469,7 @@ func (s *testSource) ProbeKey(ctx context.Context, access KeyAccess) error {
 	if access == KeyInteractive {
 		read = s.keychain.ReadInteractive
 	}
-	_, err := read(ctx, testChromeKey)
+	_, err := read(ctx, s.key)
 	switch {
 	case errors.Is(err, macsec.ErrInteractionRequired):
 		return fmt.Errorf("%w: %w", ErrPromptRequired, err)

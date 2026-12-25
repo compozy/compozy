@@ -35,11 +35,11 @@ func serviceCalls() []serviceCall {
 			return err
 		}},
 		{"source profiles", func(ctx context.Context, s *Service, caller Caller) error {
-			_, err := s.SourceProfiles(ctx, caller)
+			_, err := s.SourceProfiles(ctx, caller, "")
 			return err
 		}},
 		{"sites", func(ctx context.Context, s *Service, caller Caller) error {
-			_, err := s.Sites(ctx, caller, testSourceID)
+			_, err := s.Sites(ctx, caller, "", testSourceID)
 			return err
 		}},
 		{"import", func(ctx context.Context, s *Service, caller Caller) error {
@@ -223,7 +223,7 @@ func TestServiceStatus(t *testing.T) {
 			}
 			_, err := h.service.Import(t.Context(), testWindow, everySite())
 			requireCode(t, err, tc.want)
-			_, err = h.service.SourceProfiles(t.Context(), testWindow)
+			_, err = h.service.SourceProfiles(t.Context(), testWindow, "")
 			requireCode(t, err, tc.want)
 			// The operator can always end the sync and remove the logins.
 			_, err = h.service.Update(t.Context(), testOperator, LoginImportUpdate{KeepInSync: new(false)})
@@ -338,7 +338,7 @@ func TestServiceImport(t *testing.T) {
 		if !slices.Equal(hosts, []string{"api.github.com", "github.com"}) {
 			t.Fatalf("hosts = %v, want the two hosts of github.com", hosts)
 		}
-		list, err := h.service.Sites(t.Context(), testOperator, testSourceID)
+		list, err := h.service.Sites(t.Context(), testOperator, "", testSourceID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -383,6 +383,7 @@ func TestServiceImport(t *testing.T) {
 	})
 
 	for name, change := range map[string]func(*LoginImportRequest){
+		"an unknown browser":     func(r *LoginImportRequest) { r.Source = "other" },
 		"no source profile":      func(r *LoginImportRequest) { r.SourceProfile = " " },
 		"an empty list of sites": func(r *LoginImportRequest) { r.Sites = []string{} },
 		"a site without a name":  func(r *LoginImportRequest) { r.Sites = []string{"alpha.example", " "} },
@@ -403,6 +404,109 @@ func TestServiceImport(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServiceSources(t *testing.T) {
+	t.Parallel()
+
+	fromDia := LoginImportRequest{Source: SourceDia, SourceProfile: testSourceID, PromptAnnounced: true}
+
+	t.Run("Should keep the answer of macOS for each installed browser apart", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.put("alpha.example", "chrome")
+		if got := h.status(t).Sources; !slices.Equal(got, []LoginImportSource{{SourceChrome, true}}) {
+			t.Fatalf("sources = %+v, want only the installed browser", got)
+		}
+		h.dia.install()
+		h.importAll(t)
+		want := []LoginImportSource{{SourceChrome, false}, {SourceDia, true}}
+		if got := h.status(t).Sources; !slices.Equal(got, want) {
+			t.Fatalf("sources = %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("Should import from Dia on a computer without Chrome", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.installed = false
+		h.dia.install()
+		h.dia.put("alpha.example", "dia")
+		if status := h.status(t); !status.Supported || !status.NeedsMacOSPrompt {
+			t.Fatalf("status = %+v, details = %+v, want a supported browser", status, status.LoginImportDetails)
+		}
+		_, err := h.service.Import(t.Context(), testWindow, everySite())
+		requireCode(t, err, browser.ErrorCodeUnsupportedPlatform)
+		if operation := h.run(t, fromDia); operation.Result != OperationDone {
+			t.Fatalf("import = %+v, want done", operation)
+		}
+		if status := h.status(t); status.Source != SourceDia || status.State != StateActive || status.NeedsMacOSPrompt {
+			t.Fatalf("status = %+v, details = %+v, want an active import from Dia", status, status.LoginImportDetails)
+		}
+	})
+
+	t.Run("Should not mix two browsers whose profiles have the same ID", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.put("alpha.example", "chrome")
+		h.signIns.open(browser.LoginImportTarget{BrowserProfile: "work", Site: "alpha.example"})
+		h.importAll(t)
+		signIn := everySite()
+		signIn.LoginRequest = &LoginImportRequestLink{WorkspaceID: "ws-1", TabID: "brw_1", RequestID: "blr_1"}
+		h.run(t, signIn)
+
+		h.dia.install()
+		h.dia.put("alpha.example", "dia")
+		if operation := h.run(t, fromDia); operation.Result != OperationDone {
+			t.Fatalf("import from Dia = %+v, want done", operation)
+		}
+		if events := h.reported(); len(events) != 3 || events[2].Kind != EventSourceChanged {
+			t.Fatalf("events = %+v, want a changed source", events)
+		}
+		h.dia.put("alpha.example", "renewed")
+		h.source.put("alpha.example", "later")
+		h.tick(t)
+		shared := map[string]string{"alpha.example": "dia/" + testSourceID + ": alpha.example=renewed;"}
+		want := map[string]map[string]string{
+			"default": shared, "compozy_agents": shared,
+			"work": {"alpha.example": testSourceID + ": alpha.example=chrome;"},
+		}
+		if got := h.records(t); !reflect.DeepEqual(got, want) {
+			t.Fatalf("records = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("Should name the browser that the operator must allow in macOS", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.dia.install()
+		h.dia.setFailure(&SourceError{Source: SourceDia, Err: ErrFileAccess})
+		_, err := h.service.SourceProfiles(t.Context(), testWindow, SourceDia)
+		requireCode(t, err, browser.ErrorCodeImportFileAccess)
+		if text := err.Error(); !strings.Contains(text, "Turn on Dia") || strings.Contains(text, "Chrome") {
+			t.Fatalf("error = %q, want the name of Dia", text)
+		}
+	})
+
+	t.Run("Should leave an import of an unknown browser alone", func(t *testing.T) {
+		t.Parallel()
+		h := newTestHome(t, macsectest.AlwaysAllow)
+		h.source.put("alpha.example", "one")
+		h.importAll(t)
+		row := h.row(t)
+		row.Source = "later-browser"
+		if _, err := h.logins.SaveLoginImport(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+		h.source.put("alpha.example", "two")
+		h.tick(t)
+		if changes := h.jars.changes(); len(changes) != 1 {
+			t.Fatalf("changes = %d, want only the import", len(changes))
+		}
+		if status := h.status(t); status.Source != "later-browser" || status.SiteCount != 1 {
+			t.Fatalf("details = %+v, want the stored import", status.LoginImportDetails)
+		}
+	})
 }
 
 func TestServiceImportFailures(t *testing.T) {
@@ -489,10 +593,10 @@ func TestServicePrompts(t *testing.T) {
 		h := newTestHome(t, macsectest.AlwaysAllow)
 		h.source.put("alpha.example", "one")
 		h.status(t)
-		if _, err := h.service.SourceProfiles(t.Context(), testWindow); err != nil {
+		if _, err := h.service.SourceProfiles(t.Context(), testWindow, ""); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.service.Sites(t.Context(), testWindow, testSourceID); err != nil {
+		if _, err := h.service.Sites(t.Context(), testWindow, "", testSourceID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.service.Status(t.Context(), testAgent); err != nil {
@@ -577,7 +681,7 @@ func TestServicePrompts(t *testing.T) {
 		h.importAll(t)
 		h.keychain.Revoke(testChromeKey)
 		reads := make(chan context.Context, 1)
-		h.service.Source = promptSource{testSource: h.source, reads: reads}
+		h.service.Sources[SourceChrome] = promptSource{testSource: h.source, reads: reads}
 		opened, release := h.holdPrompt(t, macsectest.AlwaysAllow)
 		request, endRequest := context.WithCancel(t.Context())
 		defer endRequest()

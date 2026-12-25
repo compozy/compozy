@@ -11,7 +11,15 @@ const maxBytes = 32 * 1024 * 1024;
 
 type Failure = "denied" | "missing" | "empty" | "unknown_format" | "changed" | "failed";
 
+/** The daemon selects one of these folders by name and never gives a path. */
+const roots = {
+  chrome: ["Google", "Chrome"],
+  dia: ["Dia", "User Data"],
+} as const;
+
 export interface ChromeFilesRequest {
+  /** The browser. A daemon from before the second source sends none, and means Chrome. */
+  source?: string;
   operation?: string;
   profile?: string;
 }
@@ -51,7 +59,7 @@ async function optional<Value>(read: Promise<Value>): Promise<Value | undefined>
   }
 }
 
-/** Follows the links of a path. The app has its own rights, so a link must not lead out of the Chrome folder. */
+/** Follows the links of a path. The app has its own rights, so a link must not lead out of the browser folder. */
 async function inside(root: string, path: string): Promise<string> {
   const target = await realpath(path);
   if (!target.startsWith(root + sep)) throw new ReadFailure("missing");
@@ -107,7 +115,7 @@ async function storeVersion(root: string, folder: string): Promise<string> {
   return version;
 }
 
-/** A link counts if it leads to a folder inside the Chrome folder. */
+/** A link counts if it leads to a folder inside the browser folder. */
 async function isFolder(root: string, entry: Dirent): Promise<boolean> {
   if (!entry.isSymbolicLink()) return entry.isDirectory();
   try {
@@ -146,16 +154,18 @@ async function copyStore(root: string, folder: string): Promise<ChromeFilesAnswe
 }
 
 /**
- * Reads the Chrome folder of the user for the daemon. Since macOS 27, the user can allow this folder to
- * an app alone, but not to the daemon. The daemon never gives a path.
+ * Reads the Chrome or Dia folder of the user for the daemon. Since macOS 27, the user can allow this folder
+ * to an app alone, but not to the daemon.
  */
 export async function readChromeFiles({
+  source = "chrome",
   operation,
   profile,
 }: ChromeFilesRequest = {}): Promise<ChromeFilesAnswer> {
   try {
+    if (source !== "chrome" && source !== "dia") return { failure: "failed" };
     const root = await realpath(
-      join(homedir(), "Library", "Application Support", "Google", "Chrome")
+      join(homedir(), "Library", "Application Support", ...roots[source])
     );
     switch (operation) {
       case "profiles":

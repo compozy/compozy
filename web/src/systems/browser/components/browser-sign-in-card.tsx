@@ -14,7 +14,7 @@ export interface BrowserSignInCardProps extends Omit<
   tabId?: string;
 }
 
-/** One sign-in request that the operator can also answer with the Chrome login of the site. */
+/** One sign-in request that the operator can also answer with the browser login of the site. */
 export function BrowserSignInCard({ scope, tabId, ...card }: BrowserSignInCardProps) {
   const { request, readOnly } = card;
   const offered =

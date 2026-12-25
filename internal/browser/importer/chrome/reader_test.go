@@ -40,6 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	backend.SetAnswer(func(macsec.Item) macsectest.Answer { return macsectest.AlwaysAllow })
 	folder := chrometest.New(t)
 	reader := New(Config{
+		Browser:        GoogleChrome(),
 		UserDataDir:    string(folder),
 		PrivateDir:     filepath.Join(t.TempDir(), "private"),
 		Keychain:       macsec.New(backend),
@@ -157,6 +158,21 @@ func TestReaderCookies(t *testing.T) {
 		}
 		if reads := f.keychain.Reads(); reads != 0 {
 			t.Errorf("key reads = %d, want 0", reads)
+		}
+	})
+
+	t.Run("Should open the store of Dia only with the key of Dia", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.folder.WriteCookies(t, testProfile, chrometest.Cookie{Host: "alpha.example", Name: "a", Value: "one"})
+		f.keychainItem = Dia().item
+		if _, err := f.Cookies(t.Context(), testProfile, nil, true); err == nil {
+			t.Fatal("the key of Chrome opened the store of Dia")
+		}
+		f.keychain.AddForeign(macsec.Item{Service: "Dia Safe Storage", Account: "Dia"}, []byte(chrometest.Phrase))
+		f.keychain.Remove(chrometest.Item)
+		if got, err := f.Cookies(t.Context(), testProfile, nil, true); err != nil || len(got) != 1 {
+			t.Fatalf("Cookies() = %d sites, %v, want 1", len(got), err)
 		}
 	})
 

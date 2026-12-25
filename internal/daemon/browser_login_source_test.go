@@ -31,7 +31,8 @@ func newBrowserLoginSourceForTest(
 	backend.AddForeign(chrometest.Item, []byte(chrometest.Phrase))
 	backend.SetAnswer(func(macsec.Item) macsectest.Answer { return answer })
 	folder := chrometest.New(t)
-	return openBrowserLoginSource(chrome.Config{
+	return openBrowserLoginSource(importer.SourceChrome, chrome.Config{
+		Browser:        chrome.GoogleChrome(),
 		UserDataDir:    string(folder),
 		PrivateDir:     filepath.Join(t.TempDir(), "private"),
 		Keychain:       macsec.New(backend),
@@ -279,7 +280,7 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 
 		prints := make([][]byte, len(homes))
 		for i, home := range homes {
-			source := newBrowserLoginSource(home, nil, slog.New(slog.DiscardHandler))
+			source := newBrowserLoginSources(home, nil, slog.New(slog.DiscardHandler))[importer.SourceChrome]
 			if _, err := os.Stat(stale); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("the old copy still exists after the start: %v", err)
 			}
@@ -294,11 +295,26 @@ func TestBrowserLoginSourceHome(t *testing.T) {
 		}
 	})
 
+	t.Run("Should open no real folder if a proof gives the folder of one browser", func(t *testing.T) {
+		t.Setenv("COMPOZY_VAULT_KEY", "")
+		for given, id := range map[string]string{
+			browserChromeFolderEnv: importer.SourceChrome, browserDiaFolderEnv: importer.SourceDia,
+		} {
+			t.Setenv(browserChromeFolderEnv, "")
+			t.Setenv(browserDiaFolderEnv, "")
+			t.Setenv(given, t.TempDir())
+			sources := newBrowserLoginSources(t.TempDir(), nil, slog.New(slog.DiscardHandler))
+			if len(sources) != 1 || sources[id] == nil || !sources[id].Installed() {
+				t.Errorf("sources with %s = %v, want only %s", given, sources, id)
+			}
+		}
+	})
+
 	t.Run("Should need only the given folder, not the Chrome app", func(t *testing.T) {
 		folder := filepath.Join(t.TempDir(), "chrome")
 		t.Setenv(browserChromeFolderEnv, folder)
 		t.Setenv("COMPOZY_VAULT_KEY", "")
-		source := newBrowserLoginSource(t.TempDir(), nil, slog.New(slog.DiscardHandler))
+		source := newBrowserLoginSources(t.TempDir(), nil, slog.New(slog.DiscardHandler))[importer.SourceChrome]
 		if source.Installed() {
 			t.Error("Installed() = true for a folder that does not exist")
 		}

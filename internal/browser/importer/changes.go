@@ -38,7 +38,7 @@ func (s *Service) Update(ctx context.Context, caller Caller, update LoginImportU
 	}
 	switch {
 	case allow:
-		return s.allowSync(ctx, caller.ProfileID, update.PromptAnnounced)
+		return s.allowSync(ctx, saved, update.PromptAnnounced)
 	case on && row.State != browserdata.LoginImportActive && saved.State == browserdata.LoginImportActive:
 		s.checkNow(ctx, saved)
 	}
@@ -57,7 +57,7 @@ func (s *Service) changeable(
 		return errMissing()
 	}
 	if on {
-		if err := s.available(ctx); err != nil {
+		if err := s.available(ctx, s.currentSource(row)); err != nil {
 			return err
 		}
 	}
@@ -69,7 +69,7 @@ func (s *Service) changeable(
 }
 
 func errMissing() error {
-	return failure(browser.ErrorCodeLoginImportMissing, "Import your Chrome logins in the Browser app first.")
+	return failure(browser.ErrorCodeLoginImportMissing, "Import your browser logins in the Browser app first.")
 }
 
 func (s *Service) dismiss(row *browserdata.LoginImport, dismissed *bool) bool {
@@ -103,18 +103,22 @@ func switchSync(row *browserdata.LoginImport, keep *bool) (bool, error) {
 	return row.KeepInSync != before.KeepInSync || row.State != before.State, nil
 }
 
-func (s *Service) allowSync(ctx context.Context, profileID string, announced bool) (LoginImportStatus, error) {
-	op, started, err := s.begin(profileID, allowSyncRequest)
+func (s *Service) allowSync(
+	ctx context.Context,
+	row browserdata.LoginImport,
+	announced bool,
+) (LoginImportStatus, error) {
+	op, started, err := s.begin(row.ProfileID, allowSyncRequest)
 	if err != nil {
 		return LoginImportStatus{}, err
 	}
 	if started {
-		if err := s.announced(ctx, announced); err != nil {
+		if err := s.announced(ctx, s.currentSource(row), announced); err != nil {
 			s.finish(op, err)
 			return LoginImportStatus{}, err
 		}
 		s.launch(op, func(ctx context.Context) error {
-			err := s.runAllowSync(ctx, profileID, announced)
+			err := s.runAllowSync(ctx, row.ProfileID, announced)
 			if err != nil {
 				s.warn(ctx, "The browser login sync stays paused.", err)
 			}

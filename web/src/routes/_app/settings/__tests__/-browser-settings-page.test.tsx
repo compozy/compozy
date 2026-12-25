@@ -16,6 +16,7 @@ import { renderWithTopbar } from "@/test/render-with-topbar";
 import { settingsGeneralSectionFixture } from "@/systems/settings/mocks/fixtures";
 import {
   importedLoginStatusFixture,
+  LOGIN_BROWSERS,
   LOGIN_SOURCES,
   loginSitesFixture,
   loginStatusFixture,
@@ -471,15 +472,15 @@ describe("BrowserSettingsPage", () => {
     renderPage({ viewer: true });
     await screen.findByText("Only operators can change browser settings.");
     expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
-    expect(screen.queryByText("Chrome logins")).toBeNull();
+    expect(screen.queryByText("Browser logins")).toBeNull();
     expect(screen.queryByRole("link", { name: "New browser secret" })).toBeNull();
   });
 
-  it("Should offer the import of the Chrome logins after the operator turns it on", async () => {
+  it("Should offer the import of the browser logins after the operator turns it on", async () => {
     const { user } = renderPage({ disabled: true });
     expect(await screen.findByText("The import is off on this computer.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import from Chrome" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Chrome login import" }));
+    await user.click(screen.getByRole("switch", { name: "Browser login import" }));
     await user.click(screen.getByTestId("settings-page-browser-save"));
     expect(await screen.findByRole("button", { name: "Import from Chrome" })).toBeEnabled();
   });
@@ -499,6 +500,23 @@ describe("BrowserSettingsPage", () => {
       ])
     );
     expect(writes[0]?.params.get("profile")).toBe("work");
+  });
+
+  it("Should name Dia in each text of an import from Dia", async () => {
+    const { user } = renderPage({
+      logins: importedLoginStatusFixture({
+        source: "dia",
+        sources: LOGIN_BROWSERS,
+        state: "paused",
+        paused_reason: "file_access",
+      }),
+    });
+    expect(await screen.findByText(/^Dia \/ Northstar · 42 sites/)).toBeInTheDocument();
+    expect(screen.getByText(/Turn on Dia for CompozyOS/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove imported logins" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove imported logins?" });
+    expect(dialog).toHaveTextContent("Dia does not change.");
+    expect(screen.queryByText(/Google Chrome/)).toBeNull();
   });
 
   it.each([
@@ -544,7 +562,12 @@ describe("BrowserSettingsPage", () => {
         "Import from Chrome": {
           method: "POST",
           path: loginsPath + "/import",
-          body: { source_profile: "Default", sites: null, prompt_announced: true },
+          body: {
+            source: "chrome",
+            source_profile: "Default",
+            sites: null,
+            prompt_announced: true,
+          },
         },
       }[action];
       await waitFor(() => expect(writes).toMatchObject([expected]));

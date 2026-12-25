@@ -6030,6 +6030,7 @@ export type LoginImportRequest = {
    * Null imports every site. A list replaces the current login of these sites.
    */
   sites?: Array<string> | null;
+  source?: string;
   source_profile: string;
 };
 
@@ -6047,6 +6048,11 @@ export type LoginImportSite = {
 
 export type LoginImportSites = {
   sites: Array<LoginImportSite>;
+};
+
+export type LoginImportSource = {
+  id: string;
+  needs_macos_prompt: boolean;
 };
 
 export type LoginImportSourceProfile = {
@@ -6080,6 +6086,7 @@ export type LoginImportStatus = {
   site_count?: number;
   source?: string;
   source_profile?: LoginImportSourceProfile | null;
+  sources?: Array<LoginImportSource>;
   state: "none" | "importing" | "imported" | "active" | "paused";
   supported: boolean;
   unsupported_reason?:
@@ -26114,7 +26121,11 @@ export type BrowserLoginImportSitesData = {
   path?: never;
   query: {
     /**
-     * Chrome profile identifier
+     * Source browser: chrome or dia. The default is chrome.
+     */
+    source?: string;
+    /**
+     * Source profile identifier
      */
     source_profile: string;
     /**
@@ -26181,6 +26192,10 @@ export type BrowserLoginImportSourceProfilesData = {
   body?: never;
   path?: never;
   query?: {
+    /**
+     * Source browser: chrome or dia. The default is chrome.
+     */
+    source?: string;
     /**
      * Act as this profile by name
      */

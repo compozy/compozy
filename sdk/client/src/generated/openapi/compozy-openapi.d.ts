@@ -1781,7 +1781,7 @@ export interface paths {
     get: operations["browserLoginImportStatus"];
     put?: never;
     post?: never;
-    /** Remove the imported logins from CompozyOS. Chrome does not change. */
+    /** Remove the imported logins from CompozyOS. The source browser does not change. */
     delete: operations["browserLoginImportRemove"];
     options?: never;
     head?: never;
@@ -1798,7 +1798,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Import logins from Chrome. Only an app window can start it. */
+    /** Import logins from Chrome or Dia. Only an app window can start it. */
     post: operations["browserLoginImportStart"];
     delete?: never;
     options?: never;
@@ -1830,7 +1830,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List the sites with logins in a Chrome profile */
+    /** List the sites with logins in a Chrome or Dia profile */
     get: operations["browserLoginImportSites"];
     put?: never;
     post?: never;
@@ -1849,7 +1849,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** List the Chrome profiles of this Mac */
+    /** List the Chrome or Dia profiles of this Mac */
     post: operations["browserLoginImportSourceProfiles"];
     delete?: never;
     options?: never;
@@ -16907,6 +16907,7 @@ export interface components {
       prompt_announced?: boolean;
       /** @description Null imports every site. A list replaces the current login of these sites. */
       sites?: string[] | null;
+      source?: string;
       source_profile: string;
     };
     LoginImportRequestLink: {
@@ -16921,6 +16922,10 @@ export interface components {
     };
     LoginImportSites: {
       sites: components["schemas"]["LoginImportSite"][];
+    };
+    LoginImportSource: {
+      id: string;
+      needs_macos_prompt: boolean;
     };
     LoginImportSourceProfile: {
       id: string;
@@ -16952,6 +16957,7 @@ export interface components {
       site_count?: number;
       source?: string;
       source_profile?: components["schemas"]["LoginImportSourceProfile"] | null;
+      sources?: components["schemas"]["LoginImportSource"][];
       /** @enum {string} */
       state: "none" | "importing" | "imported" | "active" | "paused";
       supported: boolean;
@@ -41557,7 +41563,9 @@ export interface operations {
   browserLoginImportSites: {
     parameters: {
       query: {
-        /** @description Chrome profile identifier */
+        /** @description Source browser: chrome or dia. The default is chrome. */
+        source?: string;
+        /** @description Source profile identifier */
         source_profile: string;
         /** @description Act as this profile by name */
         profile?: string;
@@ -41663,6 +41671,8 @@ export interface operations {
   browserLoginImportSourceProfiles: {
     parameters: {
       query?: {
+        /** @description Source browser: chrome or dia. The default is chrome. */
+        source?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };

@@ -17,6 +17,7 @@ import (
 // importPlan is a valid request to import logins.
 type importPlan struct {
 	caller        Caller
+	source        string
 	sourceProfile string
 	// sites is nil for every site.
 	sites     []string
@@ -35,11 +36,14 @@ func newImportPlan(caller Caller, request LoginImportRequest) (importPlan, error
 		caller: caller, sourceProfile: request.SourceProfile, keep: request.KeepInSync,
 		announced: request.PromptAnnounced, signIn: request.LoginRequest, targets: destinationProfiles(),
 	}
+	var err error
+	if plan.source, err = requestedSource(request.Source); err != nil {
+		return plan, err
+	}
 	if strings.TrimSpace(request.SourceProfile) == "" {
-		return plan, failure(browser.ErrorCodeInvalidRequest, "Select a Chrome profile.")
+		return plan, failure(browser.ErrorCodeInvalidRequest, "Select a browser profile.")
 	}
 	if request.Sites != nil {
-		var err error
 		if plan.sites, err = selectedSites(request.Sites); err != nil {
 			return plan, err
 		}
@@ -86,11 +90,12 @@ func destinationProfiles() []string {
 // identity is equal for two clicks on the same action. The notice is not part of the action.
 func (p importPlan) identity() (string, error) {
 	data, err := json.Marshal(struct {
+		Source        string
 		SourceProfile string
 		Sites         []string
 		Keep          *bool
 		SignIn        *LoginImportRequestLink
-	}{p.sourceProfile, p.sites, p.keep, p.signIn})
+	}{p.source, p.sourceProfile, p.sites, p.keep, p.signIn})
 	return string(data), err
 }
 
@@ -99,11 +104,11 @@ func (s *Service) Import(ctx context.Context, caller Caller, request LoginImport
 	if err := caller.authorize(appWindow); err != nil {
 		return LoginImportStatus{}, err
 	}
-	if err := s.available(ctx); err != nil {
-		return LoginImportStatus{}, err
-	}
 	plan, err := newImportPlan(caller, request)
 	if err != nil {
+		return LoginImportStatus{}, err
+	}
+	if err := s.available(ctx, plan.source); err != nil {
 		return LoginImportStatus{}, err
 	}
 	identity, err := plan.identity()
@@ -142,15 +147,15 @@ func (s *Service) prepare(ctx context.Context, plan *importPlan) error {
 			plan.targets, plan.named = []string{target.BrowserProfile}, true
 		}
 	}
-	return s.announced(ctx, plan.announced)
+	return s.announced(ctx, plan.source, plan.announced)
 }
 
 // announced stops an action whose click did not show the macOS notice. Nothing opens (ADR-005, rule 22).
-func (s *Service) announced(ctx context.Context, announced bool) error {
+func (s *Service) announced(ctx context.Context, source string, announced bool) error {
 	if announced {
 		return nil
 	}
-	if err := s.probe(ctx); errors.Is(err, ErrPromptRequired) {
+	if err := s.probe(ctx, source); errors.Is(err, ErrPromptRequired) {
 		return sourceFailure(err)
 	}
 	// Any other reason belongs to the result of the operation.
@@ -203,7 +208,7 @@ func (o importOutcome) missed(browserProfile string) bool {
 
 func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutcome, error) {
 	var outcome importOutcome
-	source, err := s.sourceProfile(ctx, plan.sourceProfile)
+	source, err := s.sourceProfile(ctx, plan.source, plan.sourceProfile)
 	if err != nil {
 		return outcome, err
 	}
@@ -211,15 +216,15 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 	if err := s.RecordKey.Prepare(ctx); err != nil {
 		return outcome, err
 	}
-	logins, granted, err := s.readLogins(ctx, source.ID, plan.sites, plan.announced)
+	logins, granted, err := s.readLogins(ctx, plan.source, source.ID, plan.sites, plan.announced)
 	if err != nil {
 		return outcome, err
 	}
 	if len(logins) == 0 {
-		return outcome, ErrSourceEmpty
+		return outcome, &SourceError{Source: plan.source, Err: ErrSourceEmpty}
 	}
 	// The prompt can stay open for a long time, and the operator can change the settings in the meantime.
-	if err := s.available(ctx); err != nil {
+	if err := s.available(ctx, plan.source); err != nil {
 		return outcome, err
 	}
 	kind, signIn := browser.LoginChangeImportNamed, ""
@@ -230,12 +235,13 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 		signIn = link.RequestID
 	}
 	result, err := s.Destinations.ApplyLogins(ctx, plan.caller.ProfileID, browser.LoginChange{
-		Targets: plan.targets, Kind: kind, Set: logins, SourceProfile: source.ID, SignIn: signIn,
+		Targets: plan.targets, Kind: kind, Set: logins,
+		SourceProfile: recordSource(plan.source, source.ID), SignIn: signIn,
 		Import: func(row browserdata.LoginImport) (*browserdata.LoginImport, error) {
 			if !s.Enabled() {
 				return nil, errDisabled()
 			}
-			other := row.State != browserdata.LoginImportNone && row.SourceProfile != source.ID
+			other := row.State != browserdata.LoginImportNone && !plan.reads(row)
 			outcome.sourceChanged = other && !plan.named
 			if other && plan.named {
 				// Default and Agents share the stored import, and its sync must not start to copy another account.
@@ -252,8 +258,13 @@ func (s *Service) importLogins(ctx context.Context, plan importPlan) (importOutc
 	return outcome, nil
 }
 
-func (s *Service) sourceProfile(ctx context.Context, id string) (SourceProfile, error) {
-	profiles, err := s.Source.Profiles(ctx)
+// reads says if the stored import has the same source as this plan.
+func (p importPlan) reads(row browserdata.LoginImport) bool {
+	return recordSource(row.Source, row.SourceProfile) == recordSource(p.source, p.sourceProfile)
+}
+
+func (s *Service) sourceProfile(ctx context.Context, source, id string) (SourceProfile, error) {
+	profiles, err := s.Sources[source].Profiles(ctx)
 	if err != nil {
 		return SourceProfile{}, err
 	}
@@ -262,7 +273,7 @@ func (s *Service) sourceProfile(ctx context.Context, id string) (SourceProfile, 
 			return profile, nil
 		}
 	}
-	return SourceProfile{}, ErrSourceMissing
+	return SourceProfile{}, &SourceError{Source: source, Err: ErrSourceMissing}
 }
 
 // imported returns the row after the import. Without a permanent grant, the sync waits for Allow sync.
@@ -277,22 +288,22 @@ func (p importPlan) imported(
 		keep = *p.keep
 	}
 	if p.signIn != nil {
-		p.addSite(&row, source)
+		p.addSite(&row)
 	} else {
 		row.AllSites, row.Sites = p.sites == nil, p.sites
 		if row.OfferDismissedAt == 0 {
 			row.OfferDismissedAt = now.UnixMilli()
 		}
 	}
-	row.Source, row.SourceProfile, row.SourceProfileName = SourceChrome, source.ID, source.Name
+	row.Source, row.SourceProfile, row.SourceProfileName = p.source, source.ID, source.Name
 	row.KeepInSync, row.LastSyncedAt = keep, now.UnixMilli()
 	return settled(row, granted)
 }
 
 // addSite keeps the choice of an earlier import. A different source starts with only this site, because the
 // operator did not choose the other sites of it.
-func (p importPlan) addSite(row *browserdata.LoginImport, source SourceProfile) {
-	if row.State == browserdata.LoginImportNone || row.SourceProfile != source.ID {
+func (p importPlan) addSite(row *browserdata.LoginImport) {
+	if row.State == browserdata.LoginImportNone || !p.reads(*row) {
 		row.AllSites, row.Sites = false, p.sites
 		return
 	}

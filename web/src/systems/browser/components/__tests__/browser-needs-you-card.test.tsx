@@ -94,7 +94,7 @@ describe("BrowserNeedsYouCard", () => {
   });
 
   it.each([
-    ["import", "Checkout reviewer continues with your Chrome login"],
+    ["import", "Checkout reviewer continues with your imported login"],
     ["operator", "You signed in from another window. Checkout reviewer continues."],
   ] as const)("says that the %s completed the request", (completedBy, text) => {
     card({ outcome: "completed", completedBy });
@@ -153,7 +153,7 @@ describe("BrowserSignInCard", () => {
   }
 
   const pageNotLoaded =
-    "Your Chrome login is imported, but the page did not load. Open the tab, load the page, then select Done signing in.";
+    "Your login is imported, but the page did not load. Open the tab, load the page, then select Done signing in.";
 
   /**
    * An import of the request. The status says that an import runs, also after the end of this one.
@@ -219,6 +219,7 @@ describe("BrowserSignInCard", () => {
     await screen.findByRole("status");
     expect(run.mock.calls.map(([, body]) => body)).toEqual([
       {
+        source: "chrome",
         source_profile,
         sites: null,
         keep_in_sync: first ? true : null,

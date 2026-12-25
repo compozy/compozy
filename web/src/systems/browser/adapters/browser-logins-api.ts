@@ -18,23 +18,28 @@ export const browserLoginsApi = {
   status(scope: BrowserProfileScope, signal?: AbortSignal) {
     return json<BrowserLoginImportStatus>(scope, root, { signal });
   },
-  /** Reads the names of the Chrome profiles. Call it only after a click of the operator. */
-  async sources(scope: BrowserProfileScope, headers: BrowserWindowProof, signal?: AbortSignal) {
+  /** Reads the names of the profiles of a browser. Call it only after a click of the operator. */
+  async sources(
+    scope: BrowserProfileScope,
+    browser: string,
+    headers: BrowserWindowProof,
+    signal?: AbortSignal
+  ) {
     const { source_profiles } = await json<Result<"browserLoginImportSourceProfiles", 200>>(
       scope,
       root + "/source-profiles",
-      { method: "POST", headers, signal }
+      { method: "POST", params: { source: browser }, headers, signal }
     );
     return source_profiles;
   },
   async sites(
     scope: BrowserProfileScope,
-    source: string,
+    source: { browser: string; profile: string },
     headers: BrowserWindowProof,
     signal?: AbortSignal
   ) {
     const { sites } = await json<Result<"browserLoginImportSites", 200>>(scope, root + "/sites", {
-      params: { source_profile: source },
+      params: { source: source.browser, source_profile: source.profile },
       headers,
       signal,
     });

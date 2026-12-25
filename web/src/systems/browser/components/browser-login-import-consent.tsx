@@ -22,6 +22,7 @@ import { useId } from "react";
 import type { BrowserLoginImport } from "../hooks/use-browser-login-import";
 import {
   folderIsBlocked,
+  loginBrowserName,
   loginDestinationNames,
   loginImportDestinations,
   loginImportFailureText,
@@ -39,10 +40,16 @@ export type BrowserLoginImportCover =
   | { kind: "sites" }
   | { kind: "request"; host: string; browserProfile?: string };
 
-function facts(cover: BrowserLoginImportCover, locale: Locale) {
+type LoginOriginChoice = Pick<
+  BrowserLoginImport,
+  "busy" | "browser" | "browsers" | "chooseBrowser" | "sources" | "source" | "chooseSource"
+>;
+
+function facts(cover: BrowserLoginImportCover, browser: string, locale: Locale) {
   if (cover.kind === "request")
     return m.browser_login_import_facts_request(
       {
+        browser,
         host: cover.host,
         destinations: loginDestinationNames(loginImportDestinations(cover.browserProfile), locale),
       },
@@ -52,7 +59,7 @@ function facts(cover: BrowserLoginImportCover, locale: Locale) {
   if (cover.kind === "sites")
     return m.browser_login_import_facts_sites({ destinations }, { locale });
   return (
-    m.browser_login_import_copy_all({}, { locale }) +
+    m.browser_login_import_copy_all({ browser }, { locale }) +
     " " +
     m.browser_login_import_facts_all({ destinations }, { locale })
   );
@@ -68,17 +75,8 @@ export function BrowserLoginImportConsent({
   className,
 }: {
   cover: BrowserLoginImportCover;
-  login: Pick<
-    BrowserLoginImport,
-    | "busy"
-    | "imported"
-    | "keepInSync"
-    | "setKeepInSync"
-    | "notice"
-    | "sources"
-    | "source"
-    | "chooseSource"
-  >;
+  login: LoginOriginChoice &
+    Pick<BrowserLoginImport, "imported" | "keepInSync" | "setKeepInSync" | "notice">;
   className?: string;
 }) {
   const locale = useLocale();
@@ -88,8 +86,10 @@ export function BrowserLoginImportConsent({
       data-slot="browser-login-import-consent"
       className={cn("flex min-w-0 flex-col gap-2.5 text-small-body", className)}
     >
-      <p className="text-pretty text-muted-foreground">{facts(cover, locale)}</p>
-      {/* The dialog shows its own selector, because the sites belong to one Chrome profile. */}
+      <p className="text-pretty text-muted-foreground">
+        {facts(cover, loginBrowserName(login.browser), locale)}
+      </p>
+      {/* The dialog shows its own selector, because the sites belong to one source profile. */}
       {cover.kind !== "sites" && <BrowserLoginSourceSelect login={login} />}
       {!login.imported && (
         <Field orientation="horizontal">
@@ -104,45 +104,81 @@ export function BrowserLoginImportConsent({
           </FieldLabel>
         </Field>
       )}
-      {login.notice && <BrowserLoginMacosNotice />}
+      {login.notice && <BrowserLoginMacosNotice browser={login.browser} />}
     </div>
   );
 }
 
 /** Shown before each click that can open the macOS prompt. */
-export function BrowserLoginMacosNotice() {
+export function BrowserLoginMacosNotice({ browser: id }: { browser: string }) {
   const locale = useLocale();
+  const browser = loginBrowserName(id);
   return (
     <Alert variant="info" role="note">
       <Info aria-hidden />
-      <AlertTitle>{m.browser_login_import_macos_notice({}, { locale })}</AlertTitle>
+      <AlertTitle>{m.browser_login_import_macos_notice({ browser }, { locale })}</AlertTitle>
     </Alert>
   );
 }
 
-export function BrowserLoginSourceSelect({
-  login,
-}: {
-  login: Pick<BrowserLoginImport, "busy" | "sources" | "source" | "chooseSource">;
-}) {
+/** The browser and its profile. Each selector appears only if there is a choice. */
+export function BrowserLoginSourceSelect({ login }: { login: LoginOriginChoice }) {
   const locale = useLocale();
-  if (!login.sources) return null;
+  if (!login.browsers && !login.sources) return null;
+  const browser = loginBrowserName(login.browser);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {login.browsers && (
+        <LoginSelect
+          label={m.browser_login_import_source_browser({}, { locale })}
+          items={login.browsers.map(id => ({ value: id, label: loginBrowserName(id) }))}
+          value={login.browser}
+          disabled={login.busy}
+          onChange={login.chooseBrowser}
+        />
+      )}
+      {login.sources && (
+        <LoginSelect
+          label={m.browser_login_import_chrome_profile({ browser }, { locale })}
+          items={login.sources.map(({ id, name }) => ({ value: id, label: name }))}
+          value={login.source}
+          disabled={login.busy}
+          onChange={login.chooseSource}
+        />
+      )}
+    </div>
+  );
+}
+
+function LoginSelect({
+  label,
+  items,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  items: { value: string; label: string }[];
+  value: string | undefined;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
   return (
     <Select
-      items={login.sources.map(item => ({ value: item.id, label: item.name }))}
-      value={login.source ?? null}
-      disabled={login.busy}
-      onValueChange={id => {
-        if (id) login.chooseSource(id);
+      items={items}
+      value={value ?? null}
+      disabled={disabled}
+      onValueChange={next => {
+        if (next) onChange(next);
       }}
     >
-      <SelectTrigger size="sm" aria-label={m.browser_login_import_chrome_profile({}, { locale })}>
+      <SelectTrigger size="sm" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {login.sources.map(item => (
-          <SelectItem key={item.id} value={item.id}>
-            {item.name}
+        {items.map(item => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
           </SelectItem>
         ))}
       </SelectContent>
@@ -150,8 +186,15 @@ export function BrowserLoginSourceSelect({
   );
 }
 
-export function BrowserLoginImportProgress({ phase }: { phase: BrowserLoginImportPhase }) {
+export function BrowserLoginImportProgress({
+  phase,
+  browser: id,
+}: {
+  phase: BrowserLoginImportPhase;
+  browser: string;
+}) {
   const locale = useLocale();
+  const browser = loginBrowserName(id);
   if (phase !== "prompt" && phase !== "importing") return null;
   const asks = phase === "prompt";
   return (
@@ -165,12 +208,12 @@ export function BrowserLoginImportProgress({ phase }: { phase: BrowserLoginImpor
       <Spinner aria-hidden className="size-3.5" />
       {asks
         ? m.browser_login_import_allow_in_prompt({}, { locale })
-        : m.browser_login_import_importing({}, { locale })}
+        : m.browser_login_import_importing({ browser }, { locale })}
     </p>
   );
 }
 
-/** Opens the macOS page where the operator allows the Chrome folder to CompozyOS. */
+/** Opens the macOS page where the operator allows the folder of a browser to CompozyOS. */
 export function BrowserLoginFolderSettings() {
   const locale = useLocale();
   return (
@@ -193,9 +236,12 @@ export function BrowserLoginFolderSettings() {
 
 export function BrowserLoginImportFailureAlert({
   failure,
+  browser,
   host,
 }: {
   failure: BrowserLoginImportFailure | undefined;
+  /** The browser that the import reads. */
+  browser: string;
   /** The site of a sign-in request. */
   host?: string;
 }) {
@@ -204,7 +250,7 @@ export function BrowserLoginImportFailureAlert({
   return (
     <Alert variant="warning">
       <AlertTriangle aria-hidden />
-      <AlertTitle>{loginImportFailureText(failure, locale, host)}</AlertTitle>
+      <AlertTitle>{loginImportFailureText(failure, locale, { source: browser, host })}</AlertTitle>
       {folderIsBlocked(failure) && (
         <AlertActions>
           <BrowserLoginFolderSettings />

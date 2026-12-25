@@ -616,10 +616,10 @@ describe("useOsAttention", () => {
   });
 
   it.each([
-    ["import", "Chrome logins imported"],
-    ["source_change", "Logins imported from a different Chrome profile"],
+    ["import", "Browser logins imported"],
+    ["source_change", "Logins imported from a different source"],
     ["later_action", "Title of the daemon"],
-  ])("Should name the notice of a Chrome login import by its action %s", (action, title) => {
+  ])("Should name the notice of a browser login import by its action %s", (action, title) => {
     const known = action !== "later_action";
     notificationResponse = {
       snapshot: "snapshot",
