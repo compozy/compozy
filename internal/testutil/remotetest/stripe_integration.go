@@ -62,6 +62,7 @@ type StripeFixture struct {
 	onRead        func(*http.Request, StripeSubscription)
 	onComplete    func(StripeCheckout)
 	beforeExpire  func(string)
+	beforeCreate  func()
 	refunds       map[string]url.Values
 	refundFailure bool
 	deleteFailure bool
@@ -112,6 +113,12 @@ func (f *StripeFixture) SetOnComplete(afterComplete func(StripeCheckout)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onComplete = afterComplete
+}
+
+func (f *StripeFixture) SetBeforeCreate(beforeCreate func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.beforeCreate = beforeCreate
 }
 
 func (f *StripeFixture) SetBeforeExpire(beforeExpire func(string)) {
@@ -277,6 +284,12 @@ func (f *StripeFixture) createCheckout(w http.ResponseWriter, r *http.Request) {
 		!slices.Contains([]string{StripeAnnual, StripeMonthly}, r.Form.Get("line_items[0][price]")) {
 		http.Error(w, "invalid Checkout parameters", http.StatusBadRequest)
 		return
+	}
+	f.mu.Lock()
+	before := f.beforeCreate
+	f.mu.Unlock()
+	if before != nil {
+		before()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

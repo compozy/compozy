@@ -4,6 +4,7 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -59,27 +60,15 @@ func (s *Service) refuseSecondPurchase(
 func (s *Service) StorePurchaseIntent(
 	ctx context.Context, accountID string, authorize Authorize,
 ) (remoteproto.StorePurchaseIntent, error) {
-	for {
-		var result remoteproto.StorePurchaseIntent
-		var unrecordedSubscription string
-		err := s.accountTransaction(ctx, accountID, authorize, func(q *store.Queries, _ store.AuthAccount) error {
-			subscriptions, err := q.Subscriptions(ctx, accountID)
-			if err != nil {
-				return err
-			}
+	var result remoteproto.StorePurchaseIntent
+	purchase, err := s.claimPurchase(ctx, accountID, authorize, nil)
+	if err == nil {
+		defer purchase.release(ctx)
+		err = purchase.closePrevious(ctx)
+	}
+	if err == nil {
+		err = purchase.transaction(ctx, func(q *store.Queries) error {
 			now := s.cfg.Now()
-			if status := s.status(subscriptions, now); status.Plan == plan.Pro {
-				result = remoteproto.StorePurchaseIntent{
-					Reason: ErrAlreadyPro.Code, Source: status.Subscription.Source,
-				}
-				return nil
-			}
-			if s.cfg.Stripe != nil {
-				unrecordedSubscription, err = s.closePreviousCheckouts(ctx, q, accountID)
-				if err != nil || unrecordedSubscription != "" {
-					return err
-				}
-			}
 			expires := now.Add(StorePurchaseIntentTTL)
 			if err := q.SaveStorePurchaseIntent(ctx, accountID, now, expires); err != nil {
 				return err
@@ -87,14 +76,14 @@ func (s *Service) StorePurchaseIntent(
 			result = remoteproto.StorePurchaseIntent{Allowed: true, ExpiresAt: &expires}
 			return nil
 		})
-		if err != nil || unrecordedSubscription == "" {
-			return result, err
-		}
-		// A checkout completed before it expired. Record it, then decide again.
-		if err := s.refreshSubscription(ctx, unrecordedSubscription, stripeEvent{}, accountID); err != nil {
-			return result, err
-		}
 	}
+	if failure, ok := errors.AsType[*Failure](err); ok && errors.Is(failure, ErrAlreadyPro) {
+		return remoteproto.StorePurchaseIntent{Reason: ErrAlreadyPro.Code, Source: failure.Source}, nil
+	}
+	if err != nil {
+		return remoteproto.StorePurchaseIntent{}, err
+	}
+	return result, nil
 }
 
 // StoreSync fetches the caller's RevenueCat subscriber and reconciles the account. The app calls
