@@ -40,10 +40,13 @@ import {
   MarketplaceBrowse,
   MarketplaceBrowseFromUrl,
 } from "@/components/marketplace/marketplace-browse";
+import { generateMetadata as marketplaceMetadata } from "@/app/[locale]/marketplace/page";
 import BundledExtensionPage, {
+  generateMetadata as bundledExtensionMetadata,
   generateStaticParams as generateBundledExtensionParams,
 } from "@/app/[locale]/marketplace/bundled/[name]/page";
 import MarketplaceEntryPage, {
+  generateMetadata as marketplaceEntryMetadata,
   generateStaticParams as generateMarketplaceEntryParams,
 } from "@/app/[locale]/marketplace/[entryId]/page";
 import presetsFeed from "../../../../catalog/v3/marketplaces.json";
@@ -70,6 +73,7 @@ import {
   pluginSnapshot,
   resolveCategory,
 } from "../marketplace-plugins";
+import { siteLocales } from "../site-locale";
 import { svgHints } from "@/scripts/marketplace-icon-hints";
 import { pluginSnapshotSchema } from "../marketplace-plugins-schema";
 import {
@@ -707,6 +711,27 @@ describe("marketplace rendering boundary", () => {
     await expect(
       MarketplaceEntryPage({ params: Promise.resolve({ entryId: "not-in-catalog" }) })
     ).rejects.toThrow();
+  });
+});
+
+// Invariant: no two marketplace pages of one language share a title, and each description has the
+// length that a search result shows. Owner: the metadata of the marketplace routes.
+describe("marketplace page metadata", () => {
+  it.each(siteLocales)("Should name and describe each page in %s", async locale => {
+    const pages = await Promise.all([
+      marketplaceMetadata({ params: Promise.resolve({ locale }) }),
+      ...generateMarketplaceEntryParams().map(({ entryId }) =>
+        marketplaceEntryMetadata({ params: Promise.resolve({ locale, entryId }) })
+      ),
+      ...generateBundledExtensionParams().map(({ name }) =>
+        bundledExtensionMetadata({ params: Promise.resolve({ locale, name }) })
+      ),
+    ]);
+
+    const titles = pages.map(page => String(page.title));
+    expect(titles.filter((title, index) => titles.indexOf(title) !== index)).toEqual([]);
+    const lengths = pages.map(page => page.description?.length ?? 0);
+    expect(titles.filter((_, index) => lengths[index] < 50 || lengths[index] > 165)).toEqual([]);
   });
 });
 

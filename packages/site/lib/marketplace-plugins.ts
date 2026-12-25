@@ -156,6 +156,20 @@ export function pluginDisplayName(plugin: Pick<SnapshotPlugin, "name" | "display
     .join(" ");
 }
 
+const nameUses = new Map<string, number>();
+for (const name of [
+  ...extensionEntries.map(entry => entry.name),
+  ...marketplacePlugins.map(entry => pluginDisplayName(entry.plugin)),
+]) {
+  nameUses.set(name, (nameUses.get(name) ?? 0) + 1);
+}
+
+/** The name in the page title. Two entries can have one name, and the author tells them apart. */
+export function pluginTitleName(plugin: SnapshotPlugin): string {
+  const name = pluginDisplayName(plugin);
+  return plugin.author && (nameUses.get(name) ?? 0) > 1 ? `${name} (${plugin.author})` : name;
+}
+
 export function findPlugin(id: string): MarketplacePlugin | undefined {
   return marketplacePlugins.find(entry => entry.id === id);
 }

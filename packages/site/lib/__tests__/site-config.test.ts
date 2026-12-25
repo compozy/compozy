@@ -75,16 +75,31 @@ describe("site config metadata helpers", () => {
     expect(metadata.openGraph.images[0]?.url).toBe("/pt-BR/og/docs/sessions/image.png");
   });
 
-  it("falls back to static OG image for the home page", () => {
-    const metadata = createPageMetadata({ title: "CompozyOS", path: "/" });
-    expect(metadata.openGraph.images).toEqual([
+  it("gives a page without its own image the site image, with the text that the image shows", () => {
+    expect(createPageMetadata({ title: "Pricing", path: "/pricing" }).openGraph.images).toEqual([
       {
-        url: "/opengraph-image",
+        url: "/opengraph-image/",
         width: 1200,
         height: 630,
-        alt: "CompozyOS | CompozyOS",
+        alt: "CompozyOS: the autonomous control plane for your agents",
       },
     ]);
+    const translated = createPageMetadata({ title: "Preços", path: "/pricing", locale: "pt-BR" });
+    expect(translated.twitter.images).toEqual(["/pt-BR/opengraph-image/"]);
+  });
+
+  it("shortens a long description at a sentence or a word", () => {
+    const sentence = "Search messages, read threads, and follow the discussions of your team.";
+    const more = "Find the context that you need without a change of window ";
+    function published(description: string) {
+      return createPageMetadata({ title: "Slack", path: "/marketplace/slack", description });
+    }
+
+    expect(published(`${sentence}\n ${more.repeat(3)}`).description).toBe(sentence);
+    const words = published(more.repeat(4));
+    expect(words.description.length).toBeLessThanOrEqual(165);
+    expect(more.repeat(4).startsWith(words.description.replace(/…$/, " "))).toBe(true);
+    expect(words.openGraph.description).toBe(words.description);
   });
 
   it("emits keywords when provided", () => {

@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const extension = localizedBundle(findExtension((await params).name), locale);
   return createPageMetadata({
     locale,
-    title: m.site_meta_marketplace_entry({ name: extension.displayName }, { locale }),
+    title: m.site_meta_marketplace_bundled({ name: extension.displayName }, { locale }),
     description: bundledExtensionDescription(extension.description, locale),
     path: extension.path,
   });

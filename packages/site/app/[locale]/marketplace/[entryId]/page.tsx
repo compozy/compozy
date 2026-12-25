@@ -12,8 +12,9 @@ import {
   findPlugin,
   marketplacePluginPath,
   marketplacePlugins,
-  pluginDisplayName,
+  pluginTitleName,
 } from "@/lib/marketplace-plugins";
+import { pluginSearchDescription } from "@/lib/marketplace-copy";
 import { createPageMetadata } from "@/lib/site-config";
 
 interface PageProps {
@@ -61,10 +62,10 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
     : createPageMetadata({
         locale,
         title: m.site_meta_marketplace_entry(
-          { name: pluginDisplayName(found.entry.plugin) },
+          { name: pluginTitleName(found.entry.plugin) },
           { locale }
         ),
-        description: found.entry.plugin.description ?? "",
+        description: pluginSearchDescription(found.entry.plugin, locale),
         path: marketplacePluginPath(found.entry),
       });
 }
