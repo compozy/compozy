@@ -69,9 +69,28 @@ describe("theme-switch reach contract", () => {
 });
 
 /**
- * Readable-grey floor, per theme. Secondary copy rides `muted`, `subtle`, `faint`, and
- * `fg-2`, so each must clear WCAG AA text contrast on every surface that carries text
- * in both themes: panes, cards, sunken insets, chrome, hover steps, selected rows, and
+ * Tailwind builds `duration-*` from `--transition-duration-*` and drops an unknown name without
+ * an error: the transition then runs at Tailwind's own default.
+ */
+describe("motion tier reach contract", () => {
+  it("Should back every --duration-* tier with the adapter its utility reads", () => {
+    const theme = themeBlock(TOKENS_CSS);
+    const tiers = declaredNames(theme).filter(name => name.startsWith("duration-"));
+    expect(tiers.length).toBeGreaterThan(0);
+    const adapters = new Map(
+      Array.from(
+        theme.matchAll(/--transition-([a-z-]+)\s*:\s*var\(--([a-z-]+)\)\s*;/g),
+        match => [match[1], match[2]] as const
+      )
+    );
+    expect(tiers.filter(tier => adapters.get(tier) !== tier)).toEqual([]);
+  });
+});
+
+/**
+ * Readable-grey floor, per theme. Secondary copy rides `muted`, `subtle`, `faint`, `fg-2`, and
+ * the neutral pill's ink, so each must clear WCAG AA text contrast on every surface that carries
+ * text in both themes: panes, cards, sunken insets, chrome, hover steps, selected rows, and
  * popovers. The reference palette's dimmer greys (#a1a1a1 on white) fail this; the
  * production override does not.
  */
@@ -80,6 +99,7 @@ const TEXT_TOKENS = [
   "color-muted-foreground",
   "color-subtle",
   "color-faint",
+  "color-neutral-ink",
 ] as const;
 const TEXT_SURFACES = [
   "color-canvas",
@@ -130,6 +150,37 @@ describe.each(THEMES)("text ladder contrast floor (%s theme)", theme => {
       }
     });
   }
+});
+
+/**
+ * A neutral pill lays its tint over the row it sits on, which moves the plate toward the text.
+ */
+describe.each(THEMES)("neutral pill contrast floor (%s theme)", theme => {
+  it(`Should hold ≥${AA_TEXT_CONTRAST}:1 for the pill text on its tint over every text surface`, () => {
+    const tint = parseRgbaColor(readToken("color-neutral-tint", theme));
+    if (!tint) throw new Error(`expected an rgba --color-neutral-tint (${theme})`);
+    for (const surface of TEXT_SURFACES) {
+      const plate = compositeOver(tint.rgb, tint.alpha, readHex(surface, theme));
+      const ratio = contrastRatio(readHex("color-neutral-ink", theme), plate);
+      expect(ratio, `neutral pill on --${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+        AA_TEXT_CONTRAST
+      );
+    }
+  });
+});
+
+/**
+ * List plate order, per theme. On a recessed list the hover plate must be visible, and it must
+ * stay weaker than the selected row (#1925).
+ */
+describe.each(THEMES)("list plate order (%s theme)", theme => {
+  it("Should step from the list surface to the hover plate and then to the selected row", () => {
+    const list = readHex("color-sunken", theme);
+    const hover = contrastRatio(readHex("color-surface-2", theme), list);
+    const selected = contrastRatio(readHex("color-selected", theme), list);
+    expect(hover).toBeGreaterThanOrEqual(1.05);
+    expect(selected).toBeGreaterThan(hover);
+  });
 });
 
 /**

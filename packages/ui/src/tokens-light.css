@@ -23,7 +23,9 @@
   --color-canvas: #ffffff;
   --color-canvas-soft: #ffffff;
   --color-sunken: #f7f7f8;
-  --color-surface-2: #f4f4f5;
+  /* The hover plate and pressed toggle, also on `sunken` lists: a clear step from
+     `sunken`, one step before `selected`. */
+  --color-surface-2: #f1f1f3;
   /* As dark as muted-foreground (#6b6b6b, pinned) keeps AA on it, so the
      selected row reads as a step past hover (#1925). */
   --color-selected: #ededef;
@@ -94,7 +96,7 @@
   --color-group-8: #47687c;
   --color-group-quiet: #626262;
   --color-neutral: #8a8a90;
-  --color-neutral-ink: #6b6b70;
+  --color-neutral-ink: #63636a;
   --color-neutral-tint: rgba(110, 110, 120, 0.07);
   --color-destructive-foreground: #ffffff;
   --color-ring: #808080;
@@ -133,6 +135,8 @@
   --color-avatar-human-1-fg: #6e5a3f;
   --color-avatar-human-2-bg: rgba(170, 130, 140, 0.16);
   --color-avatar-human-2-fg: #74525c;
+  /* `elevated` is white here: a translucent disc shows on white and on a row plate. */
+  --color-avatar-system-bg: rgba(10, 13, 18, 0.06);
 
   /* Shadows — `--theme-shadow-*` literals behind the @theme adapters. */
   --theme-shadow-card: 0 0 0 1px var(--color-line), 0 1px 2px #0000000d, 0 2px 4px #00000005;

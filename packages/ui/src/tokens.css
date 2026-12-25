@@ -151,7 +151,9 @@
   --color-group-8: #99bdd3;
   --color-group-quiet: #9e9e9e;
   --color-neutral: #7a7a80;
-  --color-neutral-ink: #8a8a90;
+  /* Neutral pill text: AA on `neutral-tint` over every surface, the selected row
+     included. */
+  --color-neutral-ink: #9e9ea4;
   --color-neutral-tint: rgba(150, 150, 155, 0.06);
 
   /* Data-viz ink — neutral monochrome ink (white-alpha on dark, black-alpha on
@@ -449,6 +451,12 @@
   --duration-fast: 120ms;
   --duration-base: 180ms;
   --duration-slow: 260ms;
+  /* Tailwind builds `duration-*` from `--transition-duration-*` only and drops an
+     unknown name without an error, so each tier has an adapter. CSS and JS read
+     `--duration-*`. */
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-base: var(--duration-base);
+  --transition-duration-slow: var(--duration-slow);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   /* View-transition travel — how far a collection item nudges while it fades in
@@ -674,6 +682,9 @@
   --duration-shell-fast: 120ms;
   --duration-shell-base: 240ms;
   --duration-shell-slow: 320ms;
+  --transition-duration-shell-fast: var(--duration-shell-fast);
+  --transition-duration-shell-base: var(--duration-shell-base);
+  --transition-duration-shell-slow: var(--duration-shell-slow);
   --ease-spring: cubic-bezier(0.32, 0.72, 0.28, 1);
   /* Desktop-switch slide amplitude shared by the os-desk slide keyframes. */
   --distance-desk-slide: 4%;
