@@ -79,7 +79,7 @@ A **Equipe** mostra o líder e um cartão por membro, separados por grupo. Selec
 
 Um membro que publica `blocked` com uma menção espera pelo membro mencionado. A espera termina quando um deles publica uma resposta ou quando o membro que espera finaliza a tarefa ou sai. Se alguns membros esperam só uns pelos outros, o painel informa quais são.
 
-Selecione um membro em qualquer aba para abrir a página dele. Ela reúne tarefa, estado, resultado, imagens, turnos e chamadas de ferramenta, últimas mensagens e as instruções do líder. Use **Mensagem** para escrever a ele ou **Abrir sessão** para trabalhar na sessão. O menu tem as ações para trocar o modelo, **Interromper o turno** e **Remover do swarm**. As duas últimas pedem confirmação. **Voltar** leva você ao mesmo ponto da aba.
+Selecione um membro em qualquer aba para abrir a página dele. Ela reúne tarefa, estado, resultado, imagens, turnos e chamadas de ferramenta, últimas mensagens e as instruções do líder. Use **Mensagem** para escrever a ele ou **Abrir sessão** para trabalhar na sessão. O menu tem as ações para trocar o modelo, **Parar o turno** e **Remover do swarm**. As duas últimas pedem confirmação. **Voltar** leva você ao mesmo ponto da aba.
 
 ### Leia o painel como dados
 
@@ -226,7 +226,7 @@ Se a atualização falhar após a migração, abra o banco atual com um binário
 
 ## Recupere um banco do Swarm em modo somente leitura
 
-Uma falha de integridade pode colocar o banco do Swarm de um workspace em modo somente leitura. O status, a listagem e o painel informam essa condição. Nesse modo, use **Interromper** para interromper os turnos dos membros pelo catálogo de sessões.
+Uma falha de integridade pode colocar o banco do Swarm de um workspace em modo somente leitura. O status, a listagem e o painel informam essa condição. Nesse modo, use **Parar** para encerrar os turnos dos membros pelo catálogo de sessões.
 
 Antes de reparar o banco, pare o CompozyOS. Isole uma cópia do diretório de dados da extensão referente ao workspace e ao perfil afetados. Inclua `swarm.db` e seus arquivos `-wal` e `-shm`, se existirem, além do diretório de recursos. Preserve essa cópia. Restaure um backup consistente ou recupere os dados SQLite de uma cópia e valide-os antes de substituir o banco ativo. Reinicie o CompozyOS para repetir a verificação de integridade. Se falhas repetidas desativaram o Swarm, consulte os logs e reative a extensão após a recuperação.
 

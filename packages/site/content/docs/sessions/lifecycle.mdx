@@ -907,6 +907,8 @@ sessions, and then archives it. An already stopped session is archived as usual.
 the session stays unarchived and the request returns `409` with code `session_archive_stop_failed`.
 In the web app, **Archive** on a running session reads **Stop and archive** and makes the same call.
 Bulk archive accepts a mix of running and stopped sessions and reports each result separately.
+The confirmation offers **Undo**, which restores every session that the action archived. A session
+that was running comes back stopped.
 
 Restore the session to the default catalog before restarting it:
 

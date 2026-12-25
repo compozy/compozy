@@ -41,7 +41,11 @@ export {
   formatRelativeTime,
   type FormatDurationOptions,
 } from "../lib/format-time";
+export { useAbsoluteTime } from "../components/custom/hooks/use-absolute-time";
 export { useRelativeTick } from "../components/custom/hooks/use-relative-tick";
+export { localeFormatter } from "../lib/locale-formatter";
+export { foldSearchText } from "../lib/search-text";
+export { isImeKey } from "../lib/ime-key";
 export { LaneTabs, type LaneTabsItem, type LaneTabsProps } from "../components/custom/lane-tabs";
 export {
   Avatar,

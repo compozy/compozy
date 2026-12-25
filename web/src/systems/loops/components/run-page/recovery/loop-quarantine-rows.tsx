@@ -16,6 +16,7 @@ import {
 } from "@compozy/ui";
 
 import type { LoopNodeLifecycle } from "../../../lib/loop-node-lifecycle";
+import { openChangeLeftLabel, openRetryChangedLabel } from "../../../lib/loop-quarantine-copy";
 import {
   partitionQuarantinedNodes,
   quarantineReasonCopy,
@@ -112,7 +113,7 @@ function resolveCausePrimaryAction(
     };
   }
   const label = partialChanged
-    ? m.loops_retry_the_changedcount_changed({ changedCount: group.changedCount }, { locale })
+    ? openRetryChangedLabel(group.changedCount, locale)
     : m.loops_retry_all({}, { locale });
   return { label, onClick: () => onGroupAction({ action: "requeue", group }), testId };
 }
@@ -379,7 +380,7 @@ function QuarantineCauseMenu({
   const changeMenuLabel = singleNode
     ? m.loops_change_again({}, { locale })
     : partialChanged
-      ? m.loops_change_the_leftcount_left({ leftCount: group.leftCount }, { locale })
+      ? openChangeLeftLabel(group.leftCount, locale)
       : m.loops_change_all({}, { locale });
 
   return (

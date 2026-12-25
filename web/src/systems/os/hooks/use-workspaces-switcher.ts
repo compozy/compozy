@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { foldSearchText } from "@compozy/ui";
 import type { WorkspacesMenuNavRow } from "../lib/workspaces-overview-model";
 import type { WorkspacePayload, WorkspaceTreeNode } from "@/systems/workspace";
 
@@ -81,7 +82,7 @@ interface FocusPosition {
 }
 
 function typeaheadName(entry: WorkspacesSwitcherEntry): string {
-  return entry.kind === "add" ? "new" : entry.node.workspace.name.toLowerCase();
+  return entry.kind === "add" ? "new" : foldSearchText(entry.node.workspace.name);
 }
 
 /**
@@ -308,7 +309,7 @@ export function useWorkspacesSwitcher({
     }
     if (isTypeaheadKey(event.key)) {
       event.preventDefault();
-      typeJump(event.key.toLowerCase());
+      typeJump(foldSearchText(event.key));
     }
   };
 

@@ -5,6 +5,7 @@ import type { AgentAvatarState, PillTone } from "@compozy/ui";
 import type { AgentInstanceRef } from "@/systems/agent";
 
 import type { SessionPayload } from "../types";
+import { needsYouCountLabel } from "./session-needs-you-count";
 
 export type SessionInstanceSummaryPayload = NonNullable<SessionPayload["instance_summary"]>;
 
@@ -150,12 +151,7 @@ export function alwaysOnLine2(
   }
   if (summary.pending_proposals_count > 0) {
     return {
-      text: m.session_status_pending_proposals_count_need_you(
-        {
-          pending_proposals_count: summary.pending_proposals_count,
-        },
-        { locale }
-      ),
+      text: needsYouCountLabel(summary.pending_proposals_count, locale),
       tone: "warning",
     };
   }
@@ -178,12 +174,7 @@ export function alwaysOnLine2(
   const pendingInteractions = session.pending_interactions?.length ?? 0;
   if (pendingInteractions > 0) {
     return {
-      text: m.session_status_pending_proposals_count_need_you(
-        {
-          pending_proposals_count: pendingInteractions,
-        },
-        { locale }
-      ),
+      text: needsYouCountLabel(pendingInteractions, locale),
       tone: "warning",
     };
   }

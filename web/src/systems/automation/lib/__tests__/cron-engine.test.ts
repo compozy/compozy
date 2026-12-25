@@ -119,6 +119,9 @@ describe("cron-engine humanCron", () => {
 
   it("Should return null for shapes it cannot phrase", () => {
     expect(humanCron("5 9 3 6 *")).toBeNull(); // specific month — unsupported phrasing
+    // Minutes 0 and 45 of each hour are 45 and 15 minutes apart.
+    expect(humanCron("0,45 * * * *")).toBeNull();
+    expect(humanCron("*/45 * * * *")).toBeNull();
     expect(humanCron("bad")).toBeNull();
   });
 });

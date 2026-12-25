@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_list";
+import { localeFormatter } from "@compozy/ui";
 import type { SessionPayload } from "../types";
 import { Lexer, type Token, type Tokens } from "marked";
 
@@ -236,25 +237,16 @@ export function laterReturnPresets(locale: Locale): { label: string; value: () =
   ];
 }
 
-const RETURN_FORMATTER = {
-  en: new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }),
-  "pt-BR": new Intl.DateTimeFormat("pt-BR", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }),
-};
+const RETURN_FORMATTER = localeFormatter(Intl.DateTimeFormat, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 /** The return date in a dense row: "Nov 3, 09:00"; the hover title carries the full date. */
 export function formatLaterReturn(iso: string, locale: Locale = getLocale()): string {
   const time = Date.parse(iso);
-  return Number.isFinite(time) ? RETURN_FORMATTER[locale].format(new Date(time)) : "—";
+  return Number.isFinite(time) ? RETURN_FORMATTER(locale).format(new Date(time)) : "—";
 }

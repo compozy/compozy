@@ -22,6 +22,7 @@ import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
 import { sessionDetailOptions } from "../../lib/query-options";
+import { TranscriptDisclosuresProvider } from "../../contexts/transcript-disclosures-provider";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { stopTerminal } from "../../lib/session-terminal-stop";
 import type { SessionPayload, UIMessage } from "../../types";
@@ -1290,6 +1291,39 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     );
   });
 
+  // Invariant: the reader opens one payload at a time, also when a parameter and a result field
+  // have the same name. The row comes back with exactly that one open.
+  it("Should come back with the one payload that the reader opened", () => {
+    const queryClient = new QueryClient();
+    const body = Array.from({ length: 300 }, (_, index) => `line ${index}`).join("\n");
+    const row = () => (
+      <QueryClientProvider client={queryClient}>
+        <TranscriptDisclosuresProvider sessionId="sess-payloads">
+          <SessionToolCallRow
+            message={makeToolMessage({
+              toolName: "mcp__notes__update",
+              toolInput: { body },
+              toolResult: { content: JSON.stringify({ body }) },
+            })}
+          />
+        </TranscriptDisclosuresProvider>
+      </QueryClientProvider>
+    );
+    const showAll = () => screen.getAllByTestId("detail-payload-show-all");
+
+    const first = render(row());
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(showAll()).toHaveLength(2);
+    fireEvent.click(showAll()[0]!);
+    first.unmount();
+
+    render(row());
+    expect(showAll().map(button => button.getAttribute("aria-expanded"))).toEqual([
+      "true",
+      "false",
+    ]);
+  });
+
   // Invariant: an opened row never hides a field its payload carries.
   it("Should keep a title-named shell tool's extra fields on the generic renderer", () => {
     render(
@@ -1390,6 +1424,16 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
     expect(serialize).toHaveBeenCalled();
     expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent('"tool": "Bash"');
+  });
+
+  it("Should start a long raw payload with its head", () => {
+    const toolInput = { command: "ls", note: "z".repeat(300_000) };
+    render(<SessionToolCallRow message={makeToolMessage({ toolName: "Bash", toolInput })} />);
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(screen.getByTestId("detail-payload-note")).toHaveTextContent(
+      "Showing the first 64 KB of 293 KB"
+    );
   });
 
   it("Should append each artifact byte page once and decode UTF-8 only after concatenation", async () => {

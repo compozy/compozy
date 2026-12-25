@@ -5,6 +5,7 @@ import * as m from "@compozy/i18n/messages/session_management";
  * (`GET /api/session-moves/{move_id}`). Steps show only what the daemon reported: a phase that has
  * not started stays pending.
  */
+import { apiErrorMessage } from "@/lib/api-client";
 import type { StepProgressItem } from "@/systems/computers/components/step-progress-list";
 
 import type { SessionMoveStatusResponse } from "../adapters/session-move-api";
@@ -120,6 +121,7 @@ export function sessionMoveProgressView(
   const active = failed ? failedStep(move) : activeStep(move);
   const activeIndex = active === "done" ? ORDER.length : active ? ORDER.indexOf(active) : -1;
   const names = writerNames(move);
+  const error = apiErrorMessage(move.error);
   const steps = ORDER.map((id, index): SessionMoveStep => {
     const done = index < activeIndex;
     let status: StepProgressItem["status"] = "pending";
@@ -131,7 +133,7 @@ export function sessionMoveProgressView(
       title: titleOf(id, done, move, target, locale),
       status,
       ...(id === "stop" && names ? { caption: names } : {}),
-      ...(failed && index === activeIndex && move.error ? { caption: move.error.message } : {}),
+      ...(failed && index === activeIndex && error ? { caption: error } : {}),
     };
   });
   return {
@@ -144,7 +146,7 @@ export function sessionMoveProgressView(
         ? m.session_management_stopped_names_they_were_not_restarted({ names }, { locale })
         : null,
     error: failed
-      ? (move.error?.message ?? m.session_management_move_to_target_failed({ target }, { locale }))
+      ? (error ?? m.session_management_move_to_target_failed({ target }, { locale }))
       : null,
   };
 }

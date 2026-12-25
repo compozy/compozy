@@ -1,6 +1,6 @@
 ---
 title: "Quadro de sessões"
-description: "Veja as sessões por responsável pela próxima ação em Requer atenção, Trabalhando, Aguardando, Em revisão e Concluído. Abra qualquer sessão no painel lateral sem sair do quadro."
+description: "Veja as sessões por responsável pela próxima ação em Precisa de você, Trabalhando, Aguardando, Em revisão e Concluído. Abra qualquer sessão no painel lateral sem sair do quadro."
 ---
 
 O quadro é a visualização Kanban da janela de sessões. Ele distribui as sessões em cinco colunas conforme **quem deve agir agora**. Mesmo com dez agentes em execução, você identifica o que depende de você, o que está em andamento e o que aguarda uma ativação. Também pode ver quais pull requests estão prontos para merge.
@@ -30,15 +30,15 @@ O array `label_buckets` conta as conversas correspondentes em todas as páginas.
 
 O daemon verifica as regras nesta ordem e aplica a primeira que corresponder.
 
-| Coluna             | Quando a sessão aparece nela                                                                                                     |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Requer atenção** | Precisa de uma decisão sua. Os estados são `waiting-for-input`, `waiting-for-auth`, `failed` ou `needs-attention`.               |
-| **Trabalhando**    | Está em `running`, `hung` ou `unhealthy`. Algo está ou deveria estar em execução.                                                |
-| **Aguardando**     | Está em `waiting`. A sessão está ociosa e tem uma fonte de ativação registrada, como um monitor, temporizador ou sessões filhas. |
-| **Em revisão**     | Há um pull request aberto para a branch ou [vinculado à sessão](/docs/sessions/linked-work), inclusive em rascunho.              |
-| **Concluído**      | Qualquer outra sessão que não esteja arquivada.                                                                                  |
+| Coluna              | Quando a sessão aparece nela                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Precisa de você** | Precisa de uma decisão sua. Os estados são `waiting-for-input`, `waiting-for-auth`, `failed` ou `needs-attention`.               |
+| **Trabalhando**     | Está em `running`, `hung` ou `unhealthy`. Algo está ou deveria estar em execução.                                                |
+| **Aguardando**      | Está em `waiting`. A sessão está ociosa e tem uma fonte de ativação registrada, como um monitor, temporizador ou sessões filhas. |
+| **Em revisão**      | Há um pull request aberto para a branch ou [vinculado à sessão](/docs/sessions/linked-work), inclusive em rascunho.              |
+| **Concluído**       | Qualquer outra sessão que não esteja arquivada.                                                                                  |
 
-Uma sessão com PR aberto que pede aprovação fica em **Requer atenção**. Sua decisão tem prioridade sobre **Em revisão**. Uma sessão em execução com PR aberto continua em **Trabalhando** até o fim do turno. Uma sessão em espera com PR aberto permanece em **Aguardando** até a ativação. O trabalho ativo tem prioridade sobre a revisão. Um cartão em **Aguardando** mostra o que espera, por exemplo, **Monitorando** ou **Aguardando**. As sessões arquivadas ficam fora das colunas e aparecem na barra **Arquivo**, na parte inferior.
+Uma sessão com PR aberto que pede aprovação fica em **Precisa de você**. Sua decisão tem prioridade sobre **Em revisão**. Uma sessão em execução com PR aberto continua em **Trabalhando** até o fim do turno. Uma sessão em espera com PR aberto permanece em **Aguardando** até a ativação. O trabalho ativo tem prioridade sobre a revisão. Um cartão em **Aguardando** mostra o que espera, por exemplo, **Monitorando** ou **Aguardando**. As sessões arquivadas ficam fora das colunas e aparecem na barra **Arquivo**, na parte inferior.
 
 O sistema atualiza os dados dos PRs em segundo plano para as linhas da página atual, inclusive trabalho vinculado e resumos de sessões filhas. As contagens das colunas e as páginas ocultas usam o cache. Se um PR novo ainda não aparecer em **Em revisão**, mostre a sessão na lista sem filtros ou execute `compozy session pr <id> --refresh`. Um monitor de pull request registrado continua atualizando seu destino de forma independente. Se o GitHub limitar as solicitações, o sistema mantém o cache até a próxima consulta permitida.
 
@@ -46,7 +46,7 @@ O sistema atualiza os dados dos PRs em segundo plano para as linhas da página a
 
 Por padrão, o catálogo inclui a sessão principal atual. Operadores podem consultar detalhes da instância em cada projeto do escopo. Agentes só podem consultar esses detalhes da própria instância no mesmo perfil e workspace.
 
-- **Requer atenção** inclui solicitações pendentes ou órfãs na árvore da sessão, propostas de ação abertas, revisões de skills pendentes, falhas ainda não vistas e pausas automáticas.
+- **Precisa de você** inclui solicitações pendentes ou órfãs na árvore da sessão, propostas de ação abertas, revisões de skills pendentes, falhas ainda não vistas e pausas automáticas.
 - **Trabalhando** inclui prompts ou verificações em andamento sem decisão pendente.
 - **Aguardando** inclui instâncias ativas e ociosas com verificações ou agendamentos habilitados.
 - **Concluído** inclui pausas manuais e instâncias ociosas com verificações e agendamentos desativados.
@@ -68,7 +68,7 @@ O operador pode marcar falhas como vistas. As propostas e revisões de skills pe
    - O agente, seguido de `↳ parent title` para uma sessão filha ou da quantidade de filhas para uma sessão pai, e o tempo desde a última alteração.
 4. Clique com o botão direito em um cartão ou passe o ponteiro sobre ele e selecione **…**. O botão também recebe foco com <kbd>Tab</kbd> logo após o cartão.
 
-   **Resultado esperado** — O menu oferece as mesmas ações da linha correspondente na lista. Você pode renomear, copiar o ID ou título, continuar, derivar, parar, arquivar ou excluir a sessão. Escolher uma ação mantém a sessão fechada.
+   **Resultado esperado** — O menu oferece as mesmas ações da linha correspondente na lista. Você pode renomear, copiar o ID ou título, continuar, derivar, parar, arquivar ou excluir a sessão. Escolher uma ação mantém a sessão fechada. Um cartão arquivado sai da coluna na hora, e a confirmação oferece **Desfazer**.
 
 5. Clique em um cartão.
 
@@ -84,7 +84,7 @@ O painel lateral contém a sessão completa. Ele mostra a transcrição, o campo
 
 1. Clique em um cartão de **Trabalhando**.
 
-   **Resultado esperado** — O painel abre na sessão escolhida. O cabeçalho mostra o estado da sessão, o título, o pull request, os indicadores de status, **Interromper** durante a execução e **Alterações**. À direita ficam **Sessão anterior**, **Próxima sessão**, **Abrir sessão completa**, o menu **…** da sessão e **Fechar**.
+   **Resultado esperado** — O painel abre na sessão escolhida. O cabeçalho mostra o estado da sessão, o título, o pull request, os indicadores de status, **Parar** durante a execução e **Alterações**. À direita ficam **Sessão anterior**, **Próxima sessão**, **Abrir sessão completa**, o menu **…** da sessão e **Fechar**.
 
 2. Clique em outro cartão.
 
@@ -116,7 +116,7 @@ Outros comportamentos importantes
 
 - **Sessões filhas.** O cabeçalho de uma sessão filha começa com o título da sessão pai. Selecione o título para abrir a sessão pai no painel. Os subagentes abrem em um painel próprio dentro do painel lateral, como em **Lista**.
 - **Arquivamento e exclusão.** Arquivar ou excluir a sessão pelo menu **…** do painel ou pelo cartão fecha o painel e move o foco para o próximo cartão da coluna.
-- **Cartões que mudam de coluna.** Um cartão pode sair de **Trabalhando** para **Aguardando**, **Requer atenção** ou **Concluído** enquanto a sessão está aberta. O painel permanece aberto e o destaque acompanha o cartão.
+- **Cartões que mudam de coluna.** Um cartão pode sair de **Trabalhando** para **Aguardando**, **Precisa de você** ou **Concluído** enquanto a sessão está aberta. O painel permanece aberto e o destaque acompanha o cartão.
 - **Sessão aberta em outra janela.** Cada sessão aparece em uma janela por vez. Se outra janela já mostrar a sessão, clicar no cartão traz aquela janela para a frente sem abrir o painel.
 - **Janelas estreitas.** Se o painel e uma coluna não couberem lado a lado, o painel cobre todo o quadro. Pressione <kbd>Esc</kbd> para voltar ao quadro.
 - **Todos os projetos e Todos os perfis.** O painel abre sessões de qualquer projeto exibido no quadro. Uma sessão de outro perfil abre apenas para leitura, com a opção de mudar para o perfil responsável, como em **Lista**.
@@ -133,11 +133,11 @@ No quadro, você seleciona cartões como seleciona linhas na lista de sessões. 
 3. Para selecionar uma coluna inteira, passe o ponteiro sobre o cabeçalho e marque a caixa que substitui o símbolo. Desmarque-a para retirar da seleção apenas os cartões daquela coluna. No agrupamento por projeto ou perfil, o cabeçalho de cada faixa tem uma caixa para selecionar a faixa inteira. <kbd>⌘</kbd> <kbd>A</kbd> seleciona todos os cartões exibidos no quadro.
 4. Abra **Mais ações** na barra de seleção ou clique com o botão direito em um cartão selecionado.
 
-   **Resultado esperado.** O título do menu informa o tamanho da seleção (`5 sessions`). O menu oferece **Mover para pasta** quando aplicável, **Interromper** com o número de sessões ativas e **Arquivar** com o total aplicável. Se houver sessões em execução, aparece **Interromper e arquivar**. O menu também oferece **Desarquivar** com o número de sessões arquivadas, **Copiar IDs das sessões** e **Excluir 5 sessões**. A exclusão exige confirmação.
+   **Resultado esperado.** O título do menu informa o tamanho da seleção (`5 sessions`). O menu oferece **Mover para pasta** quando aplicável, **Parar** com o número de sessões ativas e **Arquivar** com o total aplicável. Se houver sessões em execução, aparece **Parar e arquivar**. O menu também oferece **Desarquivar** com o número de sessões arquivadas, **Copiar IDs das sessões** e **Excluir 5 sessões**. A exclusão exige confirmação.
 
 5. Execute uma ação.
 
-   **Resultado esperado.** Uma única notificação mostra o resultado. Se a ação não se aplicar a todas as sessões selecionadas, a mensagem informa quantas foram ignoradas e por quê. Um exemplo em inglês é `2 skipped: 1 already archived, 1 child session follows its parent.`
+   **Resultado esperado.** Uma única notificação mostra o resultado. Se a ação não se aplicar a todas as sessões selecionadas, a mensagem informa quantas foram ignoradas e por quê. Um exemplo em inglês é `2 skipped: 1 already archived, 1 child session follows its parent.` Depois de um arquivamento, a notificação oferece **Desfazer** para as sessões que foram arquivadas.
 
 Como funciona a seleção
 
@@ -168,7 +168,7 @@ Lista e Kanban compartilham a ordenação, o agrupamento, a disposição e o esc
 
 ## O que significa o status de um cartão
 
-Cada cartão mostra um status. Em **Requer atenção**, ele indica por que a sessão precisa de você. Nas demais colunas, indica a situação do pull request que mais exige atenção.
+Cada cartão mostra um status. Em **Precisa de você**, ele indica por que a sessão precisa de você. Nas demais colunas, indica a situação do pull request que mais exige atenção.
 
 | Status                 | Significado                                                                                                                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

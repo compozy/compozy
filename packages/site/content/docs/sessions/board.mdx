@@ -100,6 +100,7 @@ A quiet check does not change the **Last activity** order.
 
    **Expected:** the same actions as the session's row in the list open: rename, copy its ID or
    title, continue or fork it, stop, archive, or delete it. Choosing one does not open the session.
+   An archived card leaves its column at once, and the confirmation offers **Undo**.
 
 5. Click a card.
 
@@ -210,7 +211,8 @@ The board selects cards the way the session list selects rows, and runs the same
 
    **Expected:** one toast reports the outcome. When some selected sessions do not take the action,
    it says how many were skipped and why, for example `2 skipped: 1 already archived, 1 child
-session follows its parent.`
+session follows its parent.` After an archive, the toast offers **Undo** for the sessions that it
+   archived.
 
 Rules worth knowing:
 

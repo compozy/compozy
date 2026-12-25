@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/agent";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -197,16 +198,28 @@ describe("AgentCreateScreen", () => {
     expect(screen.getByTestId("agent-create-name")).toHaveValue("My Mail Bot");
   });
 
-  it("Should replace an untouched starter description written in another language", async () => {
+  it("Should replace an untouched starter written in another language", async () => {
     const user = userEvent.setup();
     renderScreen({
       draft: {
         ...createDefaultAgentCreateDraft(true, "ws_alpha"),
+        displayName: "Assistente de e-mail",
         description: "Acompanha conversas sem resposta e prepara lembretes educados",
+        prompt: m.agent_starter_inbox_body({}, { locale: "pt-BR" }),
       },
     });
+    expect(screen.getByRole("button", { name: "Inbox follow-up" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
     await user.click(screen.getByRole("button", { name: "Daily calendar brief" }));
+    // The chip is pressed only when the prompt is the starter alone, with no text before it.
+    expect(screen.getByRole("button", { name: "Daily calendar brief" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByTestId("agent-create-name")).toHaveValue("Calendar Brief");
     expect(screen.getByTestId("agent-create-description")).toHaveValue(
       "Sends a concise morning agenda and flags conflicts"
     );

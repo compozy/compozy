@@ -1,18 +1,42 @@
 import * as m from "@compozy/i18n/messages/ui";
 import * as controls from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
+import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 import * as React from "react";
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, defaultFilter } from "cmdk";
 
 import { CheckIcon, SearchIcon } from "../icons";
 import { localizedLabel } from "../lib/localized-label";
+import { foldSearchText } from "../lib/search-text";
 import { cn } from "../lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog";
+import { useCommandReveal } from "./hooks/use-command-reveal";
 
-function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
+/** The ranking of cmdk, without accents: `gestao` finds `Gestão`. */
+function rankFoldedText(value: string, search: string, keywords?: string[]): number {
+  return defaultFilter(
+    foldSearchText(value),
+    foldSearchText(search),
+    keywords?.map(keyword => foldSearchText(keyword))
+  );
+}
+
+function Command({
+  className,
+  filter = rankFoldedText,
+  ref,
+  value,
+  ...props
+}: React.ComponentProps<typeof CommandPrimitive>) {
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const mergedRef = useMergedRefs(rootRef, ref);
+  useCommandReveal(rootRef, value);
   return (
     <CommandPrimitive
+      ref={mergedRef}
       data-slot="command"
+      filter={filter}
+      value={value}
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-lg bg-popover p-1.5 text-fg",
         className

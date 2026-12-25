@@ -716,14 +716,19 @@ describe("SessionThread navigation host", () => {
     }
   );
 
-  /** A pane wide enough for the trail, measured as soon as it is observed. */
-  function stubWidePane() {
+  /** A pane wide enough for the trail. */
+  function stubPaneWidth() {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
     onTestFinished(() => {
       width.mockRestore();
       height.mockRestore();
     });
+  }
+
+  /** A pane wide enough for the trail, that reports its size as soon as it is observed. */
+  function stubWidePane() {
+    stubPaneWidth();
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -781,6 +786,16 @@ describe("SessionThread navigation host", () => {
       expect(screen.queryByTestId("session-message-trail")).toBeNull();
     }
     expect(column.className).toBe(asPainted);
+  });
+
+  // Invariant: a transcript from the cache paints with its first frame, so the width of the pane
+  // is known before an observer reports it. No observer reports in this test.
+  it("Should open the trail from the first width of the pane", async () => {
+    log.outlineRequests = 0;
+    stubPaneWidth();
+    renderNavigationThread();
+
+    expect(await screen.findByTestId("session-message-trail")).toBeInTheDocument();
   });
 
   // Invariant (#1303): the trail and its outline read follow `messageTrail`; on by default.

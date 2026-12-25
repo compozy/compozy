@@ -25,6 +25,7 @@ import {
   sessionMoveMonitorsCancelled,
   sessionMovePreflightWriters,
   sessionMovePullRequestLabel,
+  sessionMoveSessionRefusal,
   sessionMoveStartTarget,
   sessionMoveTargetRows,
 } from "../lib/session-move-preflight-view";
@@ -353,7 +354,7 @@ function moveDialogFeedback(
   const startError = startErrorView(run.start.error);
   return {
     accessReason,
-    sessionRefusal: preflightError || accessReason ? null : (response?.refusal ?? null),
+    sessionRefusal: preflightError || accessReason ? null : sessionMoveSessionRefusal(response),
     preflightError: preflightError instanceof Error ? preflightError.message : profileError,
     releaseStale: startError.releaseStale,
     progress,

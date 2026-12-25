@@ -51,3 +51,8 @@ let the transcript follow the answer. The menu must not stay over the window hea
 window. Escape closes it. Then open a popover with a text field in a scrolling panel, type in it and
 scroll the trigger away and back: the text and the focus stay. A menu that opens at the pointer, such as
 the menu of a session row, stays visible at the edge of the screen.
+
+QA impact 2026-12-24 (web sweep): a list does not scroll by itself under the pointer. In the value menu
+of a filter with many options and in an agent or model picker, scroll until a row is partly hidden and
+move the pointer onto it. The row is highlighted, the list stays still and a click picks that row. Then
+hold ↓ and ↑: the highlighted row is always completely visible.

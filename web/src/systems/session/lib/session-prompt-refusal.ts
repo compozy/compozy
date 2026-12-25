@@ -1,5 +1,8 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
+import * as core from "@compozy/i18n/messages/web_core";
+import { apiErrorMessage } from "@/lib/api-client";
+import { errorText, localizedDaemonError } from "@/lib/daemon-error-message";
 import { sessionStore } from "../stores/session-store";
 import { formatAttachmentSize } from "./attachment-kinds";
 import { toast } from "@compozy/ui";
@@ -38,18 +41,20 @@ export function parseSessionPromptRefusal(
       code === SESSION_REBIND_TIMEOUT_CODE &&
       "retryable" in payload &&
       payload.retryable === true;
-    const reason =
-      "error" in payload && typeof payload.error === "string" ? payload.error.trim() : "";
-    if (!reason) return { reason: null, rebindTimeout };
-    if (code === MCP_RELOAD_FAILED_CODE || code === SESSION_REBIND_TIMEOUT_CODE) {
-      return { reason: codedRefusalReason(reason, code), rebindTimeout };
+    const detail = errorText(payload, "error");
+    if (detail && (code === MCP_RELOAD_FAILED_CODE || code === SESSION_REBIND_TIMEOUT_CODE)) {
+      return { reason: codedRefusalReason(payload, detail, code, locale), rebindTimeout };
     }
-    return {
-      reason: localizedRefusalReason(payload, reason, locale) ?? readableReason(reason, locale),
-      rebindTimeout,
-    };
+    const known = detail
+      ? (missingAttachmentReason(detail, locale) ?? localizedRefusalReason(payload, detail, locale))
+      : undefined;
+    const reason = known ?? apiErrorMessage(payload);
+    return { reason: reason ? bounded(reason) : null, rebindTimeout };
   } catch {
-    return { reason: readableReason(trimmed, locale), rebindTimeout: false };
+    return {
+      reason: missingAttachmentReason(trimmed, locale) ?? bounded(trimmed),
+      rebindTimeout: false,
+    };
   }
 }
 
@@ -90,7 +95,15 @@ function bounded(reason: string): string {
 
 // The daemon's sentence ends by saying the message wasn't sent, then names its error code in
 // parentheses. The notice says "not sent" once and never shows the code (it is in `code`).
-function codedRefusalReason(reason: string, code: string): string {
+function codedRefusalReason(body: object, reason: string, code: string, locale: Locale): string {
+  // The daemon writes this sentence. Only its cause comes from the provider.
+  const summary = localizedDaemonError(code, reason);
+  if (summary && summary !== reason) {
+    const detail = errorText(body, "provider_error");
+    return bounded(
+      detail ? core.web_core_error_with_details({ summary, detail }, { locale }) : summary
+    );
+  }
   return bounded(
     reason
       .replace(new RegExp(`\\s*\\(${code}\\)\\.?$`), "")
@@ -142,9 +155,8 @@ function attachmentsTooLargeReason(payload: object, locale: Locale): string | nu
 }
 
 /** Converts missing attachment diagnostics into recovery guidance for a retained draft. */
-function readableReason(reason: string, locale: Locale): string {
-  if (reason.includes("open prompt attachment") && reason.includes("attachment not found")) {
-    return m.transcript_status_an_attachment_is_no_longer_available_send_again({}, { locale });
-  }
-  return bounded(reason);
+function missingAttachmentReason(reason: string, locale: Locale): string | undefined {
+  return reason.includes("open prompt attachment") && reason.includes("attachment not found")
+    ? m.transcript_status_an_attachment_is_no_longer_available_send_again({}, { locale })
+    : undefined;
 }

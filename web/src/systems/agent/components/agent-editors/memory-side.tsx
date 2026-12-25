@@ -6,6 +6,8 @@ import { History } from "@compozy/ui/icons";
 
 import { Button, StackedProgress, StatusDot, Timeline, TimelineEvent, cn } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import type { MemoryFullness } from "../../lib/agent-memory-notes";
 import { EditorCard } from "./rich-controls";
 
@@ -78,15 +80,17 @@ export function FullnessCard({
         {learned > 0 ? (
           <span className="flex items-center gap-1.5">
             <StatusDot size="sm" tone={tone === "neutral" ? "faint" : tone} />
-            {learned}
-            {m.agent_editors_learned_9({}, { locale })}
+            {isSingular(learned, locale)
+              ? m.agent_editors_learned_count_one({ count: learned }, { locale })
+              : m.agent_editors_learned_count_other({ count: learned }, { locale })}
           </span>
         ) : null}
         {yours > 0 ? (
           <span className="flex items-center gap-1.5">
             <StatusDot size="sm" tone={fullness === "full" ? "destructive" : "info"} />
-            {yours}
-            {m.agent_editors_yours_9({}, { locale })}
+            {isSingular(yours, locale)
+              ? m.agent_editors_yours_count_one({ count: yours }, { locale })
+              : m.agent_editors_yours_count_other({ count: yours }, { locale })}
           </span>
         ) : null}
       </div>

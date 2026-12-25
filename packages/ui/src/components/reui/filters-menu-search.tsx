@@ -1,5 +1,6 @@
 import type * as React from "react";
 
+import { isImeKey } from "../../lib/ime-key";
 import { cn } from "../../lib/utils";
 import { DropdownMenuSeparator } from "../dropdown-menu";
 import { Input } from "../input";
@@ -70,6 +71,8 @@ function FiltersMenuSearchInput<T = unknown>({
           }
           onClick={event => event.stopPropagation()}
           onKeyDown={event => {
+            event.stopPropagation();
+            if (isImeKey(event)) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               if (filteredFields.length > 0) {
@@ -115,7 +118,6 @@ function FiltersMenuSearchInput<T = unknown>({
             } else if (event.key === "Escape") {
               setMenuState({ addFilterOpen: false });
             }
-            event.stopPropagation();
           }}
         />
         {enableShortcut && shortcutLabel ? (

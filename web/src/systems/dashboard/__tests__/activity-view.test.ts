@@ -35,6 +35,28 @@ describe("activity view", () => {
       setLocalePreference(previous);
     }
   });
+
+  it.each([
+    ["en", 1, "1 action ran with nobody in the conversation.", "1 action in the last 14 days."],
+    ["en", 2, "2 actions ran with nobody in the conversation.", "2 actions in the last 14 days."],
+    ["pt-BR", 1, "1 ação executada sem ninguém na conversa.", "1 ação nos últimos 14 dias."],
+    ["pt-BR", 2, "2 ações executadas sem ninguém na conversa.", "2 ações nos últimos 14 dias."],
+  ] as const)("Should count in %s a total of %d", (locale, count, unattended, all) => {
+    const { rollups, until } = activityRollupFixture(true);
+    const sentence = (filter: "unattended" | "all") =>
+      deriveActivityModel(
+        filter,
+        rollups.slice(0, 1).map(row => ({ ...row, count })),
+        [],
+        new Date(until),
+        NOW,
+        locale
+      ).sentence;
+
+    expect(sentence("unattended")).toBe(unattended);
+    expect(sentence("all")).toBe(all);
+  });
+
   it("Should show a row from before the upgrade as unknown [UT-049]", () => {
     const legacy = activityEntriesFixture(false).find(row => row.initiator_kind === "");
     expect(activityStarter("")).toBe("unknown");

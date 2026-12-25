@@ -1,10 +1,13 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
+import { isSingular } from "@/lib/plural";
 import type { SessionMonitorPayload } from "../adapters/session-monitor-api";
 
 /** Composer trigger aria: "Monitors, {N} active". */
 export function monitorControlLabel(active: number, locale: Locale): string {
-  return m.session_status_monitors_active_active({ active }, { locale });
+  return isSingular(active, locale)
+    ? m.session_status_monitors_active_one({ count: active }, { locale })
+    : m.session_status_monitors_active_other({ count: active }, { locale });
 }
 
 /** What one monitor waits for, in plain words. */

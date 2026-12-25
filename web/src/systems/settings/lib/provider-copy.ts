@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_providers";
+import { isSingular } from "@/lib/plural";
 import type { ProviderStateView } from "./provider-state";
 import type { SettingsProviderEntry } from "../types";
 
@@ -53,8 +54,11 @@ export function providerStatusCopy(
   locale: Locale = getLocale()
 ): { label: string; tone: ProviderStateView["tone"] } {
   if (state.label === "installed" && modelCount > 0) {
+    const models = isSingular(modelCount, locale)
+      ? m.settings_providers_models_one({ count: modelCount }, { locale })
+      : m.settings_providers_models_many({ count: modelCount }, { locale });
     return {
-      label: m.settings_providers_ready_model_count_models({ model_count: modelCount }, { locale }),
+      label: m.settings_providers_ready_with_models({ models }, { locale }),
       tone: state.tone,
     };
   }

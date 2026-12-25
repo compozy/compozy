@@ -4,6 +4,8 @@ import { useState } from "react";
 
 import { CommandSelect, CommandSelectShell, CommandSelectTrigger, Pill } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import { AgentCommandList } from "./agent-command-list";
 import type { AgentPayload } from "../types";
 
@@ -64,8 +66,9 @@ export function AgentCommandMultiSelect({
             <span className="truncate text-muted-foreground">{placeholder}</span>
           ) : (
             <span className="truncate text-small-body text-fg">
-              {value.length}
-              {m.agent_selected({}, { locale })}
+              {isSingular(value.length, locale)
+                ? m.agent_selected_count_one({ count: value.length }, { locale })
+                : m.agent_selected_count_other({ count: value.length }, { locale })}
             </span>
           )}
         </span>

@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
+import { foldSearchText } from "@compozy/ui";
 import { runtimeModelKey } from "./model-key";
 import type { RuntimeModelOption, RuntimeProviderOption, RuntimeSelectorValue } from "./types";
 
@@ -96,7 +97,7 @@ function groupAvailability(
 
 function matchesQuery(model: RuntimeModelOption, providerName: string, tokens: string[]): boolean {
   if (tokens.length === 0) return true;
-  const haystack = `${model.name} ${model.id} ${model.provider} ${providerName}`.toLowerCase();
+  const haystack = foldSearchText(`${model.name} ${model.id} ${model.provider} ${providerName}`);
   return tokens.every(token => haystack.includes(token));
 }
 
@@ -147,7 +148,7 @@ export function buildRuntimeListModel({
   recentKeys,
   isFavoriteModel,
 }: BuildRuntimeListModelArgs): RuntimeListModel {
-  const trimmedQuery = query.trim().toLowerCase();
+  const trimmedQuery = foldSearchText(query.trim());
   const tokens = trimmedQuery.length > 0 ? trimmedQuery.split(/\s+/) : [];
   const hasQuery = tokens.length > 0;
   const searching = !exactEntry && hasQuery;

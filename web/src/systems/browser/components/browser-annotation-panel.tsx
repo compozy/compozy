@@ -7,6 +7,7 @@ import {
   Checkbox,
   Eyebrow,
   Input,
+  isImeKey,
   Select,
   SelectContent,
   SelectItem,
@@ -309,7 +310,7 @@ function LiveStyles({ editor, onApply }: PanelProps & { onApply: () => void }) {
               defaultValue={previous}
               placeholder={inherited.get(property) || m.browser_inherited({}, { locale })}
               onKeyDown={event => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) onApply();
+                if (event.key === "Enter" && !isImeKey(event)) onApply();
               }}
               onBlur={event => {
                 const value = event.target.value.trim();

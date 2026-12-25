@@ -8,6 +8,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  foldSearchText,
   RadioGroup,
   RadioGroupItem,
   SearchInput,
@@ -139,15 +140,15 @@ export function SessionMoveTargetList({
   const eligible = ordered.filter(row => row.refusal === null);
   const unavailable = ordered.filter(row => row.refusal !== null);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   const filteredEligible = normalizedQuery
     ? eligible.filter(row =>
-        `${row.name} ${row.projectPath ?? ""}`.toLowerCase().includes(normalizedQuery)
+        foldSearchText(`${row.name} ${row.projectPath ?? ""}`).includes(normalizedQuery)
       )
     : eligible;
   const filteredUnavailable = normalizedQuery
     ? unavailable.filter(row =>
-        `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
+        foldSearchText(`${row.name} ${row.status} ${row.refusal ?? ""}`).includes(normalizedQuery)
       )
     : unavailable;
 

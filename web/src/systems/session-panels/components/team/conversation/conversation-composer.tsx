@@ -62,8 +62,8 @@ function MentionList({ id, names, active, run, onActive, onPick }: MentionListPr
   const listRef = useRef<HTMLDivElement>(null);
   const pointedRef = useRef(false);
 
-  // The keyboard can reach a hidden name. The pointer is already on its name, and a scroll would
-  // put another name there.
+  // The keyboard can reach a hidden name. The pointer is already on its name, so the list stays
+  // still for it.
   useEffect(() => {
     if (!pointedRef.current)
       listRef.current?.children[active]?.scrollIntoView({ block: "nearest" });

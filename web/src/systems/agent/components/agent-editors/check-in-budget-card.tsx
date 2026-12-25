@@ -31,6 +31,7 @@ import {
   buildPairedDailyBudgetPatch,
   dailyBudgetDraftFromInstance,
   formatDailyBudgetMeter,
+  formatUsd,
   isBudgetHistoryUncertainError,
   sameDailyBudgetDraft,
   type DailyBudgetDraft,
@@ -180,15 +181,17 @@ function BudgetPresetsSection({
   );
 }
 
-function formatSavedBudgetMessage(draft: DailyBudgetDraft, locale: Locale = getLocale()): string {
+function formatSavedBudgetMessage(draft: DailyBudgetDraft, locale: Locale): string {
   const usdLabel =
-    draft.usd === null ? m.agent_editors_no_usd_cap({}, { locale }) : `$${draft.usd}/day`;
+    draft.usd === null
+      ? m.agent_editors_no_usd_cap({}, { locale })
+      : m.agent_editors_value_usd_day({ value: formatUsd(draft.usd, locale) }, { locale });
   const tokenLabel =
     draft.tokens === null
       ? m.agent_editors_no_token_limit({}, { locale })
       : m.agent_editors_value_tokens_day(
           {
-            value: String(draft.tokens.toLocaleString(getLocale())),
+            value: draft.tokens.toLocaleString(locale),
           },
           { locale }
         );

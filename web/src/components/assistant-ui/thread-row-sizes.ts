@@ -56,8 +56,10 @@ export function createThreadRowSizes(): ThreadRowSizes {
     estimate: (message, viewport) => {
       if (message === null || typeof message !== "object") return VIRTUAL_MESSAGE_ESTIMATE;
       const known = given.get(message);
+      // Before the width: the virtualizer asks for each unmeasured row on every render.
+      if (known?.laidOut) return known.height;
       const laidOut = viewport !== null && viewport.clientWidth > 0;
-      if (known && (known.laidOut || !laidOut)) return known.height;
+      if (known && !laidOut) return known.height;
       const measured = laidOut ? measuredHeights.get(message) : undefined;
       const height =
         measured !== undefined && laidOut && measured.layout === textLayoutOf(viewport)

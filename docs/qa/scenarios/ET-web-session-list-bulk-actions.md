@@ -260,3 +260,9 @@ Inspect the LargePartialFailure story with 30 sessions. Check that the shared re
 
 
 QA impact 2026-12-15 (session labels): Selection bar and multi-selection context menu offer `Labels…` for explicitly selected eligible roots only, reporting skipped child count, refusing mixed-owner selections ("Select sessions from one computer and profile to edit labels together."), preserving mixed ("Some") states, and offering per-root retry on partial failures. Owning coverage: UT-005 (`use-session-selection.test.ts`, `session-list.test.tsx`), E2E-003 (`session-bulk-actions.spec.ts`).
+
+QA impact 2026-12-24 (web sweep): the toast of a bulk Archive offers Undo, also when some sessions
+failed or were skipped. Archive three sessions, one of them running, and select Undo: the sessions
+that this batch archived return, and the one that was running returns stopped. A skipped or failed
+session does not change. While a single action works on one row, the verbs of the selection bar wait
+for it. Automated owner: `use-session-actions.test.tsx`. Live walk pending.

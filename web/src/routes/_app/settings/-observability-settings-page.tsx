@@ -3,6 +3,8 @@ import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
+import { inlineMessage } from "@/lib/inline-message";
+import { isSingular } from "@/lib/plural";
 import { useSettingsObservabilityPage } from "@/systems/settings/hooks/use-settings-observability-page";
 import {
   SettingsAdvancedFold,
@@ -80,10 +82,15 @@ export function ObservabilitySettingsPage() {
                 key: "sessions",
                 content: (
                   <span>
-                    <span className="font-medium text-muted-foreground">
-                      {runtime.active_sessions}
-                    </span>{" "}
-                    {m.web_routes_active_sessions({}, { locale })}
+                    {inlineMessage(
+                      count =>
+                        isSingular(runtime.active_sessions, locale)
+                          ? m.web_routes_active_sessions_one({ count }, { locale })
+                          : m.web_routes_active_sessions_other({ count }, { locale }),
+                      <span className="font-medium text-muted-foreground">
+                        {runtime.active_sessions}
+                      </span>
+                    )}
                   </span>
                 ),
               },

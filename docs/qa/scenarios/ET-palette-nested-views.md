@@ -83,3 +83,7 @@ Open a list with item details at 360px, then widen the window. Verify the detail
 the list to its side. Select another item with the keyboard and reach its metadata and actions by
 touch. Check empty results, loading, long errors, form validation and the grid selection outline.
 Verify the footer wraps and the search field still takes focus after Backspace.
+
+QA impact 2026-12-24 (web sweep): in a view with more rows than the palette shows, hold ↓ and then ↑.
+The selected row is completely visible at each step, also with many rows. Scroll with the wheel until a
+row is partly hidden and move the pointer onto it: the row is selected and the list stays still.

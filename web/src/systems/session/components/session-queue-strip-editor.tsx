@@ -4,7 +4,7 @@ import { ListPlus } from "@compozy/ui/icons";
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
 import { cn } from "@/lib/utils";
-import { Button, Spinner, Textarea } from "@compozy/ui";
+import { Button, isImeKey, Spinner, Textarea } from "@compozy/ui";
 
 import { canEditQueuedPrompt, type QueuedPrompt } from "../lib/queued-prompt";
 import { SessionQueuedHeld } from "./session-queued-held";
@@ -44,6 +44,7 @@ export function SessionQueueEditingRow({
   }, []);
   const canSave = !disabled && !saving && canEditQueuedPrompt(prompt) && text.trim().length > 0;
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Escape" && !saving) {
       event.preventDefault();
       onCancel();

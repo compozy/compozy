@@ -19,13 +19,15 @@ import {
   runSessionBatch,
   sessionBatchFailureMessage,
 } from "../lib/session-batch";
-import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
+import { sessionComputerOf, sessionOwnerKeyFor, sessionRowKeyFor } from "../lib/session-row-ref";
 import type { SessionBatchAdmission } from "./use-session-batch-admission";
-import { invalidateSessionMutationQueries } from "../lib/session-query-invalidation";
+import { settleSessionDeparture } from "../lib/session-departure-settle";
+import { startSessionDeparture } from "../stores/session-departures-store";
 import type { SessionPayload } from "../types";
 import { requireWorkspace } from "./session-action-workspace";
 import { useAbortableMutationRequest } from "./use-abortable-mutation-request";
 import type { SessionActionTarget } from "./use-session-actions";
+import type { SessionRowWork } from "./use-session-row-work";
 import { useSessionTitleOf } from "./use-session-display-title";
 
 type LaterVerb = Extract<BatchVerb, "later" | "back-from-later">;
@@ -109,14 +111,14 @@ export function useMoveSessionToLater() {
             )
           : moveSessionToLater(ownerWorkspace(workspace_id, locale), id, profile_name, body, signal)
       ),
-    onSettled: (_data, _error, { id, workspace_id, computerId }) => {
-      void invalidateSessionMutationQueries(
+    onMutate: ({ id, computerId }) => startSessionDeparture("later", [{ id }], computerId),
+    onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
+      settleSessionDeparture(
         queryClient,
-        ownerWorkspace(workspace_id, locale),
-        id,
-        computerId
-      );
-    },
+        { workspaceId: ownerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        error,
+        release
+      ),
   });
 }
 
@@ -146,14 +148,15 @@ export function useResumeSessionFromLater() {
               signal
             )
       ),
-    onSettled: (_data, _error, { id, workspace_id, computerId }) => {
-      void invalidateSessionMutationQueries(
+    onMutate: ({ id, computerId }) =>
+      startSessionDeparture("back-from-later", [{ id }], computerId),
+    onSettled: (_data, error, { id, workspace_id, computerId }, release) =>
+      settleSessionDeparture(
         queryClient,
-        ownerWorkspace(workspace_id, locale),
-        id,
-        computerId
-      );
-    },
+        { workspaceId: ownerWorkspace(workspace_id, locale), sessionIds: [id], computerId },
+        error,
+        release
+      ),
   });
 }
 
@@ -163,18 +166,22 @@ export function useResumeSessionFromLater() {
  * from Later runs at once. Batches run with bounded concurrency through `runSessionBatch`
  * and report once, as archive does. `busy` is the host's other lifecycle work:
  * while it runs, these verbs decline, and the host folds `pendingAction` back
- * into its own lock. `batchRunning` is the host's one synchronous batch admission,
- * so a Later batch and any sibling batch family cannot both start in one turn.
+ * into its own lock. A single Back from Later is work of its row in `rowWork`.
+ * `batchRunning` is the host's one synchronous batch admission, so a Later batch
+ * and any sibling batch family cannot both start in one turn.
  */
 export function useSessionLaterActions({
   busy,
   batchRunning,
+  rowWork,
   onMovedToLater,
   computerOf,
   computerNameOf,
 }: {
   busy: boolean;
   batchRunning: SessionBatchAdmission;
+  /** The host's single actions: Back from Later locks only its own row. */
+  rowWork: SessionRowWork;
   /** Each session this host moved to Later, single or batched, once the daemon confirmed it. */
   onMovedToLater?: (session: SessionPayload) => void;
   computerOf?: (session: SessionPayload) => ComputerId | undefined;
@@ -199,14 +206,12 @@ export function useSessionLaterActions({
     null
   );
 
-  const pendingMutation = move.isPending ? "later" : back.isPending ? "back-from-later" : null;
-  const pendingAction: LaterVerb | null = batch?.action ?? pendingMutation;
-  const pendingMutationId = move.isPending ? move.variables?.id : back.variables?.id;
+  const pendingAction: LaterVerb | null = batch?.action ?? (move.isPending ? "later" : null);
   const pendingSessionIds: readonly string[] =
     batch !== null
       ? batch.runningIds
-      : pendingMutation !== null && pendingMutationId
-        ? [pendingMutationId]
+      : move.isPending && move.variables
+        ? [sessionOwnerKeyFor(move.variables)]
         : [];
   const locked = () => busy || pendingAction !== null || batchRunning.held();
 
@@ -274,7 +279,8 @@ export function useSessionLaterActions({
     pendingSessionIds,
     handlers: {
       onMoveToLater: (session: SessionPayload) => {
-        if (!locked()) setTarget({ sessions: [session], skipped: new Map() });
+        if (!locked() && !rowWork.held(session))
+          setTarget({ sessions: [session], skipped: new Map() });
       },
       onMoveToLaterMany: (
         sessions: readonly SessionPayload[],
@@ -286,9 +292,11 @@ export function useSessionLaterActions({
       },
       onBackFromLater: (session: SessionPayload) => {
         if (!locked())
-          back.mutate(withComputer(session), {
-            onError: error => reportError("back-from-later", error, locale),
-          });
+          rowWork.run(
+            session,
+            () => back.mutateAsync(withComputer(session)),
+            error => reportError("back-from-later", error, locale)
+          );
       },
       onBackFromLaterMany: (sessions: readonly SessionPayload[]) => {
         if (locked()) return;

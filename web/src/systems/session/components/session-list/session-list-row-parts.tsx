@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useContext, type ReactNode } from "react";
 
 import { Pin } from "@compozy/ui/icons";
-import { Checkbox, Icon, Time, formatAbsoluteTime } from "@compozy/ui";
+import { Checkbox, Icon, Time, useAbsoluteTime } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip";
@@ -58,7 +58,7 @@ export function SessionRowTarget({
   meta: RowMeta;
   /** A group head's summary line in words. */
   groupText?: string;
-  /** The row's location: its full path leads the tooltip and joins the name. */
+  /** The row's location: its full path follows the title in the tooltip and joins the name. */
   location?: SessionRowLocation;
   computer?: SessionRowComputerInfo;
   emphasized: boolean;
@@ -77,7 +77,10 @@ export function SessionRowTarget({
   const inPinnedSection = useContext(SessionListPinnedSectionContext);
   const pinnedMark = Boolean(session.pinned_at) && !inPinnedSection;
   const path = location ? sessionRowLocationText(location) : undefined;
-  const host = computer?.offline ? computer.name + " (Offline)" : computer?.name;
+  const host = computer?.offline
+    ? m.session_sidebar_name_offline({ name: computer.name }, { locale })
+    : computer?.name;
+  const updated = useAbsoluteTime(session.updated_at, locale);
   return (
     <button
       type="button"
@@ -89,9 +92,7 @@ export function SessionRowTarget({
       data-slot="session-row-target"
       data-sidebar-stop="session"
       data-session-id={session.id}
-      title={[path, host, formatAbsoluteTime(session.updated_at, locale), meta.reason?.detail]
-        .filter(Boolean)
-        .join("\n")}
+      title={[title, path, host, updated, meta.reason?.detail].filter(Boolean).join("\n")}
       data-status={session.badge}
       data-testid={testId}
       aria-current={current ? "true" : undefined}

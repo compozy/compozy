@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { X } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Input, Pill } from "@compozy/ui";
+import { Button, Input, isImeKey, Pill } from "@compozy/ui";
 
 export interface SettingsTaglistFieldProps {
   /** Current entries, rendered as removable chips. */
@@ -86,7 +86,7 @@ export function SettingsTaglistField({
           disabled={disabled}
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
-            if (event.key !== "Enter") return;
+            if (event.key !== "Enter" || isImeKey(event)) return;
             event.preventDefault();
             commitDraft();
           }}

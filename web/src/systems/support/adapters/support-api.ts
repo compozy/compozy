@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/web_core";
 import {
   apiBaseUrl,
   apiClient,
+  apiErrorMessage,
   apiRequestFailed,
   daemonFetch,
   defaultApiErrorMessage,
@@ -85,13 +86,8 @@ export async function downloadSupportBundle(
       { locale: getLocale() }
     );
     try {
-      const payload = (await response.json()) as unknown;
-      if (payload && typeof payload === "object") {
-        const candidate = Reflect.get(payload, "error");
-        if (typeof candidate === "string" && candidate.trim() !== "") {
-          message = candidate;
-        }
-      }
+      const payload: unknown = await response.json();
+      message = apiErrorMessage(payload) ?? message;
     } catch {
       // Non-JSON download errors fall back to status text.
     }

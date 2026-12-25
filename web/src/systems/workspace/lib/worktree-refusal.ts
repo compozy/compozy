@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
+import { apiErrorMessage } from "@/lib/api-client";
 import { WorktreeApiError } from "../adapters/worktree-api";
 
 /**
@@ -112,11 +113,7 @@ export function decodeWorktreeRefusal(
 
   return {
     code,
-    message: refusalMessage(
-      code,
-      typeof body.error === "string" && body.error.trim() !== "" ? body.error : error.message,
-      locale
-    ),
+    message: refusalMessage(code, apiErrorMessage(body) ?? error.message, locale),
     risk: readRisk(body),
     downgrade: body.downgrade === true,
     details: readStringDetails(body.details),

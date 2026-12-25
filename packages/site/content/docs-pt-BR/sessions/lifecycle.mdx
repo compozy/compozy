@@ -538,7 +538,7 @@ A operação HTTP e UDS aceita o parâmetro de consulta opcional `stop`.
 curl -X POST "http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/archive?stop=true"
 ```
 
-A ferramenta nativa `compozy__session_archive` aceita a mesma entrada `stop: true`. O daemon segue o fluxo normal de parada, que cancela o turno ativo e para as sessões de subagentes. Em seguida, arquiva a sessão. Se ela já estiver parada, o arquivamento segue o fluxo habitual. Se a parada falhar, a sessão permanece fora do arquivo e a requisição retorna `409` com o código `session_archive_stop_failed`. Na Web, **Arquivar** aparece como **Parar e arquivar** em uma sessão em execução e faz a mesma chamada. O arquivamento em lote aceita sessões em execução e paradas juntas e informa cada resultado separadamente.
+A ferramenta nativa `compozy__session_archive` aceita a mesma entrada `stop: true`. O daemon segue o fluxo normal de parada, que cancela o turno ativo e para as sessões de subagentes. Em seguida, arquiva a sessão. Se ela já estiver parada, o arquivamento segue o fluxo habitual. Se a parada falhar, a sessão permanece fora do arquivo e a requisição retorna `409` com o código `session_archive_stop_failed`. Na Web, **Arquivar** aparece como **Parar e arquivar** em uma sessão em execução e faz a mesma chamada. O arquivamento em lote aceita sessões em execução e paradas juntas e informa cada resultado separadamente. A confirmação oferece **Desfazer**, que restaura todas as sessões arquivadas por essa ação. Uma sessão que estava em execução volta parada.
 
 Restaure a sessão no catálogo padrão antes de reiniciá-la.
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ChangeEvent, type KeyboardEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import type { UseFilesSearchResult } from "./use-files-search";
 import type { UseFilesSearchPrefsResult } from "./use-files-search-prefs";
@@ -20,6 +21,7 @@ export function useFilesSearchInput(
   }, [focusToken]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "Enter") {
       event.preventDefault();
       search.submit();

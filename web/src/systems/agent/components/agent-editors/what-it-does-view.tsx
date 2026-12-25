@@ -22,19 +22,25 @@ const EXAMPLES = (locale: Locale) => [
     get label() {
       return m.agent_editors_keep_issues_moving({}, { locale });
     },
-    body: "Look at open issues every morning. Work out what's stuck, name who can unblock it, and suggest the next step.",
+    get body() {
+      return m.agent_editors_example_issues({}, { locale });
+    },
   },
   {
     get label() {
       return m.agent_editors_review_pull_requests({}, { locale });
     },
-    body: "Read each new pull request. Point out what could break, and say clearly when it's good to go.",
+    get body() {
+      return m.agent_editors_example_pull_requests({}, { locale });
+    },
   },
   {
     get label() {
       return m.agent_editors_write_a_weekly_update({}, { locale });
     },
-    body: "Every Friday, sum up what shipped this week and what's next, in a few short lines.",
+    get body() {
+      return m.agent_editors_example_weekly_update({}, { locale });
+    },
   },
 ];
 

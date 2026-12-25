@@ -1,7 +1,7 @@
 /** The session list's search: its field, the words for no result, and the way out of a shelf. */
 import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, Empty, Icon, SearchInput, cn } from "@compozy/ui";
+import { Button, Empty, Icon, isImeKey, SearchInput, cn } from "@compozy/ui";
 import { Globe, MessagesSquare } from "@compozy/ui/icons";
 import { use, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
@@ -35,7 +35,7 @@ export function SessionListSearchField({
     onChange(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event)) return;
     if (event.key === "Escape" && value !== "") {
       // The first Escape empties the field. The window and the selection keep theirs.
       event.preventDefault();

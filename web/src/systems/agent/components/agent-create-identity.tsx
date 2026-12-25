@@ -20,6 +20,7 @@ import type { AgentCreateNameIssue } from "../hooks/use-agent-create-view-state"
 import { agentCreateAppearance, type AgentCreateDialogDraft } from "../lib/agent-create-draft";
 import {
   AGENT_INSTRUCTION_TEMPLATES,
+  isStarterText,
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
 import { AgentAvatarChooser } from "./agent-avatar-chooser";
@@ -131,7 +132,8 @@ export function AgentCreateIdentityRead({ draft }: { draft: AgentCreateDialogDra
 /** Words someone wrote stay: a starting point joins them instead of replacing them. */
 function withTemplate(current: string, body: string) {
   const own =
-    current.trim() !== "" && !AGENT_INSTRUCTION_TEMPLATES.some(item => item.body === current);
+    current.trim() !== "" &&
+    !AGENT_INSTRUCTION_TEMPLATES.some(item => isStarterText(item.body, current));
   return own ? `${current}\n\n${body}` : body;
 }
 
@@ -155,7 +157,7 @@ function TemplateGroup({
       <Eyebrow className="text-subtle">{heading}</Eyebrow>
       <div className="flex flex-wrap gap-1.5">
         {templates.map(template => {
-          const active = value === template.body;
+          const active = isStarterText(template.body, value);
           return (
             <Button
               aria-pressed={active}
@@ -194,9 +196,9 @@ export function AgentCreateInstructions({
   const locale = useLocale();
 
   const value = draft.prompt;
-  const activeTemplate = AGENT_INSTRUCTION_TEMPLATES.find(item => item.body === value);
+  const activeTemplate = AGENT_INSTRUCTION_TEMPLATES.find(item => isStarterText(item.body, value));
   const handleSelect = (template: AgentInstructionTemplate) => {
-    const nextPrompt = withTemplate(value, template.body);
+    const nextPrompt = withTemplate(value, template.body({}, { locale }));
     if (onSelectTemplate) onSelectTemplate(template, nextPrompt);
     else onChange(nextPrompt);
   };

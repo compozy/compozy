@@ -277,6 +277,16 @@ describe("buildMentionMenuModel", () => {
     ]);
     expect(emphasizeMatch("main.go", "zz")).toEqual([{ text: "main.go", match: false }]);
   });
+
+  it.each([
+    ["Gestão de notas", "gestao", "Gestão"],
+    ["Plano de gesta\u0303o", "GESTÃO", "gesta\u0303o"],
+    ["İstanbul 2026", "bul 20", "bul 20"],
+  ])("Should emphasize the original characters of %j for %j", (text, query, emphasized) => {
+    const segments = emphasizeMatch(text, query);
+    expect(segments.map(segment => segment.text).join("")).toBe(text);
+    expect(segments.filter(segment => segment.match)).toEqual([{ text: emphasized, match: true }]);
+  });
 });
 
 // Invariant: an agent mention lists with its label and reaches the prompt as slug plus name, in a

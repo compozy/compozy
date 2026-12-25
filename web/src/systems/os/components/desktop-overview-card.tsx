@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/shell";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, Input, cn } from "@compozy/ui";
+import { Button, Input, cn, isImeKey } from "@compozy/ui";
 import { useState, type PointerEvent, type RefObject } from "react";
 
 import type { SessionPayload } from "@/systems/session";
@@ -216,7 +216,7 @@ function RenameDesktop({
         value={name}
         onChange={event => setName(event.currentTarget.value)}
         onKeyDown={event => {
-          if (event.key !== "Escape") return;
+          if (event.key !== "Escape" || isImeKey(event)) return;
           // Escape leaves the rename only; the overview stays open.
           event.preventDefault();
           event.stopPropagation();

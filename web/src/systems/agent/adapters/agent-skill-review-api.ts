@@ -8,6 +8,7 @@ import {
   defaultApiErrorMessage,
   requireResponseData,
 } from "@/lib/api-client";
+import { errorText } from "@/lib/daemon-error-message";
 
 import type { AgentSkillReviewPayload } from "../types";
 
@@ -17,13 +18,16 @@ export class AgentSkillReviewApiError extends Error {
   readonly code: string;
   /** Why a revert was refused (`superseded`, `changed_on_disk`, ...); empty for other refusals. */
   readonly reason: string;
+  /** The daemon's own text, which names the operation of an install conflict. */
+  readonly detail: string;
 
-  constructor(message: string, status: number, code = "", reason = "") {
+  constructor(message: string, status: number, code = "", reason = "", detail = message) {
     super(message);
     this.name = "AgentSkillReviewApiError";
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.detail = detail;
   }
 }
 
@@ -48,7 +52,8 @@ function failure(fallback: string, response: Response, error: unknown) {
     defaultApiErrorMessage(fallback, response, error),
     response.status,
     apiErrorCode(error) ?? "",
-    errorReason(error)
+    errorReason(error),
+    errorText(error, "error")
   );
 }
 
@@ -134,7 +139,7 @@ export function skillInstallConflictOp(error: unknown) {
   if (!(error instanceof AgentSkillReviewApiError) || error.code !== "skill_install_conflict") {
     return null;
   }
-  return /\(op ([^)\s]+)\)/.exec(error.message)?.[1] ?? "";
+  return /\(op ([^)\s]+)\)/.exec(error.detail)?.[1] ?? "";
 }
 
 /** The installed skill changed after an edit was proposed: Approve can never apply, Reject still can. */

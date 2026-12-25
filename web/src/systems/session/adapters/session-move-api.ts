@@ -2,6 +2,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_api";
 import { apiClient, apiErrorCode, apiErrorMessage, apiRequestFailed } from "@/lib/api-client";
 import type { OperationRequestBody, OperationResponse } from "@/lib/api-contract";
+import { loadDaemonErrors } from "@/lib/daemon-error-message";
 
 import type { ComputerMoveWriterPayload } from "../types";
 
@@ -97,7 +98,12 @@ export async function previewSessionMove(
     signal,
   });
   if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
-  return requireMoveData(data, response, fallback);
+  const preflight = requireMoveData(data, response, fallback);
+  // A successful read also carries refusals. Their sentences need the catalog of failed reads.
+  if (preflight.refusal || preflight.targets.some(target => target.refusal)) {
+    await loadDaemonErrors(response);
+  }
+  return preflight;
 }
 
 /** Starts the move. `202` answers `freezing` for an idle session and `pending` during a turn. */
@@ -122,7 +128,9 @@ export async function fetchSessionMove(
     signal,
   });
   if (apiRequestFailed(response, error)) throwSessionMoveError(response, error, fallback);
-  return requireMoveData(data, response, fallback);
+  const move = requireMoveData(data, response, fallback);
+  if (move.error) await loadDaemonErrors(response);
+  return move;
 }
 
 /**

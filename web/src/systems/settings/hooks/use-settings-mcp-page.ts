@@ -8,6 +8,7 @@ import {
   deriveMCPManagementFilter,
   mcpDefinitionKey,
 } from "../lib/mcp-management-target";
+import { matchesMCPQuery } from "../lib/mcp-runtime-view-model";
 import { mcpAuthNoticeMatches, mcpAuthNoticeWorkspaceId } from "../lib/mcp-sign-in-notice-target";
 import { deriveMCPAuthFilter } from "../lib/mcp-status-view-model";
 import type {
@@ -167,11 +168,8 @@ function filterMCPServers(
   servers: readonly SettingsMCPServerEntry[],
   query: string
 ): SettingsMCPServerEntry[] {
-  const normalized = query.trim().toLowerCase();
   return servers.filter(server =>
-    [server.name, server.owner, server.runtime_name].some(value =>
-      value?.toLowerCase().includes(normalized)
-    )
+    matchesMCPQuery([server.name, server.owner, server.runtime_name], query)
   );
 }
 

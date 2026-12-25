@@ -130,6 +130,55 @@ describe("deriveAwayDigest", () => {
     });
   });
 
+  it.each([
+    [
+      "en",
+      1,
+      "1 needs you, 1 worth knowing, 0 went wrong, 33 with nothing to report",
+      "1 call may have changed something.",
+    ],
+    [
+      "en",
+      2,
+      "2 need you, 2 worth knowing, 0 went wrong, 33 with nothing to report",
+      "2 calls may have changed something.",
+    ],
+    [
+      "pt-BR",
+      1,
+      "1 precisa de você, 1 informativa, 0 com falha, 33 sem novidades",
+      "1 chamada pode ter alterado algo.",
+    ],
+    [
+      "pt-BR",
+      2,
+      "2 precisam de você, 2 informativas, 0 com falha, 33 sem novidades",
+      "2 chamadas podem ter alterado algo.",
+    ],
+  ] as const)("Should count in %s groups of %d", (locale, count, counts, calls) => {
+    const ids = ["1", "2"].slice(0, count);
+    const digest = deriveAwayDigest(
+      {
+        ...AWAY,
+        reports: [
+          ...ids.map(id => report(`p${id}`, "proposal", "2026-11-01T08:02:00Z")),
+          ...ids.map(id => ({
+            ...report(`a${id}`, "activity", "2026-11-01T05:10:00Z"),
+            tool_calls: { total: count, writes_done: 0, writes_maybe: count, denied: 0 },
+          })),
+        ],
+      },
+      "Triage Lead",
+      NOW,
+      [],
+      {},
+      locale
+    );
+
+    expect(digest?.stripLabel).toContain(counts);
+    expect(digest?.events[0]?.description).toBe(calls);
+  });
+
   it("Should stay away after a short absence", () => {
     expect(
       deriveAwayDigest(

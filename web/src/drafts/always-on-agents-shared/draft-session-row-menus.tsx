@@ -22,7 +22,7 @@ import {
 import { openContextMenuFromKeyboard } from "@/systems/os/lib/context-menu-keyboard";
 import type { SessionLifecycleActionHandlers } from "@/systems/session/hooks/use-session-lifecycle-actions";
 import { useSessionDisplayTitle } from "@/systems/session/hooks/use-session-display-title";
-import { sessionRowKeyFor } from "@/systems/session/lib/session-row-ref";
+import { sessionRowBusy, sessionRowWorking } from "@/systems/session/lib/session-row-busy";
 import type { SessionPayload } from "@/systems/session/types";
 
 import { useDraftMenuNodes } from "./hooks/use-draft-menu-nodes";
@@ -34,10 +34,8 @@ interface DraftSessionRowMenuProps {
 
 /** The `…` menu of a draft session row, built from the pure menu tree. */
 export function DraftSessionRowActions({ session, actions }: DraftSessionRowMenuProps) {
-  const pending = actions.pendingSessionIds.includes(sessionRowKeyFor(session))
-    ? actions.pendingAction
-    : null;
-  const disabled = actions.pendingAction !== null;
+  const working = sessionRowWorking(actions, session);
+  const disabled = sessionRowBusy(actions, session);
   const title = useSessionDisplayTitle(session);
   const nodes = useDraftMenuNodes(session, actions, "session-row");
 
@@ -48,7 +46,7 @@ export function DraftSessionRowActions({ session, actions }: DraftSessionRowMenu
         data-testid={`session-row-actions-${session.id}`}
         render={<Button type="button" variant="ghost" size="icon-sm" disabled={disabled} />}
       >
-        {pending ? <Spinner className="size-3" /> : <TopbarOverflowIcon aria-hidden="true" />}
+        {working ? <Spinner className="size-3" /> : <TopbarOverflowIcon aria-hidden="true" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-56">
         <MenuTreeItems host="dropdown" nodes={nodes} />

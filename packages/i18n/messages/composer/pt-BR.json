@@ -60,7 +60,7 @@
     "composer_open_context_sidebar": "Abrir barra lateral de contexto",
     "composer_preview_filename": "Visualizar {filename}",
     "composer_couldnt_load_the_image": "Não foi possível carregar a imagem",
-    "composer_retry_loading_filename": "Tentar novamente carregar {filename}",
+    "composer_retry_loading_filename": "Tentar novamente: {filename}",
     "composer_attachments": "Anexos",
     "composer_of": "de",
     "composer_couldnt_restore_the_rejected_attachment": "Não foi possível restaurar o anexo rejeitado.",

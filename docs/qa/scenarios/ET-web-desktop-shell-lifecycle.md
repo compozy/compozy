@@ -175,8 +175,8 @@ the exact terminal dock badge, resolving one request and switching workspace/pro
 archived, internal, and foreign-scope rows must not leak into that counter.
 
 Visible search parity: verify Greek title `ΟΣ` with query `ος` and agent `İ` with query `i̇` across
-durable and active rows. Search remains case-insensitive using the desktop Unicode lowercase
-semantics; no accent stripping or locale-specific alternate search is introduced.
+durable and active rows. Search ignores case and accents: `sessao` finds `Sessão`, and `sessão`
+finds `Sessao`. The result does not depend on the display language.
 
 qa-impact: 2026-09-30 shell rail v2 (flat topbar, left dock rail, gutterless tiling, browser-tab deck, light/dark theme). The shell grid is now topbar (full width) + rail (left) + desk; the dock band, glass menubar and wallpaper hint are gone and the default desk is flat. Reset for a boot, workspace-switch and reconnect walk in both themes.
 

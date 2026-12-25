@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Blocks } from "@compozy/ui/icons";
 
-import { Button } from "@compozy/ui";
+import { Button, foldSearchText } from "@compozy/ui";
 
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -378,12 +378,12 @@ export function viewDefinition(
 }
 
 function rowMatches(row: CmdPaletteViewRow, query: string, activeChip: string | null): boolean {
-  const normalized = query.trim().toLocaleLowerCase();
+  const normalized = foldSearchText(query.trim());
   const chipMatches = activeChip === null || row.keywords?.includes(activeChip);
   if (!chipMatches) return false;
   if (normalized === "") return true;
-  return [row.title, row.subtitle, ...(row.keywords ?? [])].some(value =>
-    value?.toLocaleLowerCase().includes(normalized)
+  return [row.title, row.subtitle, ...(row.keywords ?? [])].some(
+    value => value && foldSearchText(value).includes(normalized)
   );
 }
 

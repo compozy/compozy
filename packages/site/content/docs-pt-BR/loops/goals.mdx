@@ -150,7 +150,7 @@ compozy loop status --run-id run_123 -o json
 
 O cancelamento é idempotente e dispensa a sessão ausente. Um erro de sessão inexistente nos controles da sessão é diferente de uma conexão recusada por um daemon indisponível. Reconecte-se ao daemon responsável antes de alterar a execução.
 
-Concessões ativas de tarefas indicam que o trabalho da meta continua em andamento, mesmo antes de o coordenador concluir a primeira passagem. Consultar o status não prolonga as concessões nem os prazos de espera. Trabalho de fato expirado, quarentena, aprovação e intervenção ainda geram o indicador Precisa de atenção, mesmo quando o agente avança em outras atividades.
+Concessões ativas de tarefas indicam que o trabalho da meta continua em andamento, mesmo antes de o coordenador concluir a primeira passagem. Consultar o status não prolonga as concessões nem os prazos de espera. Trabalho de fato expirado, quarentena, aprovação e intervenção ainda geram o indicador Requer atenção, mesmo quando o agente avança em outras atividades.
 
 ## Audite os turnos
 

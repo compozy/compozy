@@ -210,6 +210,25 @@ describe("Instructions", () => {
     expect(screen.getByRole("button", { name: "Keep issues moving" })).toBeTruthy();
   });
 
+  it("Should add a limit in the interface language and hide one saved in another", async () => {
+    serveSoul(soulPayload({}));
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      renderEditor(<AgentWhatItDoesEditor {...props()} />);
+      expect(await screen.findByRole("button", { name: "Remover Delete files" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Excluir arquivos" })).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Gastar dinheiro" }));
+      expect(screen.getByRole("button", { name: "Remover Gastar dinheiro" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Gastar dinheiro" })).toBeNull();
+    } finally {
+      cleanup();
+      setLocalePreference(previous);
+    }
+  });
+
   it("Should offer Use theirs and Keep mine on a conflict, and keep mine on the new digest", async () => {
     serveSoul(soulPayload({}));
     const puts: { expected_digest: string; body: string }[] = [];

@@ -32,3 +32,7 @@ compact beside uniform unpinned slots. Structure invariant lives in UT-077
 (`os-window-deck.test.tsx`).
 
 qa-impact: 2026-11-13 window-tabs-split S10. The per-pane deck is gone; the desktop tab bar replaced it with shrink-to-fit widths from `web/src/systems/os/lib/tab-width.ts`. Walk: Preconditions: an isolated lab from `eng-qa-bootstrap` running this build, one workspace open in the Web shell. Open two tabs with long session titles: both render at full width and truncate. Keep opening tabs (⌘T) and watch all tabs narrow together; the active tab stays widest. Continue until tabs are icon-only, then open three more: the bar scrolls and its overflow control lists the hidden tabs; picking one activates it and scrolls it into view. Hover a truncated tab for the full title. Pin one tab: it moves left and stays icon-only.
+
+2026-12-25 qa-impact (complete text on hover): the tooltip of a tab wraps the complete trail and title. It no longer cuts
+them at a fixed width. Hover a tab with a title of more than 80 characters inside two crumbs and read all of it, in a
+window of 360 px and at desktop width. Status stays `untested`.

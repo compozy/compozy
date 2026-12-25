@@ -82,7 +82,10 @@ function MarketplaceInstalledTrailControls({
       ) : null}
       <MarketplaceInstalledUpdate item={item} pending={pending} onUpdate={onUpdate} />
       <div className="flex shrink-0 items-center gap-3">
-        <span aria-hidden="true" className="w-6 text-end text-eyebrow text-subtle">
+        <span
+          aria-hidden="true"
+          className="min-w-6 whitespace-nowrap text-end text-eyebrow text-subtle"
+        >
           {extension.enabled ? m.marketplace_on({}, { locale }) : m.marketplace_off({}, { locale })}
         </span>
         <Switch

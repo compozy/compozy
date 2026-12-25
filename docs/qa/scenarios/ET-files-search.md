@@ -102,3 +102,14 @@ the `lab-project` Files window.
 
 The invalid-regex message is the daemon's raw text (S9 residual); the API returns the same message
 (`notes/api-edges.txt`).
+
+## Step the matches from the code
+
+QA impact 2026-12-25 (find shortcuts): not walked.
+
+1. Open a file with several matches. Press Cmd+F, type the text, then click a line of the code.
+2. Press Cmd+G and Cmd+Shift+G. The counter and the active match move forward and back, and wrap at both ends.
+3. Press Ctrl+G on each system. Go to line replaces the find bar.
+4. Close the find bar and press Cmd+G in the code. CompozyOS does nothing.
+5. Type a word with an input method in **Find**. The Enter that accepts the word does not move the match, and the
+   Escape that cancels it does not close the bar.

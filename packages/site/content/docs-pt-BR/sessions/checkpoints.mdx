@@ -1,9 +1,9 @@
 ---
 title: Checkpoints da sessão
-description: Veja a prévia de uma restauração, descarte um ou mais prompts e, se quiser, restaure arquivos em um checkout Git isolado.
+description: Veja a prévia antes de voltar a um ponto anterior, descarte um ou mais prompts e, se quiser, restaure arquivos em um checkout Git isolado.
 ---
 
-Se você enviou dois prompts à sessão errada, selecione o **primeiro** deles. A restauração arquiva essa mensagem e todos os eventos ativos posteriores. Ela preserva o ID da sessão, a conversa anterior e todo o contexto importado. Você pode enviar outro prompt quando quiser.
+Se você enviou dois prompts à sessão errada, selecione o **primeiro** deles. Voltar a um ponto anterior arquiva essa mensagem e todos os eventos ativos posteriores. A sessão mantém o ID, a conversa anterior e todo o contexto importado. Você pode enviar outro prompt quando quiser.
 
 Um checkpoint marca uma mensagem salva do usuário, mesmo quando ela contém apenas anexos. Se o checkout Git permitir, o CompozyOS também tenta capturar os arquivos antes da primeira mensagem de cada turno.
 
@@ -14,9 +14,9 @@ Na conversa, selecione **Voltar até aqui** na primeira mensagem que quiser desc
 - **Somente conversa** mantém os arquivos atuais.
 - **Conversa e arquivos** também restaura os caminhos listados. A caixa de diálogo seleciona essa opção quando é possível restaurar os arquivos e a prévia mostra mudanças.
 
-Examine cada caminho antes de confirmar. Uma restauração pode remover arquivos novos e sobrescrever edições manuais. Selecione **Restaurar** ou, se houver uma resposta em andamento, **Interromper e restaurar**. A interrupção cancela o turno atual e qualquer pedido de aprovação ou esclarecimento em aberto. Limpe a fila de entradas antes de prosseguir.
+Examine cada caminho antes de confirmar. A restauração dos arquivos pode remover arquivos novos e sobrescrever edições manuais. Selecione **Voltar a este ponto** ou, se houver uma resposta em andamento, **Parar e voltar a este ponto**. A parada cancela o turno atual e qualquer pedido de aprovação ou esclarecimento em aberto. Limpe a fila de entradas antes de prosseguir.
 
-A restauração tem efeito imediato e preserva o rascunho no editor de mensagens. Use **Copiar prompt descartado** para copiar o texto selecionado, se disponível. Para substituir uma mensagem, escolha **Editar mensagem**. Essa ação leva o texto e os anexos da mensagem para o editor, onde você pode alterá-los ou removê-los. Ao enviar a edição, o sistema restaura a conversa e envia a nova mensagem. Os arquivos do diretório de trabalho não mudam.
+A volta tem efeito imediato e preserva o rascunho no editor de mensagens. Use **Copiar prompt descartado** para copiar o texto selecionado, se disponível. Para substituir uma mensagem, escolha **Editar mensagem**. Essa ação leva o texto e os anexos da mensagem para o editor, onde você pode alterá-los ou removê-los. Ao enviar a edição, a conversa volta a esse ponto e o sistema envia a nova mensagem. Os arquivos do diretório de trabalho não mudam.
 
 ## Veja a prévia pela CLI
 

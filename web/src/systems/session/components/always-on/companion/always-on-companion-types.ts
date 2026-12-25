@@ -1,6 +1,6 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_background";
-import type { AgentAvatarState, PillTone } from "@compozy/ui";
+import { localeFormatter, type AgentAvatarState, type PillTone } from "@compozy/ui";
 
 import {
   agentInstanceAvatarState,
@@ -314,25 +314,17 @@ export function formatJobCadence(
     : m.session_background_scheduled({}, { locale });
 }
 
-const LOCAL_JOB_NEXT_RUN_FORMATTER = {
-  en: new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }),
-  "pt-BR": new Intl.DateTimeFormat("pt-BR", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }),
-};
+const LOCAL_JOB_NEXT_RUN_FORMATTER = localeFormatter(Intl.DateTimeFormat, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 const TZ_JOB_NEXT_RUN_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
 function getJobNextRunFormatter(tz: string | undefined, locale: Locale): Intl.DateTimeFormat {
-  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER[locale];
+  if (!tz) return LOCAL_JOB_NEXT_RUN_FORMATTER(locale);
   const key = locale + ":" + tz;
   const cached = TZ_JOB_NEXT_RUN_FORMATTERS.get(key);
   if (cached) return cached;
@@ -347,7 +339,7 @@ function getJobNextRunFormatter(tz: string | undefined, locale: Locale): Intl.Da
     TZ_JOB_NEXT_RUN_FORMATTERS.set(key, formatter);
     return formatter;
   } catch {
-    return LOCAL_JOB_NEXT_RUN_FORMATTER[locale];
+    return LOCAL_JOB_NEXT_RUN_FORMATTER(locale);
   }
 }
 

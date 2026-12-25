@@ -2,6 +2,7 @@ import { type Locale } from "@compozy/i18n";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/panels";
 import { useState, type KeyboardEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { mentionSuggestions, withMention } from "../lib/panel-mentions";
 import type { PanelActionResponse, PanelBlock } from "../types";
@@ -84,7 +85,7 @@ export function usePanelComposer(block: PanelBlock, slot: PanelDraftSlot) {
     send,
     insertMention,
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+      if (event.key !== "Enter" || event.shiftKey || isImeKey(event)) return;
       event.preventDefault();
       const first = suggestions[0];
       if (first && first !== typed) {

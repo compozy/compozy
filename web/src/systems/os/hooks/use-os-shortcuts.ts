@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { eligiblePaletteKeyBinding, paletteKeyBindings } from "../lib/cmd-palette-keymap";
 import type { PaletteRegistry } from "../lib/cmd-palette-types";
@@ -40,7 +41,7 @@ export function useOsShortcuts(
 ): void {
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     // An IME composition owns every key, Escape included (it cancels the composition).
-    if (event.defaultPrevented || event.isComposing) return;
+    if (event.defaultPrevented || isImeKey(event)) return;
     if (event.key === "Escape") {
       if (!event.repeat) onEscape();
       return;

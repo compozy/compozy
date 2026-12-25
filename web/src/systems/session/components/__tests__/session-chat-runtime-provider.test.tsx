@@ -2658,43 +2658,59 @@ describe("SessionChatRuntimeProvider", () => {
   // comes back to the composer and sending it again retries. An ambiguous 5xx stays unconfirmed:
   // "Should retain a prompt answered with a 5xx as pending-ack instead of restoring the draft".
   // Owning layer: chat-runtime send recovery. Canonical suite: this file.
-  it("UT-W10: Should restore the draft when an MCP reload refuses the prompt", async () => {
-    const answer = createDeferred<Response>();
-    promptResponsePromise = answer.promise;
-    const unconfirmed: string[] = [];
-    const user = userEvent.setup();
-    renderSessionThread({
-      includeToaster: true,
-      onUnconfirmedSend: messageId => unconfirmed.push(messageId),
-    });
+  it.each([
+    [
+      "en",
+      "Message not sent: Couldn't start Claude Code with the new MCP servers: exit status 1. Your draft was kept.",
+    ],
+    [
+      "pt-BR",
+      "Mensagem não enviada: Os servidores MCP desta sessão não foram recarregados. Envie a mensagem novamente. Detalhes: exit status 1. Seu rascunho foi mantido.",
+    ],
+  ] as const)(
+    "UT-W10: Should restore the draft when an MCP reload refuses the prompt (%s)",
+    async (locale, notice) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        const answer = createDeferred<Response>();
+        promptResponsePromise = answer.promise;
+        const unconfirmed: string[] = [];
+        const user = userEvent.setup();
+        renderSessionThread({
+          includeToaster: true,
+          onUnconfirmedSend: messageId => unconfirmed.push(messageId),
+        });
 
-    await screen.findByTestId("composer-input");
-    await setComposerText("Check Sentry now");
-    await user.click(screen.getByTestId("composer-send-button"));
-    await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
-    answer.resolve(
-      jsonResponse(
-        {
-          // The daemon's own sentence (`MCPReloadError.Error`), code suffix included.
-          error:
-            "Couldn't start Claude Code with the new MCP servers: exit status 1. Your message wasn't sent. (session_mcp_reload_failed)",
-          code: "session_mcp_reload_failed",
-          retryable: true,
-          client_message_id: lastPromptMessageID,
-          provider_error: "exit status 1",
-        },
-        { status: 409 }
-      )
-    );
+        await screen.findByTestId("composer-input");
+        await setComposerText("Check Sentry now");
+        await user.click(screen.getByTestId("composer-send-button"));
+        await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
+        answer.resolve(
+          jsonResponse(
+            {
+              // The daemon's own sentence (`MCPReloadError.Error`), code suffix included.
+              error:
+                "Couldn't start Claude Code with the new MCP servers: exit status 1. Your message wasn't sent. (session_mcp_reload_failed)",
+              code: "session_mcp_reload_failed",
+              retryable: true,
+              client_message_id: lastPromptMessageID,
+              provider_error: "exit status 1",
+            },
+            { status: 409 }
+          )
+        );
 
-    expect(
-      await screen.findByText(
-        "Message not sent: Couldn't start Claude Code with the new MCP servers: exit status 1. Your draft was kept."
-      )
-    ).toBeInTheDocument();
-    await waitFor(() => expect(composerText()).toBe("Check Sentry now"));
-    expect(unconfirmed).toEqual([]);
-  });
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        await waitFor(() => expect(composerText()).toBe("Check Sentry now"));
+        expect(unconfirmed).toEqual([]);
+      } finally {
+        await act(async () => {
+          setLocalePreference(previous);
+        });
+      }
+    }
+  );
 
   // Invariant: a refusal before the dispatch commit returns the draft with the true reason and the next
   // action, and never reads as an unconfirmed send. Owning layer: chat-runtime send recovery.

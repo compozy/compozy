@@ -45,6 +45,14 @@ describe("mermaidLoadsExternalResources", () => {
       "an image set",
       'stateDiagram-v2\n s1 --> s2\n style s1 mask:image-set("//remote.invalid/a" 1x)',
     ],
+    [
+      "an address behind a control character",
+      'stateDiagram-v2\n s1 --> s2\n style s1 mask:url("\u0001https://remote.invalid/a")',
+    ],
+    [
+      "label markup with a control character entity",
+      `sequenceDiagram\n A->>B: $$x$$ <b style='background:url("&#1;//remote.invalid/a")'>x</b>`,
+    ],
     ["a sequence background", "sequenceDiagram\n rect url(//remote.invalid/a)\n A->>B: x\n end"],
     [
       "a gantt marker",

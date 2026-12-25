@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { Input, cn } from "@compozy/ui";
+import { Input, cn, isImeKey } from "@compozy/ui";
 
 import { filterArgOptions, type PaletteArgField } from "../lib/cmd-palette-args";
 
@@ -66,6 +66,7 @@ export function PaletteArgDropdown({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (options.length === 0) return;
       event.preventDefault();

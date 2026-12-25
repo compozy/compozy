@@ -1,6 +1,8 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_routes";
 import { useLocale } from "@compozy/i18n/react";
+import { inlineMessage } from "@/lib/inline-message";
+import { isSingular } from "@/lib/plural";
 import { useSettingsSkillsPage } from "@/systems/settings/hooks/use-settings-skills-page";
 import {
   SettingsAdvancedFold,
@@ -84,12 +86,15 @@ function SkillsSettingsContent({
                 key: "discovered",
                 content: (
                   <span>
-                    <span className="font-medium text-muted-foreground">
-                      {envelope.discovered_count}
-                    </span>{" "}
-                    {(envelope.discovered_count === 1
-                      ? m.web_routes_skills_discovered_one
-                      : m.web_routes_skills_discovered_many)({}, { locale })}
+                    {inlineMessage(
+                      count =>
+                        isSingular(envelope.discovered_count, locale)
+                          ? m.web_routes_skills_discovered_one({ count }, { locale })
+                          : m.web_routes_skills_discovered_other({ count }, { locale }),
+                      <span className="font-medium text-muted-foreground">
+                        {envelope.discovered_count}
+                      </span>
+                    )}
                   </span>
                 ),
               },
@@ -97,12 +102,15 @@ function SkillsSettingsContent({
                 key: "disabled",
                 content: (
                   <span>
-                    <span className="font-medium text-muted-foreground">
-                      {envelope.disabled_count}
-                    </span>{" "}
-                    {(envelope.disabled_count === 1
-                      ? m.web_routes_skills_disabled_one
-                      : m.web_routes_skills_disabled_many)({}, { locale })}
+                    {inlineMessage(
+                      count =>
+                        isSingular(envelope.disabled_count, locale)
+                          ? m.web_routes_skills_disabled_one({ count }, { locale })
+                          : m.web_routes_skills_disabled_other({ count }, { locale }),
+                      <span className="font-medium text-muted-foreground">
+                        {envelope.disabled_count}
+                      </span>
+                    )}
                   </span>
                 ),
               },

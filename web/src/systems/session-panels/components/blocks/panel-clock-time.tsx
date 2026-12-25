@@ -1,13 +1,11 @@
 import { useLocale } from "@compozy/i18n/react";
-import { cn } from "@compozy/ui";
+import { cn, localeFormatter } from "@compozy/ui";
 
-const clock = (locale: string) =>
-  new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-const clocks = { en: clock("en"), "pt-BR": clock("pt-BR") };
+const clock = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
 
 /**
  * A panel timestamp shows the time only (`16:19`), with the full date on hover. An item that
@@ -24,7 +22,7 @@ export function PanelClockTime({ iso, className }: { iso: string; className?: st
       dateTime={iso}
       title={new Date(at).toLocaleString(locale)}
     >
-      {clocks[locale].format(at)}
+      {clock(locale).format(at)}
     </time>
   );
 }

@@ -1,4 +1,5 @@
 import type { Locale } from "@compozy/i18n";
+import { foldSearchText } from "@compozy/ui";
 import { computerCanOperateSessions } from "@/systems/computers/lib/computer-read";
 import type { ComputerDiagnosisPayload, ComputerPayload } from "@/systems/computers/types";
 import type { WorkspacePayload } from "@/systems/workspace/types";
@@ -58,10 +59,10 @@ export function matchRemoteWorkspaceIds(
 
 /** In-memory search filter used for cached rows of an offline computer (`R11`). */
 export function matchesOfflineSessionQuery(session: SessionPayload, query: string): boolean {
-  const normalized = query.trim().toLowerCase();
+  const normalized = foldSearchText(query.trim());
   if (normalized === "") return true;
   const haystacks = [session.name, session.branch, session.agent_name];
-  return haystacks.some(value => value?.toLowerCase().includes(normalized));
+  return haystacks.some(value => value && foldSearchText(value).includes(normalized));
 }
 
 /**

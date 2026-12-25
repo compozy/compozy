@@ -174,6 +174,10 @@ Walk:
     dialog shows the destination picker without another click. No move should start.
     Repeat with a queued message and close the dialog while blocked. Confirm the periodic
     preview requests stop. Once the queue drains, reopen and confirm the picker is available.
+23. Set the display language to Português (Brasil). Open the move dialog with an active goal, then with a
+    computer that lacks the agent of the session, and make one move fail before the commit. Each reason is
+    in Portuguese in the dialog, in the computer list and in the failed step. A dirty nested repository also
+    shows its path after `Detalhes:`. In English, each reason keeps the text of the daemon.
 
 23. In the source checkout, stop a merge before its commit. Verify every surface refuses the move with
     `move_operation_in_progress` and tells to finish or abort it. Repeat with a cherry-pick, a revert

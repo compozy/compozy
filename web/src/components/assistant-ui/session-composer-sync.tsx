@@ -10,7 +10,7 @@ export interface SessionComposerSyncProps {
   composer: SessionComposerState;
   /** The session can take a prompt, so a waiting first prompt may leave. */
   canPrompt: boolean;
-  /** The field became empty. */
+  /** The composer became empty: it has no text and no files. */
   onEmptied: () => void;
 }
 
@@ -27,7 +27,9 @@ export function SessionComposerSync({
 }: SessionComposerSyncProps) {
   useSessionComposerSync(sessionId, composer);
   useSessionFirstPrompt({ canPrompt, sessionId });
-  const empty = useAuiState(state => state.composer.text.length === 0);
+  const empty = useAuiState(
+    state => state.composer.text.length === 0 && state.composer.attachments.length === 0
+  );
   const emptied = useEffectEvent(onEmptied);
   useEffect(() => {
     if (empty) emptied();

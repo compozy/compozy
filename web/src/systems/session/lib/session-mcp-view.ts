@@ -9,6 +9,7 @@ import type {
   SessionRuntimeMCPRow,
 } from "../adapters/session-mcp-api";
 import type { SessionPayload } from "../types";
+import { needsYouCountLabel } from "./session-needs-you-count";
 
 export type SessionMCPSummary = NonNullable<SessionPayload["mcp_summary"]>;
 
@@ -158,15 +159,7 @@ export function sessionMCPControlLabel(
   locale: Locale
 ): string {
   const parts = [m.session_status_mcp_servers_usable_ready({ usable: summary.usable }, { locale })];
-  if (summary.attention > 0)
-    parts.push(
-      m.session_status_pending_proposals_count_need_you(
-        {
-          pending_proposals_count: summary.attention,
-        },
-        { locale }
-      )
-    );
+  if (summary.attention > 0) parts.push(needsYouCountLabel(summary.attention, locale));
   if (options.reloadFailed)
     parts.push(m.session_status_couldnt_start_with_the_new_servers({}, { locale }));
   if (summary.pending_reload)

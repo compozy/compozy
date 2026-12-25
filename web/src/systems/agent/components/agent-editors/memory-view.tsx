@@ -54,10 +54,11 @@ const FILTERS = (locale: Locale): readonly { value: MemoryFilter; label: string 
   },
 ];
 
-const STARTERS = [
-  { text: "Keep updates short", label: m.agent_editors_suggestion_short },
-  { text: "Ask before changing anything big", label: m.agent_editors_suggestion_ask_first },
-  { text: "Talk to me in Portuguese", label: m.agent_editors_suggestion_portuguese },
+/** The note keeps the words of the chip that the person chose. */
+const STARTERS = (locale: Locale): readonly string[] => [
+  m.agent_editors_suggestion_short({}, { locale }),
+  m.agent_editors_suggestion_ask_first({}, { locale }),
+  m.agent_editors_suggestion_portuguese({}, { locale }),
 ];
 
 function noteLines(notes: readonly MemoryNote[]) {
@@ -134,15 +135,15 @@ function MemoryStarters({ agent, label, model }: MemoryPartProps & { label: stri
         description={m.agent_editors_notes_show_up_here_as_it_works_you({}, { locale })}
         fill={false}
         icon={<AgentMark {...agentEditorMark(agent)} quietIdle size={40} />}
-        nextSteps={STARTERS.map(starter => (
+        nextSteps={STARTERS(locale).map(starter => (
           <Button
-            key={starter.text}
-            onClick={() => model.startAdding(starter.text)}
+            key={starter}
+            onClick={() => model.startAdding(starter)}
             size="sm"
             type="button"
             variant="secondary"
           >
-            {starter.label({}, { locale })}
+            {starter}
           </Button>
         ))}
         title={m.agent_editors_label_hasnt_learned_anything_yet({ label }, { locale })}

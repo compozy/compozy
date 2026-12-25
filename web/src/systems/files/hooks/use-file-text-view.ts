@@ -1,6 +1,10 @@
 import type { KeyboardEvent } from "react";
 import { useRef, useState } from "react";
 
+import { isImeKey } from "@compozy/ui";
+
+import { findStepOf } from "@/lib/find-step";
+
 import type { FileViewerMode, TextPreviewKind } from "../lib/file-preview";
 import type { ViewerFindSeed } from "../lib/file-viewer-target";
 import {
@@ -71,13 +75,19 @@ export function useFileTextView({
   // Viewer-scoped: these chords only take over while focus is inside the viewer, so the
   // browser's find runs everywhere else (US-015.EC-3).
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (composesText(event)) return;
+    if (isImeKey(event) || composesText(event)) return;
+    // Ctrl+G is Go to line on every platform, so only ⌘G steps the matches here.
+    const step = find.open && !event.ctrlKey ? findStepOf(event) : null;
     if (isFindChord(event)) {
       event.preventDefault();
       // Find searches the source, so a rendered-only view shows it first.
       if (mode === "preview") chooseMode("source");
       setLineBar(null);
       find.show();
+    } else if (step !== null) {
+      event.preventDefault();
+      if (step < 0) find.previous();
+      else find.next();
     } else if (isGoToLineChord(event)) {
       event.preventDefault();
       openLineBar();

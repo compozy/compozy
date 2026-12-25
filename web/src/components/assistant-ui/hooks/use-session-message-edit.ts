@@ -125,7 +125,10 @@ export function useSessionMessageEdit(
         if (missingFiles) store.trigger.filesSettled({ idempotencyKey, missingFiles });
       });
     },
-    composerEmptied: () => store.trigger.canceled(),
+    composerEmptied: () => {
+      // The files of the message are still on their way: the edit has content.
+      if (!store.getSnapshot().context.loadingFiles) store.trigger.canceled();
+    },
     cancel: () => {
       if (store.getSnapshot().context.pending) return;
       store.trigger.canceled();
@@ -142,12 +145,13 @@ export function useSessionMessageEdit(
       )
         return;
       const submitted = aui.composer.getState();
-      if (!submitted.text.trim()) return;
+      const hasText = submitted.text.trim().length > 0;
+      if (!hasText && submitted.attachments.length === 0) return;
       const message: UIMessage = {
         id: createClientId(),
         role: "user",
         parts: [
-          { type: "text", text: submitted.text },
+          ...(hasText ? [{ type: "text" as const, text: submitted.text }] : []),
           ...submitted.attachments.flatMap(attachment =>
             attachmentsFromPromptMessageParts(attachment.content).map(data => ({
               type: "data-compozy-attachment" as const,
