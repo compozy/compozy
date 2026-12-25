@@ -325,7 +325,7 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `compozy.session.active`              | gauge     | `{session}`     | none                                                                                                                                                                                                                                                                                                              |
 | `compozy.agent.active`                | gauge     | `{agent}`       | none                                                                                                                                                                                                                                                                                                              |
 | `compozy.uptime`                      | gauge     | s               | none                                                                                                                                                                                                                                                                                                              |
-| `compozy.mcp.projection.observations` | counter   | `{observation}` | `compozy.mcp.projection.loop`, `compozy.outcome`                                                                                                                                                                                                                                                                  |
+| `compozy.mcp.projection.observations` | counter   | `{observation}` | `compozy.mcp.projection.loop`, `compozy.outcome`, `compozy.mcp.projection.reason`                                                                                                                                                                                                                                 |
 | `compozy.cases.write_failures`        | counter   | `{failure}`     | `compozy.case.transition` (`sighting`/`absence`/`proposal`/`pick`/`refused`/`delegation`/`child_link`/`subagent_status`/`turn_start`/`turn_end`/`message`/`attention`/`stall`/`pull_request`/`check`/`journal_cleared`/`session_deleted`, or `other` for any other write); case records that could not be written |
 | `compozy.cases.summary_pending`       | gauge     | `{case}`        | none; cases whose summary is not current                                                                                                                                                                                                                                                                          |
 | `compozy.cases.summary_age`           | gauge     | s               | none; age of the oldest summary that is not current                                                                                                                                                                                                                                                               |
@@ -346,6 +346,18 @@ Prometheus renames dots to underscores and adds the unit, so `compozy.session.tu
 | `declined_not_live`          | The session is absent from both the live manager and its stored metadata.              |
 | `declined_unstable`          | The inputs or revision changed during the build.                                       |
 | `declined_error`             | Another error prevented observation or admission.                                      |
+
+A `rebuilt_changed` observation has a `compozy.mcp.projection.reason` attribute. It names the first input that changed.
+
+| `compozy.mcp.projection.reason` | Changed input                                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `first`                         | The daemon had no earlier projection for this session.                                                            |
+| `epoch`                         | The configuration, a tool catalog, or a server state.                                                             |
+| `redaction`                     | A registered secret that matches the text of a discovered MCP tool. An unrelated secret does not cause a rebuild. |
+| `policy`                        | The tool policy or the state of the session.                                                                      |
+| `external`                      | The MCP catalog, or the availability of an external tool source.                                                  |
+| `native`                        | The availability of a native tool.                                                                                |
+| `inventory`                     | The MCP servers that the agent runtime reports.                                                                   |
 
 The session policy observation budget is 100 ms. SQLite lock waits are disabled on the dedicated observation connection. A declined observation can still produce a fresh response.
 

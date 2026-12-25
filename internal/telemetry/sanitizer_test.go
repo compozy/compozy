@@ -40,6 +40,7 @@ func validAttributes() []attribute.KeyValue {
 		telemetry.AttrToolRisk.String("read"),
 		telemetry.AttrOutcome.String(telemetry.OutcomeOK),
 		telemetry.AttrMCPProjectionLoop.String(telemetry.MCPProjectionHostedStream),
+		telemetry.AttrMCPProjectionReason.String(telemetry.MCPProjectionReasonRedaction),
 		telemetry.AttrCaseTransition.String("turn_end"),
 		telemetry.AttrTokenType.String(telemetry.TokenInput),
 		telemetry.AttrCostStatus.String(telemetry.CostActual),
@@ -259,7 +260,9 @@ var catalogInstruments = []struct {
 		instrument: telemetry.MetricMCPProjectionObservations,
 		kind:       typeCounter,
 		unit:       "{observation}",
-		want:       []attribute.Key{telemetry.AttrMCPProjectionLoop, attrOutcome},
+		want: []attribute.Key{
+			telemetry.AttrMCPProjectionLoop, telemetry.AttrMCPProjectionReason, attrOutcome,
+		},
 	},
 	{
 		name:       "Should keep only the case write failure dimensions",
@@ -637,6 +640,14 @@ func TestSanitizingMetricExporterAppliesValuePolicyToMetricOnlyKeys(t *testing.T
 		{
 			name: "Should omit a path used as a projection loop", instrument: telemetry.MetricMCPProjectionObservations,
 			key: telemetry.AttrMCPProjectionLoop, value: "workspace/private", omitted: true,
+		},
+		{
+			name: "Should keep a registered rebuild reason", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionReason, value: "redaction",
+		},
+		{
+			name: "Should omit a free-text rebuild reason", instrument: telemetry.MetricMCPProjectionObservations,
+			key: telemetry.AttrMCPProjectionReason, value: "secret of server x", omitted: true,
 		},
 	}
 	for _, tc := range cases {

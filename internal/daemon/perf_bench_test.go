@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/heartbeat"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/session"
 	settingspkg "github.com/compozy/compozy/internal/settings"
@@ -1024,6 +1025,39 @@ func TestHostedMCPProjectionConvergence(t *testing.T) {
 			hostedRebuilds, binds*waves, summaryRebuilds, binds*waves, writes.Load())
 		metric := collector.FlushMetrics(t)[telemetry.MetricMCPProjectionObservations]
 		reportMCPProjectionLoadOutcomes(t, metric, binds*waves)
+	})
+
+	// Invariant: a secret that matches no tool, such as the token of one remote call, keeps every projection.
+	// Owner: daemon MCP composition; canonical suite: projection convergence.
+	t.Run("Should keep projections while an unrelated secret comes and goes", func(t *testing.T) {
+		fixture := newInstanceMCPProjectionFixture(t, 4, 0, 20, false)
+		fixture.warmProjections(t)
+		wave := func() (hosted, summaries int) {
+			t.Helper()
+			clear(fixture.sessions.reads)
+			if err := fixture.model.refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			summaries = len(fixture.sessions.reads)
+			return fixture.projectionWave(t, nil), summaries
+		}
+		requireKept := func(step string) {
+			t.Helper()
+			if hosted, summaries := wave(); hosted != 0 || summaries != 0 {
+				t.Fatalf("%s: hosted rebuilds = %d, summary rebuilds = %d, want none", step, hosted, summaries)
+			}
+		}
+		requireKept("idle")
+		release := redact.RegisterRequiredSecret("projection-unrelated-fixture-token-4f0a")
+		t.Cleanup(release)
+		requireKept("unrelated secret registered")
+		release()
+		requireKept("unrelated secret released")
+
+		t.Cleanup(redact.RegisterRequiredSecret("mcp__fixture__tool_000"))
+		if hosted, summaries := wave(); hosted == 0 || summaries == 0 {
+			t.Fatalf("matching secret: hosted rebuilds = %d, summary rebuilds = %d, want both", hosted, summaries)
+		}
 	})
 
 	for _, scenario := range []struct {
