@@ -246,6 +246,12 @@ func (h *BaseHandlers) configRuntimeStatusPayload(
 		return contract.ConfigRuntimeStatusPayload{}, err
 	}
 	payload.Diagnostics = profileDiagnostics
+	if h.HeldSources != nil {
+		if held := h.HeldSources(); len(held) > 0 {
+			payload.Status = statusStateWarn
+			payload.Diagnostics = append(payload.Diagnostics, held...)
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		payload.Status = statusStateError
 		payload.Validated = false

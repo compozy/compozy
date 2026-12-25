@@ -116,6 +116,7 @@ type BaseHandlerConfig struct {
 	HostLoad                    doctor.HostLoadSnapshotSource
 	DeadEntities                doctor.DeadEntitySource
 	TelemetryStatus             TelemetryStatusSource
+	HeldSources                 HeldSourceReader
 	AppTokens                   AppTokenManager
 	OpenAPI                     *OpenAPIDocument
 	Account                     AccountService
@@ -221,6 +222,7 @@ type BaseHandlers struct {
 	HostLoad                     doctor.HostLoadSnapshotSource
 	DeadEntities                 doctor.DeadEntitySource
 	TelemetryStatus              TelemetryStatusSource
+	HeldSources                  HeldSourceReader
 	AppTokens                    AppTokenManager
 	OpenAPI                      *OpenAPIDocument
 	Account                      AccountService
@@ -262,6 +264,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers := baseHandlersFromConfig(cfg, defaults)
 	handlers.applySessionServices(cfg)
 	handlers.TelemetryStatus = cfg.TelemetryStatus
+	handlers.HeldSources = cfg.HeldSources
 	handlers.Account = cfg.Account
 	handlers.Remote = cfg.Remote
 	handlers.Computers = cfg.Computers

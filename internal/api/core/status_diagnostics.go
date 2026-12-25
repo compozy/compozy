@@ -49,9 +49,16 @@ func diagnosticItemsFromStatus(status *contract.StatusPayload, includeProviders 
 	return items
 }
 
+// HeldSourceReader lists the authored items that the daemon holds back, because they do not load.
+type HeldSourceReader func() []contract.ConfigLayerDiagnosticPayload
+
 func configLayerDiagnosticItems(values []contract.ConfigLayerDiagnosticPayload) []contract.DiagnosticItem {
 	items := make([]contract.DiagnosticItem, 0, len(values))
 	for index, value := range values {
+		if value.Code != contract.CodeConfigProfileLayerOrphaned {
+			items = append(items, heldSourceDiagnosticItem(index, value))
+			continue
+		}
 		items = append(items, diagnostics.NewItem(diagnostics.ItemSpec{
 			ID:            "doctor.config.profile_layer_orphaned." + strconv.Itoa(index),
 			Code:          contract.CodeConfigProfileLayerOrphaned,
@@ -65,6 +72,20 @@ func configLayerDiagnosticItems(values []contract.ConfigLayerDiagnosticPayload) 
 		}), diagnostics.WithSuggestedCommand("compozy profile create "+value.Profile)))
 	}
 	return items
+}
+
+func heldSourceDiagnosticItem(index int, value contract.ConfigLayerDiagnosticPayload) contract.DiagnosticItem {
+	return diagnostics.NewItem(diagnostics.ItemSpec{
+		ID:            "doctor.config.held_source." + strconv.Itoa(index),
+		Code:          value.Code,
+		Category:      contract.CategoryConfig,
+		Title:         "Source does not load: " + strings.ReplaceAll(value.Layer, "_", " "),
+		Message:       strings.TrimSpace(value.Message),
+		Severity:      contract.SeverityWarn,
+		DataFreshness: contract.FreshnessLive,
+	}, diagnostics.WithEvidence(map[string]any{
+		"layer": value.Layer, profileKey: value.Profile, "path": value.Path,
+	}))
 }
 
 func providerDiagnosticItems(providers []contract.ProviderStatusPayload) []contract.DiagnosticItem {
