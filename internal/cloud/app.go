@@ -45,6 +45,8 @@ type Config struct {
 	Reporter        *observe.Sentry
 	ExpectedRestore time.Time
 	Revision        string
+	Instance        string
+	DeployedAt      string
 	Admin           *admin.AccessConfig
 	Push            PushConfig
 }
@@ -104,7 +106,7 @@ func Open(ctx context.Context, cfg Config) (*App, error) {
 	a.AccountLimit = api.NewAccountLimiter(a.now)
 	a.router = api.NewRouter(db, a.Keys, a.Control.Ready, a.draining.Load, a.now)
 	a.router.Observe(metrics, a.reporter)
-	a.router.SetRevision(cfg.Revision)
+	a.router.SetDeployment(cfg.Revision, cfg.Instance, cfg.DeployedAt)
 	a.router.UseSigningKeySource(a.currentSigningKeys, a.probeSigningKeys)
 	domain := cloudflare.ProductionDomain
 	if cfg.Auth != nil && cfg.Auth.HostedDomain != "" {

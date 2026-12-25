@@ -20,3 +20,7 @@ qa_status: pending
 9. Run the **Cloud backups** workflow for staging with both kinds. Check that `cloud_backup_last_success_timestamp_seconds` in Grafana has the time of each run. Stop the schedule in staging for four hours and check that the security event backup alert fires.
 
 [Cloud restore runbook](../../runbooks/cloud/restore.md)
+
+10. In [drain mode](../../runbooks/cloud/restore.md#hold-ingress), verify both replicas stop. Wait one cron interval. Neither replica must restart.
+11. In hold mode, check public HTTP 503 in English and Portuguese. Check that only the smoke credential permits requests.
+12. Confirm the smoke reports the target revision and settings from both replicas. Remove maintenance and verify the public endpoint.

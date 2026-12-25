@@ -2,6 +2,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import * as edge from "../src/worker";
+import { MAINTENANCE_HEADER, refuseRequest } from "../src/policy";
 
 export { default } from "../src/worker";
 
@@ -23,6 +24,19 @@ export class StubContainer extends DurableObject {
     return { probes: this.#probes, requests: this.#requests };
   }
 
+  async checkPolicy(mode: string, token: string, limited: boolean) {
+    const url = new URL("https://cloud.test/healthz");
+    const request = new Request(url, {
+      headers: { [MAINTENANCE_HEADER]: token, "CF-Connecting-IP": "203.0.113.7" },
+    });
+    const response = await refuseRequest(request, url, {
+      EDGE_MAINTENANCE: mode,
+      EDGE_MAINTENANCE_TOKEN: "smoke",
+      REQUEST_LIMIT: { limit: async () => ({ success: !limited }) },
+    });
+    return response?.status ?? 200;
+  }
+
   edgeExports() {
     return { module: Object.keys(edge).sort(), handler: Object.keys(edge.default).sort() };
   }
@@ -35,6 +49,12 @@ export class StubContainer extends DurableObject {
 
     this.#requests += 1;
     if (this.#status === 0) throw new Error("The container exited.");
+    if (this.#status === 500) return new Response("internal proxy details", { status: 500 });
+    if (new URL(request.url).pathname === "/brand/example.svg") {
+      return new Response("logo", {
+        headers: { "Cache-Control": "public, max-age=3600", "Content-Type": "image/svg+xml" },
+      });
+    }
     const instance = this.ctx.id.name;
 
     if (this.#status === 200 && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
@@ -51,7 +71,7 @@ export class StubContainer extends DurableObject {
         body: await request.text(),
         headers: Object.fromEntries(request.headers),
       },
-      { status: this.#status }
+      { status: this.#status, headers: { "X-Content-Type-Options": "nosniff" } }
     );
   }
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"html/template"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/auth"
 	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/uilocale"
 )
 
 const (
@@ -34,6 +36,8 @@ type Router struct {
 	currentKeys func(context.Context) (remoteproto.JWKS, error)
 	probeKeys   func(context.Context) error
 	revision    string
+	instance    string
+	deployedAt  string
 	metrics     *observe.Metrics
 	reporter    *observe.Sentry
 	mux         *http.ServeMux
@@ -61,8 +65,8 @@ func NewRouter(
 	return r
 }
 
-func (r *Router) SetRevision(revision string) {
-	r.revision = revision
+func (r *Router) SetDeployment(revision, instance, deployedAt string) {
+	r.revision, r.instance, r.deployedAt = revision, instance, deployedAt
 }
 
 func (r *Router) Routes() *http.ServeMux {
@@ -71,8 +75,9 @@ func (r *Router) Routes() *http.ServeMux {
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set(cacheControl, noStore)
 	if r.draining() {
-		writeUnavailable(w)
+		writeDrainResponse(w, req)
 		return
 	}
 	observed := &observedResponse{ResponseWriter: w, router: r, request: req, started: time.Now()}
@@ -167,4 +172,24 @@ func writeUnavailable(w http.ResponseWriter) {
 
 func setRetryAfter(w http.ResponseWriter, seconds int) {
 	w.Header().Set("Retry-After", fmt.Sprint(seconds))
+}
+
+var unavailablePage = template.Must(template.New("unavailable").Parse(
+	`<!doctype html><html lang="{{.Tag}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Text "native_cloud_unavailable"}}</title><main><h1>{{.Text "native_cloud_unavailable"}}</h1><a href="/activate">{{.Text "native_cloud_retry"}}</a></main></html>`,
+))
+
+func writeDrainResponse(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Vary", "Accept, Accept-Language")
+	if !prefersSignInHTML(r.Header.Values("Accept")) {
+		writeUnavailable(w)
+		return
+	}
+	setRetryAfter(w, 1)
+	w.Header().Set(contentType, "text/html; charset=utf-8")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	if err := unavailablePage.Execute(w, uilocale.FromRequest(r)); err != nil {
+		slog.Debug("Cloud drain response interrupted")
+	}
 }

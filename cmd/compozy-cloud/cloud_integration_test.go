@@ -63,6 +63,22 @@ func TestMain(m *testing.M) {
 func TestCloudMigrations(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should validate service settings and both database endpoints without a listener", func(t *testing.T) {
+		t.Parallel()
+		db := remotetest.NewDatabase(t)
+		db.Migrate(t)
+		params := db.Config(t, "config_check")
+		env := productionEnv()
+		env[envEnvironment], env[envNeonPooled], env[envNeonDirect] = development, params.PooledDSN, params.DirectDSN
+		if err := run(t.Context(), []string{"config", "check"}, testEnv(env), io.Discard, slog.Default()); err != nil {
+			t.Fatal(err)
+		}
+		env[envMaxConns] = "-1"
+		if err := checkConfig(t.Context(), testEnv(env)); err == nil || !strings.Contains(err.Error(), envMaxConns) {
+			t.Fatalf("invalid limit: %v", err)
+		}
+	})
+
 	t.Run("Should serialize concurrent migrate up commands against an empty schema (IT-110)", func(t *testing.T) {
 		t.Parallel()
 		db := remotetest.NewDatabase(t)

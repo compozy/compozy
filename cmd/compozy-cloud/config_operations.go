@@ -25,6 +25,8 @@ var cloudRevision = "dev"
 func configureOperations(cfg *cloud.Config, env string, getenv func(string) string) error {
 	var err error
 	cfg.Revision = cloudRevision
+	cfg.Instance = getenv(envInstance)
+	cfg.DeployedAt = getenv("COMPOZY_CLOUD_DEPLOYED_AT")
 	if dsn := getenv(envSentryDSN); dsn != "" {
 		cfg.Reporter, err = observe.NewSentry(dsn, env)
 		if err != nil {

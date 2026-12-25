@@ -21,6 +21,26 @@ import (
 
 const pollPath = deviceFlowPath + "/token"
 
+func TestCloudPublicAssets(t *testing.T) {
+	t.Parallel()
+	t.Run("Should revalidate the sign-in stylesheet and isolate private responses", func(t *testing.T) {
+		t.Parallel()
+		f := newAuthFixture(t)
+		const path = "/auth-assets/sign-in.css"
+		body, headers := getCloud(t, f.replica.Server.Client(), f.replica.Server.URL+path)
+		tag := headers.Get("ETag")
+		if body == "" || tag == "" || headers.Get("Cache-Control") != "public, max-age=3600" {
+			t.Fatalf("unexpected asset headers: %v", headers)
+		}
+		reply := callAuth(t, f.replica, http.MethodGet, path, nil, nil, map[string]string{"If-None-Match": tag})
+		reply.expect(t, http.StatusNotModified, "")
+		_, keys := getCloud(t, f.replica.Server.Client(), f.replica.Server.URL+"/v1/jwks")
+		if keys.Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected key cache: %v", keys)
+		}
+	})
+}
+
 func TestCloudDeviceGrant(t *testing.T) {
 	t.Parallel()
 
@@ -256,6 +276,15 @@ func TestCloudDeviceGrant(t *testing.T) {
 		}.Encode()
 		f.request(t, http.MethodGet, path, nil, cookie).expect(t, http.StatusBadRequest, "access_denied")
 		f.poll(t, g).expect(t, http.StatusBadRequest, "access_denied")
+		counts := map[string]float64{}
+		for _, sample := range f.replica.App.Metrics.Samples() {
+			if sample.Name == "cloud_sign_ins_total" && sample.Labels["provider"] == auth.Google {
+				counts[sample.Labels["result"]] += sample.Value
+			}
+		}
+		if counts["rejected"] != 1 || counts["error"] != 0 {
+			t.Fatalf("denied sign-in counters: %v", counts)
+		}
 		assertAuthRow(t, f, "SELECT count(*) FROM enrollment_tokens", 0)
 	})
 

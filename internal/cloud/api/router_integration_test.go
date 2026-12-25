@@ -51,9 +51,13 @@ func TestCloudPublicEndpoints(t *testing.T) {
 		}
 		replica := remotetest.StartReplica(t, cloud.Config{
 			Postgres: db.Config(t, "api"), Keys: keys, Now: clock.Now,
+			Revision: "release", Instance: "cloud-1", DeployedAt: "100",
 		}, nil)
 		client, baseURL := replica.Server.Client(), replica.Server.URL
-		body, _ := getCloud(t, client, baseURL+"/healthz")
+		body, headers := getCloud(t, client, baseURL+"/healthz")
+		if headers.Get("X-Compozy-Cloud-Revision") != "release" || headers.Get("X-Compozy-Cloud-Instance") != "cloud-1" || headers.Get("X-Compozy-Cloud-Settings") != "100" {
+			t.Fatalf("unexpected deployment headers: %v", headers)
+		}
 		if body != `{"status":"ok"}` {
 			t.Fatalf("health response = %s", body)
 		}

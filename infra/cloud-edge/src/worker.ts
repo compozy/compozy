@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import { Container } from "@cloudflare/containers";
+import {
+  type EdgePolicy,
+  MAINTENANCE_HEADER,
+  SETTINGS_HEADER,
+  publicRead,
+  refuseRequest,
+  staleContainer,
+  unavailable,
+} from "./policy";
 import { Readiness } from "./readiness";
 
 export class CloudContainer extends Container<Env> {
@@ -21,9 +30,25 @@ export class CloudContainer extends Container<Env> {
     const envVars = { ...bindings, COMPOZY_CLOUD_INSTANCE: ctx.id.name ?? ctx.id.toString() };
     super(ctx, env, { envVars });
   }
+
+  override async fetch(request: Request): Promise<Response> {
+    if (
+      staleContainer(
+        this.ctx.container?.running ?? false,
+        this.env.COMPOZY_CLOUD_DEPLOYED_AT,
+        request.headers.get(SETTINGS_HEADER)
+      )
+    ) {
+      this.ctx.abort("Refresh container settings before startup");
+      throw new Error("The container needs new settings");
+    }
+    const headers = new Headers(request.headers);
+    headers.delete(SETTINGS_HEADER);
+    return super.fetch(new Request(request, { headers }));
+  }
 }
 
-interface Env {
+interface Env extends EdgePolicy {
   CLOUD: DurableObjectNamespace<CloudContainer>;
 }
 
@@ -59,9 +84,12 @@ function firstInstance(id: string | undefined): number {
   return (hash >>> 0) % POOL_SIZE;
 }
 
-function forwardedRequest(request: Request): Request {
+function forwardedRequest(request: Request, generation?: string): Request {
   const headers = new Headers(request.headers);
   headers.delete("cf-container-target-port");
+  headers.delete(MAINTENANCE_HEADER);
+  headers.delete(SETTINGS_HEADER);
+  if (generation) headers.set(SETTINGS_HEADER, generation);
 
   const clientIp = request.headers.get("CF-Connecting-IP");
   const location = [request.cf?.city, request.cf?.region, request.cf?.country]
@@ -79,50 +107,81 @@ function forwardedRequest(request: Request): Request {
   return new Request(request, { headers, redirect: "manual" });
 }
 
-function unavailable(): Response {
-  return Response.json(
-    { code: "cloud_unavailable" },
-    { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } }
-  );
+async function route(request: Request, env: Env): Promise<Response> {
+  const isRead = request.method === "GET" || request.method === "HEAD";
+  const first = firstInstance(computerId(request));
+  for (let offset = 0; offset < POOL_SIZE; offset += 1) {
+    const name = `cloud-${(first + offset) % POOL_SIZE}`;
+    const container = env.CLOUD.getByName(name);
+    const check = () =>
+      readiness.check(name, container, CHECK_TIMEOUT_MS, env.COMPOZY_CLOUD_DEPLOYED_AT);
+    const isRecent = isRead && readiness.isRecent(name);
+    if (!isRecent && !(await check())) continue;
+
+    try {
+      const response = await container.fetch(
+        forwardedRequest(request, env.COMPOZY_CLOUD_DEPLOYED_AT)
+      );
+      const proxyFailure =
+        (response.status === 429 || response.status >= 500) &&
+        response.headers.get("X-Content-Type-Options") !== "nosniff";
+      if (!proxyFailure && (!isRecent || response.status !== 503 || (await check())))
+        return response;
+      if (proxyFailure)
+        console.warn("Cloud proxy failed", { instance: name, status: response.status });
+      await response.body?.cancel();
+    } catch {
+      // The proxy can also throw when an instance stops during a request.
+    }
+    readiness.forget(name);
+    if (!isRead) return unavailable(request);
+  }
+  return unavailable(request);
+}
+
+function secure(response: Response): Response {
+  if (response.webSocket) return response;
+  const result = new Response(response.body, response);
+  result.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return result;
 }
 
 export default {
   async fetch(request, env) {
-    // Only a read can go to a second instance after the first one received it.
-    const isRead = request.method === "GET" || request.method === "HEAD";
-    const first = firstInstance(computerId(request));
-    for (let offset = 0; offset < POOL_SIZE; offset += 1) {
-      const name = `cloud-${(first + offset) % POOL_SIZE}`;
-      const container = env.CLOUD.getByName(name);
-      const isRecent = isRead && readiness.isRecent(name);
-      if (!isRecent && !(await readiness.check(name, container, CHECK_TIMEOUT_MS))) continue;
-
-      try {
-        const response = await container.fetch(forwardedRequest(request));
-        // A 503 after an old check can come from an instance that closes. A ready instance sent its own answer.
-        if (
-          !isRecent ||
-          response.status !== 503 ||
-          (await readiness.check(name, container, CHECK_TIMEOUT_MS))
-        ) {
-          return response;
-        }
-        await response.body?.cancel();
-      } catch {
-        readiness.forget(name);
-        // An interrupted write may already have committed.
-        if (!isRead) return unavailable();
-      }
+    const url = new URL(request.url);
+    const refusal = await refuseRequest(request, url, env);
+    if (refusal) return secure(refusal);
+    const cache = publicRead(request, url) ? caches.default : undefined;
+    if (cache) {
+      const cached = await cache.match(request).catch(() => undefined);
+      if (cached) return secure(cached);
     }
-
-    return unavailable();
+    const response = await route(request, env);
+    if (
+      cache &&
+      response.status === 200 &&
+      !response.headers.has("Set-Cookie") &&
+      response.headers.get("Cache-Control")?.startsWith("public,")
+    ) {
+      await cache
+        .put(request, response.clone())
+        .catch(() => console.warn("Cloud cache write failed"));
+    }
+    return secure(response);
   },
 
   async scheduled(_controller, env) {
+    if (env.EDGE_MAINTENANCE && env.EDGE_MAINTENANCE !== "drain") return;
     await Promise.all(
       Array.from({ length: POOL_SIZE }, async (_, index) => {
         const name = `cloud-${index}`;
-        if (!(await readiness.check(name, env.CLOUD.getByName(name), 10_000))) {
+        const container = env.CLOUD.getByName(name);
+        if (env.EDGE_MAINTENANCE === "drain") {
+          readiness.forget(name);
+          await container.stop();
+          return;
+        }
+        if (!(await readiness.check(name, container, 10_000, env.COMPOZY_CLOUD_DEPLOYED_AT))) {
           console.warn("Cloud container failed its scheduled health check", { instance: name });
         }
       })

@@ -7,6 +7,28 @@ workers_dev = false
 preview_urls = false
 routes = [{ pattern = "cloud.compozy.com", custom_domain = true }]
 
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+[[ratelimits]]
+name = "REQUEST_LIMIT"
+namespace_id = "301"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "WEBHOOK_LIMIT"
+namespace_id = "302"
+simple = { limit = 1200, period = 60 }
+
+[durable_objects.code_update_strategy]
+mode = "deferred"
+max_delay = 3600
+
 [[durable_objects.bindings]]
 name = "CLOUD"
 class_name = "CloudContainer"
@@ -37,6 +59,20 @@ name = "compozy-cloud-edge-staging"
 workers_dev = false
 preview_urls = false
 routes = [{ pattern = "staging.cloud.compozy.com", custom_domain = true }]
+
+[[env.staging.ratelimits]]
+name = "REQUEST_LIMIT"
+namespace_id = "303"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "WEBHOOK_LIMIT"
+namespace_id = "304"
+simple = { limit = 1200, period = 60 }
+
+[env.staging.durable_objects.code_update_strategy]
+mode = "deferred"
+max_delay = 3600
 
 [[env.staging.durable_objects.bindings]]
 name = "CLOUD"

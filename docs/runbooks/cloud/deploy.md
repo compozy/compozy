@@ -106,3 +106,24 @@ If the suffix length changes, add the same difference to each length and negativ
 3. Send a descriptor GET with the same User-Agent. Check for Cloudflare HTTP 403 with error 1010.
 
 Related procedures [Monitoring and on-call](monitoring.md), [Signing keys](key-rotation.md), [Restore drill](../../qa/scenarios/RT-cloud-restore-drill.md).
+
+## Deployment checks
+
+1. Compare the GitHub bindings with the active Worker before the first rollout. An empty optional value disables the previous setting.
+2. Set `COMPOZY_CLOUD_MOBILE_MIN_VERSION` only when the store offers that version. Use `major.minor.patch`. An empty value disables the check.
+3. The deploy runs `compozy-cloud config check` after migrations. It validates the service, restore point, keys and both Neon endpoints.
+4. Wait for the smoke step. Both instances must report the new revision and settings generation within the same minute.
+5. Before you revoke old credentials, confirm the instance names and settings again. Use the target origin without a trailing slash.
+
+```bash
+curl -fsS -D - "$CLOUD_ORIGIN/healthz" -o /dev/null | grep -i '^x-compozy-cloud-'
+```
+
+Repeat the read until both `cloud-0` and `cloud-1` report the same revision and settings. A stopped replica refreshes its Durable Object before startup when a newer Worker sends a request. Keep both credentials valid during the transition. The first deployment from older code can require a second rollout if the smoke step detects stale settings.
+
+## Edge limits
+
+Check that the zone redirects HTTP to HTTPS. Keep the zone limit of 10 requests per 10 seconds on `/activate`, `/v1/auth/callback/*`, `/v1/browser/authorize` and `/v1/device-flow`.
+The Worker redirects HTTP reads and refuses HTTP writes. It sends a one-year HSTS header over HTTPS.
+The Worker allows 300 requests per minute per IPv4 address or IPv6 /64 at each location. Stripe and RevenueCat webhooks share a separate limit of 1,200. Check namespace IDs 301–304 for conflicts before deployment. These [limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) are approximate.
+Only public assets and gate policy responses can enter the edge cache. Signing keys and private routes stay outside it.

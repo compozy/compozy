@@ -24,7 +24,7 @@ const required = [
   "COMPOZY_CLOUD_GRAFANA_PROM_USER", "COMPOZY_CLOUD_GRAFANA_PROM_TOKEN",
 ];
 const optional = [
-  "COMPOZY_CLOUD_DATABASE_MAX_CONNS",
+  "COMPOZY_CLOUD_DATABASE_MAX_CONNS", "COMPOZY_CLOUD_MOBILE_MIN_VERSION",
   "COMPOZY_CLOUD_METRICS_TOKEN", "COMPOZY_CLOUD_APPLE_TEAM_ID", "COMPOZY_CLOUD_APPLE_KEY_ID",
   "COMPOZY_CLOUD_APPLE_PRIVATE_KEY", "COMPOZY_CLOUD_APPLE_SERVICES_ID", "COMPOZY_CLOUD_APPLE_BUNDLE_ID",
   "COMPOZY_CLOUD_MOBILE_REDIRECT_URIS", "COMPOZY_CLOUD_REVENUECAT_API_KEY",
@@ -47,13 +47,17 @@ if (missing.length) {
   console.error("Missing cloud environment bindings:", missing.join(", "));
   process.exit(1);
 }
-const values = [...required, ...optional, ...stagingOnly]
-  .filter((name) => process.env[name])
-  .map((name) => [name, process.env[name]]);
+const values = [...required, ...optional, ...(staging ? stagingOnly : [])]
+  .map((name) => [name, process.env[name] ?? ""]);
 writeFileSync(process.argv[2], JSON.stringify(Object.fromEntries(values)), { mode: 0o600 });
 JS
 
+export COMPOZY_CLOUD_DEPLOYED_AT
+COMPOZY_CLOUD_DEPLOYED_AT=$(date -u +%s)
+COMPOZY_CLOUD_INSTANCE=cloud-0 "$RUNNER_TEMP/compozy-cloud" config check
+printf 'generation=%s\n' "$COMPOZY_CLOUD_DEPLOYED_AT" >> "$GITHUB_OUTPUT"
 args=(deploy --config wrangler.toml --secrets-file "$bindings")
+args+=(--var "COMPOZY_CLOUD_DEPLOYED_AT:$COMPOZY_CLOUD_DEPLOYED_AT")
 args+=(--var "COMPOZY_CLOUD_STRIPE_PORTAL_CONFIG_ID:${COMPOZY_CLOUD_STRIPE_PORTAL_CONFIG_ID:?missing Stripe Customer Portal configuration ID}")
 if [[ "$COMPOZY_CLOUD_ENV" == staging ]]; then
   args+=(--env staging)

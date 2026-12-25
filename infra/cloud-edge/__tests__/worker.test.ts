@@ -4,9 +4,10 @@ import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { addressKey, publicRead, staleContainer } from "../src/policy";
 import type { StubContainer } from "./stub-container";
 
-type Stub = Pick<StubContainer, "reset" | "counts" | "edgeExports">;
+type Stub = Pick<StubContainer, "reset" | "counts" | "edgeExports" | "checkPolicy">;
 type Bindings = { CLOUD: { getByName(name: string): Stub } };
 
 const ORIGIN = "https://cloud.compozy.com";
@@ -210,6 +211,8 @@ describe("UT-128 cloud edge Worker", () => {
         "X-Compozy-Client-IP": "192.0.2.11",
         "X-Compozy-Location": "spoofed",
         "CF-Container-Target-Port": "12345",
+        "X-Compozy-Maintenance-Token": "never-forward",
+        "X-Compozy-Edge-Generation": "500",
       },
     });
     const { headers } = (await response.json()) as { headers: Record<string, string> };
@@ -217,6 +220,8 @@ describe("UT-128 cloud edge Worker", () => {
     expect(headers["x-compozy-client-ip"]).toBe("203.0.113.7");
     expect(decodeURIComponent(headers["x-compozy-location"] ?? "")).toBe("東京, Tokyo, JP");
     expect(headers).not.toHaveProperty("cf-container-target-port");
+    expect(headers).not.toHaveProperty("x-compozy-maintenance-token");
+    expect(headers).not.toHaveProperty("x-compozy-edge-generation");
   });
 
   it("removes caller-supplied metadata when Cloudflare metadata is absent", async () => {
@@ -230,6 +235,66 @@ describe("UT-128 cloud edge Worker", () => {
     const { headers } = (await response.json()) as { headers: Record<string, string> };
     expect(headers).not.toHaveProperty("x-compozy-client-ip");
     expect(headers).not.toHaveProperty("x-compozy-location");
+  });
+
+  it("refreshes only stale settings when the container stops", () => {
+    expect(staleContainer(true, "50", "100")).toBe(false);
+    expect(staleContainer(false, "50", "100")).toBe(true);
+    expect(staleContainer(false, "100", "100")).toBe(false);
+    expect(staleContainer(false, "101", "100")).toBe(false);
+  });
+
+  it("keeps public traffic out of maintenance and meters requests by network", async () => {
+    expect(await cloud0.checkPolicy("drain", "smoke", false)).toBe(503);
+    expect(await cloud0.checkPolicy("hold", "wrong", false)).toBe(503);
+    expect(await cloud0.checkPolicy("hold", "smoke", false)).toBe(200);
+    expect(await cloud0.checkPolicy("", "", true)).toBe(429);
+    expect(addressKey("2001:db8::a")).toBe(addressKey("2001:0db8:0:0:1::1"));
+    expect(addressKey("2001:db8::a")).not.toBe(addressKey("2001:db8:0:1::a"));
+  });
+
+  it("shields browser clients and does not replay a failed write", async () => {
+    await Promise.all([cloud0.reset(true, 500), cloud1.reset(true, 500)]);
+    const response = await mf.dispatchFetch(ORIGIN + "/v1/auth/callback/apple?code=private", {
+      method: "POST",
+      headers: { Accept: "text/html", "Accept-Language": "pt-BR" },
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
+    const page = await response.text();
+    expect(page).toContain("Tentar novamente");
+    expect(page).not.toContain("private");
+    expect(page).not.toContain("internal proxy details");
+    expect((await cloud0.counts()).requests + (await cloud1.counts()).requests).toBe(1);
+  });
+
+  it("redirects plain HTTP reads and refuses writes", async () => {
+    const worker = await mf.getWorker();
+    const url = "http://cloud.compozy.com/activate";
+    const redir = await worker.fetch(url, { redirect: "manual" });
+    expect(redir.status).toBe(308);
+    expect(redir.headers.get("Location")).toBe(ORIGIN + "/activate");
+    const write = await worker.fetch(url, { method: "POST" });
+    expect(write.status).toBe(400);
+    expect(await write.json()).toEqual({ code: "https_required" });
+  });
+
+  it("limits edge caching to public resources", async () => {
+    for (const path of [
+      "/v1/account",
+      "/.well-known/jwks.json",
+      "/healthz",
+      "/v1/gate-policy?test=1",
+    ]) {
+      const url = new URL(path, ORIGIN);
+      expect(publicRead(new Request(url), url)).toBe(false);
+    }
+    const asset = ORIGIN + "/brand/example.svg";
+    const first = await mf.dispatchFetch(asset);
+    expect(await first.text()).toBe("logo");
+    const second = await mf.dispatchFetch(asset);
+    expect(await second.text()).toBe("logo");
+    expect((await cloud0.counts()).requests + (await cloud1.counts()).requests).toBe(1);
   });
 
   it("probes both instances from the scheduled handler", async () => {

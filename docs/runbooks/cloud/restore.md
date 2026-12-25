@@ -22,3 +22,27 @@ Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environ
 Use an R2 dump within Stripe's 30-day event history window. Keep the failed database and receipts available for incident review under the normal retention policy.
 
 Related evidence [Staging restore drill](../../qa/scenarios/RT-cloud-restore-drill.md).
+
+## Hold ingress
+
+Run the commands in `infra/cloud-edge` with the pinned Wrangler. Use `target=(--env staging)` for staging. Use `target=()` for production.
+Provide an independent temporary token at the Wrangler prompt. Set the same secret in the target GitHub environment. Never put the token in a command argument.
+
+```bash
+bunx --no-install wrangler secret put EDGE_MAINTENANCE_TOKEN "${target[@]}"
+printf drain | bunx --no-install wrangler secret put EDGE_MAINTENANCE "${target[@]}"
+```
+
+Wait for the next scheduled stop. Confirm both containers stopped and the public endpoint returns HTTP 503. Complete the restore before you allow smoke traffic.
+
+```bash
+printf hold | bunx --no-install wrangler secret put EDGE_MAINTENANCE "${target[@]}"
+```
+
+Deploy with the temporary GitHub secret. Only requests with the matching `X-Compozy-Maintenance-Token` header can enter during the hold. The scheduled handler starts no containers in either mode.
+After both instances pass the smoke check, restore public traffic and remove the temporary secret from GitHub.
+
+```bash
+bunx --no-install wrangler secret delete EDGE_MAINTENANCE "${target[@]}"
+bunx --no-install wrangler secret delete EDGE_MAINTENANCE_TOKEN "${target[@]}"
+```
