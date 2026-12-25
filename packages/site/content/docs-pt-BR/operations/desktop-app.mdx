@@ -127,6 +127,16 @@ Essas preferências exclusivas do desktop ficam em `desktop-window.json` no dire
 
 No macOS, a barra de menus tem os comandos padrão de um aplicativo. Pressione `Command` + `,` para abrir as Configurações, `Command` + `M` para minimizar a janela do aplicativo e `Control` + `Command` + `F` para usar a tela cheia. `Command` + `W` fecha a janela do CompozyOS em foco e não encerra o aplicativo.
 
+## Bandeja e fechamento da janela
+
+O ícone da bandeja indica inatividade, agentes em execução ou o número de pendências. Selecione a contagem para abrir o sino.
+Selecione **Abrir CompozyOS** para restaurar a janela.
+
+Por padrão, o botão de fechar encerra o aplicativo. O daemon e o trabalho em andamento continuam.
+Em **Configurações → Geral → Avançado**, defina `desktop.close_behavior` como `ask` para escolher ou `tray` para ocultar a janela.
+No Linux, o CompozyOS encerra se não puder confirmar que o desktop tem uma bandeja.
+O comando **Sair** ainda verifica se há edições sem salvar.
+
 ## Contagem de pendências no ícone do aplicativo
 
 O ícone do aplicativo para desktop mostra quantas pendências exigem atenção. O sino de notificações e o título da aba mostram o mesmo número. Silenciar um workspace desativa as notificações dele e mantém a contagem, como no sino.

@@ -6,6 +6,14 @@ import { join } from "node:path";
 
 import { registerLinuxDesktop } from "../deep-links/linux-registration";
 
+export function configureWayland(command: CommandLine) {
+  const wayland =
+    process.platform === "linux" &&
+    (process.env.XDG_SESSION_TYPE === "wayland" || !!process.env.WAYLAND_DISPLAY);
+  if (wayland) enableShortcutPortal(command);
+  return wayland;
+}
+
 /** Chromium must select the portal before app readiness. Preserve other feature switches. */
 export function enableShortcutPortal(
   command: Pick<CommandLine, "appendSwitch" | "getSwitchValue">

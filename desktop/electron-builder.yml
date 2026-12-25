@@ -30,6 +30,8 @@ extraResources:
     to: runtime
   - from: build/icon.png
     to: icon.png
+  - from: build/tray
+    to: tray
 protocols:
   - name: CompozyOS
     schemes:

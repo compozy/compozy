@@ -28,6 +28,18 @@ export function presentProduct(
   presentWindow(view.window, mode);
 }
 
+/** A reconnect can block the main process on a prompt in a hidden or minimized window. */
+export function prepareUnloadPrompt(window: BrowserWindow) {
+  if (window.isMinimized()) window.restore();
+  if (!window.isVisible() || !window.isFocused()) presentWindow(window, "foreground");
+}
+
+export function focusProduct(window: BrowserWindow) {
+  if (!window.isMinimized()) return presentWindow(window, "foreground");
+  window.once("restore", () => presentWindow(window, "foreground"));
+  window.restore();
+}
+
 export function presentWindow(window: BrowserWindow, presentation: WindowPresentation): void {
   if (presentation === "hidden") return;
   if (presentation === "minimized") {

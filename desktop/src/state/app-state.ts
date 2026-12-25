@@ -339,3 +339,21 @@ async function readProcessToken(): Promise<string | undefined> {
   }
   return `${boot.trim()}:${ticks}`;
 }
+
+export function watchSessionEnd(
+  app: Electron.App,
+  publisher: () => AppStatePublisher | null,
+  report: (error: unknown) => void
+) {
+  if (process.platform === "win32") {
+    app.on("browser-window-created", (_event, window) => {
+      window.once("session-end", () => {
+        try {
+          publisher()?.sessionEnded();
+        } catch (error) {
+          report(error);
+        }
+      });
+    });
+  }
+}

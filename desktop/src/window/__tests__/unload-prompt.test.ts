@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { operatorQuit, resolveBlockedUnload, unloadPrompt, updateRestart } from "../unload-prompt";
+import {
+  closeToTray,
+  operatorQuit,
+  resolveBlockedUnload,
+  unloadPrompt,
+  updateRestart,
+} from "../unload-prompt";
 
 // Invariant: a page that blocks its unload asks natively, and only Leave lets the close or reload go on.
 describe("blocked unload prompt", () => {
@@ -24,6 +30,33 @@ describe("blocked unload prompt", () => {
     expect(stay.preventDefault).not.toHaveBeenCalled();
     expect(dismissed.preventDefault).not.toHaveBeenCalled();
     expect(unloadPrompt().defaultId).toBe(unloadPrompt().cancelId);
+  });
+});
+
+describe("native window close", () => {
+  it("Should hide only when the desktop can restore the window and the operator agrees", async () => {
+    const window = { hide: vi.fn() };
+    const quit = vi.fn(async () => {});
+    const ask = vi.fn(() => 2);
+    const close = (mode: "quit" | "ask" | "tray", available = true) =>
+      closeToTray(mode, available, window, "CompozyOS", ask, quit);
+    await close("quit");
+    await close("tray", false);
+    expect(quit).toHaveBeenCalledTimes(2);
+    expect(ask).not.toHaveBeenCalled();
+    expect(window.hide).not.toHaveBeenCalled();
+    await close("ask");
+    expect(window.hide).not.toHaveBeenCalled();
+    expect(quit).toHaveBeenCalledTimes(2);
+    ask.mockReturnValueOnce(0);
+    await close("ask");
+    expect(quit).toHaveBeenCalledTimes(3);
+    ask.mockReturnValueOnce(1);
+    await close("ask");
+    await close("tray");
+    expect(window.hide).toHaveBeenCalledTimes(2);
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(quit).toHaveBeenCalledTimes(3);
   });
 });
 
