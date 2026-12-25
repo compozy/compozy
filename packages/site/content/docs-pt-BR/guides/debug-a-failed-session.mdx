@@ -59,10 +59,10 @@ Verifique os itens a seguir.
 
 - Estado da sessão.
 - Nome do agente e workspace.
-- Motivo da parada.
+- Motivo e detalhe da parada (`stop_reason`, `stop_detail`).
 - Disponibilidade para conexão.
-- Tipo de falha e resumo com tamanho limitado.
-- Estado do prompt atual.
+- Tipo de falha e resumo com tamanho limitado (`failure.kind`, `failure.summary`).
+- Estado do prompt atual e do processo do provider (`active_prompt`, `runtime`).
 - Datas e horários de criação e atualização.
 
 O daemon retornou o registro atual da sessão sem reconstruí-lo pela transcrição. Use esse registro para entender a atividade que o CompozyOS identifica neste momento.

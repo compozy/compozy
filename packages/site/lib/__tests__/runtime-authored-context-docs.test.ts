@@ -114,6 +114,24 @@ describe("authored context runtime docs", () => {
     ]);
   });
 
+  it("reads the failure of a session from a field that session status returns", () => {
+    const spec = JSON.parse(
+      readFileSync(resolve(siteRoot, "../../openapi/compozy.json"), "utf8")
+    ) as {
+      components: { schemas: Record<string, { properties?: Record<string, unknown> }> };
+    };
+    const fields = Object.keys(spec.components.schemas.SessionStatusResponse?.properties ?? {});
+
+    for (const locale of ["docs", "docs-pt-BR"]) {
+      const page = readFileSync(
+        resolve(siteRoot, "content", locale, "sessions/lifecycle.mdx"),
+        "utf8"
+      );
+      const field = /compozy session status \S+ -o json \| jq '\.(\w+)/.exec(page)?.[1];
+      expect(fields).toContain(field);
+    }
+  });
+
   it("documents [agents.soul] and [agents.heartbeat] config sections with defaults", () => {
     const config = readDoc("configuration/config-toml.mdx");
 

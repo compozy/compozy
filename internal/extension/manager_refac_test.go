@@ -796,6 +796,37 @@ func TestManagerStartupTransactionRollback(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a launch secret out of the activation error after the rollback", func(t *testing.T) {
+		t.Parallel()
+
+		// The value has no credential shape, so only its launch registration can redact it.
+		const secret = "the harbor opens at dawn"
+		env := newRegistryTestEnv(t)
+		fixture := createManagerTestExtension(t, managerTestManifest("startup-redaction", managerManifestOptions{
+			command: "fake-extension",
+		})+"\n[subprocess.secret_env]\nSTARTUP_TOKEN = \"env:STARTUP_TOKEN\"\n", nil)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		initializeErr := errors.New("process exited: exit status 1: refused " + secret)
+		process := newFakeProcess(905)
+		process.initErr = initializeErr
+		manager := NewManager(
+			env.registry,
+			WithSecretResolver(envResolutionSecretResolver{values: map[string]string{"env:STARTUP_TOKEN": secret}}),
+			withProcessLauncher((&fakeLauncher{queue: []*fakeProcess{process}}).launch),
+		)
+
+		err := manager.Start(testutil.Context(t))
+		activation, ok := errors.AsType[*ExtensionActivationError](err)
+		if !ok || !errors.Is(err, initializeErr) {
+			t.Fatalf("Start() error = %v, want a typed activation error with its cause", err)
+		}
+		if !strings.HasPrefix(activation.Message, "startup-redaction did not start: ") ||
+			!strings.Contains(activation.Message, "exit status 1") ||
+			strings.Contains(err.Error(), secret) {
+			t.Fatalf("activation message = %q, want the redacted cause", activation.Message)
+		}
+	})
+
 	t.Run("Should shut down the candidate when boot context is canceled during commit", func(t *testing.T) {
 		t.Parallel()
 

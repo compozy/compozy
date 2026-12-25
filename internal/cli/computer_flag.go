@@ -34,26 +34,37 @@ func configureRootComputerFlag(root *cobra.Command, deps *commandDeps) {
 	}
 }
 
+// validateComputerFlag refuses a target that the command would ignore. The name of this computer is always
+// correct.
 func validateComputerFlag(cmd *cobra.Command) error {
 	if !cmd.Flags().Changed(computerFlagName) {
 		return nil
 	}
-	group := cmd
-	for group.Parent() != nil && group.Parent() != cmd.Root() {
-		group = group.Parent()
+	selection, err := cmd.Flags().GetString(computerFlagName)
+	if err != nil {
+		return err
 	}
-	switch group.Name() {
-	case "daemon", "service", accountCommandName, computerFlagName, remoteCommandName,
-		"update", "install", "uninstall", tasksArchiveCommandKey:
-		verb := strings.TrimPrefix(cmd.CommandPath(), cmd.Root().Name()+" ")
-		return &computerFlagError{
-			message: fmt.Sprintf(commandLabel(cmd, "--computer doesn't apply to compozy %s."), verb),
-		}
+	selection = strings.TrimSpace(selection)
+	verb := commandVerb(cmd)
+	scope := commandComputerScope(verb)
+	// A group without its own line only prints its help.
+	if scope == unknownComputerScope && cmd.HasSubCommands() {
+		scope = selectedComputerScope
 	}
-	if value, err := cmd.Flags().GetString(computerFlagName); err == nil && strings.TrimSpace(value) == "" {
+	switch {
+	case selection == "":
 		return &computerFlagError{message: "--computer requires a name or ID."}
+	case selection == localComputer, scope == selectedComputerScope:
+		return nil
+	default:
+		return computerNotApplicable(cmd, verb)
 	}
-	return nil
+}
+
+func computerNotApplicable(cmd *cobra.Command, use string) error {
+	return &computerFlagError{
+		message: fmt.Sprintf(commandLabel(cmd, "--computer doesn't apply to compozy %s."), use),
+	}
 }
 
 type computerFlagError struct{ message string }

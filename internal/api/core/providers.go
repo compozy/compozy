@@ -59,7 +59,7 @@ func (h *BaseHandlers) GetProvider(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
-	entry, err := h.providerInventoryEntry(c.Request.Context(), &cfg, providerName, provider)
+	entry, err := h.providerInventoryEntry(c.Request.Context(), selection, &cfg, providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -70,19 +70,8 @@ func (h *BaseHandlers) GetProvider(c *gin.Context) {
 // ProbeProviderAuth runs a live provider auth status command. It resolves the provider the way the
 // list does, so a provider the selected profile defines on its own can be probed too.
 func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
-	selection, err := h.resolveProfileReadSelection(c)
-	if err != nil {
-		h.respondProfileReadScopeError(c, err)
-		return
-	}
-	cfg, err := h.profileProviderConfig(c.Request.Context(), selection)
-	if err != nil {
-		h.respondError(c, http.StatusInternalServerError, err)
-		return
-	}
-	providerName, provider, err := resolveProvider(&cfg, c.Param("provider_id"))
-	if err != nil {
-		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
+	selection, providerName, provider, ok := h.requestProfileProvider(c)
+	if !ok {
 		return
 	}
 	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
@@ -295,7 +284,7 @@ func (h *BaseHandlers) providerListResponse(
 	if err != nil {
 		return contract.ProviderListResponse{}, err
 	}
-	entries, err := h.providerInventory(ctx, &cfg)
+	entries, err := h.providerInventory(ctx, selection, &cfg)
 	if err != nil {
 		return contract.ProviderListResponse{}, err
 	}
@@ -315,6 +304,7 @@ type providerInventoryEntry struct {
 
 func (h *BaseHandlers) providerInventory(
 	ctx context.Context,
+	selection resolvedProfileReadScope,
 	cfg *compozyconfig.Config,
 ) ([]providerInventoryEntry, error) {
 	providerNames := compozyconfig.ProviderInventoryNames(cfg)
@@ -324,7 +314,7 @@ func (h *BaseHandlers) providerInventory(
 		if err != nil {
 			return nil, fmt.Errorf("resolve provider %q: %w", providerName, err)
 		}
-		entry, err := h.providerInventoryEntry(ctx, cfg, providerName, provider)
+		entry, err := h.providerInventoryEntry(ctx, selection, cfg, providerName, provider)
 		if err != nil {
 			return nil, err
 		}
@@ -335,10 +325,15 @@ func (h *BaseHandlers) providerInventory(
 
 func (h *BaseHandlers) providerInventoryEntry(
 	ctx context.Context,
+	selection resolvedProfileReadScope,
 	cfg *compozyconfig.Config,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (providerInventoryEntry, error) {
+	provider, err := h.profileCredentialProvider(ctx, selection, providerName, provider)
+	if err != nil {
+		return providerInventoryEntry{}, err
+	}
 	env, err := h.providerProbeEnv(providerName, provider)
 	if err != nil {
 		return providerInventoryEntry{}, err

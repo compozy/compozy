@@ -171,14 +171,6 @@ func matchContextCompact(matcher HookMatcher, payload ContextCompactionPayload) 
 	return matcher.MatchesContextCompact(payload)
 }
 
-func matchCoordinatorPreSpawn(matcher HookMatcher, payload CoordinatorPreSpawnPayload) bool {
-	return matcher.MatchesCoordinator(payload.CoordinatorContext)
-}
-
-func matchCoordinatorLifecycle(matcher HookMatcher, payload CoordinatorLifecyclePayload) bool {
-	return matcher.MatchesCoordinator(payload.CoordinatorContext)
-}
-
 func matchLoopLifecycle(matcher HookMatcher, payload LoopLifecyclePayload) bool {
 	return matcher.MatchesLoop(payload.LoopContext)
 }

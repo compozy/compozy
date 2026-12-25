@@ -38,7 +38,17 @@ Consulte [Veja as sessões por computador](/docs/sessions#view-sessions-by-compu
 - Execute `compozy computer rename devbox "Build box"` para renomear um computador. A conta salva o novo nome primeiro para que todos os controladores e dispositivos o vejam. Se o Compozy Cloud recusar o nome, a entrada local mantém o nome anterior. Os nomes devem ter de 1 a 128 bytes, sem caracteres de controle. O nome `local` é reservado. Execute `compozy computer rename local "Studio"` para renomear este computador.
 - Execute `compozy computer remove devbox` para remover a entrada e as rotas deste controlador. Acrescente `--unlink` para desvincular o computador da conta e liberar a vaga. Os agentes já em execução nele continuam funcionando.
 
-Use `--computer local` para acessar o daemon local. Os comandos `account`, `computer`, `daemon`, `install`, `remote`, `service`, `uninstall` e `update` atuam na instalação local.
+Use `--computer local` para acessar o daemon local.
+
+Alguns comandos usam apenas os arquivos e a instalação deste computador. Eles recusam o nome de outro computador com `flag_not_applicable` e código de saída 2:
+
+- `account`, `app`, `computer`, `daemon`, `install`, `remote`, `service`, `tasks-archive`, `uninstall` e `update`.
+- `config`, exceto `config reload` e `config apply-history`.
+- `browser setup`, `provider auth login`, `provider inspect`, `skill create` e `vault key`.
+- `extension init`, `extension build`, `extension dev`, `extension publish`, `extension reload` e `extension validate`.
+- `completion`, `open`, `version` e `whoami`.
+
+Para mudar a configuração de outro computador, execute `compozy config` em um terminal nesse computador.
 
 ## Escolha automaticamente onde executar novas sessões
 

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -601,6 +602,57 @@ func TestSessionHealthLanguage(t *testing.T) {
 		})
 		if !strings.Contains(events, "agendador") || !strings.Contains(events, "fora dos dias de atividade") {
 			t.Fatalf("events = %q", events)
+		}
+	})
+}
+
+func TestSessionStatusStopOutput(t *testing.T) {
+	record := SessionStatusRecord{
+		SessionID:  "sess-failed",
+		State:      contract.SessionHealthStateStopped,
+		StopReason: store.StopError,
+		StopDetail: "start agent",
+		Failure: &contract.SessionFailurePayload{
+			Kind: store.FailureStartup, Summary: "node is missing", CrashBundlePath: "/crash/bundle.json",
+		},
+	}
+	t.Run("Should explain the stop and the failure to a person", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		got, err := sessionStatusBundle(record).human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for label, want := range map[string]string{
+			"Stop Reason": "error", "Stop Detail": "start agent", "Failure Kind": "startup_failure",
+			"Failure Summary": "node is missing", "Crash Bundle": "/crash/bundle.json",
+		} {
+			if !regexp.MustCompile(label + `: +` + regexp.QuoteMeta(want)).MatchString(got) {
+				t.Errorf("status = %q, want %s: %s", got, label, want)
+			}
+		}
+	})
+	t.Run("Should omit the stop of a session that runs", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", "en")
+		got, err := sessionStatusBundle(SessionStatusRecord{SessionID: "sess-live"}).human()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(got, "Stop Reason") || strings.Contains(got, "Failure") {
+			t.Fatalf("status = %q, want no stop lines", got)
+		}
+	})
+	t.Run("Should return the stop and the failure in TOON", func(t *testing.T) {
+		t.Parallel()
+		got, err := sessionStatusBundle(record).toon()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			"stop_reason,stop_detail,failure_kind,failure_summary", "error,start agent,startup_failure,node is missing",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("status = %q, want %q", got, want)
+			}
 		}
 	})
 }

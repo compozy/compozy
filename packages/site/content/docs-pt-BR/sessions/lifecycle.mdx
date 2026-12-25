@@ -684,7 +684,7 @@ O motivo de parada explica por que a sessão do CompozyOS parou. O diagnóstico 
 O mesmo objeto de falha aparece no status da sessão, na lista de sessões em JSON, nos eventos SSE terminais da sessão e em `compozy status`.
 
 ```bash
-compozy session status sess-1234 -o json | jq '.session.failure'
+compozy session status sess-1234 -o json | jq '.failure'
 ```
 
 A tabela mostra os tipos de falha atuais.

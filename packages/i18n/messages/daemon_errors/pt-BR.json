@@ -397,6 +397,7 @@
     "daemon_errors_extension_agent_plugin_manifest_invalid": "O manifesto do plugin é inválido.",
     "daemon_errors_extension_agent_plugin_not_manifest": "Este arquivo não é um manifesto de plugin.",
     "daemon_errors_extension_agent_plugin_schema_unsupported": "Este esquema de plugin não é compatível.",
+    "daemon_errors_extension_activation_failed": "A extensão não iniciou.",
     "daemon_errors_extension_archive_digest_mismatch": "O hash do arquivo da extensão não confere.",
     "daemon_errors_extension_name_conflict": "O nome da extensão já está em uso.",
     "daemon_errors_extension_source_changed": "A origem da extensão mudou.",

@@ -81,9 +81,7 @@ func (c *daemonClient) TriggerAutomationJob(
 		}
 		query.Set("wait", "true")
 		query.Set("timeout", timeout.String())
-		copied := *client
-		copied.Timeout = timeout + client.Timeout
-		client = &copied
+		client = c.clientForWait(timeout)
 	}
 	if err := c.doJSONWithClient(ctx, http.MethodPost, path, query, nil, &response, client); err != nil {
 		return RunRecord{}, err

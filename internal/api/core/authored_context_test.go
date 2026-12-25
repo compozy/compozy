@@ -2084,6 +2084,82 @@ func TestSessionStatusReplyWatches(t *testing.T) {
 	})
 }
 
+func TestSessionStatusExplainsStop(t *testing.T) {
+	t.Run("Should return the stop, the failure and the runtime of a failed session", func(t *testing.T) {
+		t.Parallel()
+		const (
+			summary = "env: node: No such file or directory"
+			detail  = "start agent: " + summary
+		)
+		createdAt := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
+		manager := &testutil.StubSessionManager{StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{
+				ID:             id,
+				WorkspaceID:    "ws-registry",
+				ProfileID:      store.DefaultProfileID,
+				AgentName:      "coder",
+				State:          session.StateStopped,
+				StopReason:     store.StopError,
+				StopDetail:     detail,
+				Failure:        &store.SessionFailure{Kind: store.FailureStartup, Summary: summary},
+				RuntimeStatus:  session.RuntimeStatusFailed,
+				RuntimeFailure: summary,
+				Supervision: &session.SupervisionState{WorkSignals: []session.WorkSignal{
+					{Kind: session.WorkSignalAwaitingReply, Since: createdAt},
+				}},
+				ComputerMove: &store.SessionMove{MoveID: "mv-1"},
+				CreatedAt:    createdAt,
+			}, nil
+		}}
+		root := t.TempDir()
+		fixture := newHandlerFixture(t, manager, testutil.StubObserver{}, testutil.StubWorkspaceService{
+			ResolveFn: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+				return workspacepkg.ResolvedWorkspace{ID: "ws-registry", WorkspaceID: "ws-stable", RootDir: root}, nil
+			},
+		})
+		fixture.Handlers.SessionHealth = sessionHealthReaderStub{
+			health: heartbeat.SessionHealth{
+				SessionID:   "sess-failed",
+				WorkspaceID: "ws-registry",
+				AgentName:   "coder",
+				State:       heartbeat.SessionHealthStateStopped,
+				Health:      heartbeat.SessionHealthDead,
+			},
+		}
+		fixture.Engine.GET("/workspaces/:workspace_id/sessions/:session_id/status", fixture.Handlers.GetSessionStatus)
+
+		recorder := performRequest(
+			t, fixture.Engine, http.MethodGet, "/workspaces/ws-stable/sessions/sess-failed/status", nil,
+		)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200; body = %s", recorder.Code, recorder.Body.String())
+		}
+		var payload contract.SessionStatusResponse
+		decodeJSON(t, recorder.Body.Bytes(), &payload)
+		if payload.StopReason != store.StopError || payload.StopDetail != detail {
+			t.Fatalf("stop = %q/%q, want the stop of the session", payload.StopReason, payload.StopDetail)
+		}
+		if payload.Failure == nil || payload.Failure.Kind != store.FailureStartup ||
+			payload.Failure.Summary != summary {
+			t.Fatalf("failure = %#v, want the startup failure", payload.Failure)
+		}
+		if payload.Runtime == nil || payload.Runtime.Status != session.RuntimeStatusFailed ||
+			payload.Runtime.Failure != summary {
+			t.Fatalf("runtime = %#v, want the failed runtime", payload.Runtime)
+		}
+		if payload.Supervision == nil || len(payload.Supervision.WorkSignals) != 1 ||
+			payload.Supervision.WorkSignals[0].Kind != session.WorkSignalAwaitingReply {
+			t.Fatalf("supervision = %#v, want the awaited reply", payload.Supervision)
+		}
+		if payload.ComputerMove == nil || payload.ComputerMove.MoveID != "mv-1" {
+			t.Fatalf("computer_move = %#v, want the latest move", payload.ComputerMove)
+		}
+		if payload.CreatedAt == nil || !payload.CreatedAt.Equal(createdAt) {
+			t.Fatalf("created_at = %v, want %v", payload.CreatedAt, createdAt)
+		}
+	})
+}
+
 func TestHeartbeatScriptOperatorBoundary(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {
 		t.Run("Should reject agent approval credentials on "+method+" [UT-063]", func(t *testing.T) {

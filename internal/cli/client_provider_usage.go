@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 )
@@ -29,7 +30,11 @@ func (c *daemonClient) RefreshProviderUsage(
 	if request.Profile == "" {
 		request.Profile = profileQueryValues(ctx, nil).Get("profile")
 	}
+	var wait time.Duration
+	if request.WaitMS != nil {
+		wait = time.Duration(*request.WaitMS) * time.Millisecond
+	}
 	var result contract.ProviderUsageEnvelope
-	err := c.doJSON(ctx, http.MethodPost, "/api/provider-usage/refresh", nil, request, &result)
+	err := c.doJSONWithWait(ctx, wait, http.MethodPost, "/api/provider-usage/refresh", nil, request, &result)
 	return result, err
 }

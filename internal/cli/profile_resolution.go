@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -138,10 +137,7 @@ func resolveProfileForWorkspaceWithArchived(
 	if err != nil {
 		return profileResolution{}, err
 	}
-	if remembered, found := rememberedProfile(selections, base.WorkspaceID); found {
-		if remembered.Scope == contract.ProfileSelectionScopeWorkspace {
-			warnLegacyWorkspaceProfile(cmd, cmp.Or(base.WorkspaceName, base.WorkspaceID), remembered.Profile)
-		}
+	if remembered, found := rememberedProfile(selections); found {
 		selected, exists := byName[remembered.Profile]
 		if exists && selected.State == authoredContextActiveKey &&
 			remembered.Note != profileArchivedRememberedFallback {
@@ -228,37 +224,14 @@ func resolveExplicitProfile(
 	return base, nil
 }
 
-// rememberedProfile reads the remembered choice. Profile selection is one Global choice shared by
-// every workspace; a workspace slot remembered before #792 still wins inside its workspace as a
-// deprecation shim that is removed in v0.5.0. Writing the Global choice clears those slots.
-func rememberedProfile(
-	selections []contract.ProfileSelection,
-	workspaceID string,
-) (contract.ProfileSelection, bool) {
-	var global contract.ProfileSelection
-	foundGlobal := false
+// rememberedProfile reads the one choice that every workspace shares.
+func rememberedProfile(selections []contract.ProfileSelection) (contract.ProfileSelection, bool) {
 	for _, selection := range selections {
-		switch {
-		case workspaceID != "" && selection.Scope == contract.ProfileSelectionScopeWorkspace &&
-			selection.WorkspaceID == workspaceID:
+		if selection.Scope == contract.ProfileSelectionScopeGlobal {
 			return selection, true
-		case selection.Scope == contract.ProfileSelectionScopeGlobal:
-			global, foundGlobal = selection, true
 		}
 	}
-	return global, foundGlobal
-}
-
-func warnLegacyWorkspaceProfile(cmd *cobra.Command, workspace, profile string) {
-	if cmd == nil {
-		return
-	}
-	cmd.PrintErrf(
-		commandLabel(cmd, "warning: profile %q is remembered only for workspace %q; per-workspace profile choices are "+
-			"deprecated and stop applying in v0.5.0. Run \"compozy profile use <name>\" to set the "+
-			"choice for every workspace\n"),
-		profile, workspace,
-	)
+	return contract.ProfileSelection{}, false
 }
 
 func commandProfileFlagIsBlank(cmd *cobra.Command, value string) bool {

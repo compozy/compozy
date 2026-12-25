@@ -33,6 +33,7 @@ func defaultEndpointPath(endpoint string) string {
 func (s *LiveProviderSource) discoveryEnv(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
+	profileID string,
 ) ([]string, error) {
 	env := slices.Clone(s.baseEnv)
 	switch provider.EffectiveEnvPolicy() {
@@ -61,7 +62,11 @@ func (s *LiveProviderSource) discoveryEnv(
 	if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret {
 		return env, nil
 	}
-	for _, slot := range provider.EffectiveCredentialSlots() {
+	slots, err := s.profileCredentialSlots(ctx, provider, profileID)
+	if err != nil {
+		return nil, err
+	}
+	for _, slot := range slots {
 		next, err := s.injectProviderSecret(ctx, env, slot)
 		if err != nil {
 			return nil, err
@@ -69,6 +74,26 @@ func (s *LiveProviderSource) discoveryEnv(
 		env = next
 	}
 	return env, nil
+}
+
+// profileCredentialSlots gives the credentials that the profile uses. A failure parks the source
+// until a preflight gives another result, so a removed profile causes no periodic discovery.
+func (s *LiveProviderSource) profileCredentialSlots(
+	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
+	profileID string,
+) ([]compozyconfig.ProviderCredentialSlot, error) {
+	slots := provider.EffectiveCredentialSlots()
+	if s.credentialSlots == nil || len(slots) == 0 {
+		return slots, nil
+	}
+	resolved, err := s.credentialSlots.ResolveCredentialSlots(ctx, s.providerID, strings.TrimSpace(profileID), slots)
+	if err != nil {
+		return nil, permanentSourceFailure(
+			fmt.Errorf("model catalog: resolve profile credentials for %q: %w", s.providerID, err),
+		)
+	}
+	return resolved, nil
 }
 
 func (s *LiveProviderSource) injectProviderSecret(

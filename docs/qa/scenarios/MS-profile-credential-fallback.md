@@ -27,6 +27,14 @@ new work uses the user credential while existing secret output and logs remain r
 Expected evidence: structured set/remove/status transcripts, Vault metadata without values, endpoint
 credential fingerprints, usage attribution, and post-removal fallback output.
 
+Also examine the provider status and the model list, because they use the key of the profile:
+
+1. Give the profile its own key and leave the user without one. The Providers settings, `GET /api/providers?profile=<name>`
+   and the model picker of the profile are ready. The default profile still reports a missing credential.
+2. Give both a key of a different account. Each profile lists the models of its own account.
+3. Replace the key of the profile. The model list changes without a manual refresh and without a daemon restart.
+4. Remove the key of the profile. The model list becomes the list of the user account.
+
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.

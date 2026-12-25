@@ -60,7 +60,7 @@ Walk:
    on devbox.
 4. Open the laptop copy (archived shelf, `Moved to devbox` mark). It shows the banner `This session
    moved to devbox.` with **Open on devbox** and **Fork** and no composer. `compozy session prompt`
-   on it returns 409 `session_moved`. `compozy session describe <id> --json` shows `computer_move`
+   on it returns 409 `session_moved`. `compozy session status <id> -o json` shows `computer_move`
    with `role: source`, `phase: moved`, and `worktree.disposition`.
 5. Running turn: start a long turn and confirm a move. The status line reads `Moves to devbox after
    this turn`. Send a message before the turn ends: the move is cancelled

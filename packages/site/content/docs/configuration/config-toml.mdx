@@ -2912,22 +2912,25 @@ See [scheduled checks](/docs/automation/schedules#schedule-a-check-for-an-always
 
 Triggers are appended by overlays; they do not replace earlier triggers with the same name.
 
-| Field                | Type       | Default                                                            | Valid values                                                                                      | Description                                                                        |
-| -------------------- | ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `scope`              | string     | required                                                           | `global` or `workspace`                                                                           | Binding scope.                                                                     |
-| `name`               | string     | required                                                           | Non-empty.                                                                                        | Trigger name.                                                                      |
-| `agent`              | string     | required for an Agent target; empty for a Loop target              | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                              | Agent that handles the trigger prompt.                                             |
-| `workspace`          | string     | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                                         | Workspace binding.                                                                 |
-| `prompt`             | string     | required                                                           | Valid Go template over the activation envelope.                                                   | Prompt submitted when the trigger fires.                                           |
-| `event`              | string     | required                                                           | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`.        | Producer-backed event name; surrounding whitespace and unknown names are rejected. |
-| `filter`             | string map | empty                                                              | Keys `kind`, `scope`, `workspace_id`, `source`, or `data.<field>`; values non-empty.              | Activation-envelope filter.                                                        |
-| `enabled`            | boolean    | `true`                                                             | `true` or `false`                                                                                 | Enables this trigger.                                                              |
-| `retry.strategy`     | string     | `none`                                                             | `none` or `backoff`                                                                               | Retry behavior.                                                                    |
-| `retry.max_retries`  | integer    | `0`                                                                | `0` for `none`; positive for `backoff`.                                                           | Maximum retry count.                                                               |
-| `retry.base_delay`   | string     | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                                             | Base backoff delay.                                                                |
-| `fire_limit`         | object     | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                                    | Per-trigger fire limit.                                                            |
-| `endpoint_slug`      | string     | empty                                                              | Required when `event = "webhook"`; empty otherwise.                                               | Webhook endpoint slug.                                                             |
-| `webhook_secret_ref` | string     | empty                                                              | Required when `event = "webhook"`; must be `env:NAME` or `vault:automation/...`; empty otherwise. | Secret ref used to validate webhook requests.                                      |
+| Field                   | Type       | Default                                                            | Valid values                                                                                      | Description                                                                         |
+| ----------------------- | ---------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `scope`                 | string     | required                                                           | `global` or `workspace`                                                                           | Binding scope.                                                                      |
+| `name`                  | string     | required                                                           | Non-empty.                                                                                        | Trigger name.                                                                       |
+| `agent`                 | string     | required for an Agent target; empty for a Loop target              | After trimming, `^[a-z][a-z0-9_-]{0,105}$` (maximum 106 characters).                              | Agent that handles the trigger prompt.                                              |
+| `workspace`             | string     | required when `scope = "workspace"`, empty when `scope = "global"` | Workspace ID or root accepted by the automation resolver.                                         | Workspace binding.                                                                  |
+| `target_kind`           | string     | `agent`, or `loop` when `loop_target` is present                   | `agent`, `agent_instance`, `loop`                                                                 | Execution target.                                                                   |
+| `target_instance_scope` | string     | inherited                                                          | `global` or the trigger workspace                                                                 | Optional scope for an instance.                                                     |
+| `loop_target`           | object     | empty                                                              | `workspace_id` and `loop_name`; optional `inputs`, `input_command`, and `input_mapping`.          | Loop to start. Required for a Loop target; empty otherwise.                         |
+| `prompt`                | string     | required for `agent`; empty for a Loop target                      | Valid Go template over the activation envelope.                                                   | Prompt submitted when the trigger fires. Optional instruction for `agent_instance`. |
+| `event`                 | string     | required                                                           | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook`, or `ext.*`.        | Producer-backed event name; surrounding whitespace and unknown names are rejected.  |
+| `filter`                | string map | empty                                                              | Keys `kind`, `scope`, `workspace_id`, `source`, or `data.<field>`; values non-empty.              | Activation-envelope filter.                                                         |
+| `enabled`               | boolean    | `true`                                                             | `true` or `false`                                                                                 | Enables this trigger.                                                               |
+| `retry.strategy`        | string     | `none`                                                             | `none` or `backoff`                                                                               | Retry behavior.                                                                     |
+| `retry.max_retries`     | integer    | `0`                                                                | `0` for `none`; positive for `backoff`.                                                           | Maximum retry count.                                                                |
+| `retry.base_delay`      | string     | empty                                                              | Empty for `none`; positive Go duration for `backoff`.                                             | Base backoff delay.                                                                 |
+| `fire_limit`            | object     | `[automation].default_fire_limit`                                  | `max` positive, `window` positive Go duration.                                                    | Per-trigger fire limit.                                                             |
+| `endpoint_slug`         | string     | empty                                                              | Required when `event = "webhook"`; empty otherwise.                                               | Webhook endpoint slug.                                                              |
+| `webhook_secret_ref`    | string     | empty                                                              | Required when `event = "webhook"`; must be `env:NAME` or `vault:automation/...`; empty otherwise. | Secret ref used to validate webhook requests.                                       |
 
 See [Vault](/docs/configuration/vault) for the CLI, HTTP, UDS, web, and session-scoped
 surfaces that store and inspect encrypted CompozyOS-managed secret refs.
@@ -3188,8 +3191,11 @@ context.post_compact
 ## `[client]`
 
 Bounds one unary request the CLI sends to the daemon. It exists for a slow host and for a daemon under
-SQLite writer contention, where the default budget can expire while the operation still succeeds. It
-changes how long the CLI waits; it does not change what the daemon does.
+SQLite writer contention, where the default budget can expire while the operation still succeeds.
+
+When the budget expires, the CLI closes the request. A change that the daemon already started can still
+complete. An operation that runs inside the request ends with it, for example a command of
+`compozy terminal exec`, a browser action or a tool call.
 
 | Field             | Type     | Default | Validation | Lifecycle |
 | ----------------- | -------- | ------- | ---------- | --------- |
@@ -3198,9 +3204,18 @@ changes how long the CLI waits; it does not change what the daemon does.
 `COMPOZY_CLIENT_TIMEOUT` overrides the key for one invocation and takes precedence over the file. Both
 sources reject a value outside the 5s–30m range; neither clamps it.
 
-The budget applies to unary requests only: log and terminal streams keep their own untimed client.
-Commands that install or update an extension, or that add, enable or refresh a marketplace source, also
-wait without this budget, because the daemon limits their downloads.
+A command that waits for its own work adds that time to the budget, so the budget cannot end the work:
+
+- `compozy terminal exec` adds `--yield`.
+- `compozy browser` adds `--timeout-ms`, or the default wait of the operation.
+- `compozy provider usage refresh` adds `--wait`.
+- `compozy automation jobs trigger --wait` adds its timeout.
+- `compozy tool invoke` and `compozy extension exec` add the longest approval and answer that a tool can need.
+
+A command that installs or updates an extension, or that adds, enables or refreshes a marketplace
+source, waits for the download without this budget, because the daemon limits the download. Log and
+terminal streams also have no limit. Press Ctrl-C to stop a command that waits.
+
 Profiles and workspace config reject `client.*`, because the CLI resolves the budget before it selects
 a profile for the command.
 

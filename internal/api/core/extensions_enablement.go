@@ -81,7 +81,7 @@ func ExtensionEnableFailure(err error, maskInternal bool) contract.ExtensionEnab
 		code = "manifest_permission_denied"
 	}
 	return contract.ExtensionEnableError{
-		Error: ErrorPayloadForStatus(ExtensionStatusCode(err), err, maskInternal).Error,
+		Error: extensionErrorMessage(ExtensionStatusCode(err), err, maskInternal),
 		Code:  code,
 	}
 }

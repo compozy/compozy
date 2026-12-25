@@ -34,6 +34,7 @@ const installTemplatePath = resolve(repoRoot, "scripts/install.template.sh");
 const renderScriptPath = resolve(repoRoot, "scripts/render-install-script.sh");
 const installPagePath = resolve(siteRoot, "content/docs/getting-started/installation.mdx");
 const migrationPagePath = resolve(siteRoot, "content/docs/migration/index.mdx");
+const portugueseMigrationPagePath = resolve(siteRoot, "content/docs-pt-BR/migration/index.mdx");
 const launchPostPath = resolve(siteRoot, "content/blog/posts/introducing-compozyos.mdx");
 const landingContentPath = resolve(siteRoot, "components/landing/content.ts");
 const readmePath = resolve(repoRoot, "README.md");
@@ -764,8 +765,13 @@ exit 23
     expect(landing).toContain('command: "compozy install"');
     expect(landing).toContain('command: "compozy account login"');
     expect(landing).toContain(firstSessionCommand);
-    for (const guidePath of [rootMigrationGuidePath, migrationPagePath]) {
+    for (const guidePath of [
+      rootMigrationGuidePath,
+      migrationPagePath,
+      portugueseMigrationPagePath,
+    ]) {
       expect(readSiteFile(guidePath)).toContain(latestReleaseUrl);
+      expect(readSiteFile(guidePath)).not.toContain("go install github.com/compozy/compozy@");
     }
     expect(launchPost).toContain(`records ${historicalLaunchBeta}`);
     expect(launchPost).toContain("[installation guide](/docs/getting-started/installation)");

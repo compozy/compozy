@@ -24,14 +24,12 @@ Resolution order is root `--profile`, `COMPOZY_PROFILE`, the remembered choice (
 by every workspace), then `default`. An archived remembered choice falls back to `default` with the
 `archived_remembered_fallback` note.
 
-Per-workspace choices remembered before this change are a deprecated shim removed in v0.5.0. Upgrading
-seeds an empty Global slot from the most recently remembered workspace choice. Until v0.5.0 the CLI
-still resolves a workspace's legacy slot inside that workspace and prints a deprecation warning, and a
-`PUT /api/profiles/selection` with `scope: "workspace"` returns a `Warning` header. Writing the Global
-choice (`compozy profile use`, `profile create`, or the Web switcher) clears every legacy slot. `daemon`, `doctor`, and `update` ignore profile selection.
+No choice belongs to one workspace: `GET` and `PUT /api/profiles/selection` accept only
+`scope: "global"` and answer `400` to `scope: "workspace"`. `daemon`, `doctor`, and `update` ignore
+profile selection.
 
-`GET /api/profiles/selection` returns the effective `profile` for each remembered lens. When the
-remembered profile is archived, `profile` is `default` and optional `note` is
+`GET /api/profiles/selection` returns the effective `profile` of the remembered choice. When the remembered
+profile is archived, `profile` is `default` and optional `note` is
 `archived_remembered_fallback`. The stored choice remains intact and returns after unarchive.
 
 Use structured profile commands. `list` and `current` are reads; `use` persists the shared choice:

@@ -133,6 +133,9 @@ Tagged releases publish archive checksums, `checksums.txt.sigstore.json`, SBOMs,
 and `.rpm` packages. Download the package for your architecture from the GitHub release, verify it
 against `checksums.txt`, then install it with your distribution package manager.
 
+CompozyOS has no package repository, so `apt upgrade` and `dnf upgrade` do not find new releases. To
+update, run `compozy update`. It shows the command that installs the package of the new release.
+
 ### Build from source
 
 Building from source is documented in the
@@ -196,9 +199,9 @@ bounded repair. Pass `--workspace <id|name|path>` only to override the inferred 
 `compozy update` installs the latest stable release. An install still on a v0.3.0 beta moves to the
 latest stable release in place, without a reinstall. Use `compozy update --check` for a status-only
 check. Managed installs defer to their package manager and return the command to run instead of
-mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, or
-the hosted installer (<CurrentReleaseTag />). Windows direct-binary installs remain manual in this
-first cut.
+mutating files directly: `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, the
+command for the new `.deb` or `.rpm` file, or the hosted installer (<CurrentReleaseTag />). Windows
+direct-binary installs remain manual in this first cut.
 
 A slow connection does not stop an update. The download continues while data arrives, for up to
 30 minutes, and it continues from the last received byte after a lost connection. It stops when no

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -20,7 +21,8 @@ var ErrPathRootRequired = errors.New("fileutil: root path is required")
 var ErrPathOutsideRoot = errors.New("fileutil: resolved path is outside root")
 
 // CanonicalPathWithExistingPrefix resolves symlinks in the deepest existing
-// prefix while preserving any missing suffix components.
+// prefix while preserving any missing suffix components. The path is literal: a
+// percent sequence is part of the file name.
 func CanonicalPathWithExistingPrefix(path string) (string, error) {
 	sanitized, err := sanitizePathKey(path)
 	if err != nil {
@@ -48,21 +50,35 @@ func sanitizePathKey(path string) (string, error) {
 	if strings.ContainsRune(trimmed, '\x00') {
 		return "", errors.New("path contains null byte")
 	}
-	decoded := trimmed
-	for {
-		unescaped, err := url.PathUnescape(decoded)
-		if err != nil {
-			return "", fmt.Errorf("decode path escapes: %w", err)
-		}
-		if unescaped == decoded {
-			break
-		}
-		decoded = unescaped
-	}
-	if !utf8.ValidString(decoded) {
+	if !utf8.ValidString(trimmed) {
 		return "", errors.New("path contains invalid UTF-8")
 	}
-	return norm.NFC.String(decoded), nil
+	if runtime.GOOS == "darwin" {
+		// macOS file systems open one folder for the composed and the decomposed form of a name, and
+		// stored paths hold the composed form. On other systems the two forms are different folders.
+		return norm.NFC.String(trimmed), nil
+	}
+	return trimmed, nil
+}
+
+// hasEncodedParentReference reports a path component that percent decoding turns into a parent
+// reference. An invalid escape is ordinary text.
+func hasEncodedParentReference(path string) bool {
+	isSeparator := func(r rune) bool { return r == '/' || r == '\\' }
+	for component := range strings.FieldsFuncSeq(path, isSeparator) {
+		decoded := component
+		for {
+			next, err := url.PathUnescape(decoded)
+			if err != nil || next == decoded {
+				break
+			}
+			decoded = next
+		}
+		if decoded != component && slices.Contains(strings.FieldsFunc(decoded, isSeparator), "..") {
+			return true
+		}
+	}
+	return false
 }
 
 func realpathDeepestExisting(path string) (string, error) {
@@ -191,6 +207,9 @@ func ResolveExistingPathWithinRoot(root string, candidate string) (
 func ResolvePathWithinRoot(root string, target string) (string, error) {
 	if strings.TrimSpace(root) == "" {
 		return "", ErrPathRootRequired
+	}
+	if hasEncodedParentReference(target) {
+		return "", ErrPathOutsideRoot
 	}
 	resolvedRoot, err := CanonicalPathWithExistingPrefix(root)
 	if err != nil {

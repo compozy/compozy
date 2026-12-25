@@ -9,8 +9,10 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/heartbeat"
 
+	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 
 	"github.com/gin-gonic/gin"
@@ -85,7 +87,26 @@ func (h *BaseHandlers) GetSessionStatus(c *gin.Context) {
 			response.WakeState = status.WakeState
 		}
 	}
-	h.respondAuthoredJSON(c, http.StatusOK, response)
+	if err := contract.ValidateAuthoredContextRedacted(response); err != nil {
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	addSessionRecordStatus(&response, info)
+	c.JSON(http.StatusOK, response)
+}
+
+// addSessionRecordStatus copies the fields that explain the state of a session from its record. The caller
+// adds them after the authored-context guard: a diagnostic such as "env: node: No such file or directory"
+// matches the guard, and a refused answer would hide the failure that the reader asks for.
+func addSessionRecordStatus(response *contract.SessionStatusResponse, info *session.Info) {
+	record := SessionPayloadFromInfo(info)
+	response.StopReason = record.StopReason
+	response.StopDetail = diagnostics.RedactAndBound(record.StopDetail, maxDiagnosticPayloadBytes)
+	response.Failure = record.Failure
+	response.Runtime = &record.Runtime
+	response.Supervision = record.Supervision
+	response.ComputerMove = record.ComputerMove
+	response.CreatedAt = &record.CreatedAt
 }
 
 // InspectSession returns detailed health, wake audit, and policy correlation metadata.

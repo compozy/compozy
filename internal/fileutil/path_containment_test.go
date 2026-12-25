@@ -206,6 +206,38 @@ func TestPathWithinRoot(t *testing.T) {
 	}
 }
 
+// Invariant: a path from the file system is literal, so its canonical form opens the same folder.
+// Owner: fileutil path containment.
+func TestCanonicalPathWithExistingPrefix(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"100% Design", "my%20dir", "%2e%2e", "cafe\u0301"} {
+		t.Run("Should resolve the folder named "+name, func(t *testing.T) {
+			t.Parallel()
+
+			folder := filepath.Join(t.TempDir(), name)
+			if err := os.Mkdir(folder, 0o700); err != nil {
+				t.Fatalf("Mkdir() error = %v", err)
+			}
+			want, err := os.Stat(folder)
+			if err != nil {
+				t.Fatalf("Stat(folder) error = %v", err)
+			}
+			missing, err := CanonicalPathWithExistingPrefix(filepath.Join(folder, "missing%20file"))
+			if err != nil {
+				t.Fatalf("CanonicalPathWithExistingPrefix() error = %v", err)
+			}
+			got, err := os.Stat(filepath.Dir(missing))
+			if err != nil {
+				t.Fatalf("Stat(canonical folder) error = %v", err)
+			}
+			if !os.SameFile(got, want) || filepath.Base(missing) != "missing%20file" {
+				t.Fatalf("CanonicalPathWithExistingPrefix() = %q, want a literal path in %q", missing, folder)
+			}
+		})
+	}
+}
+
 func TestResolvePathWithinRoot(t *testing.T) {
 	t.Parallel()
 
@@ -319,9 +351,35 @@ func TestResolvePathWithinRoot(t *testing.T) {
 
 		root := t.TempDir()
 
-		_, err := ResolvePathWithinRoot(root, filepath.Join(root, "%2e%2e", "escape", "SKILL.md"))
-		if !errors.Is(err, ErrPathOutsideRoot) {
-			t.Fatalf("ResolvePathWithinRoot() error = %v, want ErrPathOutsideRoot", err)
+		for _, encoded := range []string{"%2e%2e", "%252e%252e", "%2e%2e%2fsibling", "%zz/%2e%2e"} {
+			_, err := ResolvePathWithinRoot(root, filepath.Join(root, encoded, "escape", "SKILL.md"))
+			if !errors.Is(err, ErrPathOutsideRoot) {
+				t.Fatalf("ResolvePathWithinRoot(%q) error = %v, want ErrPathOutsideRoot", encoded, err)
+			}
+		}
+	})
+
+	t.Run("Should accept a file name with a percent sign", func(t *testing.T) {
+		t.Parallel()
+
+		root := filepath.Join(t.TempDir(), "100% Design")
+		if err := os.Mkdir(root, 0o700); err != nil {
+			t.Fatalf("Mkdir() error = %v", err)
+		}
+		target := filepath.Join(root, "report%20final.pdf")
+		if err := os.WriteFile(target, []byte("report"), 0o600); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		resolved, err := ResolvePathWithinRoot(root, target)
+		if err != nil {
+			t.Fatalf("ResolvePathWithinRoot() error = %v", err)
+		}
+		want, err := filepath.EvalSymlinks(target)
+		if err != nil {
+			t.Fatalf("EvalSymlinks(target) error = %v", err)
+		}
+		if resolved != want {
+			t.Fatalf("ResolvePathWithinRoot() = %q, want %q", resolved, want)
 		}
 	})
 }

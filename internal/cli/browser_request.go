@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/browser"
@@ -20,6 +21,7 @@ import (
 type browserTransport interface {
 	workspaceLookupClient
 	doJSON(context.Context, string, string, url.Values, any, any) error
+	doJSONWithWait(context.Context, time.Duration, string, string, url.Values, any, any) error
 	doRequest(context.Context, string, string, any) (*http.Response, error)
 	doRequestWithCredentials(
 		context.Context, string, string, url.Values, any, string, agentidentity.Credentials,
@@ -113,11 +115,44 @@ func runBrowserOperation(
 		}
 		return browserUpload(cmd, client, path, chooser, args[1:])
 	}
+	wait := browserOperationWait(cmd, spec.op)
 	var raw json.RawMessage
-	if err := client.doJSON(cmd.Context(), spec.method, path, query, params, &raw); err != nil {
+	if err := client.doJSONWithWait(cmd.Context(), wait, spec.method, path, query, params, &raw); err != nil {
 		return err
 	}
 	return browserResponseOutput(cmd, client, spec.op, path, query, raw)
+}
+
+// The daemon uses these waits when the command sets none.
+const (
+	browserActionWait     = 10 * time.Second
+	browserNavigationWait = 30 * time.Second
+	browserInstallWait    = 45 * time.Second
+	browserLongestWait    = 24 * time.Hour
+)
+
+// browserOperationWait returns how long the daemon can work on the operation before it answers.
+func browserOperationWait(cmd *cobra.Command, op string) time.Duration {
+	timeout := cmd.Flags().Lookup("timeout-ms")
+	if timeout != nil {
+		wait, err := time.ParseDuration(timeout.Value.String() + "ms")
+		if err != nil || wait > browserLongestWait {
+			return browserLongestWait
+		}
+		if wait > 0 {
+			return wait
+		}
+	}
+	switch op {
+	case openCommandKey, browserReopenOp, browserNavigateOp:
+		return browserNavigationWait
+	case installCommandKey:
+		return browserInstallWait
+	}
+	if timeout != nil {
+		return browserActionWait
+	}
+	return 0
 }
 
 func browserResponseOutput(

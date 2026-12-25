@@ -42,7 +42,17 @@ See [View sessions by computer](/docs/sessions#view-sessions-by-computer) for th
 - Run `compozy computer rename devbox "Build box"` to rename a computer. The new name is saved on your account first, so every controller and device sees it. If Compozy Cloud refuses the name, the local entry keeps its old name. Names are 1 to 128 bytes without control characters, and `local` is reserved. Run `compozy computer rename local "Studio"` to rename this computer.
 - Run `compozy computer remove devbox` to remove the entry and its routes from this controller. Add `--unlink` to unlink the computer from the account and free its slot. Agents already running there keep running.
 
-Use `--computer local` to target the local daemon. The `account`, `computer`, `daemon`, `install`, `remote`, `service`, `uninstall`, and `update` commands act on the local installation.
+Use `--computer local` to target the local daemon.
+
+Some commands use only the files and the installation of this computer. They refuse the name of another computer with `flag_not_applicable` and exit code 2:
+
+- `account`, `app`, `computer`, `daemon`, `install`, `remote`, `service`, `tasks-archive`, `uninstall`, and `update`.
+- `config`, except `config reload` and `config apply-history`.
+- `browser setup`, `provider auth login`, `provider inspect`, `skill create`, and `vault key`.
+- `extension init`, `extension build`, `extension dev`, `extension publish`, `extension reload`, and `extension validate`.
+- `completion`, `open`, `version`, and `whoami`.
+
+To change the configuration of another computer, run `compozy config` in a terminal on that computer.
 
 ## Place new sessions automatically
 

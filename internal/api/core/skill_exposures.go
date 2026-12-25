@@ -113,15 +113,22 @@ func (h *BaseHandlers) resolveSkillExposureOperation(
 	if err != nil {
 		return skillExposureOperation{}, err
 	}
-	skill := findSkillByName(skillList, name)
-	if skill == nil {
-		return skillExposureOperation{}, fmt.Errorf("%w: %q", ErrSkillNotFound, name)
-	}
-	responseWorkspaceID := skillExposureResponseWorkspaceID(skill, canonicalWorkspaceID)
 	manager, err := h.newSkillExposureManager(resolved)
 	if err != nil {
 		return skillExposureOperation{}, err
 	}
+	skill := findSkillByName(skillList, name)
+	found := skill != nil
+	if !found && !expose {
+		skill, found, err = manager.RemovedSkill(c.Request.Context(), name)
+		if err != nil {
+			return skillExposureOperation{}, err
+		}
+	}
+	if !found {
+		return skillExposureOperation{}, fmt.Errorf("%w: %q", ErrSkillNotFound, name)
+	}
+	responseWorkspaceID := skillExposureResponseWorkspaceID(skill, canonicalWorkspaceID)
 	return skillExposureOperation{
 		skill: skill, actor: actor, workspaceID: responseWorkspaceID,
 		configGeneration: skillExposureConfigGeneration(h.SkillsRegistry),

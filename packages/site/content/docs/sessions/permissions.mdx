@@ -192,6 +192,7 @@ CompozyOS resolves paths carefully:
 - relative paths resolve from the session working directory
 - existing paths are resolved through symlinks
 - missing paths are resolved through the first existing ancestor
+- a symbolic link whose target does not exist is refused, because a write would create that target
 
 ACP client file operations and terminal working directories require a path within the session
 working directory or a registered additional directory.

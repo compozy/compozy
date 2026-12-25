@@ -390,6 +390,8 @@ func TestHostAPIHandlerAuthoredContextHeartbeatHealthAndWake(t *testing.T) {
 		t.Fatalf("session health = %#v, want eligible managed health", healthResponse.Health)
 	}
 
+	sessions := env.handler.sessions
+	env.handler.sessions = hostAPITestFailedSessions{hostAPISessionManager: sessions}
 	statusGetResult, err := env.handler.Handle(
 		t.Context(),
 		"ext-runtime-read",
@@ -402,10 +404,19 @@ func TestHostAPIHandlerAuthoredContextHeartbeatHealthAndWake(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Handle(sessions/status/get) error = %v", err)
 	}
+	env.handler.sessions = sessions
 	var statusGetResponse apicontract.SessionStatusResponse
 	decodeResult(t, statusGetResult, &statusGetResponse)
 	if statusGetResponse.WorkspaceID != env.workspaceID || statusGetResponse.SessionID != sess.ID {
 		t.Fatalf("session status = %#v, want workspace-scoped session status", statusGetResponse)
+	}
+	if statusGetResponse.Failure == nil || statusGetResponse.Failure.Kind != store.FailureProcess ||
+		statusGetResponse.Failure.Summary != "the agent exited" ||
+		statusGetResponse.StopReason != store.StopAgentCrashed || statusGetResponse.StopDetail != "exit code 1" {
+		t.Fatalf("session status = %#v, want the stop and the failure of the session", statusGetResponse)
+	}
+	if statusGetResponse.Runtime == nil || statusGetResponse.Supervision == nil || statusGetResponse.CreatedAt == nil {
+		t.Fatalf("session status = %#v, want the runtime, the supervision and the creation time", statusGetResponse)
 	}
 
 	env.grant("ext-heartbeat-wake", []string{
@@ -581,6 +592,22 @@ func (s *hostAPITestHeartbeatWake) Wake(
 	s.calls++
 	s.last = req
 	return s.decision, nil
+}
+
+// hostAPITestFailedSessions reports each session as crashed.
+type hostAPITestFailedSessions struct {
+	hostAPISessionManager
+}
+
+func (s hostAPITestFailedSessions) Status(ctx context.Context, id string) (*session.Info, error) {
+	info, err := s.hostAPISessionManager.Status(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	info.StopReason = store.StopAgentCrashed
+	info.StopDetail = "exit code 1"
+	info.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "the agent exited"}
+	return info, nil
 }
 
 type hostAPITestSessionHealth struct {

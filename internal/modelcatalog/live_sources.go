@@ -44,6 +44,17 @@ type ProviderSecretResolver interface {
 	ResolveRef(ctx context.Context, ref string) (string, error)
 }
 
+// ProviderCredentialSlotResolver selects the credentials that one profile uses for a provider.
+// It fails for a profile that it cannot resolve, so discovery never uses the account of another owner.
+type ProviderCredentialSlotResolver interface {
+	ResolveCredentialSlots(
+		ctx context.Context,
+		providerID string,
+		profileID string,
+		slots []compozyconfig.ProviderCredentialSlot,
+	) ([]compozyconfig.ProviderCredentialSlot, error)
+}
+
 // EnvSecretResolver resolves env: secret refs from an environment lookup.
 type EnvSecretResolver struct {
 	LookupEnv func(string) (string, bool)
@@ -107,10 +118,12 @@ var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
 
 // LiveProviderSourcesConfig configures built-in provider live discovery sources.
 type LiveProviderSourcesConfig struct {
-	Providers       map[string]compozyconfig.ProviderConfig
-	HomePaths       compozyconfig.HomePaths
-	BaseEnv         []string
-	SecretResolver  ProviderSecretResolver
+	Providers      map[string]compozyconfig.ProviderConfig
+	HomePaths      compozyconfig.HomePaths
+	BaseEnv        []string
+	SecretResolver ProviderSecretResolver
+	// CredentialSlots applies the credentials of the profile. Nil keeps the configured ones.
+	CredentialSlots ProviderCredentialSlotResolver
 	HTTPClient      *http.Client
 	CommandExecutor DiscoveryCommandExecutor
 	ACPProbe        ACPModelProbe
@@ -212,6 +225,7 @@ func NewLiveProviderSource(
 		homePaths:       cfg.HomePaths,
 		baseEnv:         slices.Clone(cfg.BaseEnv),
 		secretResolver:  secretResolver,
+		credentialSlots: cfg.CredentialSlots,
 		httpClient:      cfg.HTTPClient,
 		commandExecutor: executor,
 		acpProbe:        acpProbe,
@@ -235,6 +249,7 @@ type LiveProviderSource struct {
 	homePaths       compozyconfig.HomePaths
 	baseEnv         []string
 	secretResolver  ProviderSecretResolver
+	credentialSlots ProviderCredentialSlotResolver
 	httpClient      *http.Client
 	commandExecutor DiscoveryCommandExecutor
 	acpProbe        ACPModelProbe
@@ -325,6 +340,7 @@ func (s *LiveProviderSource) CloneWithProvider(
 		HomePaths:       s.homePaths,
 		BaseEnv:         s.baseEnv,
 		SecretResolver:  s.secretResolver,
+		CredentialSlots: s.credentialSlots,
 		HTTPClient:      s.httpClient,
 		CommandExecutor: s.commandExecutor,
 		ACPProbe:        s.acpProbe,
@@ -382,19 +398,23 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 		return nil, nil
 	}
 	now := defaultNow(opts.Now)
-	rows, err := s.discover(ctx, opts.ExecutionContext.CommandFingerprint, now)
+	rows, err := s.discover(ctx, opts.ExecutionContext, now)
 	s.recordDiscovery(opts.ExecutionContext, now, rows, err)
 	return rows, err
 }
 
-// discover starts one external probe with the configured provider invocation.
-func (s *LiveProviderSource) discover(ctx context.Context, fingerprint string, now time.Time) ([]ModelRow, error) {
+// discover starts one external probe with the provider invocation and the credentials of the profile.
+func (s *LiveProviderSource) discover(
+	ctx context.Context,
+	executionContext CatalogExecutionContext,
+	now time.Time,
+) ([]ModelRow, error) {
 	provider := s.providerSnapshot()
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return nil, err
 	}
-	env, err := s.discoveryEnv(ctx, provider)
+	env, err := s.discoveryEnv(ctx, provider, executionContext.ProfileID)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +438,7 @@ func (s *LiveProviderSource) discover(ctx context.Context, fingerprint string, n
 				runCtx,
 				provider,
 				env,
-				fingerprint,
+				executionContext.CommandFingerprint,
 				timeout,
 				now,
 			)

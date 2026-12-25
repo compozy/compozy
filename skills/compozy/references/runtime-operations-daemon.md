@@ -17,6 +17,8 @@ A revoked session requires a new sign-in.
 `compozy update` installs the latest stable release; an install still on a v0.3.0 beta moves to it
 in place. For install channels, follow the compozy.com docs instead of package managers, which may
 lag the latest release.
+If `runtime.managed` is true, the command does not change the runtime. This includes Linux packages and
+binaries in the Go directory. Follow `runtime.recommendation` to update it.
 
 The command checks both the runtime and desktop app, applies the runtime first, and stages a closed
 app for its next launch. Use `--check` for a read-only result and `--cancel` only for a dormant
@@ -55,6 +57,32 @@ Confirm drain through `.daemon.status == "draining"` in `compozy status -o json`
 While the daemon is starting, new prompts return `503` with code `daemon_starting`,
 `retryable: true`, and `daemon starting, retry when ready`. Wait for readiness before retrying
 the same message identity. This is distinct from an operator drain, whose existing refusal stays unchanged.
+
+## CLI Errors And Exit Codes
+
+A failed command with `-o json` writes one JSON object to stderr: `error` has the text and `code` has the
+reason. With `-o jsonl` the line is `{"type":"error","error":{...}}`. Branch on `code`, not on the text.
+Errors without a more exact code use `usage_error`, `unavailable`, `timeout`, `canceled`, or
+`command_failed`.
+
+- Exit code 2: a subcommand, a flag, or an output format is not valid. The command did nothing.
+- Exit code 69: the daemon does not answer (`daemon_unavailable`), or a request got no answer in time
+  (`daemon_request_timeout`). After a timeout, a change can still complete. Read the result before you send
+  the command again. `COMPOZY_CLIENT_TIMEOUT` or `client.request_timeout` sets a longer wait.
+
+With `-o json`, `jsonl`, or `toon`, stderr has no progress line and no configuration warning. Run
+`compozy config validate -o json` to read the warnings. `compozy daemon status` is the same command as
+`compozy status`. A human table in a terminal hides empty columns and shortens long text: use `-o json`,
+or `--wide` for a person.
+
+Add `--yes` to `workspace remove`, `session remove`, `loop delete`, `vault delete`, `automation jobs delete`,
+`automation triggers delete`, `extension remove --permanent`, `computer remove`, `remote unlink`, and
+`remote devices revoke`. In a terminal these commands wait for the answer of a person. In all other calls they
+delete and then write a warning to stderr. From v0.10.0 on, those calls need `--yes`. Delete only what the user
+named: `workspace archive` and `session archive` keep the data.
+
+`compozy tool invoke` without `--input` reads stdin to its end. Pass `--input '{}'` for a tool that needs no
+input, or `--input -` to read stdin.
 
 ## CLI Errors And Exit Codes
 

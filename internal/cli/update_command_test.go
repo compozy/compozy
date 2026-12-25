@@ -528,6 +528,67 @@ func TestUpdateReportLanguage(t *testing.T) {
 			t.Fatalf("external detail = %q, error = %v", got, err)
 		}
 	})
+	t.Run("Should show the manual step in both languages only if the command cannot update", func(t *testing.T) {
+		const releaseURL = "https://github.com/compozy/compozy/releases/tag/v1.1.0"
+		const packageCommand = "Use `sudo dnf install https://github.com/compozy/compozy/releases/download/v1.1.0/compozy.rpm`."
+		windowsAdvice := compozyupdate.ManualDirectBinaryRecommendation(releaseURL, "windows")
+		for _, tc := range []struct {
+			name     string
+			language string
+			runtime  compozyupdate.RuntimeTrackState
+			label    string
+			want     string
+		}{
+			{
+				name: "Should print the package command", language: "en",
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusAvailable, Managed: true, Recommendation: packageCommand,
+				},
+				label: "Recommendation:", want: packageCommand,
+			},
+			{
+				name: "Should keep the package command in Portuguese", language: cliPortuguese,
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusAvailable, Managed: true, Recommendation: packageCommand,
+				},
+				label: "Recomendação:", want: packageCommand,
+			},
+			{
+				name: "Should translate the text around the link and the file", language: cliPortuguese,
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusUnsupported, Recommendation: windowsAdvice,
+				},
+				label: "Recomendação:",
+				want: "Baixe em " + releaseURL +
+					" o arquivo da versão mais recente do CompozyOS para Windows e substitua `compozy.exe` manualmente.",
+			},
+			{
+				name: "Should omit the step of a runtime that updates itself", language: "en",
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusAvailable, Recommendation: "Run `compozy update`.",
+				},
+				label: "Recommendation:",
+			},
+			{
+				name: "Should omit the step of a current runtime", language: "en",
+				runtime: compozyupdate.RuntimeTrackState{
+					Status: compozyupdate.StatusUpToDate, Managed: true, Recommendation: packageCommand,
+				},
+				label: "Recommendation:",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv("COMPOZY_LANG", tc.language)
+				out, err := updateBundle(updateRecord{Runtime: tc.runtime}, nil).human()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(out, tc.label) != (tc.want != "") || !strings.Contains(out, tc.want) {
+					t.Fatalf("report = %q, want %q with %q", out, tc.label, tc.want)
+				}
+			})
+		}
+	})
 	t.Run("Should preserve the operation ID and executor PID when cancellation is refused", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		op := compozyupdate.Operation{

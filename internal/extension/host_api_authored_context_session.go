@@ -25,7 +25,7 @@ func (h *HostAPIHandler) handleSessionsHealthGet(ctx context.Context, raw json.R
 	if err := decodeHostAPIParams(raw, &params); err != nil {
 		return nil, err
 	}
-	health, err := h.hostAPISessionHealthPayload(ctx, params.WorkspaceID, params.SessionID)
+	health, _, err := h.hostAPISessionHealthPayload(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func (h *HostAPIHandler) handleSessionsStatusGet(ctx context.Context, raw json.R
 	if err := decodeHostAPIParams(raw, &params); err != nil {
 		return nil, err
 	}
-	health, err := h.hostAPISessionHealthPayload(ctx, params.WorkspaceID, params.SessionID)
+	health, info, err := h.hostAPISessionHealthPayload(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -53,6 +53,7 @@ func (h *HostAPIHandler) handleSessionsStatusGet(ctx context.Context, raw json.R
 		IneligibilityReason: health.IneligibilityReason,
 		UpdatedAt:           health.UpdatedAt,
 	}
+	addHostAPISessionRecordStatus(&response, info)
 	if queues, ok := h.sessions.(hostAPIInputQueueSummaryManager); ok {
 		summary, err := queues.InputQueueSummary(ctx, health.SessionID)
 		if err != nil {

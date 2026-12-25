@@ -420,9 +420,9 @@ Automation schedule catch-up policy is part of the public schedule contract. Rec
 
 CLI automation creation supports the Agent-or-Loop target union. Use `automation jobs create --loop` with repeatable `--loop-input` values and optional `--loop-input-command` for scheduled Loop starts; triggers also accept repeatable `--loop-input-mapping` templates. Global definitions require `--loop-workspace`. CLI updates change common fields and patch `--loop-input-command` on Loop jobs without replacing the target; use native tools or HTTP/UDS for target replacement.
 
-Triggers additionally accept experimental `target_kind = "agent_instance"`, `agent`, `prompt`, and
-`target_instance_scope` equal to their own workspace or `global`. CLI creation uses `--target-instance`
-and `--workspace` (or `@user` for global). Scheduled jobs do not support this target. Delivery feeds
+Triggers additionally accept experimental `target_kind = "agent_instance"`, `agent`, an optional
+`prompt`, and `target_instance_scope` equal to their own workspace or `global`. CLI creation uses
+`--target-instance` and `--workspace` (or `@user` for global). Delivery feeds
 the existing instance's check-in and completes the run without prompting its main. Events
 stay pending across pause and quiet windows: newest 200 retained, at most 20 and 8 KiB read per check,
 2 KiB per summary, and `events_omitted` counts retention loss. This collector ignores `context.include`.
@@ -1069,6 +1069,12 @@ daemon. `COMPOZY_CLIENT_TIMEOUT` overrides it for one invocation and wins over t
 reject an out-of-range value. Streams are not bounded by it. Extension installs, extension updates and
 marketplace source changes or refreshes are not bounded by it either, because the daemon limits their
 downloads. Profile and workspace layers reject `client.*`. Set it with `compozy config set client.request_timeout 2m`.
+
+A command that carries its own wait adds it to this budget: `terminal exec --yield`, `browser ... --timeout-ms`,
+`provider usage refresh --wait`, and `automation jobs trigger --wait`. `tool invoke` and `extension exec` add the
+longest approval and answer (24h10m). `extension install` and `extension update` wait without a limit. Do not raise
+`client.request_timeout` for these commands. An expired budget ends a `terminal exec` command, a browser action or a
+tool call that runs inside the request.
 
 Hosted MCP calls with no caller deadline get a separate transport budget. The
 proxy allows the highest finite tool wait (24h), the maximum tool approval wait

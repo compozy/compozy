@@ -5872,6 +5872,98 @@ func TestTriggerAutomationJobWaitBudget(t *testing.T) {
 	})
 }
 
+func TestClientRequestWaitBudget(t *testing.T) {
+	t.Parallel()
+	// Invariant: the answer limit starts after the longest work that the request can cause.
+	// Owner: CLI HTTP client.
+	const answerLimit = time.Minute
+	waitMS := (30 * time.Second).Milliseconds()
+	for _, item := range []struct {
+		name      string
+		wait      time.Duration
+		unlimited bool
+		call      func(context.Context, *daemonClient) error
+	}{
+		{
+			name: "Should add the requested yield of a terminal command",
+			wait: 30 * time.Second,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.ExecTerminal(ctx, "ws-a", TerminalExecRequest{Command: "true", YieldMs: int(waitMS)})
+				return err
+			},
+		},
+		{
+			name: "Should add the default yield of a terminal command",
+			wait: 10 * time.Second,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.ExecTerminal(ctx, "ws-a", TerminalExecRequest{Command: "true"})
+				return err
+			},
+		},
+		{
+			name: "Should add the wait of a usage refresh",
+			wait: 30 * time.Second,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.RefreshProviderUsage(ctx, contract.ProviderUsageRefreshRequest{WaitMS: &waitMS})
+				return err
+			},
+		},
+		{
+			name: "Should add the longest approval and answer of a tool",
+			wait: hostedMCPLongestFiniteWait,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.InvokeTool(ctx, toolspkg.ToolIDToolInfo.String(), ToolInvokeRequest{})
+				return err
+			},
+		},
+		{
+			name:      "Should not limit the download of an extension install",
+			unlimited: true,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.InstallExtension(ctx, InstallExtensionRequest{})
+				return err
+			},
+		},
+		{
+			name:      "Should not limit the download of an extension update",
+			unlimited: true,
+			call: func(ctx context.Context, client *daemonClient) error {
+				_, err := client.UpdateExtensions(ctx, UpdateExtensionsRequest{})
+				return err
+			},
+		},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				errSent := errors.New("request sent")
+				var budget time.Duration
+				var limited bool
+				transport := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+					var deadline time.Time
+					deadline, limited = r.Context().Deadline()
+					budget = time.Until(deadline)
+					return nil, errSent
+				})
+				client := &daemonClient{
+					target:       LocalClientTarget("/tmp/compozy.sock"),
+					httpClient:   &http.Client{Transport: transport, Timeout: answerLimit},
+					streamClient: &http.Client{Transport: transport},
+				}
+				if err := item.call(t.Context(), client); !errors.Is(err, errSent) {
+					t.Fatalf("request error = %v, want %v", err, errSent)
+				}
+				if limited == item.unlimited || (limited && budget != item.wait+answerLimit) {
+					t.Fatalf("request budget = %s, limited = %t, want %s", budget, limited, item.wait+answerLimit)
+				}
+				if client.httpClient.Timeout != answerLimit {
+					t.Fatal("shared client timeout changed")
+				}
+			})
+		})
+	}
+}
+
 func TestUnixSocketClientLoopExecutionAndBulkNodeMethods(t *testing.T) {
 	t.Parallel()
 

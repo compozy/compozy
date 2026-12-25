@@ -66,10 +66,10 @@ Check:
 
 - session state
 - agent name and workspace
-- stop reason
+- stop reason and detail (`stop_reason`, `stop_detail`)
 - attachability
-- failure kind and bounded summary
-- current prompt state
+- failure kind and bounded summary (`failure.kind`, `failure.summary`)
+- current prompt state and provider process (`active_prompt`, `runtime`)
 - created and updated timestamps
 
 What happened: the daemon returned the current session record, not a reconstructed transcript. Use

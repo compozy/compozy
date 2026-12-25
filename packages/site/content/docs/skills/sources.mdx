@@ -375,9 +375,10 @@ unexposed review-checklist ← /repo/.agents/skills/review-checklist
 ```
 
 Removal is idempotent, and CompozyOS never removes a link it did not create — a link that is not in
-its ownership record is refused with `expose_foreign_link`. Removing the skill first cleans every
-recorded link. If a link became foreign or cleanup fails, removal stops with the retryable
-`skill_remove_blocked` error and preserves the skill and ownership record for repair.
+its ownership record is refused with `expose_foreign_link`.
+
+If you delete the skill folder, its links stay in the provider folders and point to nothing. The same
+command still removes them, because it uses the ownership record.
 
 ## Verify
 

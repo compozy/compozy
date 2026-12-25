@@ -1,4 +1,4 @@
-// Package main is the root Compozy CLI entrypoint for go install github.com/compozy/compozy.
+// Package main is the CompozyOS CLI entrypoint for release builds and for go install . in a source copy.
 package main
 
 import (

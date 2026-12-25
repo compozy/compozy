@@ -1,6 +1,7 @@
 package update
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -88,18 +89,16 @@ func removeOlderBackups(backupPath string) {
 }
 
 func (m *Manager) composeState(install installInfo, latest *Release, checkedAt *time.Time) State {
+	install.Method = cmp.Or(strings.TrimSpace(install.Method), string(InstallMethodUnknown))
 	state := State{
 		Managed:        install.Managed,
-		InstallMethod:  strings.TrimSpace(install.Method),
+		InstallMethod:  install.Method,
 		CurrentVersion: strings.TrimSpace(m.currentVersion),
 		CheckedAt:      checkedAt,
 	}
 	if latest != nil {
 		state.LatestVersion = strings.TrimSpace(latest.Version)
 		state.ReleaseURL = strings.TrimSpace(latest.ReleaseURL)
-	}
-	if state.InstallMethod == "" {
-		state.InstallMethod = string(InstallMethodUnknown)
 	}
 
 	switch {
@@ -134,21 +133,21 @@ func (m *Manager) composeState(install installInfo, latest *Release, checkedAt *
 		state.Status = StatusAvailable
 		state.Message = "A newer CompozyOS release is available through its managing install surface; " +
 			"no local update was performed."
-		state.Recommendation = m.updateRecommendation(state.InstallMethod, latest)
+		state.Recommendation = m.updateRecommendation(install, latest)
 	case state.Managed:
 		state.Status = StatusUpToDate
 		state.Message = "CompozyOS is already current on its release channel. " +
 			"Managed installs stay on their owning update surface."
-		state.Recommendation = m.updateRecommendation(state.InstallMethod, latest)
+		state.Recommendation = m.updateRecommendation(install, latest)
 	case !state.Supported && state.Available:
 		state.Status = StatusUnsupported
 		state.Message = "A newer CompozyOS release is available on the active channel, " +
 			"but this install method does not support in-place updates."
-		state.Recommendation = m.updateRecommendation(state.InstallMethod, latest)
+		state.Recommendation = m.updateRecommendation(install, latest)
 	case !state.Supported:
 		state.Status = StatusUnsupported
 		state.Message = "This CompozyOS install method does not support in-place self-update."
-		state.Recommendation = m.updateRecommendation(state.InstallMethod, latest)
+		state.Recommendation = m.updateRecommendation(install, latest)
 	case state.Available:
 		state.Status = StatusAvailable
 		state.Message = "A newer CompozyOS release is available on the active channel."
@@ -178,12 +177,23 @@ func supportsDirectBinarySelfUpdate(runtimeOS string, runtimeArch string) bool {
 	return runtimeArch == runtimeArchAMD64 || runtimeArch == runtimeArchARM64
 }
 
-func (m *Manager) updateRecommendation(installMethod string, release *Release) string {
+func (m *Manager) updateRecommendation(install installInfo, release *Release) string {
 	releaseURL := ""
 	releaseVersion := ""
+	var assets []ReleaseAsset
 	if release != nil {
 		releaseURL = strings.TrimSpace(release.ReleaseURL)
 		releaseVersion = strings.TrimSpace(release.Version)
+		assets = release.Assets
+	}
+	installMethod := install.Method
+	switch installMethod {
+	case string(InstallMethodGoInstall):
+		return m.goBinaryRecommendation(releaseURL, releaseVersion)
+	case string(InstallMethodAPT), string(InstallMethodDNF), string(InstallMethodRPM):
+		if !install.Declared {
+			return linuxPackageRecommendation(installMethod, m.runtimeArch, assets, releaseURL)
+		}
 	}
 	if m.releaseTrack == releaseTrackBeta {
 		switch installMethod {
@@ -192,8 +202,6 @@ func (m *Manager) updateRecommendation(installMethod string, release *Release) s
 				return "Use `npm install -g @compozy/cli@beta`."
 			}
 			return "Use `npm install -g @compozy/cli`."
-		case string(InstallMethodGoInstall):
-			return "Use `go install " + goInstallModulePath + "@" + releaseVersion + "`."
 		case string(InstallMethodDirectBinary):
 			return ManualDirectBinaryRecommendation(releaseURL, m.runtimeOS)
 		default:
@@ -214,8 +222,6 @@ func (m *Manager) updateRecommendation(installMethod string, release *Release) s
 		return "Upgrade the installed RPM package through your system package tooling."
 	case string(InstallMethodScoop):
 		return "Use `scoop update compozy`."
-	case string(InstallMethodGoInstall):
-		return "Use `go install " + goInstallModulePath + "@latest`."
 	case string(InstallMethodDirectBinary):
 		return ManualDirectBinaryRecommendation(releaseURL, m.runtimeOS)
 	default:
@@ -224,6 +230,55 @@ func (m *Manager) updateRecommendation(installMethod string, release *Release) s
 		}
 		return "Use the package manager or installer that manages this CompozyOS binary instead of mutating it in place."
 	}
+}
+
+// goBinaryRecommendation replaces the binary in its own directory. Go refuses to install a published
+// CompozyOS module, and the directory can also be the default target of the hosted installer.
+func (m *Manager) goBinaryRecommendation(releaseURL string, releaseVersion string) string {
+	if m.runtimeOS == runtimeOSWindows {
+		return ManualDirectBinaryRecommendation(releaseURL, m.runtimeOS)
+	}
+	dir := strings.ReplaceAll(filepath.Dir(m.executablePath), "'", `'\''`)
+	return "Use `curl -fsSL https://compozy.com/install.sh | sh -s -- --version " + releaseVersion +
+		" --skip-bootstrap --dir '" + dir + "'`."
+}
+
+// linuxPackageRecommendation uses the package files of the release. CompozyOS has no package repository.
+func linuxPackageRecommendation(
+	installMethod string,
+	runtimeArch string,
+	assets []ReleaseAsset,
+	releaseURL string,
+) string {
+	asset, ok := linuxPackageAsset(installMethod, runtimeArch, assets)
+	if !ok {
+		return "Download the CompozyOS package for this computer from " +
+			cmp.Or(releaseURL, "https://github.com/"+githubRepositorySlug+"/releases/latest") +
+			" and install it with your package manager."
+	}
+	switch installMethod {
+	case string(InstallMethodAPT):
+		return "Use `curl -fLO " + asset.DownloadURL + " && sudo apt install ./" + asset.Name + "`."
+	case string(InstallMethodDNF):
+		return "Use `sudo dnf install " + asset.DownloadURL + "`."
+	default:
+		return "Use `sudo rpm -U " + asset.DownloadURL + "`."
+	}
+}
+
+// linuxPackageAsset finds the package of the command. The desktop app adds its own .deb to the release.
+func linuxPackageAsset(installMethod string, runtimeArch string, assets []ReleaseAsset) (ReleaseAsset, bool) {
+	prefix, suffix := "compozy_", "_"+runtimeArch+".deb"
+	if installMethod != string(InstallMethodAPT) {
+		rpmArch := map[string]string{runtimeArchAMD64: "x86_64", runtimeArchARM64: "aarch64"}[runtimeArch]
+		prefix, suffix = "compozy-", "."+rpmArch+".rpm"
+	}
+	for _, asset := range assets {
+		if strings.HasPrefix(asset.Name, prefix) && strings.HasSuffix(asset.Name, suffix) {
+			return asset, true
+		}
+	}
+	return ReleaseAsset{}, false
 }
 
 // ManualDirectBinaryRecommendation returns the recovery path when in-place update is unavailable.

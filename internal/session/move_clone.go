@@ -67,7 +67,7 @@ func (s *MoveService) AddProject(ctx context.Context, repository, origin, reques
 	if err != nil {
 		return MoveTarget{}, err
 	}
-	id, err := s.env.RegisterProject(ctx, path, profile)
+	id, err := s.env.RegisterProject(ctx, path)
 	if err != nil {
 		return MoveTarget{}, &MoveError{Code: "move_clone_failed", Cause: err}
 	}

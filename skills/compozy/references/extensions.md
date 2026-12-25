@@ -248,7 +248,9 @@ Every catalog entry has exactly one category id: `productivity`, `communication`
   still applies (`extension_inputs_required`, publisher consent, and name conflicts). If enabling fails after
   install, the result is still success (`201`, exit 0) with `extension.enabled: false` and
   `enable_error {error, code}`; the package stays installed. Retry with
-  `compozy extension enable <name>` / `compozy__extensions_enable`.
+  `compozy extension enable <name>` / `compozy__extensions_enable`. `extension_activation_failed`
+  (HTTP 422 on enable, update and install without `enable`) means that the extension process did not
+  start. Its message gives the redacted cause: correct that cause before the retry.
 - Setup state after Add: read input state with `compozy extension setup <name> -o json`,
   `compozy__extensions_setup {name}` or `GET /api/extensions/{name}/inputs`, servers waiting for sign-in via `compozy__mcp_auth_status`, then
   `compozy mcp auth login <server>`. Do not report a plugin as ready from install success alone.

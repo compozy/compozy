@@ -94,6 +94,8 @@ npm install -g @compozy/cli
 
 As versões com tag incluem checksums dos arquivos, `checksums.txt.sigstore.json`, listas de materiais de software (SBOMs) e pacotes `.deb` e `.rpm` para Linux. Baixe o pacote da sua arquitetura no GitHub. Verifique o pacote com `checksums.txt` e instale-o com o gerenciador de pacotes da sua distribuição.
 
+O CompozyOS não tem um repositório de pacotes. Por isso, `apt upgrade` e `dnf upgrade` não encontram novas versões. Para atualizar, execute `compozy update`. Ele mostra o comando que instala o pacote da nova versão.
+
 ### Compile a partir do código-fonte
 
 O [guia de contribuição](https://github.com/compozy/compozy/blob/main/.github/CONTRIBUTING.md#building-from-source) explica como compilar o código-fonte. Esses builds são de desenvolvimento e o login é opcional. Para usar recursos do Compozy Cloud, execute `compozy account login`. Por padrão, o daemon usa `https://cloud.compozy.com`. Para usar o ambiente de staging, defina `COMPOZY_CLOUD_URL=https://staging.cloud.compozy.com` no ambiente do daemon.
@@ -140,7 +142,7 @@ O primeiro login exige internet para que o Compozy Cloud autentique o dispositiv
 
 Use `compozy config path` para consultar os arquivos exatos de configuração global e do workspace que o CompozyOS vai ler. Depois de edições manuais, use `compozy config validate`. Os comandos `compozy config show`, `compozy config list` e `compozy config get <path>` sempre ocultam os valores de MCP e de configuração obtidos do ambiente antes de exibi-los. Dentro da árvore do projeto, use `compozy config validate --repair-env` para fazer uma correção limitada no `.env` de um workspace. Informe `--workspace <id|name|path>` somente para substituir o projeto detectado.
 
-`compozy update` instala a versão estável mais recente. Se você ainda usa uma versão beta da v0.3.0, a atualização ocorre no mesmo local, sem reinstalação. Use `compozy update --check` para consultar apenas o status. As instalações gerenciadas deixam as alterações a cargo do gerenciador de pacotes e indicam qual comando executar. As opções são `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli` ou o instalador hospedado (<CurrentReleaseTag />). No Windows, a atualização de binários instalados diretamente ainda é manual nesta primeira versão.
+`compozy update` instala a versão estável mais recente. Se você ainda usa uma versão beta da v0.3.0, a atualização ocorre no mesmo local, sem reinstalação. Use `compozy update --check` para consultar apenas o status. As instalações gerenciadas deixam as alterações a cargo do gerenciador de pacotes e indicam qual comando executar. As opções são `brew upgrade compozy/compozy/compozy`, `npm install -g @compozy/cli`, o comando para o novo arquivo `.deb` ou `.rpm` ou o instalador hospedado (<CurrentReleaseTag />). No Windows, a atualização de binários instalados diretamente ainda é manual nesta primeira versão.
 
 Uma conexão lenta não interrompe a atualização. O download continua enquanto recebe dados, por até 30 minutos. Se a conexão cair, ele continua do último byte recebido. O download para após 30 segundos sem dados.
 

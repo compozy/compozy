@@ -21,10 +21,11 @@ Flagged by Profiles task 04. The final QA tasks own the real-user walk, evidence
 Walk:
 
 1. Upgrade a home that remembers different per-workspace choices: confirm the Global choice is seeded
-   from the most recent one, and that a command inside a workspace with its own choice still uses it
-   and prints the v0.5.0 deprecation warning. Run `compozy profile use <name>` and confirm every
-   workspace and the outside-workspace lens now report that choice without a warning; then override
-   it with `COMPOZY_PROFILE` and root `--profile` and verify source and workspace.
+   from the most recent one, and that a command inside a workspace with its own old choice reports the
+   Global choice without a warning. Run `compozy profile use <name>` and confirm every
+   workspace and the outside-workspace lens now report that choice; then override
+   it with `COMPOZY_PROFILE` and root `--profile` and verify source and workspace. Confirm that
+   `PUT /api/profiles/selection` with `scope: "workspace"` answers `400`.
 2. Archive the remembered profile and verify fallback to `default` with
    `archived_remembered_fallback`; explicit selection of the archived profile must fail.
 3. Start sessions under two profiles from separate terminals, change remembered selection, and prove
@@ -51,3 +52,6 @@ qa-impact: 2026-10-18 issue #792. The remembered selection is one global slot (l
 slots resolve in the CLI with a deprecation warning until v0.5.0), and agent-created sessions bind the
 caller's profile. Steps 1 and 4 changed;
 re-walk them.
+
+qa-impact: 2026-12-25 the per-workspace choice that expired in v0.5.0 no longer resolves in the CLI, and
+the API refuses `scope: "workspace"`. Step 1 changed; re-walk it.

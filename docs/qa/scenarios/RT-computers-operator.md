@@ -90,6 +90,12 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 28. On a linked Pro host, block the download of the hosted route connector, then its start, then port 7844.
     Check that `cloud_route.diagnosis_code` names each cause and that Settings shows it in both languages.
     Check that the daemon log has one line for each change of the route state and no credential. Not walked.
+29. On the controller, record `compozy config get defaults.agent`. Run `compozy config set defaults.agent other --computer devbox`.
+    Confirm exit code 2, `flag_not_applicable` and no change in the configuration of either computer.
+    Repeat with `config show`, `whoami`, `version`, `open` and `vault key migrate`.
+    Run `compozy skill list --computer devbox` from a folder that devbox does not know. Confirm the list shows the skills of devbox.
+    Run `compozy skill list --computer wrong-name`. Confirm `computer_not_found` and no local skill in the output.
+    Stop the local daemon and run `compozy extension list --computer devbox`. Confirm an error and no local extension.
 
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.

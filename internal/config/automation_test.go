@@ -634,6 +634,36 @@ prompt = "Review {{ index .Data \"change\" }}"
 			t.Fatal("cross-scope target accepted")
 		}
 	})
+	t.Run("Should load a trigger instance target without a prompt and check a given prompt", func(t *testing.T) {
+		workspaceRoot, homePaths := prepareAutomationConfigTestEnv(t)
+		writeFile(t, homePaths.ConfigFile, `
+[[automation.triggers]]
+scope = "global"
+name = "event-review"
+event = "ext.acme.changed"
+agent = "reviewer"
+target_kind = "agent_instance"
+`)
+		cfg, err := Load(WithWorkspaceRoot(workspaceRoot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Automation.Triggers) != 1 {
+			t.Fatalf("triggers: %+v", cfg.Automation.Triggers)
+		}
+		trigger := cfg.Automation.Triggers[0]
+		if trigger.TargetKind != automationpkg.TargetKindAgentInstance || trigger.Prompt != "" {
+			t.Fatalf("target: %+v", trigger)
+		}
+		trigger.Prompt = "Review {{ .Unknown"
+		if err := trigger.Validate("trigger"); err == nil {
+			t.Fatal("invalid prompt template accepted")
+		}
+		trigger.TargetKind, trigger.Prompt = automationpkg.TargetKindAgent, ""
+		if err := trigger.Validate("trigger"); err == nil {
+			t.Fatal("agent target without a prompt accepted")
+		}
+	})
 	t.Run(
 		"Should load a scheduled instance without a prompt and reject invalid responsibility settings",
 		func(t *testing.T) {

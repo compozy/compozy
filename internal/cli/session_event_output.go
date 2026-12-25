@@ -118,7 +118,7 @@ func agentEventsBundle(events []AgentEventRecord) outputBundle {
 		"Prompt Events",
 		[]string{sessionTimestampValue, sessionTypeValue, cliDetailValue, "Stop"},
 		"prompt_events",
-		[]string{cliOutputTimestampKey, extensionTypeKey, "detail", "stop_reason"},
+		[]string{cliOutputTimestampKey, extensionTypeKey, "detail", cliStopReasonKey},
 		func(event AgentEventRecord) []string {
 			return []string{
 				stringOrDash(humanTime(event.Timestamp)),

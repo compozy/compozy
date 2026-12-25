@@ -1114,7 +1114,7 @@ The same failure object is exposed through session status, session list JSON, se
 events, and `compozy status`.
 
 ```bash
-compozy session status sess-1234 -o json | jq '.session.failure'
+compozy session status sess-1234 -o json | jq '.failure'
 ```
 
 Current failure kinds are:

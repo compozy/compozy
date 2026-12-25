@@ -11,6 +11,7 @@ const (
 	cliComponentKey   = "component"
 	cliEnabledKey     = "enabled"
 	cliFailureKindKey = "failure_kind"
+	cliStopReasonKey  = "stop_reason"
 	cliFormatKey      = "format"
 	cliIssuesKey      = "issues"
 	cliAgentsKey      = "agents"

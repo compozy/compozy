@@ -22,7 +22,6 @@ const (
 	githubLatestReleaseAPIURL  = "https://api.github.com/repos/compozy/compozy/releases/latest"
 	githubReleasesAPIURL       = "https://api.github.com/repos/compozy/compozy/releases?per_page=100"
 	githubRepositorySlug       = "compozy/compozy"
-	goInstallModulePath        = "github.com/compozy/compozy"
 	checksumsAssetName         = "checksums.txt"
 	checksumsBundleAssetName   = "checksums.txt.sigstore.json"
 	compatibilityAssetName     = "compat.json"
@@ -180,6 +179,8 @@ type cacheEntry struct {
 type installInfo struct {
 	Method  string
 	Managed bool
+	// Declared is true if COMPOZY_MANAGED names the manager. Only its packager has a package repository.
+	Declared bool
 }
 
 // Manager owns the CompozyOS self-update flow for the current runtime.

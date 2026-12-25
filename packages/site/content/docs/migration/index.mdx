@@ -635,12 +635,10 @@ brew install compozy/compozy/compozy
 npm install -g @compozy/cli
 
 curl -fsSL https://compozy.com/install.sh | sh
-
-go install github.com/compozy/compozy@<release-tag>
 ```
 
-The hosted installer pins the latest published release for you. For `go install`, copy the exact
-pinned tag from the [latest release](https://github.com/compozy/compozy/releases/latest) notes.
+The hosted installer pins the [latest release](https://github.com/compozy/compozy/releases/latest)
+for you. Go refuses `go install` for a CompozyOS release, so replace a copy from Go with one of these.
 
 Workspace-scoped v0.3 commands infer the active workspace in this order: positional workspace ref,
 `--workspace`, `COMPOZY_WORKSPACE`, validated session identity, then the current working directory.
@@ -928,8 +926,8 @@ v0.2 has reached end of life and receives no further releases.
 
 Release channels:
 
-- Homebrew (`compozy/compozy/compozy`), npm `@compozy/cli`, the hosted installer, and versioned
-  `go install` all serve the current stable release, starting with v0.4.0;
+- Homebrew (`compozy/compozy/compozy`), npm `@compozy/cli`, and the hosted installer all serve the
+  current stable release, starting with v0.4.0;
 - an install on any v0.3.0 beta updates in place to the latest stable release from the app's
   Update action or `compozy update`.
 
