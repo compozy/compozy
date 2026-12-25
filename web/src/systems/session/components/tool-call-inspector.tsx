@@ -1,12 +1,13 @@
 import { isAgentEventPayload } from "@compozy/client-core";
 import { readTerminalEnvelope } from "../lib/session-terminal-tools";
 import { ResultList } from "./tool-renderers/structured-tool-content";
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/transcript_cards";
 import * as tools from "@compozy/i18n/messages/transcript_tools";
 import { Eyebrow, TranscriptDisclosure } from "@compozy/ui";
 import { Braces } from "@compozy/ui/icons";
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import type { UIMessage } from "../types";
 import type { SessionTimelineDataPart } from "../lib/session-timeline-parts";
 import type { SessionToolBodyField } from "../lib/tool-matched-field";
@@ -25,14 +26,16 @@ export type InspectorPermissions = readonly SessionTimelineDataPart[];
 export function InspectorFrame({
   children,
   permissions,
-  payload,
+  readPayload,
 }: {
   children: ReactNode;
   permissions?: InspectorPermissions;
-  payload: string;
+  /** Builds the raw payload. Runs only while the raw view is open. */
+  readPayload: () => string;
 }) {
   const locale = useLocale();
-  const [raw, setRaw] = useState(false);
+  const [choice, setRaw] = useDisclosureChoice("raw");
+  const raw = choice === true;
   const permissionHeadingId = useId();
   const rawPanelId = useId();
   const permission = tools.transcript_tools_permission({}, { locale });
@@ -76,7 +79,7 @@ export function InspectorFrame({
         />
         {raw ? (
           <div id={rawPanelId} className="mt-1.5">
-            <DetailPayload text={payload} downloadName="tool-call.json" defaultExpanded />
+            <DetailPayload text={readPayload()} downloadName="tool-call.json" defaultExpanded />
           </div>
         ) : null}
       </div>
@@ -89,7 +92,7 @@ export function ToolCallInspector({
   message,
   titleDetail,
   messaging,
-  payload,
+  readPayload,
   matchedField,
   showArtifactResult,
 }: {
@@ -97,7 +100,7 @@ export function ToolCallInspector({
   message: UIMessage;
   titleDetail?: string;
   messaging: MessagingToolSummary | null;
-  payload: string;
+  readPayload: () => string;
   matchedField: SessionToolBodyField | null;
   showArtifactResult: boolean;
 }) {
@@ -105,7 +108,7 @@ export function ToolCallInspector({
 
   const steps = messaging ? readTerminalEnvelope(message.toolResult?.rawOutput).steps : undefined;
   return (
-    <InspectorFrame permissions={permissions} payload={payload}>
+    <InspectorFrame permissions={permissions} readPayload={readPayload}>
       {titleDetail ? (
         <DetailPayload
           aria-label={m.transcript_cards_tool_title({}, { locale })}
@@ -120,7 +123,7 @@ export function ToolCallInspector({
       ) : messaging ? (
         <>
           {Array.isArray(steps) ? <ResultList items={steps} steps /> : null}
-          <MessagingContent summary={messaging} payload={payload} />
+          <MessagingContent summary={messaging} readPayload={readPayload} />
         </>
       ) : (
         <ExpandedToolContent message={message} />

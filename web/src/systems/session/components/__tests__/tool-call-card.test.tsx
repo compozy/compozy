@@ -1303,6 +1303,26 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(payload.output.content).toBe("abc");
   });
 
+  // Invariant: a row builds the text of its complete input and output only when the reader asks for
+  // it. Hundreds of closed rows mount while the reader scrolls.
+  it("Should serialize the payload only for Copy and for the open raw view", () => {
+    const serialize = vi.fn(() => ({ command: "ls" }));
+    const toolInput: Record<string, unknown> = { command: "ls" };
+    Object.defineProperty(toolInput, "toJSON", { value: serialize });
+    render(
+      <SessionToolCallRow
+        message={makeToolMessage({ toolName: "Bash", toolInput, toolResult: { stdout: "a.txt" } })}
+      />
+    );
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(screen.getByTestId("bash-command")).toBeInTheDocument();
+    expect(serialize).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(serialize).toHaveBeenCalled();
+    expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent('"tool": "Bash"');
+  });
+
   it("Should append each artifact byte page once and decode UTF-8 only after concatenation", async () => {
     const user = userEvent.setup();
     const fullResult = JSON.stringify({ content: [{ type: "text", text: "ação D6 complete" }] });

@@ -12,10 +12,10 @@ import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/bro
 import { SessionToolCallFrame } from "./session-browser-tool-step";
 import { SessionToolCallPreview } from "./session-tool-call-preview";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
-import { useState } from "react";
 
 import { deferComponent } from "@/lib/defer-component";
 
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { messagingPreview, messagingToolSummary } from "../lib/messaging-tool";
 import { isDeliberateTerminalTool, readSupervisedTerminalId } from "../lib/session-terminal-tools";
 import { resolveToolDisplay, type ToolDisplay } from "../lib/tool-display";
@@ -233,7 +233,6 @@ function toolCallPresentation({
   const preview = display.target ?? (failed ? messaging?.subject : undefined);
   const previewTitle = display.fullTarget ?? preview;
   const previewVariant: "chip" | "text" = display.targetKind === "text" ? "text" : "chip";
-  const copyPayload = formatToolPayload(message);
   const hasOutput = !toolResultIsEmpty(message.toolResult);
   const isSpecialized = SPECIALIZED_TOOLS.has(registryTool);
   const showArtifactResult = message.toolResult?.truncated === true;
@@ -287,7 +286,8 @@ function toolCallPresentation({
     preview,
     previewTitle,
     previewVariant,
-    copyPayload,
+    // Built on demand: a closed row must not serialize its complete input and output.
+    readPayload: () => formatToolPayload(message),
     status,
     errorMessage,
     stateWord,
@@ -385,7 +385,8 @@ export function SessionToolCallRow({
   onRail = false,
 }: SessionToolCallRowProps) {
   const locale = useLocale();
-  const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
+  const [choice, setOwnExpanded] = useDisclosureChoice("row");
+  const ownExpanded = choice ?? defaultExpanded;
 
   if (
     isDeliberateTerminalTool(toolIdentity(message)) &&
@@ -452,7 +453,7 @@ export function SessionToolCallRow({
       errorMessage={presentation.errorMessage}
       actions={
         <CopyIconButton
-          value={presentation.copyPayload}
+          value={presentation.readPayload}
           copyLabel={m.transcript_cards_copy_tool_details({}, { locale })}
           copiedLabel={m.transcript_cards_tool_details_copied({}, { locale })}
           copyFailedLabel={m.transcript_cards_couldnt_copy_tool_details({}, { locale })}
@@ -476,7 +477,7 @@ export function SessionToolCallRow({
           permissions={permissions}
           message={message}
           messaging={presentation.messaging}
-          payload={presentation.copyPayload}
+          readPayload={presentation.readPayload}
           titleDetail={presentation.showTitleDetail ? presentation.titleDetail : undefined}
           matchedField={presentation.matchedField}
           showArtifactResult={presentation.showArtifactResult}

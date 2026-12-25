@@ -10,6 +10,7 @@ import { Suspense, lazy, useState } from "react";
 import type { ComputerId } from "@/lib/computer-scope";
 import { useTerminalHostShortcut } from "@/systems/os";
 import type { SessionTerminal, TerminalInfo } from "@/systems/terminal/parts";
+import { useDisclosureChoice } from "../hooks/use-disclosure-choice";
 import { useOpenRowTerminal } from "../hooks/use-open-row-terminal";
 import { useSessionTerminalRow } from "../hooks/use-session-terminal-catalog";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
@@ -181,7 +182,8 @@ function TerminalToolRowView({
 }: TerminalToolRowViewProps) {
   const locale = useLocale();
 
-  const [ownExpanded, setOwnExpanded] = useState(defaultExpanded);
+  const [choice, setOwnExpanded] = useDisclosureChoice("row");
+  const ownExpanded = choice ?? defaultExpanded;
   const isHostShortcut = useTerminalHostShortcut();
   const { computerId, open } = useOpenRowTerminal({
     terminalId: facts.terminalId,
@@ -251,11 +253,9 @@ function TerminalToolRowView({
       >
         <InspectorFrame
           permissions={permissions}
-          payload={JSON.stringify(
-            { input: message.toolInput, output: message.toolResult },
-            null,
-            2
-          )}
+          readPayload={() =>
+            JSON.stringify({ input: message.toolInput, output: message.toolResult }, null, 2)
+          }
         >
           {hasScreen ? (
             <Suspense
