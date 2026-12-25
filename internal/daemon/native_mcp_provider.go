@@ -53,6 +53,9 @@ func (d *Daemon) newDaemonMCPToolProvider(
 	if state.mcpStdioPool != nil {
 		options = append(options, mcppkg.WithStdioSessionPool(state.mcpStdioPool))
 	}
+	if state.mcpRemoteSessions != nil {
+		options = append(options, mcppkg.WithRemoteSessionPool(state.mcpRemoteSessions))
+	}
 	if store, ok := state.registry.(mcpauth.TokenStore); ok {
 		options = append(
 			options,

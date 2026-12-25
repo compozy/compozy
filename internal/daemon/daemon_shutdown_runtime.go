@@ -66,11 +66,18 @@ func (d *Daemon) shutdownPrelude(ctx context.Context, targets *shutdownTargets, 
 // The runtimes close together: a stdio MCP child that ignores its closed stdin can spend the whole
 // budget, and the terminals still need theirs to store their exits before the database closes.
 func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutdownTargets, errs *[]error) {
-	var mcpErr, browserErr, terminalErr error
+	var mcpErr, remoteMCPErr, browserErr, terminalErr error
 	var closing sync.WaitGroup
 	if targets.stdioMCP != nil {
 		closing.Go(func() {
 			d.timeConcurrentShutdownStep(ctx, "close_stdio_mcp", func() { mcpErr = targets.stdioMCP.Close(ctx) })
+		})
+	}
+	if targets.mcpRemoteSessions != nil {
+		closing.Go(func() {
+			d.timeConcurrentShutdownStep(
+				ctx, "close_remote_mcp", func() { remoteMCPErr = targets.mcpRemoteSessions.Close(ctx) },
+			)
 		})
 	}
 	if targets.browser != nil {
@@ -89,6 +96,7 @@ func (d *Daemon) shutdownSessionDependencies(ctx context.Context, targets *shutd
 	}
 	closing.Wait()
 	appendWrappedError(errs, "daemon: close stdio MCP sessions", mcpErr)
+	appendWrappedError(errs, "daemon: close remote MCP sessions", remoteMCPErr)
 	appendWrappedError(errs, "daemon: shutdown browser runtime", browserErr)
 	appendWrappedError(errs, "daemon: shutdown terminal runtime", terminalErr)
 }

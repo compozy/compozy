@@ -94,36 +94,49 @@ func (e *CallExecutor) CallTool(
 	return redactMCPToolResult(result)
 }
 
-// sendToolCall opens a client and sends the call. The limit of the tool starts when the request goes out.
-func (e *CallExecutor) sendToolCall(
+// sendToolCall sends the call. When the MCP session of an earlier call is gone, the call goes out one more
+// time in a new session.
+func (e *CallExecutor) sendToolCall(ctx context.Context, call *mcpToolCall) (*mcpsdk.CallToolResult, error) {
+	result, resend, err := e.sendToolCallOnce(ctx, call)
+	if resend {
+		call.healthErr = nil
+		result, _, err = e.sendToolCallOnce(ctx, call)
+	}
+	return result, err
+}
+
+// sendToolCallOnce opens a client and sends the call. The limit of the tool starts when the request goes out.
+func (e *CallExecutor) sendToolCallOnce(
 	ctx context.Context, call *mcpToolCall,
-) (result *mcpsdk.CallToolResult, err error) {
+) (result *mcpsdk.CallToolResult, resend bool, err error) {
 	client, err := e.openToolClient(ctx, call)
 	if err != nil {
 		if !errors.Is(err, errStdioCallSlotsBusy) {
 			call.healthErr = err
 		}
-		return nil, err
+		return nil, false, err
 	}
 	defer func() {
 		err = joinMCPClientCleanup(err, client)
 	}()
 	params, err := mcpCallParams(call.resolved.Server, negotiatedProtocolVersion(client.session), call.request)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	limited, budget := startToolCallBudget(ctx, call.resolved.Server.Name, call.limit)
 	defer budget.stop()
 	defer client.progress.track(params, budget)()
-	result, err = client.session.CallTool(limited, params)
+	exchange := &remoteCallExchange{}
+	result, err = client.session.CallTool(context.WithValue(limited, remoteCallExchangeKey{}, exchange), params)
 	alive := observeToolExchange(limited, client, err)
+	resend = client.observeRemoteSession(limited, exchange, err)
 	if err != nil {
 		if !alive {
 			call.healthErr = err
 		}
-		return nil, normalizeMCPErrorWithContext(limited, call.request.ToolID, err, false)
+		return nil, resend, normalizeMCPErrorWithContext(limited, call.request.ToolID, err, false)
 	}
-	return result, nil
+	return result, false, nil
 }
 
 // openToolClient opens the client of one call. A stdio server starts within the limit of the pool. A remote
@@ -136,7 +149,7 @@ func (e *CallExecutor) openToolClient(ctx context.Context, call *mcpToolCall) (*
 		defer cancel()
 		ctx = connect
 	}
-	client, err := e.openClient(ctx, &resolved, call.header)
+	client, err := e.openCallClient(ctx, &resolved, call)
 	if err == nil {
 		return client, nil
 	}
@@ -147,6 +160,26 @@ func (e *CallExecutor) openToolClient(ctx context.Context, call *mcpToolCall) (*
 		), toolspkg.ErrToolTimedOut)
 	}
 	return nil, normalizeMCPErrorWithContext(ctx, call.request.ToolID, err, false)
+}
+
+// openCallClient reuses the MCP session of a remote server when the call belongs to a CompozyOS session.
+// A server without a valid target has no identity for a shared session, so each call opens its own.
+func (e *CallExecutor) openCallClient(
+	ctx context.Context, resolved *ResolvedServer, call *mcpToolCall,
+) (*managedMCPClient, error) {
+	sessionID := strings.TrimSpace(call.request.SessionID)
+	target, targetErr := resolved.Target.Key()
+	if e.remoteSessions == nil || sessionID == "" || targetErr != nil ||
+		resolved.Server.EffectiveTransport() != compozyconfig.MCPServerTransportHTTP {
+		return e.openClient(ctx, resolved, call.header)
+	}
+	if err := e.renderHTTPServer(ctx, resolved); err != nil {
+		return nil, err
+	}
+	return e.remoteSessions.acquire(
+		ctx, remoteSessionKey{target: target, session: sessionID}, remoteSessionBinding(resolved, call.header),
+		func() (*managedMCPClient, error) { return e.openRenderedClient(ctx, resolved, call.header) },
+	)
 }
 
 func mcpCallParams(

@@ -59,6 +59,7 @@ type CallExecutor struct {
 	initialCatalogPollBackoff time.Duration
 	toolCache                 mcpToolListCache
 	stdioPool                 *StdioSessionPool
+	remoteSessions            *RemoteSessionPool
 	catalogHTTP               *mcpCatalogHTTP
 }
 
@@ -191,6 +192,13 @@ func WithToolListNormalizationCapacity(capacity int) CallExecutorOption {
 func WithStdioSessionPool(pool *StdioSessionPool) CallExecutorOption {
 	return func(executor *CallExecutor) {
 		executor.stdioPool = pool
+	}
+}
+
+// WithRemoteSessionPool keeps the MCP session of a remote server between the tool calls of one CompozyOS session.
+func WithRemoteSessionPool(pool *RemoteSessionPool) CallExecutorOption {
+	return func(executor *CallExecutor) {
+		executor.remoteSessions = pool
 	}
 }
 

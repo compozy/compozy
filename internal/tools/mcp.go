@@ -273,6 +273,7 @@ func (h *mcpHandle) Call(ctx context.Context, req CallRequest) (ToolResult, erro
 		ToolID:      h.descriptor.ID,
 		RawToolName: h.descriptor.Source.RawToolName,
 		Input:       cloneRawMessage(req.Input),
+		SessionID:   req.SessionID,
 	})
 }
 

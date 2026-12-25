@@ -162,6 +162,7 @@ type bootState struct {
 	mcpAuthStatus         toolspkg.MCPAuthStatusProvider
 	mcpRuntimeHealth      *mcppkg.RuntimeHealthRegistry
 	mcpStdioPool          *mcppkg.StdioSessionPool
+	mcpRemoteSessions     *mcppkg.RemoteSessionPool
 	toolProjectionEpoch   *mcppkg.ProjectionEpoch
 	agentProbeConfig      *agentProbeConfigState
 	loopCatalog           *resourceCatalog[looppkg.ResourceSpec]

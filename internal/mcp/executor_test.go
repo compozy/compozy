@@ -323,6 +323,111 @@ func TestMCPCallExecutor(t *testing.T) {
 		})
 	}
 
+	// Invariant: the tool calls of one CompozyOS session share one MCP session on a remote server, and a
+	// call that can have run does not go out again.
+	// Owner: outbound MCP tool calls; canonical suite: TestMCPCallExecutor.
+	t.Run("Should keep one remote MCP session for each CompozyOS session", func(t *testing.T) {
+		t.Parallel()
+		var current atomic.Pointer[http.Handler]
+		restart := func() {
+			var mu sync.Mutex
+			visits := make(map[string]int)
+			peer := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "fixture", Version: "1.0.0"}, &mcpsdk.ServerOptions{
+				SupportedProtocolVersions: []string{"2025-06-18"},
+			})
+			peer.AddTool(&mcpsdk.Tool{Name: "visit", InputSchema: json.RawMessage(`{"type":"object"}`)},
+				func(_ context.Context, request *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					visits[request.Session.ID()]++
+					text := fmt.Sprintf("visit %d", visits[request.Session.ID()])
+					return &mcpsdk.CallToolResult{Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: text}}}, nil
+				})
+			var handler http.Handler = mcpsdk.NewStreamableHTTPHandler(
+				func(*http.Request) *mcpsdk.Server { return peer }, &mcpsdk.StreamableHTTPOptions{JSONResponse: true},
+			)
+			current.Store(&handler)
+		}
+		restart()
+		var abort atomic.Bool
+		var toolRequests atomic.Int32
+		deleted := make(chan struct{}, 8)
+		remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, "read request", http.StatusInternalServerError)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if bytes.Contains(body, []byte(`"tools/call"`)) {
+				toolRequests.Add(1)
+				if abort.Load() {
+					panic(http.ErrAbortHandler)
+				}
+			}
+			(*current.Load()).ServeHTTP(w, r)
+			if r.Method == http.MethodDelete {
+				deleted <- struct{}{}
+			}
+		}))
+		t.Cleanup(remote.Close)
+
+		pool := NewRemoteSessionPool(time.Hour, nil)
+		server := compozyconfig.MCPServer{
+			Name: "fixture", Transport: compozyconfig.MCPServerTransportHTTP, URL: remote.URL,
+		}
+		executor := newTestMCPExecutor(t, server, WithRemoteSessionPool(pool))
+		server.Headers = map[string]string{"X-Team": "two"}
+		changed := newTestMCPExecutor(t, server, WithRemoteSessionPool(pool))
+		call := func(executor *CallExecutor, sessionID string) (toolspkg.ToolResult, error) {
+			return executor.CallTool(testContext(t), toolspkg.SourceRef{
+				Kind: toolspkg.SourceMCP, Owner: "fixture", RawServerName: "fixture", RawToolName: "visit",
+			}, toolspkg.MCPToolCallRequest{
+				ToolID: "mcp__fixture__visit", RawToolName: "visit", Input: json.RawMessage(`{}`), SessionID: sessionID,
+			})
+		}
+		requireVisit := func(step string, executor *CallExecutor, sessionID string, want string) {
+			t.Helper()
+			result, err := call(executor, sessionID)
+			if err != nil || result.Preview != want {
+				t.Fatalf("%s: CallTool() = %q, %v, want %q", step, result.Preview, err, want)
+			}
+		}
+
+		requireVisit("first call", executor, "sess-a", "visit 1")
+		requireVisit("second call", executor, "sess-a", "visit 2")
+		requireVisit("other session", executor, "sess-b", "visit 1")
+
+		abort.Store(true)
+		before := toolRequests.Load()
+		if _, err := call(executor, "sess-a"); err == nil {
+			t.Fatal("CallTool() on an aborted connection error = nil")
+		}
+		if sent := toolRequests.Load() - before; sent != 1 {
+			t.Fatalf("tool requests after an aborted connection = %d, want 1", sent)
+		}
+		abort.Store(false)
+		requireVisit("after a failed request", executor, "sess-a", "visit 3")
+
+		pool.CloseSession("sess-b")
+		select {
+		case <-deleted:
+		case <-testContext(t).Done():
+			t.Fatal("the MCP session of a stopped CompozyOS session stayed open")
+		}
+		requireVisit("after the stop", executor, "sess-b", "visit 1")
+		requireVisit("beside the stopped session", executor, "sess-a", "visit 4")
+
+		restart()
+		requireVisit("after a server restart", executor, "sess-a", "visit 1")
+		requireVisit("in the new session", executor, "sess-a", "visit 2")
+		requireVisit("after a definition change", changed, "sess-a", "visit 1")
+
+		if err := pool.Close(testContext(t)); err != nil {
+			t.Fatalf("RemoteSessionPool.Close() error = %v", err)
+		}
+	})
+
 	t.Run("Should distinguish an oversized HTTP discovery response from authentication failure", func(t *testing.T) {
 		t.Parallel()
 		peer := newFakeSDKServer(nil)

@@ -33,6 +33,8 @@ type managedMCPClient struct {
 	ping func(context.Context) error
 	// progress restarts the limit of a tool call when the server reports progress on it.
 	progress *toolProgressRouter
+	// pooled describes the use of a remote session that stays open for the next call.
+	pooled *remoteSessionLease
 }
 
 const maxAuthorizationChallengeDrainBytes = int64(64 << 10)
@@ -327,6 +329,8 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 	if t.header != "" {
 		cloned.Header.Set("Authorization", t.header)
 	}
+	exchange := remoteCallExchangeFrom(request)
+	exchange.observeRequest()
 	response, err := t.next.RoundTrip(cloned)
 	discoveryStatus := mcpDiscoveryHTTPStatus(request.Context())
 	if discoveryStatus == nil {
@@ -338,6 +342,7 @@ func (t authorizationRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 	if err != nil {
 		return nil, err
 	}
+	exchange.observeResponse(response.StatusCode)
 	if authErr := authorizationChallengeError(response); authErr != nil {
 		if errors.Is(authErr, ErrAuthorizationRequired) {
 			switch {

@@ -560,7 +560,7 @@ func TestShouldCallMCPProviderThroughRegistry(t *testing.T) {
 		}})
 		registry := newMCPRegistry(t, provider)
 
-		result, err := registry.Call(t.Context(), Scope{}, CallRequest{
+		result, err := registry.Call(t.Context(), Scope{SessionID: "sess-1"}, CallRequest{
 			ToolID: "mcp__github__lookup",
 			Input:  json.RawMessage(`{"query":"octo"}`),
 		})
@@ -569,6 +569,9 @@ func TestShouldCallMCPProviderThroughRegistry(t *testing.T) {
 		}
 		if got, want := result.Preview, "called lookup"; got != want {
 			t.Fatalf("result.Preview = %q, want %q", got, want)
+		}
+		if got, want := executor.lastCall().SessionID, "sess-1"; got != want {
+			t.Fatalf("executor.lastCall().SessionID = %q, want the calling session %q", got, want)
 		}
 		if got, want := executor.lastCall().RawToolName, "lookup"; got != want {
 			t.Fatalf("executor.lastCall().RawToolName = %q, want %q", got, want)
