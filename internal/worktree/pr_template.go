@@ -5,6 +5,7 @@ import (
 	"context"
 	"path"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -19,36 +20,101 @@ var defaultPRTemplatePaths = []string{
 	"docs/pull_request_template.txt",
 }
 
+type prTemplateCache struct {
+	mu      sync.Mutex
+	entries map[prTemplateKey]string
+}
+
+type prTemplateKey struct {
+	checkout, commit, paths string
+}
+
 func (s *Service) detectPRTemplate(
 	ctx context.Context,
 	worktreePath string,
 	base string,
 	templatePaths []string,
 ) string {
-	stdout, _, err := s.runner.Run(ctx, worktreePath, "ls-tree", "-r", "-z", base)
+	key := prTemplateKey{worktreePath, base, strings.Join(templatePaths, "\x00")}
+	cacheable := fullCommitID.MatchString(base)
+	if cacheable {
+		s.prTemplates.mu.Lock()
+		body, found := s.prTemplates.entries[key]
+		s.prTemplates.mu.Unlock()
+		if found {
+			return body
+		}
+	}
+	body, err := s.loadPRTemplate(ctx, worktreePath, base, templatePaths)
 	if err != nil {
 		return ""
 	}
-	entries := make(map[string]string)
-	directoryCandidates := make([]string, 0)
-	for raw := range bytes.SplitSeq(stdout, []byte{0}) {
-		metadataAndName := strings.SplitN(string(raw), "\t", 2)
-		if len(metadataAndName) != 2 {
-			continue
+	if cacheable {
+		s.prTemplates.mu.Lock()
+		defer s.prTemplates.mu.Unlock()
+		if s.prTemplates.entries == nil {
+			s.prTemplates.entries = make(map[prTemplateKey]string)
 		}
-		metadata := strings.Fields(metadataAndName[0])
-		if len(metadata) != 3 || metadata[1] != "blob" ||
-			(metadata[0] != "100644" && metadata[0] != "100755") {
-			continue
+		if len(s.prTemplates.entries) >= 128 {
+			for old := range s.prTemplates.entries {
+				delete(s.prTemplates.entries, old)
+				break
+			}
 		}
-		name := metadataAndName[1]
-		lower := strings.ToLower(name)
-		entries[lower] = name
-		if isPRTemplateDirectoryCandidate(lower) {
-			directoryCandidates = append(directoryCandidates, name)
+		s.prTemplates.entries[key] = body
+	}
+	return body
+}
+
+// Read only direct children of template locations. The tree supplies the spelling
+// of each directory, so a mixed-case template remains visible on every platform.
+func (s *Service) loadPRTemplate(
+	ctx context.Context, worktreePath, base string, templatePaths []string,
+) (string, error) {
+	groups := prTemplatePathGroups(templatePaths)
+	dirs := map[string]bool{".github": true, "docs": true}
+	for _, group := range groups {
+		for _, name := range group {
+			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+				dirs[dir] = true
+			}
 		}
 	}
-	for _, group := range prTemplatePathGroups(templatePaths) {
+	entries := make(map[string]string)
+	var directoryCandidates []string
+	visited := make(map[string]bool)
+	args := []string{"ls-tree", "-z", base}
+	for len(args) > 0 {
+		stdout, _, err := s.runner.Run(ctx, worktreePath, args...)
+		if err != nil || len(stdout) >= maxGitOutputBytes {
+			return "", err
+		}
+		var children []string
+		for raw := range bytes.SplitSeq(stdout, []byte{0}) {
+			header, name, ok := strings.Cut(string(raw), "\t")
+			fields := strings.Fields(header)
+			if !ok || len(fields) != 3 {
+				continue
+			}
+			lower := strings.ToLower(name)
+			if fields[1] == "tree" && !visited[name] && (dirs[lower] || path.Base(lower) == "pull_request_template") {
+				visited[name] = true
+				children = append(children, name+"/")
+			}
+			if fields[1] != "blob" || (fields[0] != "100644" && fields[0] != "100755") {
+				continue
+			}
+			entries[lower] = name
+			if isPRTemplateDirectoryCandidate(lower) {
+				directoryCandidates = append(directoryCandidates, name)
+			}
+		}
+		if len(children) == 0 {
+			break
+		}
+		args = append([]string{"--literal-pathspecs", "ls-tree", "-z", base, "--"}, children...)
+	}
+	for _, group := range groups {
 		candidates := make([]string, 0, len(group))
 		for _, candidate := range group {
 			if actual := entries[candidate]; actual != "" {
@@ -56,14 +122,14 @@ func (s *Service) detectPRTemplate(
 			}
 		}
 		if len(candidates) > 1 {
-			return ""
+			return "", nil
 		}
 		if len(candidates) == 1 {
 			return s.readPRTemplateBlob(ctx, worktreePath, base, candidates[0])
 		}
 	}
 	if len(directoryCandidates) != 1 {
-		return ""
+		return "", nil
 	}
 	return s.readPRTemplateBlob(ctx, worktreePath, base, directoryCandidates[0])
 }
@@ -103,10 +169,10 @@ func isPRTemplateDirectoryCandidate(lower string) bool {
 		strings.HasPrefix(lower, "pull_request_template/")
 }
 
-func (s *Service) readPRTemplateBlob(ctx context.Context, worktreePath, base, name string) string {
+func (s *Service) readPRTemplateBlob(ctx context.Context, worktreePath, base, name string) (string, error) {
 	stdout, _, err := s.runner.Run(ctx, worktreePath, "show", base+":"+name)
 	if err != nil || bytes.IndexByte(stdout, 0) >= 0 {
-		return ""
+		return "", err
 	}
 	if len(stdout) > prTemplateMaxBytes {
 		stdout = stdout[:prTemplateMaxBytes]
@@ -114,5 +180,5 @@ func (s *Service) readPRTemplateBlob(ctx context.Context, worktreePath, base, na
 			stdout = stdout[:len(stdout)-1]
 		}
 	}
-	return strings.TrimSpace(string(stdout))
+	return strings.TrimSpace(string(stdout)), nil
 }

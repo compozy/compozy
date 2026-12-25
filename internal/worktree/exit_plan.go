@@ -58,16 +58,12 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 	if item.State != StateReady {
 		return nil, ErrNotReady
 	}
-	status, err := s.readExitStatus(ctx, item.WorkspaceID, item.ID)
+	status, scope, err := s.readExitStatus(ctx, item.WorkspaceID, item.ID)
 	if err != nil {
 		return nil, err
 	}
 	if status.ReadError != "" {
 		return s.unreadableExitPlan(ctx, *item, status)
-	}
-	scope, err := s.readExitCommitScope(ctx, *item, status)
-	if err != nil {
-		return nil, err
 	}
 	remoteURLs, err := s.readOriginRemoteURLs(ctx, item.Path)
 	if err != nil {
@@ -113,15 +109,31 @@ func (s *Service) exitPlan(ctx context.Context, workspaceID, id string, action b
 // The target is reread right before the refresh, as an explicit refresh does,
 // so a checkout that went missing after the readiness check gets ErrMissing
 // instead of a plan and a persisted status.
-func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*Status, error) {
+func (s *Service) readExitStatus(ctx context.Context, workspaceID, id string) (*Status, ExitCommitScope, error) {
 	item, err := s.statusTarget(ctx, workspaceID, id)
 	if err != nil {
-		return nil, err
+		return nil, ExitCommitScope{}, err
 	}
 	if _, err := s.capability.Check(ctx); err != nil {
-		return nil, err
+		return nil, ExitCommitScope{}, err
 	}
-	return s.persistStatus(ctx, *item)
+	raw, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z")
+	var parsed GitStatus
+	if err == nil {
+		parsed, err = ParseStatusV2(raw)
+	}
+	var status Status
+	if err != nil {
+		status = s.statusReadFailure(*item, stderr, err)
+	} else {
+		status = s.statusFromSnapshot(ctx, *item, parsed)
+	}
+	saved, err := s.saveCheckoutStatus(ctx, *item, status)
+	if err != nil || status.ReadError != "" {
+		return saved, ExitCommitScope{}, err
+	}
+	scope, err := exitCommitScope(raw, saved)
+	return saved, scope, err
 }
 
 func (s *Service) remoteUnreadableExitPlan(
@@ -421,14 +433,7 @@ func (s *Service) readOriginRemoteURLs(ctx context.Context, path string) ([]stri
 	return remotes, nil
 }
 
-func (s *Service) readExitCommitScope(ctx context.Context, item Worktree, status *Status) (ExitCommitScope, error) {
-	stdout, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "-z", "--untracked-files=all")
-	if err != nil {
-		return ExitCommitScope{}, refusal(
-			ErrStatusUnreadable,
-			diagnostics.RedactAndBound(strings.TrimSpace(string(stderr)), 2048),
-		)
-	}
+func exitCommitScope(stdout []byte, status *Status) (ExitCommitScope, error) {
 	untracked, err := ParseUntrackedStatusV2(stdout)
 	if err != nil {
 		return ExitCommitScope{}, refusal(ErrStatusUnreadable, err.Error())

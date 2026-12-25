@@ -63,7 +63,10 @@ func (s *Service) refreshStatus(ctx context.Context, item Worktree) (*Status, er
 // that refreshes as a side effect must not publish a frame its own readers
 // treat as an invalidation, or every read schedules the next one.
 func (s *Service) persistStatus(ctx context.Context, item Worktree) (*Status, error) {
-	status := s.collectStatus(ctx, item)
+	return s.saveCheckoutStatus(ctx, item, s.collectStatus(ctx, item))
+}
+
+func (s *Service) saveCheckoutStatus(ctx context.Context, item Worktree, status Status) (*Status, error) {
 	if err := s.store.SaveStatus(ctx, item.WorkspaceID, item.ID, status); err != nil {
 		if status.ReadError != "" {
 			return nil, fmt.Errorf("worktree: persist status read failure: %w", err)
@@ -80,6 +83,10 @@ func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
 	if err != nil {
 		return s.statusReadFailure(item, stderr, err)
 	}
+	return s.statusFromSnapshot(ctx, item, parsed)
+}
+
+func (s *Service) statusFromSnapshot(ctx context.Context, item Worktree, parsed GitStatus) Status {
 	merged := Numstat{}
 	if parsed.DirtyFiles > 0 {
 		unstagedOutput, stderr, err := s.runner.Run(ctx, item.Path, "diff", "--numstat", "-z")

@@ -14,7 +14,7 @@ func TestPRTemplateDetection(t *testing.T) {
 		t.Parallel()
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "ls-tree -r -z main":
+			case "ls-tree -z main":
 				return gitResponse{stdout: []byte(
 					"100644 blob abc\t.github/pull_request_template.md\x00" +
 						"120000 blob def\tpull_request_template.md\x00",
@@ -33,6 +33,26 @@ func TestPRTemplateDetection(t *testing.T) {
 			nil,
 		); got != "## Summary\n\nDescribe the change." {
 			t.Fatalf("detectPRTemplate() = %q", got)
+		}
+	})
+
+	t.Run("Should limit tree reads and reuse an immutable base for the same provider", func(t *testing.T) {
+		t.Parallel()
+		oid := strings.Repeat("a", 40)
+		runner := &recordingGitRunner{responses: []gitResponse{
+			{stdout: []byte("040000 tree abc\t.GitHub\x00040000 tree def\tsrc\x00")},
+			{stdout: []byte("100644 blob abc\t.GitHub/PULL_REQUEST_TEMPLATE.md\x00")},
+			{stdout: []byte("Review this change.")},
+		}}
+		service := NewService(newMemoryWorktreeStore(), runner)
+		for range 2 {
+			if got := service.detectPRTemplate(t.Context(), "/repo", oid, nil); got != "Review this change." {
+				t.Fatalf("template = %q", got)
+			}
+		}
+		calls := runner.invocations()
+		if len(calls) != 3 || strings.Join(calls[1].args, " ") != "--literal-pathspecs ls-tree -z "+oid+" -- .GitHub/" {
+			t.Fatalf("template reads = %+v", calls)
 		}
 	})
 
