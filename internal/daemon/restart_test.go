@@ -199,6 +199,10 @@ func TestRestartMigrationProgress(t *testing.T) {
 			operation.Status != RestartStatusStarting {
 			t.Fatalf("finished migration = %#v, %v; want progress cleared while still starting", operation, err)
 		}
+		report(globaldb.MigrationProgress{Stage: globaldb.MigrationStageSessionRecovery, Total: 4})
+		if got := journal(); got == nil || got.Stage != globaldb.MigrationStageSessionRecovery || got.Total != 4 {
+			t.Fatalf("next stage = %#v, want its first count at once", got)
+		}
 
 		if _, err := store.RecordProgress("restart-migrating", &RestartProgress{
 			Stage: globaldb.MigrationStageTelemetryRelocation, Completed: 1, Total: 2,
