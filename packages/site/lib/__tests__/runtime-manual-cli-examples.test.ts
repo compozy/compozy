@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const contentRoot = resolve(siteRoot, "content");
 const cliReferenceRoot = resolve(contentRoot, "docs/cli");
+// This post records a release with commands that later releases removed. Its first note says so.
+const historicalPost = /^blog\/posts(?:-pt-BR)?\/graph-loop-editor-local-gateway\.mdx$/;
 
 type ManualDoc = {
   path: string;
@@ -109,9 +111,20 @@ function generatedCLICommands(): Set<string> {
   return commands;
 }
 
+function commandGroups(generatedCommands: Set<string>): Set<string> {
+  return new Set(
+    [...generatedCommands]
+      .filter(command => command.includes(" "))
+      .map(command => command.slice(0, command.lastIndexOf(" ")))
+  );
+}
+
+// Returns the longest known command of each invocation, or "" when the subcommand does not exist.
+// A group is a command of its own, so "compozy removed-verb" still has the known prefix "compozy".
 function extractManualCompozyCommandPrefixes(
   line: string,
-  generatedCommands: Set<string>
+  generatedCommands: Set<string>,
+  groups: Set<string>
 ): string[] {
   const commands: string[] = [];
   const tokens = line
@@ -126,34 +139,41 @@ function extractManualCompozyCommandPrefixes(
     }
 
     let longest = "";
+    let next = index + 1;
     for (let end = index + 1; end <= tokens.length; end += 1) {
       const candidate = tokens.slice(index, end).join(" ");
       if (generatedCommands.has(candidate)) {
         longest = candidate;
+        next = end;
       }
     }
-    commands.push(longest);
+    const unknownSubcommand = groups.has(longest) && /^[a-z][a-z-]*$/.test(tokens[next] ?? "");
+    commands.push(unknownSubcommand ? "" : longest);
   }
   return commands;
 }
 
 function manualCompozyCommandViolations(): string[] {
   const generatedCommands = generatedCLICommands();
-  return listManualDocs(contentRoot).flatMap(doc =>
-    extractBashBlocks(doc).flatMap(block =>
-      block
-        .replaceAll("\\\n", " ")
-        .split("\n")
-        .flatMap(line =>
-          extractManualCompozyCommandPrefixes(line, generatedCommands).map(command => ({
-            command,
-            line,
-          }))
-        )
-        .filter(({ command }) => command === "")
-        .map(({ line }) => `${doc.path}: ${line.trim()}`)
-    )
-  );
+  const groups = commandGroups(generatedCommands);
+  return listManualDocs(contentRoot)
+    .filter(doc => !historicalPost.test(doc.path))
+    .flatMap(doc =>
+      extractBashBlocks(doc).flatMap(block =>
+        block
+          .replaceAll("\\\n", " ")
+          .split("\n")
+          .filter(line => !/^\s*#/.test(line))
+          .flatMap(line =>
+            extractManualCompozyCommandPrefixes(line, generatedCommands, groups).map(command => ({
+              command,
+              line,
+            }))
+          )
+          .filter(({ command }) => command === "")
+          .map(({ line }) => `${doc.path}: ${line.trim()}`)
+      )
+    );
 }
 
 describe("manual site CLI examples", () => {
