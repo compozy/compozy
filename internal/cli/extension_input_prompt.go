@@ -240,22 +240,9 @@ func (p *extensionInputPrompter) read(ctx context.Context, hidden bool) (string,
 		}
 		return "", err
 	}
-	if ctx.Err() != nil {
+	text, err := readUntilCanceled(ctx, readLine)
+	if err != nil && ctx.Err() != nil {
 		return abort()
 	}
-	type answer struct {
-		text string
-		err  error
-	}
-	done := make(chan answer, 1)
-	go func() {
-		text, err := readLine()
-		done <- answer{text: text, err: err}
-	}()
-	select {
-	case result := <-done:
-		return result.text, result.err
-	case <-ctx.Done():
-		return abort()
-	}
+	return text, err
 }

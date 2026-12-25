@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -294,7 +293,7 @@ func applyLoginNews(
 		); err != nil {
 			return err
 		}
-		answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+		answer, err := readPromptAnswer(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
 		if err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}

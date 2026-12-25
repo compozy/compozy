@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -230,7 +229,7 @@ func readAccountDeletionConfirmation(cmd *cobra.Command, writer io.Writer) (stri
 	if _, err := fmt.Fprint(writer, commandLabel(cmd, "Type your email to confirm: ")); err != nil {
 		return "", err
 	}
-	email, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	email, err := readPromptAnswer(cmd.Context(), cmd.InOrStdin(), writer)
 	if errors.Is(err, io.EOF) && email != "" {
 		return email, nil
 	}

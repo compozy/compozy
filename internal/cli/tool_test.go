@@ -6,12 +6,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -463,6 +466,55 @@ func TestToolInvokeCommandInputs(t *testing.T) {
 		if response.Status != "completed" {
 			t.Fatalf("status = %q, want completed", response.Status)
 		}
+	})
+
+	t.Run("Should invoke with dash input from stdin", func(t *testing.T) {
+		t.Parallel()
+
+		const payload = `{"tool_id":"compozy__skill_view"}`
+		client := &stubClient{
+			invokeToolFn: func(_ context.Context, _ string, request ToolInvokeRequest) (ToolInvokeResponseRecord, error) {
+				if string(request.Input) != payload {
+					t.Fatalf("InvokeTool input = %s, want %s", request.Input, payload)
+				}
+				return sampleInvokeResponse(), nil
+			},
+		}
+		if _, _, err := executeRootCommandWithInput(
+			t, newWorkspaceTestDeps(t, client), payload,
+			"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "--input", "-", "-o", "json",
+		); err != nil {
+			t.Fatalf("tool invoke --input - error = %v", err)
+		}
+	})
+
+	t.Run("Should explain a wait for a pipe that stays open", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			invoked := false
+			deps := newWorkspaceTestDeps(t, &stubClient{
+				invokeToolFn: func(_ context.Context, _ string, request ToolInvokeRequest) (ToolInvokeResponseRecord, error) {
+					invoked = string(request.Input) == `{}`
+					return sampleInvokeResponse(), nil
+				},
+			})
+			release := make(chan struct{})
+			stderr := &toolInputNoticeWriter{release: release}
+			cmd := newRootCommand(deps)
+			cmd.SetIn(&blockedInput{started: func() {}, release: release})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(stderr)
+			cmd.SetArgs([]string{"tool", "invoke", toolspkg.ToolIDToolInfo.String(), "-o", "json"})
+			started := time.Now()
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("tool invoke error = %v", err)
+			}
+			if !invoked || time.Since(started) != 2*time.Second ||
+				!strings.Contains(stderr.String(), "Use --input '{}'") {
+				t.Fatalf("invoked = %t after %s, stderr = %q", invoked, time.Since(started), stderr.String())
+			}
+		})
 	})
 
 	t.Run("Should invoke with empty object when no input is provided", func(t *testing.T) {
@@ -1501,6 +1553,19 @@ func TestToolRenderingAndValidationHelpers(t *testing.T) {
 			t.Fatalf("redactToolRawJSON(invalid) = %q, want valid fully redacted JSON", got)
 		}
 	})
+}
+
+// toolInputNoticeWriter ends the input when the command explains that it waits.
+type toolInputNoticeWriter struct {
+	bytes.Buffer
+	release chan struct{}
+}
+
+func (w *toolInputNoticeWriter) Write(data []byte) (int, error) {
+	if strings.Contains(string(data), "Waiting for JSON input") {
+		close(w.release)
+	}
+	return w.Buffer.Write(data)
 }
 
 func executeRootCommandWithInput(

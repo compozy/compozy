@@ -25,7 +25,7 @@ func TestSupportBundleLanguage(t *testing.T) {
 		} {
 			t.Setenv("COMPOZY_LANG", tc.locale)
 			var prompt bytes.Buffer
-			confirmed, err := readSupportBundleConsent(strings.NewReader(tc.answer+"\n"), &prompt)
+			confirmed, err := readSupportBundleConsent(t.Context(), strings.NewReader(tc.answer+"\n"), &prompt)
 			if confirmed != tc.confirmed || (err == nil) != tc.confirmed ||
 				!strings.Contains(prompt.String(), tc.prompt) {
 				t.Fatalf("answer %q, prompt %q, confirmed %t, error %v", tc.answer, prompt.String(), confirmed, err)

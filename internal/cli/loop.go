@@ -438,6 +438,7 @@ func newLoopEditCommand(deps commandDeps) *cobra.Command {
 
 func newLoopDeleteCommand(deps commandDeps) *cobra.Command {
 	var workspaceRef, name string
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   loopDeleteKey,
 		Short: "Delete one user-authored Loop definition",
@@ -449,6 +450,10 @@ func newLoopDeleteCommand(deps commandDeps) *cobra.Command {
 			}
 			loopName, err := requiredLoopFlag(loopNameKey, name)
 			if err != nil {
+				return err
+			}
+			question := fmt.Sprintf(humanLabel("Delete the Loop %s for good?"), loopName)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
 				return err
 			}
 			if err := client.DeleteLoop(
@@ -464,6 +469,7 @@ func newLoopDeleteCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&workspaceRef, loopWorkspaceKey, "", "Override workspace (ID, name, or path)")
 	cmd.Flags().StringVar(&name, loopNameKey, "", "Loop name")
+	bindConfirmFlag(cmd, &yes)
 	mustMarkFlagRequired(cmd, loopNameKey)
 	return cmd
 }

@@ -187,7 +187,7 @@ func newComputerToggleCommand(deps commandDeps, name string, enabled bool) *cobr
 }
 
 func newComputerRemoveCommand(deps commandDeps) *cobra.Command {
-	var unlink, uninstall bool
+	var unlink, uninstall, yes bool
 	cmd := &cobra.Command{
 		Use:   "remove <name|id>",
 		Short: "Remove a computer from this controller",
@@ -195,6 +195,14 @@ func newComputerRemoveCommand(deps commandDeps) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, item, err := computerCommandTarget(cmd, deps, args[0])
 			if err != nil {
+				return err
+			}
+			if err := confirmDestructive(
+				cmd,
+				deps,
+				computerRemoveQuestion(item.Name, unlink, uninstall),
+				yes,
+			); err != nil {
 				return err
 			}
 			result, err := client.RemoveComputer(cmd.Context(), item.ID, unlink, uninstall)
@@ -215,7 +223,20 @@ func newComputerRemoveCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&unlink, "unlink", false, "Also unlink the computer from the account")
 	cmd.Flags().BoolVar(&uninstall, "uninstall", false, "Also uninstall the managed SSH service")
+	bindConfirmFlag(cmd, &yes)
 	return cmd
+}
+
+func computerRemoveQuestion(name string, unlink, uninstall bool) string {
+	var question strings.Builder
+	if unlink {
+		fmt.Fprintf(&question, humanLabel("This also unlinks %s from your account.\n"), name)
+	}
+	if uninstall {
+		fmt.Fprintf(&question, humanLabel("This also uninstalls the CompozyOS service on %s.\n"), name)
+	}
+	fmt.Fprintf(&question, humanLabel("Remove %s from this computer?"), name)
+	return question.String()
 }
 
 func newComputerRoutesCommand(deps commandDeps) *cobra.Command {

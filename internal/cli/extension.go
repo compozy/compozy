@@ -257,7 +257,7 @@ func runExtensionInstall(
 func newExtensionRemoveCommand(deps commandDeps) *cobra.Command {
 	var workspaceRef string
 	var global bool
-	var permanent bool
+	var permanent, yes bool
 	var force bool
 	command := &cobra.Command{
 		Use:   cliRemoveNameUse,
@@ -275,6 +275,12 @@ func newExtensionRemoveCommand(deps commandDeps) *cobra.Command {
 			if permanent {
 				// Permanent removal targets the global built-in. A profile selection must not reach its request,
 				// which the daemon answers with 400, so this branch returns before the profile is prepared.
+				question := fmt.Sprintf(
+					humanLabel("The built-in extension %s stays removed until you restore it. Remove it?"), args[0],
+				)
+				if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+					return err
+				}
 				item, removeErr := removeExtensionPermanently(cmd.Context(), baseClient, args[0])
 				if removeErr != nil {
 					return removeErr
@@ -312,6 +318,7 @@ func newExtensionRemoveCommand(deps commandDeps) *cobra.Command {
 		false,
 		"Remove a bundled built-in permanently; it will not return until restored (global only)",
 	)
+	bindConfirmFlag(command, &yes)
 	registerExtensionForceFlag(command, &force)
 	return command
 }

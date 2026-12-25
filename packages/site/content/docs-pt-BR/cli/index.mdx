@@ -93,6 +93,23 @@ Alguns comandos têm outros códigos de saída, como `compozy session wait` e `c
 
 As linhas de progresso e os avisos de configuração também vão para stderr. Somente o formato `human` mostra essas linhas, por isso stdout contém apenas o resultado. Para ler os avisos de configuração em um script, execute `compozy config validate --output json`.
 
+Outras duas mensagens vão para stderr em todos os formatos: o aviso de que um comando vai mudar em uma versão futura e a mensagem de `compozy tool invoke` quando ele aguarda a entrada JSON em stdin por mais de dois segundos.
+
+## Perguntas e exclusão definitiva
+
+Estes comandos informam o que será excluído e perguntam `[s/N]` antes de continuar:
+
+- `compozy workspace remove`, `compozy session remove` e `compozy loop delete`
+- `compozy vault delete`, `compozy automation jobs delete` e `compozy automation triggers delete`
+- `compozy extension remove --permanent` e `compozy computer remove`
+- `compozy remote unlink` e `compozy remote devices revoke`
+
+Qualquer resposta diferente de sim não altera nada. Para manter os dados de um projeto, use `compozy workspace archive`.
+
+Adicione `--yes` em um script. Sem um terminal, ou com `json`, `jsonl` ou `toon`, esses comandos ainda excluem sem perguntar e depois mostram um aviso. A partir da v0.10.0, eles exigem `--yes` nesses casos.
+
+Pressione Ctrl-C em uma pergunta ou em um pedido de senha para interromper o comando. Um segundo Ctrl-C encerra um comando que não para.
+
 ## Seleção automática e explícita de workspace
 
 Os comandos que usam um workspace aceitam o ID, o nome registrado ou o caminho.

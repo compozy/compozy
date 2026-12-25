@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -321,9 +320,9 @@ func resolveResourceSpec(cmd *cobra.Command, inline string, filePath string) (js
 	var payload []byte
 	var err error
 	if filePath == "-" {
-		payload, err = io.ReadAll(cmd.InOrStdin())
+		payload, err = readCommandInput(cmd.Context(), cmd.InOrStdin(), "cli: read resource spec stdin")
 		if err != nil {
-			return nil, wrapCLIError("cli: read resource spec stdin", err)
+			return nil, err
 		}
 	} else {
 		payload, err = os.ReadFile(filePath)

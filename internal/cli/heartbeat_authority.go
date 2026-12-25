@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -75,7 +74,7 @@ func confirmHeartbeatAuthority(
 		prompt = humanLabel("Revoke these check-in permissions? [y/N] ")
 	}
 	fmt.Fprint(cmd.ErrOrStderr(), prompt)
-	answer, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	answer, err := readPromptAnswer(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr())
 	if err != nil {
 		return false, err
 	}

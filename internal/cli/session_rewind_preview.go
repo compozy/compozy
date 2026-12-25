@@ -87,7 +87,11 @@ func readRewindConfirmation(ctx context.Context, input io.Reader) error {
 		return err
 	}
 	read := func(reader io.Reader) (string, error) {
-		return "", readMoveConfirmation(bufio.NewReader(reader), "cli: rewind canceled")
+		answer, err := bufio.NewReader(reader).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", wrapCLIError("read move confirmation", err)
+		}
+		return "", moveConfirmation(answer, "cli: rewind canceled")
 	}
 	var err error
 	if file, ok := input.(*os.File); ok {

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -141,18 +140,18 @@ func confirmSupportBundleCreation(cmd *cobra.Command, yes bool) (bool, error) {
 	if !supportBundleInputIsTerminal(input) {
 		return false, cliErrorf("cli: support bundle creation requires --yes when stdin is not interactive")
 	}
-	return readSupportBundleConsent(input, cmd.ErrOrStderr())
+	return readSupportBundleConsent(cmd.Context(), input, cmd.ErrOrStderr())
 }
 
-func readSupportBundleConsent(input io.Reader, output io.Writer) (bool, error) {
+func readSupportBundleConsent(ctx context.Context, input io.Reader, output io.Writer) (bool, error) {
 	const message = "Support bundles include redacted config, log tails, crash reports, update history, " +
 		"provider metadata, event summaries, and status artifacts. Create support bundle? [y/N] "
 	if _, err := fmt.Fprint(output, humanLabel(message)); err != nil {
 		return false, wrapCLIError("cli: write support bundle consent prompt", err)
 	}
-	line, err := bufio.NewReader(input).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, wrapCLIError("cli: read support bundle consent", err)
+	line, err := readPromptLine(ctx, input, output, "cli: read support bundle consent")
+	if err != nil {
+		return false, err
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {

@@ -140,7 +140,8 @@ func newVaultPutCommand(deps commandDeps) *cobra.Command {
 }
 
 func newVaultDeleteCommand(deps commandDeps) *cobra.Command {
-	return &cobra.Command{
+	var yes bool
+	cmd := &cobra.Command{
 		Use:   "delete <ref>",
 		Short: "Delete one vault secret",
 		Args:  exactOneNonBlankArg(),
@@ -150,16 +151,22 @@ func newVaultDeleteCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			ref := strings.TrimSpace(args[0])
+			question := fmt.Sprintf(humanLabel("Delete the secret %s for good?"), ref)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+				return err
+			}
 			if err := client.DeleteVaultSecret(cmd.Context(), ref); err != nil {
 				return err
 			}
 			return writeVaultDeleteOutput(cmd, vaultDeleteRecord{Ref: ref, Status: vaultDeletedKey})
 		},
 	}
+	bindConfirmFlag(cmd, &yes)
+	return cmd
 }
 
 func readVaultSecretStdin(cmd *cobra.Command) (string, error) {
-	content, err := readOptionalCommandInput(cmd.InOrStdin())
+	content, err := readOptionalCommandInput(cmd.Context(), cmd.InOrStdin(), nil)
 	if err != nil {
 		return "", err
 	}
