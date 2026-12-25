@@ -62,8 +62,9 @@ export interface SessionChangeItemsOptions {
 }
 
 /**
- * The diff list in summary order. An item's version changes with the revision or the file's
- * fingerprint, so a refresh reloads exactly the files that moved.
+ * The diff list in summary order. A patch is the file against the merge base, so an item's version
+ * names those two and not the revision. A refresh reloads exactly the files that moved: on Branch
+ * scope a commit moves only HEAD, so it reloads nothing.
  */
 export function sessionChangeItems(
   summary: SessionChangesSummary,
@@ -72,7 +73,7 @@ export function sessionChangeItems(
   return summary.files.map(file => {
     const revealed = options.revealed.has(file.path);
     const gated = file.sensitive === true && !revealed;
-    const version = `${summary.revision}|${file.fingerprint}${revealed ? "|revealed" : ""}`;
+    const version = `${summary.base.merge_base_sha}|${file.fingerprint}${revealed ? "|revealed" : ""}`;
     const refusal = options.expandRefusals?.get(file.path);
     const expandBlock = refusal?.version === version ? refusal.reason : undefined;
     return {

@@ -145,16 +145,20 @@ function contextPatch(path: string): string {
   ].join("\n");
 }
 
-function mockPatches() {
+function mockPatches({ staleRevision }: { staleRevision?: string } = {}) {
   vi.mocked(getSessionChangePatches).mockImplementation(
-    async (_request, targets: readonly SessionChangeTarget[]) =>
-      ({
+    async (request, targets: readonly SessionChangeTarget[]) => {
+      if (request.revision === staleRevision) {
+        throw new SessionChangesApiError("changes moved", 409, "changes_stale");
+      }
+      return {
         patches: targets.map(target => ({
           path: target.path,
           fingerprint: `f:${target.path}`,
           patch: contextPatch(target.path),
         })),
-      }) as Awaited<ReturnType<typeof getSessionChangePatches>>
+      } as Awaited<ReturnType<typeof getSessionChangePatches>>;
+    }
   );
 }
 
@@ -717,6 +721,44 @@ describe("SessionChangesTab", () => {
     fireEvent.keyDown(screen.getByTestId("session-changes-tab"), { altKey: true, code: "KeyS" });
     expect(reviewPreference(sessionId)?.diffMode).toBeUndefined();
     expect(viewer).toHaveAttribute("data-mode", "unified");
+  });
+
+  // Invariant: a refresh loads the patches that can be different. A commit moves HEAD and the
+  // summary revision, not the diff of a file against the merge base.
+  it("Should keep the diff of an unchanged file when a commit moves the revision", async () => {
+    vi.mocked(getSessionChanges)
+      .mockResolvedValueOnce(changesSummary(["a.go"]))
+      .mockResolvedValue(
+        changesSummary(["a.go", "b.go"], {
+          head: { branch: "feat/x", sha: "99aa00bb11cc" },
+          revision: "sha256:r2",
+        })
+      );
+    mockPatches();
+    renderChangesTab("sess-commit-refresh");
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByTestId("changes-refresh"));
+    await waitFor(() => expect(expandControls("b.go")).toBeGreaterThan(0));
+    const requested = vi
+      .mocked(getSessionChangePatches)
+      .mock.calls.flatMap(([, targets]) => targets.map(target => target.path));
+    expect(requested).toEqual(["a.go", "b.go"]);
+  });
+
+  // US-010.AC-3. Invariant: one stale read heals by itself. The files that failed are read again
+  // under the fresh summary, never under the revision that was refused.
+  it("Should draw a file whose first read was stale without a refresh warning", async () => {
+    vi.mocked(getSessionChanges)
+      .mockResolvedValueOnce(changesSummary(["a.go"]))
+      .mockResolvedValue(changesSummary(["a.go"], { revision: "sha256:r2" }));
+    mockPatches({ staleRevision: "sha256:r1" });
+    renderChangesTab("sess-stale-heals");
+
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+    expect(screen.queryByTestId("changes-refresh-failed")).not.toBeInTheDocument();
+    expect(getSessionChanges).toHaveBeenCalledTimes(2);
+    expect(getSessionChangePatches).toHaveBeenCalledTimes(2);
   });
 
   // US-007.EC-5. Invariant: when the daemon refuses a file's full contents as too large, the
