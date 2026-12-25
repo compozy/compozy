@@ -116,3 +116,6 @@ change. Regressions: `session-fork-dialog.test.tsx`, `session-thread.test.tsx`, 
    longer available. The agent's carried context is unaffected."
 
 Automated evidence: `session-thread.test.tsx` "inherited conversation".
+
+qa-impact: 2026-12-24 the divider is a named group, not a separator. A screen reader reads its name
+and reaches the link to the source by role button. The move and subagent dividers do the same.

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { Button } from "../button";
 import { Separator } from "../separator";
 
 const meta: Meta<typeof Separator> = {
@@ -65,6 +66,26 @@ export const AccentLabel: Story = {
       <span className="text-sm text-muted-foreground">Read</span>
       <Separator label="New" tone="brand" />
       <span className="text-sm text-muted-foreground">Unread</span>
+    </div>
+  ),
+};
+
+/** With `aria-label` the divider is a named group, so the action in the label stays reachable. */
+export const NamedWithAction: Story = {
+  args: {},
+  render: () => (
+    <div className="flex flex-col gap-3">
+      <span className="text-sm text-muted-foreground">Earlier</span>
+      <Separator
+        aria-label="Forked from Ship checkout"
+        label={
+          <Button className="h-auto px-0" size="xs" type="button" variant="link">
+            Forked from Ship checkout
+          </Button>
+        }
+        labelClassName="flex min-w-0 normal-case tracking-normal"
+      />
+      <span className="text-sm text-muted-foreground">Later</span>
     </div>
   ),
 };

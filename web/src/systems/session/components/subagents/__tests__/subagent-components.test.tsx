@@ -329,9 +329,7 @@ describe("SubagentOriginDivider (UT-W12)", () => {
         onOpenParent={onOpenParent}
       />
     );
-    expect(
-      screen.getByRole("separator", { name: "Subagent of Ship checkout v2" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Subagent of Ship checkout v2" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open parent" }));
     expect(onOpenParent).toHaveBeenCalledWith("sess-parent");
   });
@@ -339,7 +337,7 @@ describe("SubagentOriginDivider (UT-W12)", () => {
   it("Should read Subagent of a deleted session with no action once the parent is gone", () => {
     renderUI(<SubagentOriginDivider parent={null} onOpenParent={vi.fn()} />);
     expect(
-      screen.getByRole("separator", { name: "Subagent of a deleted session" })
+      screen.getByRole("group", { name: "Subagent of a deleted session" })
     ).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });

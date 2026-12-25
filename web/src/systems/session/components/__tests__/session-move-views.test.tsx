@@ -169,7 +169,7 @@ describe("UT-066: ignored-files warning in the dialog", () => {
 describe("UT-063: SessionMoveDivider", () => {
   it("Should read as one sentence naming both computers", () => {
     withUI(<SessionMoveDivider from={MOVE_MACBOOK} to={MOVE_DEVBOX_COMPUTER} />);
-    const divider = screen.getByRole("separator", { name: "Session moved from MacBook to devbox" });
+    const divider = screen.getByRole("group", { name: "Session moved from MacBook to devbox" });
     expect(divider).toHaveTextContent(/^Session moved·MacBookdevbox$/);
   });
 
@@ -183,7 +183,8 @@ describe("UT-063: SessionMoveDivider", () => {
         to={MOVE_DEVBOX_COMPUTER}
       />
     );
-    fireEvent.click(screen.getByTestId("session-move-divider-from"));
+    const divider = screen.getByRole("group", { name: "Session moved from MacBook to devbox" });
+    fireEvent.click(within(divider).getByRole("button", { name: "MacBook" }));
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("from");
     expect(screen.queryByTestId("session-move-divider-to")).toBeNull();
   });

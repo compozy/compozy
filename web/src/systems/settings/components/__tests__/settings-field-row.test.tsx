@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { PillGroup, RequiredMark, TooltipProvider } from "@compozy/ui";
+import { Button, PillGroup, RequiredMark, Switch, TooltipProvider } from "@compozy/ui";
 
 import { SettingRow } from "../setting-row";
 import { ModalSettingsFieldRow, SettingsFieldRow } from "../settings-field-row";
@@ -120,6 +120,36 @@ describe("SettingsFieldRow", () => {
     );
 
     expect(screen.getByRole("group", { name: "Catalog scope" })).toBeInTheDocument();
+  });
+
+  it("names a button or a link by its action and the row, and a switch by the row alone", () => {
+    render(
+      <>
+        <SettingRow
+          label="launch-hq"
+          control={<Button type="button">Unmute</Button>}
+          data-testid="muted-row"
+        />
+        <SettingRow
+          label="Reset shortcuts"
+          control={
+            <Button aria-label="Reset all" id="reset-all" type="button">
+              Reset
+            </Button>
+          }
+        />
+        <SettingRow label="Live log" control={<a href="/log">Open stream</a>} />
+        <SettingRow label="Smooth streaming" control={<Switch />} />
+      </>
+    );
+
+    expect(screen.getByRole("button", { name: "Unmute launch-hq" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset all Reset shortcuts" })).toHaveAttribute(
+      "id",
+      "reset-all"
+    );
+    expect(screen.getByRole("link", { name: "Open stream Live log" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Smooth streaming" })).toBeInTheDocument();
   });
 
   it.each([
