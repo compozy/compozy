@@ -77,7 +77,7 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
    Verify that the tooltip says **You can scroll, find, zoom and copy.**
 2. Make the window narrow. Verify that the name becomes shorter, then an icon. **Take control** keeps its label.
    At 390 px, verify that the address takes the space of Back, Forward and Reload while the agent has control.
-   Take control and verify that the three actions come back.
+   Take control and verify that Back and Reload come back and that Forward is in the **More** menu.
 3. Take control while a second agent waits. Verify that the toolbar shows the number of agents that wait.
 4. Connect a viewer with read access. Verify that it shows **You can view this page only** and no action.
 5. Start a sign-in request, then open DevTools. Verify that each one shows a strip above the page.
