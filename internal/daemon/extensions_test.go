@@ -3401,6 +3401,19 @@ func TestDaemonExtensionInstallEnable(t *testing.T) {
 			t.Fatalf("failure = %+v", failure)
 		}
 	})
+	t.Run("Should report why the extension process did not start", func(t *testing.T) {
+		t.Parallel()
+		failure := installEnableError(errors.Join(
+			fmt.Errorf("extension initialize: %w", &extensionpkg.ExtensionActivationError{
+				Cause:   errors.New("refused private-process-output"),
+				Message: "tool-ext did not start: exit status 1",
+			}),
+			errors.New("rollback failed at /private/registry"),
+		))
+		if failure.Code != "extension_activation_failed" || failure.Error != "tool-ext did not start: exit status 1" {
+			t.Fatalf("failure = %+v, want only the safe cause of the failed start", failure)
+		}
+	})
 	t.Run("Should redact credentials from the underlying enable failure", func(t *testing.T) {
 		t.Parallel()
 		failure := installEnableError(

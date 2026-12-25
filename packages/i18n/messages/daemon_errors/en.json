@@ -122,6 +122,7 @@
     "daemon_errors_extension_agent_plugin_manifest_invalid": "The plugin manifest is invalid.",
     "daemon_errors_extension_agent_plugin_not_manifest": "This file is not a plugin manifest.",
     "daemon_errors_extension_agent_plugin_schema_unsupported": "This plugin schema is not supported.",
+    "daemon_errors_extension_activation_failed": "The extension did not start.",
     "daemon_errors_extension_archive_digest_mismatch": "The extension archive digest does not match.",
     "daemon_errors_extension_name_conflict": "The extension name is already in use.",
     "daemon_errors_extension_source_changed": "The extension source changed.",

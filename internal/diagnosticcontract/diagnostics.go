@@ -182,6 +182,7 @@ const (
 )
 
 const (
+	CodeExtensionActivationFailed        = "extension_activation_failed"
 	CodeExtensionArchiveDigestMismatch   = "extension_archive_digest_mismatch"
 	CodeExtensionNameConflict            = "extension_name_conflict"
 	CodeExtensionSourceChanged           = "extension_source_changed"
@@ -232,6 +233,7 @@ var diagnosticCodeSpecs = []DiagnosticCodeSpec{
 	{Code: CodeDaemonStatusOK, Category: CategoryDaemon},
 	{Code: CodeDaemonUnavailable, Category: CategoryDaemon},
 	{Code: CodeDiskWriteFailed, Category: CategoryDaemon},
+	{Code: CodeExtensionActivationFailed, Category: CategoryExtension},
 	{Code: CodeExtensionArchiveDigestMismatch, Category: CategoryExtension},
 	{Code: CodeExtensionNameConflict, Category: CategoryExtension},
 	{Code: CodeExtensionSourceChanged, Category: CategoryExtension},

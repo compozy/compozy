@@ -18,6 +18,7 @@ import (
 
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
+	core "github.com/compozy/compozy/internal/api/core"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
@@ -36,6 +37,21 @@ type dependencyFixture struct {
 	registry *extensionpkg.Registry
 	deps     *daemonNativeToolsDeps
 	dirs     map[string]string
+}
+
+// activationFailureRuntime does not start the process of one extension.
+type activationFailureRuntime struct {
+	*lifecycleStateRuntime
+	name string
+}
+
+func (r *activationFailureRuntime) ReloadForExtensionProfile(
+	ctx context.Context, name, _ string, enabled bool,
+) error {
+	if enabled && name == r.name {
+		return &extensionpkg.ExtensionActivationError{Message: name + " did not start: exit status 1"}
+	}
+	return r.Reload(ctx)
 }
 
 // newDependencyFixture builds a service over real SQLite whose unverified policy allows consented side-loads.
@@ -672,6 +688,28 @@ func TestExtensionDependencyInstall(t *testing.T) {
 			if err != nil || !enabled {
 				t.Fatalf("%s enabled = %t, %v", name, enabled, err)
 			}
+		}
+	})
+
+	t.Run("Should name the dependency whose process did not start and give the cause", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDependencyFixture(t)
+		fixture.service.runtime = &activationFailureRuntime{
+			lifecycleStateRuntime: newLifecycleStateRuntime(fixture.registry), name: "dep-core",
+		}
+		fixture.write(t, "dep-core", "1.0.0")
+		fixture.write(t, "root", "1.0.0", "dep-core")
+
+		_, err := fixture.service.Install(t.Context(), fixture.rootRequest(t,
+			map[string]contract.ExtensionDependencyConsent{"dep-core": {AllowUnverified: true}},
+		), dependencyOperator(t))
+		payload, ok := core.ExtensionAcquisitionErrorPayload(err)
+		if !ok || payload.Code != "extension_activation_failed" || payload.Dependency != "dep-core" ||
+			payload.Error != "dep-core did not start: exit status 1" {
+			t.Fatalf("payload = %+v (%v), want the cause of the failed dependency", payload, err)
+		}
+		if fixture.installed(t, "root") {
+			t.Fatal("the root was installed without its dependency")
 		}
 	})
 

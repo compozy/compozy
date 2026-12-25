@@ -1,6 +1,6 @@
 # BUG-20261122-install-activation-failure-masked-500: An install whose subprocess fails to start returns a masked 500
 
-- **Status:** open
+- **Status:** fixed, not retested
 - **Impact (user-side):** Friction. The Web shows "Internal Server Error · Installed first:
   acme-depa", with no hint that the dependency's process failed to start
 - **Severity:** Low · **Priority:** P3
@@ -45,6 +45,17 @@ from the plain install.
   `acme-depa … outcome: installed` line, `extension.lifecycle.failed` for `acme-depx`, the
   `acme-depx … outcome: failed` line and `httpapi: request … /api/extensions status:500`.
 - `docs/qa/evidence/2026-11-22-gh-1845-pr-b-d12/cli/transcript.md`: "plain install of acme-depx …".
+
+## Fix
+
+A process that does not start is now a typed failure. Install, enable and update answer
+`422 extension_activation_failed` with "acme-depx did not start: <cause>". The cause is redacted while the
+secrets of the launch are registered, and it has a length limit. The install outcome, the native tool and the
+dependency path give the same code and text. An unknown failure stays a masked 500.
+
+Coverage: `internal/extension/manager_refac_test.go`, `internal/api/core/extensions_test.go`,
+`internal/daemon/extension_dependencies_test.go`, `internal/daemon/extensions_test.go`, and
+`internal/daemon/daemon_extension_error_ux_e2e_integration_test.go`. Walk the reproduction again to close this bug.
 
 ## Pre-existing
 

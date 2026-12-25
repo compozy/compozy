@@ -35,6 +35,7 @@ const (
 	extensionErrorDependenciesRequired
 	extensionErrorDependencyGraphInvalid
 	extensionErrorDependencyInUse
+	extensionErrorActivationFailed
 	extensionErrorNotFound
 	extensionErrorNotBuiltin
 	extensionErrorBuiltinNotRemoved
@@ -73,7 +74,7 @@ func ExtensionStatusCode(err error) int {
 		return http.StatusConflict
 	case extensionErrorKindRemoved, extensionErrorUnprocessable, extensionErrorMCPNameTaken, extensionErrorNotBuiltin,
 		extensionErrorInputsRequired, extensionErrorInputInvalid,
-		extensionErrorDependenciesRequired, extensionErrorDependencyGraphInvalid,
+		extensionErrorDependenciesRequired, extensionErrorDependencyGraphInvalid, extensionErrorActivationFailed,
 		extensionErrorAgentPluginNotManifest,
 		extensionErrorAgentPluginSchemaUnsupported,
 		extensionErrorAgentPluginManifestInvalid:
@@ -197,8 +198,22 @@ func classifyExtensionAcquisitionError(err error) extensionErrorKind {
 	case errors.Is(err, extensionpkg.ErrExtensionDependencyInUse):
 		return extensionErrorDependencyInUse
 	default:
+		// The cause of a failed start can match a later kind, such as a missing file.
+		if _, ok := errors.AsType[*extensionpkg.ExtensionActivationError](err); ok {
+			return extensionErrorActivationFailed
+		}
 		return extensionErrorUnknown
 	}
+}
+
+// extensionErrorMessage gives only the text of the failed start. The errors around it can hold internal details.
+func extensionErrorMessage(status int, err error, maskInternal bool) string {
+	if classifyExtensionError(err) == extensionErrorActivationFailed {
+		if activation, ok := errors.AsType[*extensionpkg.ExtensionActivationError](err); ok {
+			return activation.Message
+		}
+	}
+	return ErrorPayloadForStatus(status, err, maskInternal).Error
 }
 
 func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err error) {

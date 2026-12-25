@@ -263,7 +263,7 @@ func installExtensionOperationSpec() OperationSpec {
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
 			{
 				Status:      422,
-				Description: "Extension trust decision or package validation failure",
+				Description: "Extension trust decision, package validation failure, or an extension that did not start",
 				Bodies: overlappingResponseBodiesOf(
 					responseBodyOf[contract.ErrorPayload](),
 					responseBodyOf[contract.ExtensionOperationErrorPayload](),
@@ -337,7 +337,7 @@ func setExtensionEnablementOperationSpec() OperationSpec {
 			},
 			{
 				Status:      422,
-				Description: "Extension inputs are required, or experimental: its dependencies are unmet",
+				Description: "Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet",
 				Body:        contract.ExtensionOperationErrorPayload{},
 			},
 			{Status: 403, Description: specForbiddenDescription, Body: contract.ErrorPayload{}},
@@ -366,7 +366,7 @@ func updateExtensionOperationSpec() OperationSpec {
 			{Status: 404, Description: specExtensionNotFoundDescription, Body: contract.ErrorPayload{}},
 			{
 				Status:      422,
-				Description: "Extension trust or input configuration is required",
+				Description: "Extension trust or input configuration is required, or the new version did not start",
 				Bodies: overlappingResponseBodiesOf(
 					responseBodyOf[contract.ErrorPayload](), responseBodyOf[contract.ExtensionOperationErrorPayload](),
 				),
