@@ -186,6 +186,10 @@ func reconcileBootDailyBudgetReceipts(ctx context.Context, state *bootState) err
 	if err != nil {
 		return fmt.Errorf("daemon: reconcile sessions before budget recovery: %w", err)
 	}
+	for _, refusal := range result.Refused {
+		state.holdSession(ctx, bootStepCatalog,
+			session.NewRecoveryFailure(refusal.SessionID, refusal.WorkspaceID, refusal.Err))
+	}
 	state.logger.Info("daemon: boot reconciliation complete",
 		"indexed_sessions", len(result.Indexed), "orphaned_sessions", len(result.Orphaned))
 	if recovery, ok := state.observer.(interface{ ReconcileDailyBudgetReceipts(context.Context) error }); ok {

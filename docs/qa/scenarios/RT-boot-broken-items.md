@@ -4,7 +4,7 @@ area: RT
 title: Start CompozyOS and work in the other projects while one item is broken
 persona: Dora
 journey:
-expected: One broken project, profile, agent, skill, Loop, hook or extension folder never stops the daemon and never blocks the other projects. compozy doctor and compozy status name the item, its path and the cause. The item loads again after its correction, without a restart.
+expected: One broken project, profile, agent, skill, Loop, hook, extension folder or session never stops the daemon and never blocks the other projects. compozy doctor and compozy status name the item, its path and the cause. The item loads again after its correction, without a restart. A session loads again at the next start.
 entry_points: compozy daemon start; compozy daemon restart; compozy doctor; compozy status -o json; $COMPOZY_HOME/logs/compozy.log
 qa_status: untested
 bug_ids:
@@ -54,6 +54,27 @@ skill, one Loop, and one `tool.pre_call` hook that denies a tool. Give project B
 2. Remove the read permission of one Loop folder in project A. Edit a Loop of project B. Check that the catalog
    shows the edit without a restart. Restore the permission.
 
+## Damaged sessions at the start
+
+1. Create four sessions, stop them, and stop the daemon. Copy their folders to a safe place.
+2. In `$COMPOZY_HOME/sessions`, replace the first 100 bytes of the `events.db` of session A with zeros, move the
+   `events.db` of session B away, and add the version `99990101000000` to the table `goose_db_version_session` of the
+   `events.db` of session C. Leave session D unchanged. Record the checksum of the files of A and C.
+3. Start the daemon. Check that it reaches `ready` and that session D accepts a prompt.
+4. Run `compozy doctor --only runtime.session_recovery`. Check that three warnings name the sessions A, B and C,
+   with a different cause and a next step. Check that `compozy.log` has one `daemon: session held back` error for
+   each of them.
+5. Check that the checksums did not change. Stop the daemon, restore the folders, and start it. Check that the
+   probe reports no held session and that the four sessions open with their history.
+6. Stop the daemon and remove the read permission of every `events.db`. Check that the start stops and that the
+   error names the storage of the sessions. Restore the permissions.
+7. Let a session start a child session that has a time limit and does not stop with its parent. Stop the parent and
+   damage its `meta.json`. Wait for two minutes. Check that the child still runs, that the log has one
+   `daemon: spawn parent unreadable` warning, and that the child stops at its time limit.
+8. Stop the daemon and give the `meta.json` of session D a `worktree_id` that does not exist. Start the daemon.
+   Check that it reaches `ready`, that the log has one `daemon: session held back` error with the step
+   `catalog_reconcile` for session D, and that the probe names it. Restore the file.
+
 ## Folders without an owner in the extension directory
 
 1. Stop the daemon. Add a folder to `$COMPOZY_HOME/extensions` that belongs to no installed extension.
@@ -76,4 +97,5 @@ skill, one Loop, and one `tool.pre_call` hook that denies a tool. Give project B
 
 Owning suites: `TestHeldSourceTracker`, `TestAgentSkillPublisherHoldsBrokenSources`, the hook binding, tool,
 MCP and Loop publisher suites of the daemon package, the skills watcher suite, and the status and doctor
-handler suite.
+handler suite. For sessions: `TestBootSessionRepair`, `TestBootSpawnReaper`, `TestSpawnReaperLiveInventory`,
+`TestManagerSessionHealthRecovery`, `TestReconciliationNamesRefusedSession` and `TestSessionRecoveryProbe`.

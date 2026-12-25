@@ -79,7 +79,8 @@ type bootState struct {
 	runtimeWorkers       daemonRuntimeWorkers
 	accountToken         string
 	signInDeferred       []func(context.Context) error
-	sessionWatermarks    *bootSessionWatermarks // Read last by the restart resume, which releases it.
+	sessionWatermarks    *bootSessionWatermarks             // Read last by the restart resume, which releases it.
+	heldSessions         map[string]session.RecoveryFailure // Written only by the start itself.
 	remoteOperator       *remoteOperatorHandler
 	proactiveChecksMu    sync.RWMutex
 	skillsRegistry       *skills.Registry

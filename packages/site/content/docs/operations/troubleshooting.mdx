@@ -143,11 +143,11 @@ sessions; new prompts and new sessions are accepted once it reaches `ready`.
 
 ## CompozyOS refuses an incompatible database
 
-| Field      | What to check                                                                                                                                                                                                                                                                                                                                    |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Symptoms   | A daemon-global refusal stops boot and names `$COMPOZY_HOME/compozy.db`. A per-session refusal can instead appear after CompozyOS is ready when `compozy session history <id> -o json` or the HTTP/UDS session-history route opens that session's `events.db`.                                                                                   |
-| Diagnosis  | `legacy_database` means the file predates CompozyOS's Goose stream. `schema_ahead` means the recorded Goose version is newer than the running binary. Both refusals leave the incompatible file unchanged; daemon readiness only proves the global stream, not every lazily opened per-session stream.                                           |
-| Resolution | For `schema_ahead`, run a newer compatible CompozyOS binary against the stopped, intact database family—the preferred state-preserving path. For `legacy_database`, cold-move the complete `COMPOZY_HOME` or workspace `.compozy` family and select a separate fresh home. Never edit a version table or move one database/sidecar in isolation. |
+| Field      | What to check                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Symptoms   | A daemon-global refusal stops boot and names `$COMPOZY_HOME/compozy.db` or `$COMPOZY_HOME/compozy.db.telemetry.db`. A refusal of one session's `events.db` never stops boot: CompozyOS starts without that session, and `compozy doctor` names it. A restart checks both daemon-global databases first, and keeps the running daemon when the new binary refuses one. |
+| Diagnosis  | `legacy_database` means the file predates CompozyOS's Goose stream. `schema_ahead` means the recorded Goose version is newer than the running binary. Both refusals leave the incompatible file unchanged; daemon readiness only proves the daemon-global streams, not every per-session stream.                                                                      |
+| Resolution | For `schema_ahead`, run a newer compatible CompozyOS binary against the stopped, intact database family—the preferred state-preserving path. For `legacy_database`, cold-move the complete `COMPOZY_HOME` or workspace `.compozy` family and select a separate fresh home. Never edit a version table or move one database/sidecar in isolation.                      |
 
 Stopped-daemon provider-auth, extension, and MCP-auth commands return the same refusal as one structured error
 document under `-o json`. Match `diagnostic.code` as `legacy_database` or `schema_ahead`; the diagnostic evidence
@@ -171,6 +171,35 @@ reader separately. Do not copy legacy tables or session directories into the fre
 `$legacy_home` separate for inspection with its matching pre-Goose binary. For `schema_ahead`, keep the
 original home in place and use a newer compatible binary instead of this state-discarding path. See
 [Back up, restore and move](/docs/operations/backup-and-restore) for the backup and restore procedures.
+
+## CompozyOS starts without one session
+
+One damaged session never stops the start. CompozyOS holds that session back, keeps its files, and
+starts the other sessions. To see which session it is, run this command:
+
+```bash
+compozy doctor --only runtime.session_recovery -o json
+```
+
+Each warning names the session, the cause, and the next step. The log has one `daemon: session held back`
+error with the same data. CompozyOS tries the session again at the next start.
+
+| Cause              | Meaning                                                         | Next step                                                         |
+| ------------------ | --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `corrupt`          | The session database is damaged.                                | Restore the complete session folder from a backup.                |
+| `missing_database` | The session database does not exist.                            | Restore the complete session folder from a backup.                |
+| `owner_mismatch`   | The database belongs to another session.                        | Restore the complete session folder from a backup.                |
+| `schema_ahead`     | A newer CompozyOS version opened the session last.              | Install that version or a newer one.                              |
+| `legacy_database`  | The database is older than the supported migrations.            | Keep the folder unchanged. Only the older version can read it.    |
+| `io`               | The disk or the permissions of the session folder cause errors. | Check the permissions and the free disk space. Restart CompozyOS. |
+| `timeout`          | Another program holds the session files.                        | Close that program. Restart CompozyOS.                            |
+| `stop_pending`     | CompozyOS could not record the end of the session's last run.   | Correct the cause that the error names. Restart CompozyOS.        |
+| `other`            | The error does not match another cause.                         | Correct the cause that the error names. Restart CompozyOS.        |
+
+Stop CompozyOS before you restore a session folder.
+
+A failure that the sessions share still stops the start: the global or telemetry database does not open,
+no session database can be read, or the sessions folder accepts no file. The error names the cause.
 
 ## Sessions disappear after an upgrade or metadata warnings repeat
 

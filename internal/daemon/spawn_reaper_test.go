@@ -614,14 +614,19 @@ func TestSpawnReaperLiveInventory(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should propagate parent read failure without treating it as an orphan", func(t *testing.T) {
+	// Invariant: a parent that cannot be read is unknown. Its child is no orphan, the time limit of a
+	// child still applies, and the sweep reaches the children after it.
+	t.Run("Should keep the child of an unreadable parent until its time limit", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
-		failure := errors.New("parent catalog unavailable")
+		children := []*session.Info{
+			spawnedReaperInfo("child-waiting", "parent", now.Add(time.Hour), true),
+			spawnedReaperInfo("child-expired", "parent", now.Add(-time.Minute), true),
+		}
 		manager := &liveInventoryReaperManager{
-			fakeSessionManager: &fakeSessionManager{},
-			live:               []*session.Info{spawnedReaperInfo("child", "parent", now.Add(time.Hour), true)},
-			parentErr:          failure,
+			fakeSessionManager: &fakeSessionManager{infos: children},
+			live:               children,
+			parentErr:          errors.New("parent catalog unavailable"),
 		}
 		reaper, err := newSpawnReaper(
 			t.Context(), manager, &fakeSpawnLeaseReleaser{}, nil, discardLogger(),
@@ -631,8 +636,61 @@ func TestSpawnReaperLiveInventory(t *testing.T) {
 			t.Fatal(err)
 		}
 		report, err := reaper.Sweep(t.Context())
-		if !errors.Is(err, failure) || report.Reaped != 0 || len(manager.stopWithCauseCalls) != 0 {
-			t.Fatalf("report=%#v error=%v", report, err)
+		if err != nil || report.Reaped != 1 || report.TTLExpired != 1 || len(manager.stopWithCauseCalls) != 1 {
+			t.Fatalf("report=%#v stops=%#v error=%v; want only the expired child reaped",
+				report, manager.stopWithCauseCalls, err)
+		}
+		assertStopWithCause(
+			t, manager.stopWithCauseCalls, "child-expired", session.CauseTimeout, "spawn_reaper:ttl_expired",
+		)
+	})
+}
+
+// Invariant: one child that cannot be reaped leaves the start and the periodic sweep running. A list of
+// live sessions that is unavailable stops the start.
+func TestBootSpawnReaper(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
+	boot := func(t *testing.T, sessions SessionManager) (*bootState, error) {
+		t.Helper()
+		state := &bootState{
+			sessions: sessions, logger: discardLogger(), loops: &loopRuntime{executions: &execution.Service{}},
+		}
+		err := (&Daemon{now: func() time.Time { return now }}).bootSpawnReaper(t.Context(), state, nil)
+		t.Cleanup(func() {
+			if err := state.spawnReaper.shutdown(context.WithoutCancel(t.Context())); err != nil {
+				t.Errorf("shutdown() error = %v", err)
+			}
+		})
+		return state, err
+	}
+	t.Run("Should start the periodic sweep when the first sweep cannot reap one child", func(t *testing.T) {
+		t.Parallel()
+		parent := rootReaperInfo("parent", session.StateStopped)
+		child := spawnedReaperInfo("child", parent.ID, now.Add(time.Hour), true)
+		state, err := boot(t, &swappingReaperManager{
+			fakeSessionManager: &fakeSessionManager{infos: []*session.Info{parent, child}},
+			current:            map[string]*session.Info{"child": child},
+			parentErr:          errors.New("parent catalog unavailable"),
+		})
+		if err != nil || state.spawnReaper == nil {
+			t.Fatalf(
+				"bootSpawnReaper() = %v, reaper started = %t; want a started reaper",
+				err,
+				state.spawnReaper != nil,
+			)
+		}
+	})
+	t.Run("Should stop the start when the live sessions cannot be listed", func(t *testing.T) {
+		t.Parallel()
+		failure := errors.New("session catalog unavailable")
+		state, err := boot(t, &liveInventoryReaperManager{fakeSessionManager: &fakeSessionManager{}, liveErr: failure})
+		if !errors.Is(err, failure) || state.spawnReaper != nil {
+			t.Fatalf(
+				"bootSpawnReaper() = %v, reaper started = %t; want the start stopped",
+				err,
+				state.spawnReaper != nil,
+			)
 		}
 	})
 	// Invariant: one unreadable parent holds only the decisions that need that parent.
@@ -661,9 +719,9 @@ func TestSpawnReaperLiveInventory(t *testing.T) {
 			t.Fatal(err)
 		}
 		report, err := reaper.Sweep(t.Context())
-		if !errors.Is(err, failure) || report.TTLExpired != 1 || report.ParentStopped != 1 ||
+		if err != nil || report.TTLExpired != 1 || report.ParentStopped != 1 ||
 			report.Orphaned != 1 || report.Reaped != 3 {
-			t.Fatalf("report=%#v error=%v, want three reaps and the read failure", report, err)
+			t.Fatalf("report=%#v error=%v, want three reaps", report, err)
 		}
 		for _, call := range manager.stopWithCauseCalls {
 			if call.id == "child-held" {
@@ -671,35 +729,12 @@ func TestSpawnReaperLiveInventory(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should start the periodic sweep when the boot sweep reports a damaged parent", func(t *testing.T) {
-		t.Parallel()
-		now := time.Date(2026, 4, 26, 12, 0, 0, 0, time.UTC)
-		child := spawnedReaperInfo("child", "parent", now.Add(time.Hour), true)
-		state := &bootState{
-			logger: discardLogger(),
-			sessions: &liveInventoryReaperManager{
-				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{child}},
-				live:               []*session.Info{child},
-				parentErr:          errors.New("damaged metadata"), unreadable: "parent",
-			},
-			loops: &loopRuntime{executions: &execution.Service{}},
-		}
-		d := &Daemon{now: func() time.Time { return now }}
-		if err := d.bootSpawnReaper(t.Context(), state, nil); err != nil {
-			t.Fatalf("bootSpawnReaper() error = %v, want the daemon to start", err)
-		}
-		if state.spawnReaper == nil {
-			t.Fatal("the periodic sweep did not start")
-		}
-		if err := state.spawnReaper.shutdown(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	})
 }
 
 type liveInventoryReaperManager struct {
 	*fakeSessionManager
 	live        []*session.Info
+	liveErr     error
 	parentErr   error
 	unreadable  string // Limits parentErr to one session.
 	parentsRead int
@@ -708,7 +743,7 @@ type liveInventoryReaperManager struct {
 
 func (m *liveInventoryReaperManager) List() []*session.Info { return m.live }
 func (m *liveInventoryReaperManager) ListLive(context.Context) ([]*session.Info, error) {
-	return m.live, nil
+	return m.live, m.liveErr
 }
 func (m *liveInventoryReaperManager) ListAll(ctx context.Context) ([]*session.Info, error) {
 	m.allReads++
@@ -717,9 +752,9 @@ func (m *liveInventoryReaperManager) ListAll(ctx context.Context) ([]*session.In
 func (m *liveInventoryReaperManager) Status(ctx context.Context, id string) (*session.Info, error) {
 	if !slices.ContainsFunc(m.live, func(info *session.Info) bool { return info.ID == id }) {
 		m.parentsRead++
-	}
-	if m.parentErr != nil && (m.unreadable == "" || m.unreadable == id) {
-		return nil, m.parentErr
+		if m.parentErr != nil && (m.unreadable == "" || m.unreadable == id) {
+			return nil, m.parentErr
+		}
 	}
 	return m.fakeSessionManager.Status(ctx, id)
 }

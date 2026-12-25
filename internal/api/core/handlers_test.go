@@ -8278,6 +8278,40 @@ func TestDoctorSessionMetadataProbe(t *testing.T) {
 	})
 }
 
+// Invariant: the operator sees which session the last start held back in the doctor of the daemon.
+func TestDoctorSessionRecoveryProbe(t *testing.T) {
+	t.Parallel()
+	t.Run("Should name a held session through the operator doctor endpoint", func(t *testing.T) {
+		t.Parallel()
+		fixture := newHandlerFixture(
+			t,
+			&testutil.StubSessionManager{},
+			testutil.StubObserver{},
+			testutil.StubWorkspaceService{},
+		)
+		fixture.Handlers.Sessions = &recoveryDoctorSessions{}
+		response := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=runtime.session_recovery", nil)
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+		}
+		var payload contract.DoctorPayload
+		decodeJSON(t, response.Body.Bytes(), &payload)
+		if len(payload.Items) != 1 || payload.Items[0].Severity != contract.SeverityWarn ||
+			payload.Items[0].Evidence["session_id"] != "sess-held" ||
+			payload.Items[0].Evidence["cause"] != string(session.RecoveryCauseCorrupt) {
+			t.Fatalf("doctor payload = %#v", payload)
+		}
+	})
+}
+
+type recoveryDoctorSessions struct{ testutil.StubSessionManager }
+
+func (*recoveryDoctorSessions) RecoveryFailures() []session.RecoveryFailure {
+	return []session.RecoveryFailure{
+		session.NewRecoveryFailure("sess-held", "ws-1", store.ErrSQLiteCorrupt),
+	}
+}
+
 type metadataDoctorSessions struct{ testutil.StubSessionManager }
 
 func (*metadataDoctorSessions) SessionMetadataHealth(context.Context) (int, loggerpkg.FailureSummary, error) {

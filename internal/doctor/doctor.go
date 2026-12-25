@@ -18,6 +18,8 @@ const (
 	// defaultRunTimeout stays below the request limit of the CLI, so a slow probe still gives a report.
 	defaultRunTimeout   = 10 * time.Second
 	defaultProbeTimeout = 5 * time.Second
+
+	evidenceWorkspaceID = "workspace_id"
 )
 
 // Probe executes one doctor diagnostic check.

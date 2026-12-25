@@ -136,8 +136,8 @@ compozy status -o json
 
 | Campo       | O que verificar                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sintomas    | Se a recusa afetar o daemon inteiro, a inicialização para e indica `$COMPOZY_HOME/compozy.db`. Se afetar uma sessão, a falha pode aparecer depois que o CompozyOS estiver pronto. Isso ocorre quando `compozy session history <id> -o json` ou a rota de histórico via HTTP ou UDS abre `events.db` dessa sessão.                                                                                                                        |
-| Diagnóstico | `legacy_database` indica que o arquivo é anterior à sequência de migrações do Goose no CompozyOS. `schema_ahead` indica que a versão do Goose registrada é mais nova que o binário em execução. Nos dois casos, o arquivo incompatível permanece intacto. O estado de prontidão confirma apenas as migrações globais. O daemon abre os bancos das sessões sob demanda.                                                                   |
+| Sintomas    | Se a recusa afetar o daemon inteiro, a inicialização para e indica `$COMPOZY_HOME/compozy.db` ou `$COMPOZY_HOME/compozy.db.telemetry.db`. A recusa do `events.db` de uma sessão nunca para a inicialização. O CompozyOS inicia sem essa sessão, e `compozy doctor` informa qual é. Uma reinicialização verifica antes os dois bancos globais do daemon e mantém o daemon em execução quando o novo binário recusa um deles.              |
+| Diagnóstico | `legacy_database` indica que o arquivo é anterior à sequência de migrações do Goose no CompozyOS. `schema_ahead` indica que a versão do Goose registrada é mais nova que o binário em execução. Nos dois casos, o arquivo incompatível permanece intacto. O estado de prontidão confirma apenas as migrações dos bancos globais do daemon, não as de cada sessão.                                                                        |
 | Solução     | Para `schema_ahead`, pare o daemon, preserve todos os arquivos do banco e execute um binário compatível mais recente do CompozyOS. Essa opção é a recomendada para preservar o estado. Para `legacy_database`, com o daemon parado, mova o conjunto completo de `COMPOZY_HOME` ou de `.compozy` do workspace e selecione um novo diretório de dados. Nunca edite a tabela de versões nem mova um banco ou arquivo auxiliar isoladamente. |
 
 Com o daemon parado, os comandos de autenticação de provedor, extensões e autenticação MCP retornam a mesma recusa em um único documento de erro estruturado com `-o json`. Confira se `diagnostic.code` contém `legacy_database` ou `schema_ahead`. O diagnóstico inclui a interface que abriu o banco diretamente e o caminho canônico do arquivo incompatível.
@@ -155,6 +155,32 @@ compozy status -o json | jq '.daemon.schema_streams'
 ```
 
 O último comando deve mostrar a sequência de migrações `global`, a versão aplicada e o resumo criptográfico do esquema. Ele não valida cada `events.db` de sessão. Teste separadamente a leitura do histórico da sessão afetada. Não copie tabelas antigas ou diretórios de sessões para o novo diretório. Mantenha `$legacy_home` separado para inspeção com o binário correspondente anterior ao Goose. Para `schema_ahead`, mantenha o diretório original e use um binário compatível mais recente para preservar o estado. Consulte [Backup, restauração e mudança de computador](/docs/operations/backup-and-restore) para ver os procedimentos de backup e restauração.
+
+## O CompozyOS inicia sem uma sessão
+
+Uma sessão danificada nunca para a inicialização. O CompozyOS deixa essa sessão de lado, mantém os arquivos dela e inicia as outras sessões. Para ver qual é a sessão, execute este comando.
+
+```bash
+compozy doctor --only runtime.session_recovery -o json
+```
+
+Cada aviso informa a sessão, a causa e o próximo passo. O log tem um erro `daemon: session held back` com os mesmos dados. O CompozyOS tenta recuperar a sessão novamente na próxima inicialização.
+
+| Causa              | Significado                                                             | Próximo passo                                                              |
+| ------------------ | ----------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `corrupt`          | O banco da sessão está danificado.                                      | Restaure a pasta completa da sessão a partir de um backup.                 |
+| `missing_database` | O banco da sessão não existe.                                           | Restaure a pasta completa da sessão a partir de um backup.                 |
+| `owner_mismatch`   | O banco pertence a outra sessão.                                        | Restaure a pasta completa da sessão a partir de um backup.                 |
+| `schema_ahead`     | Uma versão mais nova do CompozyOS abriu a sessão por último.            | Instale essa versão ou uma mais nova.                                      |
+| `legacy_database`  | O banco é anterior às migrações compatíveis.                            | Mantenha a pasta sem alterações. Só a versão antiga consegue ler a sessão. |
+| `io`               | O disco ou as permissões da pasta da sessão causam erros.               | Verifique as permissões e o espaço livre em disco. Reinicie o CompozyOS.   |
+| `timeout`          | Outro programa está usando os arquivos da sessão.                       | Feche esse programa. Reinicie o CompozyOS.                                 |
+| `stop_pending`     | O CompozyOS não conseguiu registrar o fim da última execução da sessão. | Corrija a causa indicada no erro. Reinicie o CompozyOS.                    |
+| `other`            | O erro não corresponde a outra causa.                                   | Corrija a causa indicada no erro. Reinicie o CompozyOS.                    |
+
+Pare o CompozyOS antes de restaurar a pasta de uma sessão.
+
+Uma falha comum a todas as sessões ainda para a inicialização: o banco global ou o de telemetria não abre, nenhum banco de sessão pode ser lido ou a pasta de sessões não aceita arquivos. O erro informa a causa.
 
 ## Sessões desaparecem após uma atualização ou os avisos de metadados se repetem
 

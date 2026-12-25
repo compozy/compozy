@@ -8092,17 +8092,19 @@ func (f supportBundleShutdownerFunc) Shutdown(ctx context.Context) error {
 
 type fakeSessionManager struct {
 	pendingRecoveryErr error
-	listAllErr         error
-	mu                 sync.Mutex
-	infos              []*session.Info
-	sessionEvents      map[string][]store.SessionEvent
-	nextEventSequence  int64
-	onStop             func(string)
-	stopErr            func(string) error
-	stopWithCauseErr   func(string, session.StopCause, string) error
-	requestStopErr     func(string, session.StopCause, string) error
-	createCalls        []session.CreateOpts
-	promptCalls        []struct {
+	// pendingRecoveryErrs fails the decision expiry of single sessions.
+	pendingRecoveryErrs map[string]error
+	listAllErr          error
+	mu                  sync.Mutex
+	infos               []*session.Info
+	sessionEvents       map[string][]store.SessionEvent
+	nextEventSequence   int64
+	onStop              func(string)
+	stopErr             func(string) error
+	stopWithCauseErr    func(string, session.StopCause, string) error
+	requestStopErr      func(string, session.StopCause, string) error
+	createCalls         []session.CreateOpts
+	promptCalls         []struct {
 		id  string
 		msg string
 	}
@@ -8313,6 +8315,9 @@ func (f *fakeSessionManager) ExpireRestartInteractions(_ context.Context, sessio
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pendingRecoveryCalls = append(f.pendingRecoveryCalls, sessionID)
+	if err := f.pendingRecoveryErrs[sessionID]; err != nil {
+		return 0, err
+	}
 	return 1, f.pendingRecoveryErr
 }
 
@@ -8666,6 +8671,7 @@ type databaseUpgradeManager struct {
 	*fakeSessionManager
 	upgraded      []string
 	upgradeErrors map[string]error
+	held          []session.RecoveryFailure
 	// onUpgrade writes the files that the migration of one database changes.
 	onUpgrade func(id string)
 	// readRewind answers a pending rewind read, and rewindReads lists the sessions that recovery opened.
@@ -8680,6 +8686,10 @@ func (m *databaseUpgradeManager) RestartInterruptionSettled(_ context.Context, i
 		return false, nil
 	}
 	return m.readRestart(id)
+}
+
+func (m *databaseUpgradeManager) RecordRecoveryFailure(failure session.RecoveryFailure) {
+	m.held = append(m.held, failure)
 }
 
 func (m *databaseUpgradeManager) HasPendingRewind(_ context.Context, id string) (bool, error) {
@@ -8973,8 +8983,8 @@ func TestBootSessionRepair(t *testing.T) {
 	})
 
 	// Invariant: a pending decision tells the capture why a turn stopped, so no decision expires
-	// before all captures end, and a failed capture stops boot.
-	t.Run("Should end every capture before decisions expire and stop boot on a failed one", func(t *testing.T) {
+	// before all captures end. A session whose capture failed keeps its decision for the next start.
+	t.Run("Should end every capture before decisions expire and hold a failed one back", func(t *testing.T) {
 		t.Parallel()
 		manager := &restartCaptureManager{fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
 			{ID: "sess-first", State: session.StateStopped, StopReason: store.StopShutdown},
@@ -8999,10 +9009,57 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		captureErr := errors.New("session events are not readable")
 		manager.pendingRecoveryCalls = nil
-		manager.capture = func(context.Context, string) error { return captureErr }
-		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); !errors.Is(err, captureErr) ||
-			len(manager.pendingRecoveryCalls) != 0 {
-			t.Fatalf("failed capture = %v, recovered = %v; want boot stopped", err, manager.pendingRecoveryCalls)
+		manager.capture = func(_ context.Context, id string) error {
+			if id == "sess-first" {
+				return captureErr
+			}
+			return nil
+		}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil ||
+			!slices.Equal(manager.pendingRecoveryCalls, []string{"sess-second"}) {
+			t.Fatalf("failed capture = %v, recovered = %v; want only the captured session",
+				err, manager.pendingRecoveryCalls)
+		}
+	})
+
+	// Invariant: the upgrade pass read these sessions, so a storage error of every capture is damage of the
+	// sessions and never stops boot.
+	t.Run("Should hold back every session whose capture failed with a storage error", func(t *testing.T) {
+		t.Parallel()
+		manager := &restartCaptureManager{
+			fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+				{ID: "sess-first", State: session.StateStopped, StopReason: store.StopShutdown},
+				{ID: "sess-second", State: session.StateStopped, StopReason: store.StopShutdown},
+				{ID: "sess-ready", State: session.StateStopped, StopReason: store.StopCompleted},
+			}},
+			capture: func(context.Context, string) error {
+				return &os.PathError{Op: "open", Path: store.SessionDatabaseName, Err: os.ErrPermission}
+			},
+		}
+		state := &bootState{sessions: manager, logger: discardLogger()}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil ||
+			!slices.Equal(manager.pendingRecoveryCalls, []string{"sess-ready"}) {
+			t.Fatalf("failed captures = %v, recovered = %v; want only the ready session",
+				err, manager.pendingRecoveryCalls)
+		}
+	})
+
+	// Invariant: a session that the catalog refuses never stops the start, and the operator sees which one it is.
+	t.Run("Should hold back a session that the catalog refuses", func(t *testing.T) {
+		t.Parallel()
+		manager := &databaseUpgradeManager{fakeSessionManager: &fakeSessionManager{}}
+		state := &bootState{
+			sessions: manager, logger: discardLogger(),
+			observer: &fakeObserver{result: store.ReconcileResult{Refused: []store.SessionReconcileRefusal{
+				{SessionID: "sess-refused", WorkspaceID: "ws-refused", Err: store.ErrSessionWorkspaceMismatch},
+			}}},
+		}
+		if err := reconcileBootDailyBudgetReceipts(t.Context(), state); err != nil {
+			t.Fatalf("reconcileBootDailyBudgetReceipts() error = %v, want the start to continue", err)
+		}
+		if len(manager.held) != 1 || manager.held[0].SessionID != "sess-refused" ||
+			manager.held[0].WorkspaceID != "ws-refused" || !errors.Is(manager.held[0].Err, store.ErrSessionWorkspaceMismatch) {
+			t.Fatalf("held sessions = %+v, want the refused session for doctor", manager.held)
 		}
 	})
 
@@ -9085,8 +9142,9 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
-	// Invariant: retained databases upgrade before boot reads their histories;
-	// migration failures stop boot and identity refusals stay isolated to their session.
+	// Invariant: retained databases upgrade before boot reads their histories. A session database that is
+	// newer than the binary refuses that session, not the start: a start with an older binary must keep
+	// the sessions that it can read.
 	t.Run("Should upgrade completed histories before interaction recovery and preserve refusal", func(t *testing.T) {
 		t.Parallel()
 		manager := &databaseUpgradeManager{fakeSessionManager: &fakeSessionManager{
@@ -9105,9 +9163,10 @@ func TestBootSessionRepair(t *testing.T) {
 		if err := d.bootSessionRepair(
 			testutil.Context(t),
 			state,
-		); !errors.Is(err, store.ErrSchemaAhead) ||
-			len(manager.pendingRecoveryCalls) != 0 {
-			t.Fatalf("migration refusal=%v, recovery=%v", err, manager.pendingRecoveryCalls)
+		); err != nil || len(manager.pendingRecoveryCalls) != 0 || len(manager.held) != 1 ||
+			manager.held[0].Cause != session.RecoveryCauseSchemaAhead {
+			t.Fatalf("migration refusal=%v, recovery=%v, held=%+v; want only this session refused",
+				err, manager.pendingRecoveryCalls, manager.held)
 		}
 	})
 
@@ -9143,13 +9202,16 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 
 		reports = nil
-		manager.upgradeErrors = map[string]error{"sess-a": store.ErrSchemaAhead}
+		storageErr := &os.PathError{Op: "read", Path: store.SessionDatabaseName, Err: syscall.EIO}
+		manager.upgradeErrors = map[string]error{
+			"sess-a": storageErr, "sess-refused": storageErr, "sess-c": storageErr,
+		}
 		if _, err := upgradeBootSessionDatabases(
 			t.Context(), state, manager.infos, func(progress globaldb.MigrationProgress) {
 				reports = append(reports, progress)
 			}, nil,
-		); !errors.Is(err, store.ErrSchemaAhead) {
-			t.Fatalf("upgradeBootSessionDatabases() error = %v, want schema refusal", err)
+		); !errors.Is(err, syscall.EIO) {
+			t.Fatalf("upgradeBootSessionDatabases() error = %v, want the shared storage failure", err)
 		}
 		if len(reports) == 0 || !reports[len(reports)-1].Done {
 			t.Fatalf("progress after failure = %+v, want the stage cleared", reports)
@@ -9619,13 +9681,49 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
+	// Invariant: one damaged session never stops boot. Boot changes nothing more in it, and the operator
+	// reads its ID, its cause and the next step in one error.
 	for _, tc := range []struct {
-		name string
-		err  error
+		name  string
+		err   error
+		cause session.RecoveryCause
 	}{
-		{"Should isolate a foreign session database during boot", sessiondb.ErrSessionDBOwnerMismatch},
-		{"Should isolate a session database without owner evidence during boot", sessiondb.ErrSessionDBOwnerMissing},
-		{"Should isolate a replaced database family during boot", sessiondb.ErrSessionDBFamilyChanged},
+		{
+			"Should isolate a foreign session database during boot",
+			sessiondb.ErrSessionDBOwnerMismatch, session.RecoveryCauseOwnerMismatch,
+		},
+		{
+			"Should isolate a session database without owner evidence during boot",
+			sessiondb.ErrSessionDBOwnerMissing, session.RecoveryCauseOwnerMismatch,
+		},
+		{
+			"Should isolate a replaced database family during boot",
+			sessiondb.ErrSessionDBFamilyChanged, session.RecoveryCauseOwnerMismatch,
+		},
+		{
+			"Should isolate a corrupt session database during boot",
+			store.ErrSQLiteCorrupt, session.RecoveryCauseCorrupt,
+		},
+		{
+			"Should isolate a missing session database during boot",
+			session.ErrSessionNotFound, session.RecoveryCauseMissingDatabase,
+		},
+		{
+			"Should isolate a session database newer than the binary during boot",
+			store.ErrSchemaAhead, session.RecoveryCauseSchemaAhead,
+		},
+		{
+			"Should isolate a session database of the removed migration runner during boot",
+			store.ErrLegacyDatabase, session.RecoveryCauseLegacyDatabase,
+		},
+		{
+			"Should isolate a session database that times out during boot",
+			context.DeadlineExceeded, session.RecoveryCauseTimeout,
+		},
+		{
+			"Should isolate a session database without read permission during boot",
+			&os.PathError{Op: "open", Path: store.SessionDatabaseName, Err: os.ErrPermission}, session.RecoveryCauseIO,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -9671,12 +9769,77 @@ func TestBootSessionRepair(t *testing.T) {
 					break
 				}
 			}
-			if entry["level"] != "WARN" || entry["session_id"] != "sess-refused" ||
-				entry["workspace_id"] != "ws-refused" {
+			if entry["level"] != "ERROR" || entry["session_id"] != "sess-refused" ||
+				entry["workspace_id"] != "ws-refused" || entry["cause"] != string(tc.cause) ||
+				entry["next_step"] != tc.cause.NextStep() {
 				t.Fatalf("refusal diagnostic = %v", entry)
+			}
+			if len(manager.held) != 1 || manager.held[0].SessionID != "sess-refused" ||
+				manager.held[0].Cause != tc.cause {
+				t.Fatalf("held sessions = %+v, want the refused session for doctor", manager.held)
 			}
 			if detail, ok := entry["error"].(string); !ok || !strings.Contains(detail, tc.err.Error()) {
 				t.Fatalf("refusal diagnostic lost its cause: %v", entry)
+			}
+		})
+	}
+
+	// Invariant: a storage that works for no session stops boot, because it looks like many damaged
+	// sessions. One storage failure beside a session that boot can read is a damaged session.
+	for _, tc := range []struct {
+		name          string
+		errs          map[string]error
+		folderMissing bool
+		wantErr       string
+		wantRecovered []string
+	}{
+		{
+			name:    "Should stop boot when no session database can be read",
+			errs:    map[string]error{"sess-a": syscall.EIO, "sess-b": syscall.EIO},
+			wantErr: "the storage of the sessions does not work",
+		},
+		{
+			name:          "Should hold one session with a storage failure beside a readable session",
+			errs:          map[string]error{"sess-a": syscall.EIO},
+			wantRecovered: []string{"sess-b"},
+		},
+		{
+			name: "Should start when every session has damage of its own",
+			errs: map[string]error{"sess-a": store.ErrSQLiteCorrupt, "sess-b": syscall.EIO},
+		},
+		{
+			name:          "Should stop boot when the sessions folder accepts no file",
+			errs:          map[string]error{"sess-a": syscall.ENOSPC},
+			folderMissing: true,
+			wantErr:       "does not accept a file",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+			if !tc.folderMissing {
+				if err := os.Mkdir(homePaths.SessionsDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manager := &databaseUpgradeManager{
+				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{{ID: "sess-a"}, {ID: "sess-b"}}},
+				upgradeErrors:      tc.errs,
+			}
+			state := &bootState{logger: discardLogger(), sessions: manager}
+			err := (&Daemon{homePaths: homePaths}).bootSessionRepair(t.Context(), state)
+			if (err != nil) != (tc.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("bootSessionRepair() error = %v, want %q", err, tc.wantErr)
+			}
+			if !slices.Equal(manager.pendingRecoveryCalls, tc.wantRecovered) {
+				t.Fatalf("interaction recovery = %v, want %v", manager.pendingRecoveryCalls, tc.wantRecovered)
+			}
+			if tc.folderMissing {
+				return
+			}
+			if left, err := os.ReadDir(homePaths.SessionsDir); err != nil || len(left) != 0 {
+				t.Fatalf("sessions folder after the storage check = %v, %v; want no file left", left, err)
 			}
 		})
 	}
@@ -9736,9 +9899,53 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
+	t.Run("Should hold back a session whose pending stop cannot settle and recover the next one", func(t *testing.T) {
+		t.Parallel()
+		manager := &pendingStopRecoveryManager{
+			fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+				{ID: "sess-unsettled", State: session.StateStopped, StopReason: store.StopError},
+				{ID: "sess-next", State: session.StateStopped, StopReason: store.StopError},
+			}},
+			recoveryErr: &session.RecoveryError{Failures: []session.RecoveryFailure{
+				session.NewRecoveryFailure("sess-unsettled", "", session.ErrRecoveryPersistence),
+			}},
+		}
+		state := &bootState{logger: discardLogger(), sessions: manager}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil {
+			t.Fatalf("bootSessionRepair() error = %v, want the next session available", err)
+		}
+		if !slices.Equal(manager.pendingRecoveryCalls, []string{"sess-next"}) ||
+			len(manager.repairCalls) != 1 || manager.repairCalls[0].SessionID != "sess-next" {
+			t.Fatalf("recovered = %v, repaired = %v; want only the next session",
+				manager.pendingRecoveryCalls, manager.repairCalls)
+		}
+	})
+
+	// Invariant: every session keeps its decisions in the global database. Its storage failure stops
+	// boot, but one decision that cannot expire holds back only its session.
+	t.Run("Should hold back a session whose decision cannot expire and recover the next one", func(t *testing.T) {
+		t.Parallel()
+		manager := &fakeSessionManager{
+			pendingRecoveryErrs: map[string]error{"sess-damaged": errors.New("decision is not readable")},
+			infos: []*session.Info{
+				{ID: "sess-damaged", State: session.StateStopped, StopReason: store.StopError},
+				{ID: "sess-next", State: session.StateStopped, StopReason: store.StopError},
+			},
+		}
+		state := &bootState{logger: discardLogger(), sessions: manager}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil {
+			t.Fatalf("bootSessionRepair() error = %v, want the next session available", err)
+		}
+		if !slices.Equal(manager.pendingRecoveryCalls, []string{"sess-damaged", "sess-next"}) ||
+			len(manager.repairCalls) != 1 || manager.repairCalls[0].SessionID != "sess-next" {
+			t.Fatalf("recovered = %v, repaired = %v; want only the next session repaired",
+				manager.pendingRecoveryCalls, manager.repairCalls)
+		}
+	})
+
 	t.Run("Should stop boot when restart decisions cannot be expired", func(t *testing.T) {
 		t.Parallel()
-		expiryErr := errors.New("decision store unavailable")
+		expiryErr := fmt.Errorf("decision store unavailable: %w", syscall.EIO)
 		manager := &fakeSessionManager{
 			pendingRecoveryErr: expiryErr,
 			infos:              []*session.Info{{ID: "sess-old", State: session.StateStopped}},

@@ -176,7 +176,7 @@ per-agent share (`--usage-window 7|30|90`), an hour-by-weekday event pulse, toda
 counters, and freshness. Aggregate usage includes owner-labeled `usage.profiles` rows. The same
 payload backs the web home dashboard.
 
-`compozy status -o json` is the consolidated daemon-wide status surface for daemon health, providers, MCP servers, config apply status, schema migration streams, and log tail summary. To resolve skill diagnostics for one workspace, call `GET /api/status?workspace_id=<id>` or `GET /api/status?workspace=<id|name|path>`; bare `compozy status` does not select a workspace. Inspect `schema_streams` after startup to confirm that the global and telemetry streams report their expected versions, applied migration counts, and digests. An incompatible daemon-global `compozy.db` is refused during boot, before readiness. By contrast, an incompatible per-session `events.db` can be discovered after the daemon is ready when a reader such as `compozy session history <id> -o json` or `GET /api/workspaces/{workspace_id}/sessions/{session_id}/history` opens that session; that operation fails without making the healthy daemon-global store unavailable.
+`compozy status -o json` is the consolidated daemon-wide status surface for daemon health, providers, MCP servers, config apply status, schema migration streams, and log tail summary. To resolve skill diagnostics for one workspace, call `GET /api/status?workspace_id=<id>` or `GET /api/status?workspace=<id|name|path>`; bare `compozy status` does not select a workspace. Inspect `schema_streams` after startup to confirm that the global and telemetry streams report their expected versions, applied migration counts, and digests. An incompatible daemon-global `compozy.db` or `compozy.db.telemetry.db` is refused during boot, before readiness, and a restart checks both files before it stops the running daemon. An incompatible or damaged per-session `events.db` never stops boot: the daemon holds that session back and starts the others. A reader such as `compozy session history <id> -o json` or `GET /api/workspaces/{workspace_id}/sessions/{session_id}/history` then fails for that session only.
 
 `GET /api/status/identity` is the bounded HTTP/UDS process and listener identity used by the native
 desktop shell and Web connectivity/recovery checks. Its optional `daemon.readiness` preserves
@@ -231,6 +231,15 @@ catalog creation witnesses. Versions 4 and 5 retain their original content-addre
 unknown versions and corrupted witnesses remain unchanged. Preserve the complete home before repair.
 Repeated listing warnings are summarized and backed off for five minutes when unchanged;
 new failures are reported on the next scan. Doctor does not validate session event databases.
+
+For sessions that the last start could not recover, run
+`compozy doctor --only runtime.session_recovery -o json`. Each `doctor.session.<id>.recovery` warning has
+`session_id`, `workspace_id`, `cause` and `error` in its evidence and the next step in its message. The causes
+are `corrupt`, `missing_database`, `owner_mismatch`, `schema_ahead`, `legacy_database`, `io`, `timeout`,
+`stop_pending` and `other`. The daemon keeps the files of a held session and tries it again at the next start.
+Do not edit, move or delete these files to make the warning go away. The probe names at most 20 sessions; a
+summary item counts the rest. The daemon log has a `daemon: session held back` error for each session, up to
+the limit of 300 equal messages in a minute.
 
 Event summaries live in the sibling `compozy.db.telemetry.db`, independently of the core writer. The lossless upgrade copies and verifies bounded batches and resumes after interruption. Preserve both files and their sidecars together; missing, uninitialized or mismatched telemetry identity is a startup error, not permission to create or rebind a database. Restore the complete matching family from a cold backup.
 

@@ -121,29 +121,34 @@ func settledProbeStateValid(state, stopDetail string, probe *recoveryMetaProbe) 
 	return probe.RuntimeTransition == "" || probe.RuntimeTransition == store.SessionRuntimeTransitionNone
 }
 
-// ReconcileInactiveSessions recovers retained metadata before runtime admission.
+// ReconcileInactiveSessions recovers retained metadata before runtime admission. A session whose
+// recovery cannot be saved does not stop the pass: the returned RecoveryError names it.
 func (m *Manager) ReconcileInactiveSessions(ctx context.Context) error {
-	_, err := m.reconcileInactiveSessions(ctx)
-	return err
+	_, failures, err := m.reconcileInactiveSessions(ctx)
+	if err != nil {
+		return err
+	}
+	return recoveryError(failures)
 }
 
-func (m *Manager) reconcileInactiveSessions(ctx context.Context) ([]string, error) {
+func (m *Manager) reconcileInactiveSessions(ctx context.Context) ([]string, []RecoveryFailure, error) {
 	if ctx == nil {
-		return nil, errors.New("session: reconciliation context is required")
+		return nil, nil, errors.New("session: reconciliation context is required")
 	}
 	entries, err := os.ReadDir(m.homePaths.SessionsDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("session: read recovery inventory: %w", err)
+		return nil, nil, fmt.Errorf("session: read recovery inventory: %w", err)
 	}
 	rows := m.readRecoveryCatalogSnapshot(ctx)
-	var failures loggerpkg.FailureSummary
+	var unreadable loggerpkg.FailureSummary
+	var unsaved []RecoveryFailure
 	var stoppingIDs []string
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), sessionDeleteTombstonePrefix) {
 			continue
@@ -151,11 +156,11 @@ func (m *Manager) reconcileInactiveSessions(ctx context.Context) ([]string, erro
 		id := entry.Name()
 		meta, err := m.reconcileInactiveSessionWithCatalog(ctx, id, rows)
 		if err != nil {
-			if errors.Is(err, ErrRecoveryPersistence) {
-				return nil, err
-			}
-			if !errors.Is(err, ErrSessionNotFound) {
-				failures.Add(id, err)
+			switch {
+			case errors.Is(err, ErrRecoveryPersistence):
+				unsaved = append(unsaved, NewRecoveryFailure(id, meta.WorkspaceID, err))
+			case !errors.Is(err, ErrSessionNotFound):
+				unreadable.Add(id, err)
 			}
 			continue
 		}
@@ -163,8 +168,11 @@ func (m *Manager) reconcileInactiveSessions(ctx context.Context) ([]string, erro
 			stoppingIDs = append(stoppingIDs, id)
 		}
 	}
-	m.metadataWarnings.Warn(m.logger, "session: skip unreadable session metadata", failures, m.now())
-	return stoppingIDs, nil
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	m.metadataWarnings.Warn(m.logger, "session: skip unreadable session metadata", unreadable, m.now())
+	return stoppingIDs, unsaved, nil
 }
 
 func (m *Manager) readRecoveryCatalogSnapshot(ctx context.Context) sessionInventory {

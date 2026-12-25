@@ -23,6 +23,9 @@ const (
 	spawnReapReasonOrphaned      = "orphaned"
 )
 
+// errSpawnReaperInventory reports that the shared list of live sessions is unavailable.
+var errSpawnReaperInventory = errors.New("daemon: list live sessions for spawn reaper")
+
 type spawnLeaseReleaser interface {
 	ReleaseSession(
 		context.Context,
@@ -58,6 +61,8 @@ type spawnReaper struct {
 	now        func() time.Time
 	interval   time.Duration
 	wg         sync.WaitGroup
+	// unreadableParents holds the parents that the current sweep could not read. Sweeps never overlap.
+	unreadableParents map[string]struct{}
 }
 
 type spawnReaperReport struct {
@@ -193,14 +198,18 @@ func (r *spawnReaper) Sweep(ctx context.Context) (spawnReaperReport, error) {
 		var err error
 		infos, err = inventory.ListLive(ctx)
 		if err != nil {
-			return spawnReaperReport{}, fmt.Errorf("daemon: list live sessions for spawn reaper: %w", err)
+			return spawnReaperReport{}, fmt.Errorf("%w: %w", errSpawnReaperInventory, err)
 		}
 	} else {
 		infos = r.sessions.List()
 	}
-	parents, errs := r.readParents(ctx, infos)
+	parents, err := r.readParents(ctx, infos)
+	if err != nil {
+		return spawnReaperReport{}, err
+	}
 
 	report := spawnReaperReport{}
+	var errs []error
 	for _, info := range infos {
 		candidate, ok := r.reapCandidate(info, parents)
 		if !ok {
@@ -268,11 +277,10 @@ func (r *spawnReaper) reapSpawnedCandidate(
 			reason: spawnReapReasonTTLExpired,
 		}, true
 	}
-	parent, known := parents[lineage.ParentSessionID]
-	if !known {
-		// A failed read proves nothing about the parent. A later sweep decides.
+	if _, unreadable := r.unreadableParents[lineage.ParentSessionID]; unreadable {
 		return spawnReapCandidate{}, false
 	}
+	parent := parents[lineage.ParentSessionID]
 	if parent == nil {
 		return spawnReapCandidate{child: info, reason: spawnReapReasonOrphaned}, true
 	}
@@ -461,40 +469,3 @@ type spawnReaperLiveInventory interface {
 }
 
 var _ spawnReaperLiveInventory = (*session.Manager)(nil)
-
-// readParents maps each parent ID to its session, or to nil when the parent no longer exists. A
-// parent that cannot be read has no entry, so its failure does not hold the other children.
-func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (map[string]*session.Info, []error) {
-	parents := make(map[string]*session.Info, len(infos))
-	for _, info := range infos {
-		if info == nil {
-			continue
-		}
-		parents[strings.TrimSpace(info.ID)] = info
-	}
-
-	var errs []error
-	unreadable := make(map[string]bool)
-	for _, info := range infos {
-		if info == nil || !spawnReaperLiveState(info.State) || info.Type != session.SessionTypeSpawned {
-			continue
-		}
-		lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
-		parentID := lineage.ParentSessionID
-		if parentID == "" || unreadable[parentID] {
-			continue
-		}
-		if _, found := parents[parentID]; found {
-			continue
-		}
-		parent, err := r.sessions.Status(ctx, parentID)
-		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
-			unreadable[parentID] = true
-			errs = append(errs, fmt.Errorf("daemon: read spawn parent %q of child %q: %w", parentID, info.ID, err))
-			continue
-		}
-		parents[parentID] = parent
-	}
-
-	return parents, errs
-}
