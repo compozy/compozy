@@ -249,12 +249,16 @@ type recordingUnregisterPreparation struct {
 	rollbacks     int
 	staged        bool
 	committed     bool
+	beforeErr     error
 	commitErr     error
 	order         *[]string
 }
 
 func (p *recordingUnregisterPreparation) BeforeDelete(context.Context) error {
 	p.beforeDeletes++
+	if p.beforeErr != nil {
+		return p.beforeErr
+	}
 	p.staged = true
 	if p.order != nil {
 		*p.order = append(*p.order, "before_delete")
