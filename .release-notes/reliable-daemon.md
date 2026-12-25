@@ -11,3 +11,4 @@ type: fix
 - An MCP tool call can run for 5 minutes by default. Set `mcp.tool_call_timeout` to change the limit.
 - A message that the daemon accepted is not lost when the window or the phone app closes the connection.
 - The daemon starts faster, opens long sessions with less data, and writes much less telemetry to disk.
+- A headless browser writes its last cookie changes before it stops. Earlier releases could leave a login that you imported in the cookie file on disk.
