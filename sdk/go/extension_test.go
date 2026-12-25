@@ -20,6 +20,7 @@ import (
 
 	compozysdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/extensiontest"
 	"github.com/compozy/compozy/sdk/go/transcript"
 )
 
@@ -584,66 +585,52 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 	t.Run("Should Serve Initialize ProvideTools And ToolsCall", func(t *testing.T) {
 		t.Parallel()
 
-		runtime := newRuntimeHarness(t)
-		extension := compozysdk.NewExtension(
-			compozysdk.ExtensionDefinition{
-				Name: "Go Tool", Version: "0.1.0",
-				Resources: compozysdk.DescribeResources{
-					CmdPalette: contracts.CmdPaletteConfig{
-						Views: []contracts.CmdPaletteView{{
-							ID: "browser", Title: "Notes", Kind: "list", Program: true,
-						}},
-					},
-				},
-			},
-			compozysdk.WithStdio(runtime.extensionInput, runtime.extensionOutput),
-			compozysdk.WithStderr(io.Discard),
-		)
 		type searchInput struct {
 			Query string `json:"query"`
 		}
 		workspaceSeen := make(chan *compozysdk.ExtensionToolWorkspaceScope, 1)
 		identitySeen := make(chan [2]string, 1)
-		if err := compozysdk.Tool[searchInput](
-			extension,
-			"search",
-			validToolOptions(),
-			func(_ context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
-				workspaceSeen <- req.TrustedWorkspace
-				identitySeen <- [2]string{req.SessionID, req.InvocationID}
-				return compozysdk.TextResult("result:" + req.Input.Query), nil
+		permission := compozysdk.HostAPIMethodSessionsList
+		run := func(ctx context.Context, input io.Reader, output, stderr io.Writer) error {
+			extension := compozysdk.NewExtension(
+				compozysdk.ExtensionDefinition{
+					Name: "Go Tool", Version: "0.1.0",
+					Permissions: compozysdk.PermissionsConfig{Requires: []compozysdk.HostAPIMethod{permission}},
+					Resources: compozysdk.DescribeResources{
+						CmdPalette: contracts.CmdPaletteConfig{
+							Views: []contracts.CmdPaletteView{{ID: "browser", Title: "Notes", Kind: "list", Program: true}},
+						},
+					},
+				}, compozysdk.WithStdio(input, output), compozysdk.WithStderr(stderr),
+			)
+			if err := compozysdk.Tool[searchInput](extension, "search", validToolOptions(),
+				func(ctx context.Context, req compozysdk.ToolRequest[searchInput]) (compozysdk.ToolResult, error) {
+					if req.Input.Query == "remote" {
+						err := req.Host.Request(ctx, permission, struct{}{}, nil)
+						return compozysdk.ToolResult{}, fmt.Errorf("list sessions: %w", err)
+					}
+					workspaceSeen <- req.TrustedWorkspace
+					identitySeen <- [2]string{req.SessionID, req.InvocationID}
+					return compozysdk.TextResult("result:" + req.Input.Query), nil
+				}); err != nil {
+				return err
+			}
+			return extension.Run(ctx)
+		}
+		host := extensiontest.NewHost(t, run, extensiontest.HostOptions{Handlers: map[compozysdk.HostAPIMethod]compozysdk.TransportHandler{
+			permission: func(context.Context, json.RawMessage, compozysdk.JSONRPCRequestEnvelope) (any, error) {
+				return nil, compozysdk.NewInvalidParamsError("workspace refused", nil)
 			},
-		); err != nil {
-			t.Fatalf("Tool() error = %v", err)
-		}
-
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		done := make(chan error, 1)
-		go func() {
-			done <- extension.Run(ctx)
-		}()
-		t.Cleanup(func() {
-			cancel()
-			if err := runtime.closeInput(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
-				t.Fatalf("close input error = %v", err)
-			}
-			select {
-			case <-done:
-			case <-time.After(time.Second):
-				t.Fatal("extension runtime did not stop")
-			}
+		}})
+		offer := extensiontest.Offer("Go Tool", "0.1.0", compozysdk.InitializeCapabilities{
+			Provides: []string{"tool.provider"}, GrantedPermissions: []compozysdk.HostAPIMethod{permission},
 		})
-
-		offer := initializeParams("Go Tool")
-		offer["protocol_version"] = "2"
-		offer["supported_protocol_versions"] = []string{"2", "1"}
-		initialize := runtime.call(t, 1, "initialize", offer)
-		if initialize.Error != nil {
-			t.Fatalf("initialize error = %#v", initialize.Error)
+		offer.ProtocolVersion = "2"
+		offer.SupportedProtocolVersions = []string{"2", "1"}
+		initResult, err := host.Initialize(t.Context(), offer)
+		if err != nil {
+			t.Fatal(err)
 		}
-		var initResult compozysdk.InitializeResponse
-		decodeResult(t, initialize.Result, &initResult)
 		if initResult.ProtocolVersion != "1" {
 			t.Fatalf("selected protocol %q", initResult.ProtocolVersion)
 		}
@@ -655,12 +642,10 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			t.Fatalf("initialize CmdPaletteViews = %#v, want [browser]", initResult.CmdPaletteViews)
 		}
 
-		provideTools := runtime.call(t, 2, "provide_tools", map[string]any{})
-		if provideTools.Error != nil {
-			t.Fatalf("provide_tools error = %#v", provideTools.Error)
-		}
 		var provided compozysdk.ExtensionProvideToolsResponse
-		decodeResult(t, provideTools.Result, &provided)
+		if err := host.Call(t.Context(), "provide_tools", struct{}{}, &provided); err != nil {
+			t.Fatal(err)
+		}
 		if len(provided.Tools) != 1 {
 			t.Fatalf("provided tools = %d, want 1", len(provided.Tools))
 		}
@@ -668,24 +653,22 @@ func TestStdioRuntimeProvidesAndCallsTools(t *testing.T) {
 			t.Fatalf("provided tool id = %q, want %q", got, want)
 		}
 
-		call := runtime.call(t, 3, "tools/call", map[string]any{
-			"tool_id":       "ext__go_tool__search",
-			"handler":       "search",
-			"invocation_id": "invocation-1",
-			"session_id":    "session-1",
-			"trusted_workspace": map[string]any{
-				"id":   "workspace-1",
-				"root": "/workspace/one",
-			},
-			"input": map[string]any{"query": "alpha"},
-		})
-		if call.Error != nil {
-			t.Fatalf("tools/call error = %#v", call.Error)
+		request := compozysdk.ExtensionToolCallRequest{
+			ToolID: "ext__go_tool__search", Handler: "search", InvocationID: "invocation-1", SessionID: "session-1",
+			TrustedWorkspace: &compozysdk.ExtensionToolWorkspaceScope{ID: "workspace-1", Root: "/workspace/one"},
+			Input:            json.RawMessage(`{"query":"alpha"}`),
 		}
-		var callResult compozysdk.ExtensionToolCallResponse
-		decodeResult(t, call.Result, &callResult)
-		if len(callResult.Result.Content) != 1 || callResult.Result.Content[0].Text != "result:alpha" {
-			t.Fatalf("tool result = %#v, want result:alpha", callResult.Result)
+		result, err := host.CallTool(t.Context(), request)
+		if err != nil || len(result.Content) != 1 || result.Content[0].Text != "result:alpha" {
+			t.Fatalf("tool result = %#v, %v, want result:alpha", result, err)
+		}
+		request.Input = json.RawMessage(`{"query":"remote"}`)
+		_, err = host.CallTool(t.Context(), request)
+		if rpc, ok := errors.AsType[*compozysdk.RPCError](err); !ok || rpc.Code != -32010 || !strings.Contains(rpc.Error(), "list sessions: Invalid params: workspace refused") || !strings.Contains(string(rpc.Data), `"host_code":-32602`) {
+			t.Fatalf("wrapped Host API failure = %#v", err)
+		}
+		if err := host.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
 		}
 		workspace := <-workspaceSeen
 		if identity := <-identitySeen; identity != [2]string{"session-1", "invocation-1"} {
