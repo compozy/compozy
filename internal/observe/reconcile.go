@@ -135,7 +135,8 @@ func (o *Observer) loadSessionMetadata(
 	changed := make([]string, 0, len(entries))
 	unchanged := make([]string, 0)
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		// The session manager owns the folders of deleted sessions.
+		if !entry.IsDir() || session.IsDeleteTombstoneName(entry.Name()) {
 			continue
 		}
 		if watermarks.unchanged(entry.Name()) {
