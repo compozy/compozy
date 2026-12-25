@@ -11,6 +11,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 type testStringer string
@@ -284,6 +285,41 @@ func TestTriggerEngineFireHookCompletionRejectsNilContextBeforeResolvingSession(
 	}
 	if got, want := resolver.calls, 0; got != want {
 		t.Fatalf("hook session resolver calls = %d, want %d", got, want)
+	}
+}
+
+func TestTriggerSessionOwnership(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{sessionEventCreated, sessionEventStopped} {
+		t.Run("Should exclude the originating trigger from "+event+" and keep other matches", func(t *testing.T) {
+			t.Parallel()
+			runs := newMemoryRunStore()
+			creator := newRecordingSessionCreator()
+			engine := newTestTriggerEngine(t, newTestDispatcher(t, creator, runs))
+			owner := testEventTrigger(AutomationScopeGlobal, "origin", "", event)
+			other := testEventTrigger(AutomationScopeGlobal, "other", "", event)
+			for _, tr := range []Trigger{owner, other} {
+				if err := engine.Register(TriggerRegistration{Trigger: tr}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sess := &session.Session{
+				ID:            "owned",
+				Type:          session.SessionTypeSystem,
+				State:         session.StateActive,
+				InitiatorKind: string(workspaceaccess.ActorAutomation),
+				InitiatorID:   owner.ID,
+			}
+			fire := engine.FireSessionCreated
+			if event == sessionEventStopped {
+				fire = engine.FireSessionStopped
+				sess.State = session.StateStopped
+			}
+			result, err := fire(t.Context(), sess)
+			if err != nil || result.Matched != 1 || len(result.Runs) != 1 || result.Runs[0].TriggerID != other.ID {
+				t.Fatalf("matches=%+v, err=%v", result, err)
+			}
+		})
 	}
 }
 

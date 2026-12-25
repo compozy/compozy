@@ -275,11 +275,13 @@ type Run struct {
 
 // ActivationEnvelope is the normalized trigger input regardless of source.
 type ActivationEnvelope struct {
-	Kind        string           `json:"kind"`
-	Scope       Scope            `json:"scope"`
-	WorkspaceID string           `json:"workspace_id,omitempty"`
-	Source      ActivationSource `json:"source"`
-	Data        map[string]any   `json:"data"`
+	// InitiatingAutomationID comes from the session owner. A public event cannot supply it.
+	InitiatingAutomationID string           `json:"-"`
+	Kind                   string           `json:"kind"`
+	Scope                  Scope            `json:"scope"`
+	WorkspaceID            string           `json:"workspace_id,omitempty"`
+	Source                 ActivationSource `json:"source"`
+	Data                   map[string]any   `json:"data"`
 }
 
 // SchedulerState stores the durable scheduling cursor for one automation job.

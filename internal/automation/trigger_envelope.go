@@ -15,6 +15,7 @@ import (
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func (e *TriggerEngine) hookCompletionEnvelope(
@@ -105,12 +106,17 @@ func sessionEnvelope(kind string, sess *session.Session) (ActivationEnvelope, er
 		}
 	}
 
+	owner := ""
+	if info.InitiatorKind == string(workspaceaccess.ActorAutomation) {
+		owner = strings.TrimSpace(info.InitiatorID)
+	}
 	return ActivationEnvelope{
-		Kind:        kind,
-		Scope:       scopeFromWorkspaceID(workspaceID),
-		WorkspaceID: workspaceID,
-		Source:      ActivationSourceObserver,
-		Data:        data,
+		InitiatingAutomationID: owner,
+		Kind:                   kind,
+		Scope:                  scopeFromWorkspaceID(workspaceID),
+		WorkspaceID:            workspaceID,
+		Source:                 ActivationSourceObserver,
+		Data:                   data,
 	}, nil
 }
 

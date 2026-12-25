@@ -125,12 +125,20 @@ function buildEnvelope(
 
   const isWebhook = def.family === "webhook";
   const link = isWebhook ? linkWorkspace(draft) : "";
+  const workspaceId = isWebhook
+    ? link
+    : draft.scope === "workspace"
+      ? (draft.workspace_id ?? "")
+      : "";
+  const data = { ...def.sample.data };
+  if (def.family === "fixed") data.workspace_id = workspaceId;
+  if (def.family === "hook" && selection.hookName) data.hook_name = selection.hookName;
   return {
     kind: sampleEventKind(selection, def.sample.kind),
     scope: isWebhook ? (link ? "workspace" : "global") : envelopeScope(draft.scope),
-    workspace_id: isWebhook ? link : draft.scope === "workspace" ? (draft.workspace_id ?? "") : "",
+    workspace_id: workspaceId,
     source: def.sample.source,
-    data: { ...def.sample.data },
+    data,
   };
 }
 

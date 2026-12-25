@@ -78,10 +78,8 @@ compozy automation runs -o json
     keys, as the prompt above does for `session_id` and `stop_reason`. An invalid template fails
     validation when the trigger is created or the config is loaded — never silently at fire time.
   </WorkflowStep>
-  <WorkflowStep title="Fire limits stop a feedback loop">
-    A summarizing run is itself a session, and it will stop too. `fire_limit` caps this trigger at
-    4 runs per hour, and the `data.stop_reason = "error"` filter means a clean summarizing session
-    never re-activates the trigger that started it.
+  <WorkflowStep title="Limit how often the trigger runs">
+    The trigger ignores its own summary session, even if it fails. The error filter selects failed sessions and `fire_limit` permits four runs per hour.
   </WorkflowStep>
 </Workflow>
 
