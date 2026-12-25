@@ -62,3 +62,8 @@ QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Task-approval bell rows were removed; Needs you now surfaces Loop requests, quarantined Loop nodes, session/automation attention, and retired `task.run.pre_claim` safety notices (skipped by Clear all until individually dismissed). Reset to `untested`.
 
 Check a long request title and workspace in a narrow bell. Read the reason and expiry, tab through the actions and verify the focus outline stays inside the scroll area. Check the same delivery in the toast stack.
+
+Switch an open bell between English and Brazilian Portuguese. Check finished sessions, returns from Later, failed runs, and layout and hook notices.
+Keep agent questions and user text unchanged. Confirm the session state uses its translated label.
+Inspect a month-old row. Its compact age has an absolute timestamp on hover.
+Confirm that loading and empty states omit Clear all.

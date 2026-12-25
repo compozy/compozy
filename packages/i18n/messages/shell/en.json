@@ -310,5 +310,9 @@
     "shell_sessions_that_used": "Sessions that used {file}",
     "shell_use_filter": "use filter",
     "shell_next_match": "next match",
-    "shell_status": "Status"
+    "shell_status": "Status",
+    "shell_loop_ask": "Question",
+    "shell_loop_review": "Review requested",
+    "shell_loop_waiting": "Waiting for your answer",
+    "shell_loop_attention": "Needs attention"
 }

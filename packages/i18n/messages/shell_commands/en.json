@@ -276,5 +276,17 @@
     "shell_commands_worktrees": "Worktrees",
     "shell_commands_paused_after_one_failed_run": "Paused after {count} failed run",
     "shell_commands_paused_after_failed_runs": "Paused after {count} failed runs",
-    "shell_commands_failed_runs_in_a_row": "{count} runs failed in a row"
+    "shell_commands_failed_runs_in_a_row": "{count} runs failed in a row",
+    "shell_commands_run_failed": "Run failed",
+    "shell_commands_layout_title": "Your windows are now tabs",
+    "shell_commands_layout_windows": "Floating and minimized windows are tabs now.",
+    "shell_commands_layout_counts": "Windows converted to tabs · {floating} floating, {minimized} minimized.",
+    "shell_commands_layout_pins": "Removed pins in splits · {pins}.",
+    "shell_commands_hook_retired": "Safety hook retired: task.run.pre_claim",
+    "shell_commands_hook_migration": "Replace task.run.pre_claim with loop.execution.pre_claim.",
+    "shell_commands_hook_count": "Disabled hooks · {count}. Replace task.run.pre_claim with loop.execution.pre_claim.",
+    "shell_commands_authority_title": "Check-in changes need your approval",
+    "shell_commands_authority_review": "Review the check-in authority block for {agent}.",
+    "shell_commands_source_title": "Check-in script needs approval",
+    "shell_commands_source_review": "Review and approve source script {script} for {agent}."
 }

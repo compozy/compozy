@@ -49,6 +49,7 @@ func (m *Manager) announceLaterReturn(ctx context.Context, returned store.Sessio
 		m.logger.Warn("session: publish later return", "session_id", returned.SessionID, "error", err)
 	}
 	result, err := m.PublishOperatorNotification(ctx, NotifyRequest{
+		Kind:        "later_return",
 		SessionID:   returned.SessionID,
 		ProfileID:   returned.ProfileID,
 		WorkspaceID: returned.WorkspaceID,
@@ -68,12 +69,12 @@ func (m *Manager) announceLaterReturn(ctx context.Context, returned store.Sessio
 
 func laterReturnNotificationBody(returned store.SessionLaterReturn) string {
 	name := strings.TrimSpace(returned.Name)
-	if name == "" || name == returned.SessionID {
-		name = "A session"
+	if name == "" {
+		name = returned.SessionID
 	}
-	body := name + " is back in Needs you."
+	body := name
 	if reason := LaterReasonPlainText(returned.Reason); reason != "" {
-		body = name + " is back: " + reason
+		body = name + " — " + reason
 	}
 	if utf8.RuneCountInString(body) <= NotificationBodyMaxChars {
 		return body

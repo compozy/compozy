@@ -276,5 +276,17 @@
     "shell_commands_worktrees": "Worktrees",
     "shell_commands_paused_after_one_failed_run": "Pausada após {count} falha",
     "shell_commands_paused_after_failed_runs": "Pausada após {count} falhas seguidas",
-    "shell_commands_failed_runs_in_a_row": "{count} execuções seguidas falharam"
+    "shell_commands_failed_runs_in_a_row": "{count} execuções seguidas falharam",
+    "shell_commands_run_failed": "Falha na execução",
+    "shell_commands_layout_title": "Suas janelas agora são abas",
+    "shell_commands_layout_windows": "As janelas flutuantes e minimizadas agora são abas.",
+    "shell_commands_layout_counts": "Janelas convertidas em abas · {floating} flutuantes, {minimized} minimizadas.",
+    "shell_commands_layout_pins": "Fixações removidas em divisões · {pins}.",
+    "shell_commands_hook_retired": "Hook de segurança desativado: task.run.pre_claim",
+    "shell_commands_hook_migration": "Substitua task.run.pre_claim por loop.execution.pre_claim.",
+    "shell_commands_hook_count": "Hooks desativados · {count}. Substitua task.run.pre_claim por loop.execution.pre_claim.",
+    "shell_commands_authority_title": "Alterações no check-in precisam da sua aprovação",
+    "shell_commands_authority_review": "Revise o bloco de autorização do check-in de {agent}.",
+    "shell_commands_source_title": "O script de check-in precisa de aprovação",
+    "shell_commands_source_review": "Revise e aprove o script de origem {script} de {agent}."
 }

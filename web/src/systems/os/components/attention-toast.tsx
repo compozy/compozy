@@ -10,6 +10,7 @@ import { useAgentIdentityResolverView } from "@/systems/agent/hooks/use-agent-id
 import { SessionBadgeGlyph } from "@/systems/session/components/session-badge-mark";
 
 import type { AttentionDelivery } from "../lib/attention-delivery";
+import { liveOperatorNoticeText } from "../lib/attention-notice-text";
 import { mcpAuthNoticeContent } from "../lib/attention-notification-content";
 import { McpAuthMark, TerminalInputMark } from "./attention-bell-row";
 
@@ -79,7 +80,8 @@ function NeedsYouToast({ delivery, identityOf, onActivate }: DeliveryToastProps<
 }
 
 function AgentNoticeToast({ delivery, identityOf, onActivate }: DeliveryToastProps<"agent">) {
-  const { notification, target } = delivery;
+  const { target } = delivery;
+  const notification = liveOperatorNoticeText(delivery.notification, useLocale());
   return (
     <ToastFrame
       testId="os-attention-toast-agent"

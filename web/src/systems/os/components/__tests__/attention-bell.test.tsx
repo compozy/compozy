@@ -13,6 +13,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { LocaleProvider } from "@compozy/i18n/react";
 import { Popover } from "@compozy/ui";
 
 import { ScriptApprovalsBellSection, type ScriptApprovalItem } from "@/systems/agent";
@@ -149,6 +150,7 @@ describe("AttentionBell sections", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading notifications");
+    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("os-bell-empty")).not.toBeInTheDocument();
   });
 
@@ -339,6 +341,7 @@ describe("AttentionBell sections", () => {
 
     expect(screen.getByTestId("os-bell-empty")).toBeInTheDocument();
     expect(screen.getByText("All quiet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("os-attention-loop-node-waiting")).not.toBeInTheDocument();
   });
 
@@ -359,6 +362,37 @@ describe("AttentionBell sections", () => {
     );
   });
 
+  it("Should translate Loop states and request kinds when the language changes", () => {
+    const sections: OsAttentionSections = {
+      needsYou: [
+        WAITING,
+        ATTENTION,
+        LOOP_REQUEST,
+        { ...LOOP_REQUEST, id: "ask", requestKind: "ask" },
+      ],
+      finished: [],
+    };
+    const bell = (locale: "en" | "pt-BR") => (
+      <LocaleProvider locale={locale}>
+        <AttentionBell
+          loading={false}
+          onSelect={vi.fn()}
+          sections={sections}
+          sessionsDisconnected={false}
+        />
+      </LocaleProvider>
+    );
+    const view = render(bell("en"));
+    expect(screen.getByText("Waiting for your answer")).toBeInTheDocument();
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(screen.getByText("release-train — Question")).toBeInTheDocument();
+    view.rerender(bell("pt-BR"));
+    expect(screen.getByText("Aguarda sua resposta")).toBeInTheDocument();
+    expect(screen.getByText("Requer atenção")).toBeInTheDocument();
+    expect(screen.getByText("release-train — Revisão solicitada")).toBeInTheDocument();
+    expect(screen.getByText("release-train — Pergunta")).toBeInTheDocument();
+  });
+
   it("Should render probed loop-node rows and deep-link through onSelect", async () => {
     const user = userEvent.setup();
     const onSelect = renderBell({ needsYou: [WAITING, ATTENTION] });
@@ -376,9 +410,13 @@ describe("AttentionBell sections", () => {
 
     const row = screen.getByTestId(`os-attention-loop-request-${LOOP_REQUEST.id}`);
     expect(row).toHaveTextContent("publish");
-    expect(row).toHaveTextContent("release-train — review");
+    expect(row).toHaveTextContent("release-train — Review requested");
     expect(row).toHaveTextContent("release");
-    expect(within(row).getAllByRole("time")).toHaveLength(2);
+    const times = within(row).getAllByRole("time");
+    expect(times).toHaveLength(2);
+    expect(times[0]).toHaveAttribute("data-mode", "compact");
+    expect(times[0]).toHaveAttribute("title");
+    expect(times[1]).toHaveAttribute("data-mode", "relative");
 
     await user.click(row);
     expect(onSelect).toHaveBeenCalledWith(LOOP_REQUEST);

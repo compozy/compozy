@@ -42,7 +42,7 @@ function BellSection({
       </Eyebrow>
       {rows.map(row => (
         <div
-          className="flex min-w-0 items-center"
+          className="flex min-w-0 items-start"
           key={row.notificationId ?? `${row.kind}:${row.id}`}
         >
           <AttentionBellRow
@@ -107,7 +107,7 @@ export function AttentionBell({
   const shown = sections.needsYou.length + sections.finished.length;
   const empty = shown === 0;
   const quiet = empty && scriptCount === 0 && !scriptsUnavailable;
-  const showClearAll = clearable ?? (empty || hasBulkClearableNotifications(sections));
+  const showClearAll = !empty && !loading && (clearable ?? hasBulkClearableNotifications(sections));
 
   return (
     <div
@@ -120,7 +120,7 @@ export function AttentionBell({
           <Button
             size="sm"
             variant="ghost"
-            disabled={pending || disconnected || empty || !onAcknowledge}
+            disabled={pending || disconnected || !onAcknowledge}
             onClick={() => onAcknowledge?.()}
           >
             {pending ? m.shell_clearing({}, { locale }) : m.shell_clear_all({}, { locale })}

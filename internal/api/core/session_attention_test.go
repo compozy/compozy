@@ -767,6 +767,9 @@ func TestAttentionNotificationReceipts(t *testing.T) {
 			if before.Total != 152 || before.NeedsYou != 151 || before.Finished != 1 || len(before.Items) != 100 {
 				t.Fatalf("incomplete notification count: %+v", before)
 			}
+			if before.Items[0].DetailSource != "badge" || before.Items[0].Detail != before.Items[0].Badge {
+				t.Fatalf("missing session badge provenance: %+v", before.Items[0])
+			}
 			if before.Items[0].SourceID != "sess-finished" || !before.Items[0].Finished {
 				t.Fatalf("finished row missing from the notification snapshot: %+v", before.Items[0])
 			}
@@ -925,6 +928,9 @@ func TestAttentionNotificationQuarantinedAndSafetyHook(t *testing.T) {
 		var safetyID string
 		for _, item := range payload.Items {
 			if item.Kind == "retired-hook" {
+				if item.RetiredHookCount != 2 {
+					t.Fatalf("retired hook count = %d, want 2", item.RetiredHookCount)
+				}
 				safetyID = item.ID
 			}
 		}
@@ -1499,6 +1505,11 @@ func TestAttentionNotificationLayoutUpgrades(t *testing.T) {
 			payload := readBellMigrationNotifications(t, f, "profile=default")
 			if len(payload.Items) != 1 || payload.Items[0].Detail != tc.want {
 				t.Fatalf("payload=%+v, want detail %q", payload, tc.want)
+			}
+			item := payload.Items[0]
+			if tc.summary != nil && (item.FloatingToTabs != tc.summary.FloatingToTabs ||
+				item.MinimizedToTabs != tc.summary.MinimizedToTabs || item.PinsDropped != tc.summary.PinsDropped) {
+				t.Fatalf("migration counts in %+v do not match %+v", item, tc.summary)
 			}
 		})
 	}

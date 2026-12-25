@@ -5249,11 +5249,17 @@
           "detail": {
             "type": "string"
           },
+          "detail_source": {
+            "type": "string"
+          },
           "failure_streak": {
             "type": "integer"
           },
           "finished": {
             "type": "boolean"
+          },
+          "floating_to_tabs": {
+            "type": "integer"
           },
           "generation": {
             "type": "integer"
@@ -5286,6 +5292,9 @@
               }
             ]
           },
+          "minimized_to_tabs": {
+            "type": "integer"
+          },
           "node_id": {
             "type": "string"
           },
@@ -5296,6 +5305,9 @@
           "paused_job": {
             "type": "boolean"
           },
+          "pins_dropped": {
+            "type": "integer"
+          },
           "redacted": {
             "type": "boolean"
           },
@@ -5304,6 +5316,9 @@
           },
           "resource": {
             "type": "string"
+          },
+          "retired_hook_count": {
+            "type": "integer"
           },
           "run_id": {
             "type": "string"

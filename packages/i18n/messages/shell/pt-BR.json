@@ -310,5 +310,9 @@
     "shell_sessions_that_used": "Sessões que usaram {file}",
     "shell_use_filter": "usar filtro",
     "shell_next_match": "próximo resultado",
-    "shell_status": "Estado"
+    "shell_status": "Estado",
+    "shell_loop_ask": "Pergunta",
+    "shell_loop_review": "Revisão solicitada",
+    "shell_loop_waiting": "Aguarda sua resposta",
+    "shell_loop_attention": "Requer atenção"
 }

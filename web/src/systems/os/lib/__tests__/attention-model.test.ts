@@ -213,12 +213,12 @@ describe("OS attention sections", () => {
     expect(sections.needsYou[0]).toMatchObject({ title: "New session" });
   });
 
-  it("Should fall back to the state word rather than invent a reason", () => {
+  it("Should display the localized state when the session has no interaction title", () => {
     const sections = deriveAttentionSections(
       sectionsInput({ sessions: [session({ id: "s-failed", badge: "failed" })] })
     );
 
-    expect(sections.needsYou[0]).toMatchObject({ reason: "failed" });
+    expect(sections.needsYou[0]).toMatchObject({ reason: "Failed" });
   });
 
   it("Should label rows by workspace and fall back to the id when the name is unknown", () => {
