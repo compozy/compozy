@@ -28,7 +28,12 @@ async function visit(path, app) {
 }
 
 function sessionByName(name) {
-  const record = sessions.find(row => row.name === name);
+  // Multiple projects have a triager. Only the platform instance owns the pending proposals.
+  const mainSession = {
+    "Release Watch": "sess_northstar_release_watch_main",
+    "Issue Triager": "sess_northstar_issue_triager_main",
+  }[name];
+  const record = sessions.find(row => (mainSession ? row.id === mainSession : row.name === name));
   if (!record) throw new Error(`Northstar session missing from the catalog: ${name}`);
   return record;
 }
@@ -96,24 +101,26 @@ const investigation = "Investigate the rc-2026.11.3 settlement-replay failure";
 async function sessionsAndBoard() {
   await scene("hero", async () => {
     const win = await session("Release Watch");
-    await win
-      .getByText(/While you were away/i)
-      .first()
-      .waitFor();
+    const digest = win.getByRole("region", { name: "While you were away" });
+    await digest.scrollIntoViewIfNeeded();
     await capture("s-hero-away", "hero");
+    await digest.getByRole("button", { name: /What went wrong/i }).click();
+    await digest.getByLabel("Reports while you were away").waitFor();
+    await digest.scrollIntoViewIfNeeded();
     await capture("s-reports");
   });
   await scene("proposals", async () => {
     const win = await session("Issue Triager");
-    await win
-      .getByText(/proposal|pick/i)
-      .first()
-      .waitFor();
+    if (!(await win.getByTestId("always-on-companion-panel").isVisible())) {
+      await win.getByTestId("session-actions-trigger").click();
+      await page.getByTestId("session-companion-toggle").click();
+    }
+    await win.getByTestId("companion-action-proposals").scrollIntoViewIfNeeded();
     await capture("s-proposal");
   });
   await scene("clarify", async () => {
     const win = await session(clarify);
-    await win.getByText(/QR/i).first().waitFor();
+    await win.getByTestId("clarification-dock-question").first().waitFor();
     await capture("s-clarify");
   });
   await scene("session", async () => {
@@ -132,14 +139,17 @@ async function sessionsAndBoard() {
   await scene("subagents", async () => {
     const win = await session(cutover);
     await win.getByTestId("composer-subagents-button").click();
-    await win.getByText("Draft the read cutover flag", { exact: true }).first().waitFor();
+    await page
+      .getByRole("button", { name: /^Open Draft the read cutover flag/i })
+      .first()
+      .waitFor();
     await capture("s-subagents", "handoff");
   });
   await scene("files", async () => {
     const win = await session("Cap settlement retries per partner window");
     await win.getByTestId("session-actions-trigger").click();
     await page.getByTestId("session-review-toggle").click();
-    await win.getByTestId("session-review-panel").waitFor();
+    await win.getByTestId("changes-file-header").first().waitFor();
     await capture("s-files");
   });
   await scene("board", async () => {
@@ -150,7 +160,7 @@ async function sessionsAndBoard() {
     await board.locator('[data-testid^="session-board-card-select-"]').first().waitFor();
     await capture("board", "board");
     await board.getByText(clarify, { exact: true }).first().click();
-    await win.getByTestId("session-actions-trigger").waitFor();
+    await win.getByTestId("clarification-dock-question").first().waitFor();
     await capture("clarify-board");
   });
 }
@@ -196,6 +206,7 @@ async function appWindows() {
   await scene("marketplace", async () => {
     const win = await visit("/marketplace", "marketplace");
     await win.getByTestId("marketplace-sections").waitFor();
+    await expect(win.getByTestId("marketplace-refresh")).toBeEnabled();
     await win.getByTestId("marketplace-stale").waitFor({ state: "hidden" });
     await capture("s-market", "marketplace");
     const large = await browser.newPage({
@@ -207,6 +218,7 @@ async function appWindows() {
     try {
       await large.goto(origin + "/marketplace");
       await large.getByTestId("marketplace-sections").waitFor();
+      await expect(large.getByTestId("marketplace-refresh")).toBeEnabled();
       await large.getByTestId("marketplace-stale").waitFor({ state: "hidden" });
       await frame("marketplace", "app-marketplace", 1000, large);
     } finally {
