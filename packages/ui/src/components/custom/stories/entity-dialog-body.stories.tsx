@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps } from "react";
+import { expect, within } from "storybook/test";
 
 import { Layers } from "../../../icons";
 import { Dialog, DialogContent } from "../../dialog";
@@ -56,6 +57,39 @@ export const Default: Story = {
       </DialogContent>
     </Dialog>
   ),
+};
+
+const FIELD_LABELS = Array.from({ length: 16 }, (_, index) => `Field ${index + 1}`);
+
+/** A long body scrolls in its own pane. Its fields end where the close button and the footer end. */
+export const Overflowing: Story = {
+  args: {},
+  tags: ["play-fn"],
+  render: () => (
+    <Dialog defaultOpen>
+      <DialogContent
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("md")}`}
+        showCloseButton={false}
+        unframed
+      >
+        <EntityDialogHeader icon={Layers} onClose={() => {}} title="Add workspace" />
+        <EntityDialogBody className="flex flex-col gap-3" data-testid="entity-dialog-body-overflow">
+          {FIELD_LABELS.map(label => (
+            <Placeholder key={label} label={label} />
+          ))}
+        </EntityDialogBody>
+        <EntityDialogFooter onCancel={() => {}} primaryLabel="Add workspace" />
+      </DialogContent>
+    </Dialog>
+  ),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const pane = await body.findByTestId("entity-dialog-body-overflow");
+    const field = body.getByText("Field 1").getBoundingClientRect();
+    const edge = pane.getBoundingClientRect();
+    await expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight);
+    await expect(Math.abs(field.left - edge.left - (edge.right - field.right))).toBeLessThan(1);
+  },
 };
 
 export const NarrowSplit: Story = {

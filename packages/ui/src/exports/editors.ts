@@ -4,6 +4,7 @@ export {
   type DialogShellOptions,
   type DialogShellSize,
 } from "../lib/dialog-shell";
+export { SCROLL_PANE_GUTTER_CLASS } from "../lib/scroll-pane";
 export {
   EntityDialogHeader,
   type EntityDialogHeaderProps,

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { SCROLL_PANE_GUTTER_CLASS } from "../../lib/scroll-pane";
 import { cn } from "../../lib/utils";
 
 export type EntityDialogBodyVariant = "default" | "split";
@@ -33,7 +34,7 @@ export type EntityDialogBodyProps =
  * scrollbar space so a body does not reflow horizontally when it starts
  * scrolling.
  */
-const PANE_CLASS = "min-h-0 min-w-0 overflow-y-auto px-5 pt-5 pb-6 [scrollbar-gutter:stable]";
+const PANE_CLASS = `min-h-0 min-w-0 overflow-y-auto pt-5 pb-6 ${SCROLL_PANE_GUTTER_CLASS}`;
 
 /**
  * Modal body region and sole scroll owner of the shell.
