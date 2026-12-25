@@ -285,6 +285,7 @@ describe("LoopEditor", () => {
       "fetch",
       createMswFetch(() => [...worktreeHandlers, ...handlers])
     );
+    const history = createMemoryHistory({ initialEntries: ["/", "/editor"] });
     const root = createRootRoute();
     const list = createRoute({
       getParentRoute: () => root,
@@ -294,9 +295,10 @@ describe("LoopEditor", () => {
     const edit = createRoute({
       getParentRoute: () => root,
       path: "/editor",
-      component: () => <LoopEditor workspaceId={WS} name="quality-gate-demo" />,
+      component: () => (
+        <LoopEditor workspaceId={WS} name="quality-gate-demo" onPublished={() => history.back()} />
+      ),
     });
-    const history = createMemoryHistory({ initialEntries: ["/", "/editor"] });
     const router = createRouter({ routeTree: root.addChildren([list, edit]), history });
     renderWithTopbar(<RouterProvider router={router} />);
     await screen.findByTestId("loop-editor");
@@ -316,6 +318,13 @@ describe("LoopEditor", () => {
     act(() => history.forward());
     await screen.findByTestId("loop-editor");
     expect(screen.queryByTestId("loop-editor-dirty-chip")).not.toBeInTheDocument();
+    openInspectorRail();
+    fireEvent.change(screen.getByRole("textbox", { name: "Goal" }), {
+      target: { value: "Published goal" },
+    });
+    fireEvent.click(screen.getByTestId("loop-editor-publish"));
+    await screen.findByText("Loop list");
+    expect(screen.queryByRole("button", { name: "Discard changes" })).not.toBeInTheDocument();
   });
 
   // Invariant: an editor draft and its publish request belong to one profile/workspace.

@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { toast } from "@compozy/ui";
 
 import { definitionToGraph } from "../lib/codec";
@@ -60,17 +60,8 @@ export function useLoopEditorSynchronization({
     });
   }, [annotationsQuery.isError, store]);
 
-  // Navigate after React has removed the blocker for the published revision.
-  const [completion, setCompletion] = useState<{ store: typeof store; loop: LoopDetail } | null>(
-    null
-  );
   useEffect(() => {
-    if (completion?.store === store) handlePublished(completion.loop);
-  }, [completion, store]);
-  useEffect(() => {
-    const published = store.on("publishCompleted", event =>
-      setCompletion({ store, loop: event.loop })
-    );
+    const published = store.on("publishCompleted", event => handlePublished(event.loop));
     return () => published.unsubscribe();
   }, [store]);
 

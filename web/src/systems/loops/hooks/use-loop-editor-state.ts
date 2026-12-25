@@ -1,5 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/loops";
+import { useCallback } from "react";
 import { useSelector } from "@xstate/store-react";
 import {
   retainedDraftKey,
@@ -45,6 +46,10 @@ export function useLoopEditorState(scopeKey: string) {
   );
   const { forget } = useRetainedEditorDraft(draftKey, store, draftPolicy, replace);
   const context = useSelector(store, state => state.context);
+  const hasPendingEdits = useCallback(
+    () => draftPolicy.isDirty(store.getSnapshot().context),
+    [store]
+  );
   let publishError = context.publishError;
   if (context.publishFailureKind === "rejected") {
     const errorCount = context.publishRejectedIssues.filter(isBlockingIssue).length;
@@ -59,6 +64,7 @@ export function useLoopEditorState(scopeKey: string) {
   return {
     guard: {
       dirty: draftPolicy.isDirty(context),
+      hasPendingEdits,
       resourceKey: draftKey,
       revision: `${context.structuralRevision}:${context.positionsGeneration}`,
       onDiscard: forget,
