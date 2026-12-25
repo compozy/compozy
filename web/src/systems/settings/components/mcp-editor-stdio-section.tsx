@@ -109,7 +109,7 @@ function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: strin
           type="button"
           variant="ghost"
           size="sm"
-          className="justify-self-start"
+          className="self-start"
           data-testid="settings-mcp-servers-editor-args-add"
           onClick={() => {
             rowKeys.append();
@@ -206,6 +206,7 @@ function EnvEditor({
           type="button"
           variant="ghost"
           size="sm"
+          className="self-start"
           data-testid="settings-mcp-servers-editor-env-add"
           onClick={() => {
             rowKeys.append();
