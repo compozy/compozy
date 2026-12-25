@@ -67,7 +67,18 @@ func setOrDeleteValue(editor *compozyconfig.OverlayEditor, path []string, value 
 	return editor.SetValue(path, value)
 }
 
-func applyObservabilitySettings(editor *compozyconfig.OverlayEditor, settings compozyconfig.ObservabilityConfig) error {
+// Retain the released observability.transcripts fields through v0.9; remove them in v0.10.0.
+const (
+	observabilityTranscriptsPrefix  = "observability.transcripts."
+	observabilityTranscriptsWarning = "observability.transcripts is deprecated and has no effect; " +
+		"CompozyOS always saves complete conversations (removed in v0.10.0)"
+)
+
+func applyObservabilitySettings(
+	editor *compozyconfig.OverlayEditor,
+	settings compozyconfig.ObservabilityConfig,
+	changed []string,
+) error {
 	updates := []struct {
 		path  []string
 		value any
@@ -75,6 +86,12 @@ func applyObservabilitySettings(editor *compozyconfig.OverlayEditor, settings co
 		{path: []string{string(SectionObservability), sectionsEnabledKey}, value: settings.Enabled},
 		{path: []string{string(SectionObservability), "retention_days"}, value: settings.RetentionDays},
 		{path: []string{string(SectionObservability), "max_global_bytes"}, value: settings.MaxGlobalBytes},
+	}
+	// A save that leaves a deprecated key unchanged must not write it into a file that does not have it.
+	for _, transcript := range []struct {
+		path  []string
+		value any
+	}{
 		{
 			path:  []string{string(SectionObservability), sectionsTranscriptsKey, sectionsEnabledKey},
 			value: settings.Transcripts.Enabled,
@@ -87,6 +104,10 @@ func applyObservabilitySettings(editor *compozyconfig.OverlayEditor, settings co
 			path:  []string{string(SectionObservability), sectionsTranscriptsKey, "max_bytes_per_session"},
 			value: settings.Transcripts.MaxBytesPerSession,
 		},
+	} {
+		if slices.Contains(changed, strings.Join(transcript.path, ".")) {
+			updates = append(updates, transcript)
+		}
 	}
 	return applyValueUpdates(editor, updates)
 }
