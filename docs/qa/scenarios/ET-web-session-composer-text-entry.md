@@ -63,3 +63,11 @@ replace the saved draft even when the restored text was never observed. The exis
 session-thread suite verifies this with the real assistant-ui runtime (147 tests passed);
 the regression fails against the preceding implementation. Ordinary remount behavior remains
 covered by the same suite and the production-browser evidence above.
+
+QA impact 2026-12-24 (two windows and one draft): open one session in two browser windows. Type
+"first text" in window A and wait until window B shows it. Continue to type in window A without a
+pause, and send "first text" from window B in the same second. Window A keeps the longer text.
+Then clear the composer, type a text in window A, and send it from window B after both windows show
+it. The composer of window A becomes empty and stays empty after a reload. In a browser that keeps
+pages for Back, leave the page, change the draft in the other window and go back. The composer shows
+the newer draft.
