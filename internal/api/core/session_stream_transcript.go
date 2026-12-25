@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -336,20 +337,18 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 	defer keepAlive.Stop()
 	commandRefresh := time.NewTicker(time.Second)
 	defer commandRefresh.Stop()
-	flushTimer := time.NewTimer(time.Hour)
-	flushTimer.Stop()
-	defer flushTimer.Stop()
-	var flush <-chan time.Time
+	pace := newTranscriptFlushPace()
+	defer pace.timer.Stop()
 	var pending *store.SessionEvent
 	currentInfo := info
-	refresh := func() bool {
+	refresh := func() (keepStreaming bool) {
 		event := pending
 		pending = nil
-		flush = nil
-		var keepStreaming bool
-		state, currentInfo, keepStreaming = h.refreshTranscriptWake(
-			c.Request.Context(), writer, sessionID, currentInfo, state, limit, event,
-		)
+		pace.flush(writer, func(frame FlushWriter) {
+			state, currentInfo, keepStreaming = h.refreshTranscriptWake(
+				c.Request.Context(), frame, sessionID, currentInfo, state, limit, event,
+			)
+		})
 		return keepStreaming
 	}
 	for {
@@ -373,7 +372,7 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 				return
 			}
 			state = updated
-		case <-flush:
+		case <-pace.due:
 			if !refresh() {
 				return
 			}
@@ -398,26 +397,23 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 				return
 			}
 			pending = &event
-			if immediate {
-				flushTimer.Stop()
-				if !refresh() {
-					return
-				}
-			} else if flush == nil {
-				flushTimer.Reset(25 * time.Millisecond)
-				flush = flushTimer.C
+			if !immediate {
+				pace.schedule()
+			} else if !refresh() {
+				return
 			}
 		}
 	}
 }
 
+// prepareTranscriptWake reports whether the frame of this wake must not wait.
 func (h *BaseHandlers) prepareTranscriptWake(
 	writer FlushWriter, sessionID string, cursor int64, event store.SessionEvent,
 ) (bool, error) {
 	if event.Type == contract.SessionStreamEventConsumerDegraded {
 		return true, h.writeConsumerDegraded(writer, sessionID, cursor, event)
 	}
-	return event.Type == session.EventTypeSessionStopped, nil
+	return acp.IsUrgentStreamEvent(event.Type), nil
 }
 
 func (h *BaseHandlers) refreshTranscriptWake(
