@@ -26,8 +26,6 @@ updates:
       interval: weekly
     # Adapter versions must match the daemon. Maintain only their dependency locks.
     versioning-strategy: lockfile-only
-    allow:
-      - dependency-type: indirect
     open-pull-requests-limit: 1
     groups:
       adapter-locks:
