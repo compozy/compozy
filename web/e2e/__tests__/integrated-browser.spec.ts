@@ -1001,8 +1001,18 @@ test.describe("Browser of a session", () => {
         );
         await conversation.getByRole("button", { name: /^Browser, 1 tab/ }).click();
         const area = (await browserPageOnScreen(browser, blue)).locator("..");
-        const free = await area.boundingBox();
-        expect(free).not.toBeNull();
+        // The window grows while it opens, so the reference is its size after that motion.
+        let free = await area.boundingBox();
+        await expect
+          .poll(
+            async () => {
+              const earlier = free;
+              free = await area.boundingBox();
+              return free !== null && JSON.stringify(free) === JSON.stringify(earlier);
+            },
+            { intervals: [250] }
+          )
+          .toBe(true);
         const take = browser.getByRole("button", { name: "Take control", exact: true });
         const giveBack = browser.getByRole("button", { name: "Return to agent", exact: true });
 
