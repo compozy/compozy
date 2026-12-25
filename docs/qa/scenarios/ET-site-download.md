@@ -18,7 +18,7 @@ overlaps: ET-site-landing; REL-beta-install-paths
 
 E2E-002 of the site redesign spec, story US-004. Exercise the platform switch and every copy button (the clipboard holds the exact command shown).
 
-Walk at 1440×900 and 390×844 on `next start` in the dark theme, comparing each state with its approved draft in `web/src/drafts/` (gallery render URL `/__proto/render/<slug>?chrome=0&state=<state>&theme=dark`). Record console errors (none expected besides the anonymous `api.github.com` 403 and the `/_vercel/*` 404s outside Vercel), horizontal overflow (must be 0) and every deviation from the draft. Reduced motion must keep every section readable.
+Walk at 1440×900 and 390×844 on `next start` in the dark theme, comparing each state with its approved draft in `web/src/drafts/` (gallery render URL `/__proto/render/<slug>?chrome=0&state=<state>&theme=dark`). Record console errors (none expected besides the `/_vercel/*` 404s outside Vercel), horizontal overflow (must be 0) and every deviation from the draft. Reduced motion must keep every section readable.
 
 QA impact 2026-11-10 (review fixes R1): the primary button and the "All downloads" rows download the file in place (no new tab); GitHub pages still open in a new tab. Copy buttons show Copied or Copy failed and return to idle.
 

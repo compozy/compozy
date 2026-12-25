@@ -151,6 +151,25 @@ describe("SiteHeader", () => {
     );
   });
 
+  it("asks for the star count again after an answer without one, and keeps a good answer", async () => {
+    const unavailable = render(<SiteHeader />);
+    await act(async () => {});
+    unavailable.unmount();
+
+    vi.mocked(loadGithubStars).mockResolvedValue(2860);
+    const recovered = render(<SiteHeader />);
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /Star on GitHub/ }).textContent).toContain("2,860")
+    );
+    recovered.unmount();
+
+    render(<SiteHeader />);
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /Star on GitHub/ }).textContent).toContain("2,860")
+    );
+    expect(loadGithubStars).toHaveBeenCalledTimes(2);
+  });
+
   it("opens the small-screen menu and closes it with Escape, returning focus", () => {
     render(<SiteHeader />);
 

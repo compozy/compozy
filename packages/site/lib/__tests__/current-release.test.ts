@@ -4,6 +4,7 @@ import type { ChangelogRelease, ChangelogReleasesResult } from "../changelog/typ
 import { getCurrentRelease, selectCurrentReleaseTag } from "../release/current-release";
 import { FALLBACK_RELEASE_TAG } from "../release/release-fallback";
 import { countPublishedReleases } from "../release/release-count";
+import { readStarCount } from "../release/star-count";
 
 vi.mock("../changelog/github-client", () => ({
   loadChangelogReleases: vi.fn(),
@@ -157,5 +158,36 @@ describe("published release count", () => {
     );
 
     await expect(countPublishedReleases()).resolves.toBeNull();
+  });
+});
+
+describe("star count", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("reads the stargazers of the repository", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "https://api.github.com/repos/compozy/compozy"
+          ? Response.json({ stargazers_count: 2860 })
+          : new Response("not found", { status: 404 })
+      )
+    );
+    await expect(readStarCount()).resolves.toBe(2860);
+  });
+
+  it("has no count when GitHub fails or when production has no token", async () => {
+    const fetchMock = vi.fn(async () => new Response("rate limited", { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(readStarCount()).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("COMPOZY_SITE_GITHUB_TOKEN", "");
+    await expect(readStarCount()).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,7 +5,7 @@ import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 /** The section tree: only the current section's folders, with a lit marker on the page being read. */
 import { cn } from "@compozy/ui";
 import { ChevronRight } from "@compozy/ui/icons";
-import Link from "@/components/site/site-link";
+import { IntentLink } from "@/components/site/site-link";
 import type { MouseEvent, ReactNode } from "react";
 
 import { BEAM, FOCUS } from "@/components/docs/docs-classes";
@@ -50,7 +50,7 @@ function Glyph({ icon }: { icon: ReactNode }) {
 
 function LeafRow({ node, depth, active }: { node: DocsNavNode; depth: number; active: boolean }) {
   return (
-    <Link
+    <IntentLink
       href={node.url ?? "/docs"}
       aria-current={active ? "page" : undefined}
       className={cn(ROW, "relative", active ? "text-fg" : "text-muted-foreground hover:text-fg")}
@@ -63,7 +63,7 @@ function LeafRow({ node, depth, active }: { node: DocsNavNode; depth: number; ac
       ) : null}
       {depth === 0 ? <Glyph icon={node.icon} /> : null}
       <span className="min-w-0 break-words">{shortLabel(node.name)}</span>
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -112,7 +112,7 @@ function FolderRow(props: {
   }
   return (
     <div className={cn("flex items-center rounded-[8px]", active && "bg-site-light-060")}>
-      <Link
+      <IntentLink
         href={node.url}
         aria-current={active ? "page" : undefined}
         onClick={event => {
@@ -123,7 +123,7 @@ function FolderRow(props: {
         className={cn(ROW, "min-w-0 flex-1 pr-1", tone)}
       >
         {label}
-      </Link>
+      </IntentLink>
       <button
         type="button"
         aria-expanded={open}

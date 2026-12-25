@@ -6,6 +6,29 @@ import extensionsFeed from "../../catalog/v3/extensions.json" with { type: "json
 const withMDX = createMDX({ macro: { include: ["**/docs-collection.ts"] } });
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const publicPages = "docs|blog|changelog|marketplace|legal|download|pricing|abuse|llms.mdx";
+const catalogIcons = extensionsFeed.entries.flatMap(entry =>
+  entry.icon?.startsWith("https://") ? [new URL(entry.icon)] : []
+);
+const imageOrigins = new Set([
+  ...catalogIcons.map(icon => icon.origin),
+  // Blog authors and release contributors. github.com redirects a profile image to the second host.
+  "https://github.com",
+  "https://avatars.githubusercontent.com",
+]);
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  // `next dev` evaluates its modules.
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  `img-src 'self' data: blob: ${[...imageOrigins].join(" ")}`,
+  "media-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+].join("; ");
 
 /** @type {import('next').NextConfig} */
 const config = {
@@ -14,6 +37,24 @@ const config = {
   reactCompiler: true,
   reactStrictMode: true,
   trailingSlash: true,
+  poweredByHeader: false,
+  headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "Content-Security-Policy", value: contentSecurityPolicy },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+          },
+        ],
+      },
+    ];
+  },
   // The unprefixed English URLs remain public. Only page and feed requests reach this rewrite.
   rewrites() {
     return {
@@ -156,9 +197,7 @@ const config = {
     ],
   },
   images: {
-    remotePatterns: extensionsFeed.entries.flatMap(entry =>
-      entry.icon?.startsWith("https://") ? [new URL(entry.icon)] : []
-    ),
+    remotePatterns: catalogIcons,
     formats: ["image/avif", "image/webp"],
     qualities: [75, 90],
   },
