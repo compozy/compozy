@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript";
 import { useLocale } from "@compozy/i18n/react";
 import { History, WifiOff } from "@compozy/ui/icons";
@@ -7,6 +8,11 @@ import { Button, Marker } from "@compozy/ui";
 import { useSessionTransportState } from "../hooks/use-session-transcript-thread-messages";
 import { formatMessageTimestamp } from "../lib/format-timestamp";
 import { describeSessionHistoryReset } from "../lib/session-transport";
+
+const PLURAL_RULES: Record<Locale, Intl.PluralRules> = {
+  en: new Intl.PluralRules("en"),
+  "pt-BR": new Intl.PluralRules("pt-BR"),
+};
 
 /**
  * Loaded, then lost (US-018.AC-2): retries ran out while the conversation was
@@ -23,7 +29,7 @@ export function SessionTransportFailureNotice() {
   const lostAt =
     transport.lastLiveAt === null ? "" : formatMessageTimestamp(transport.lastLiveAt, locale);
   const { attempts } = transport.failure;
-  const one = new Intl.PluralRules(locale).select(attempts) === "one";
+  const one = PLURAL_RULES[locale].select(attempts) === "one";
   return (
     <Marker
       role="alert"
