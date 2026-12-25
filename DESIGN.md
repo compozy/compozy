@@ -1003,8 +1003,9 @@ list and route pages should not invent body-side page H1s.
 
 A head narrower than 448px keeps the page name first. Back stands for the
 parent crumbs, each `<TopbarAction>` folds to its icon and keeps its name for
-assistive technology, and status text leaves the row. Use `<TopbarAction>` for
-every head action with an icon and a label.
+assistive technology, and status text leaves the row. Use `<TopbarAction>` when
+the labels of the actions take the width that the page name needs. One short
+action in a root head keeps its label.
 
 The page envelope is calm by default. Route content gets constrained width,
 predictable gutters, generous row rhythm, and scrollable interior panels.
