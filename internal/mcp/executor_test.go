@@ -4448,7 +4448,7 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 		}
 		firstTarget := userMCPExecutorTarget("first")
 		secondTarget := userMCPExecutorTarget("second")
-		first, err := executor.newMCPStdioLaunch(t.Context(), server, firstTarget)
+		first, err := executor.newMCPStdioLaunch(t.Context(), &ResolvedServer{Server: server, Target: firstTarget})
 		if err != nil {
 			t.Fatalf("newMCPStdioLaunch(first) error = %v", err)
 		}
@@ -4457,7 +4457,7 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 				t.Errorf("first stdio home cleanup error = %v", cleanupErr)
 			}
 		})
-		second, err := executor.newMCPStdioLaunch(t.Context(), server, secondTarget)
+		second, err := executor.newMCPStdioLaunch(t.Context(), &ResolvedServer{Server: server, Target: secondTarget})
 		if err != nil {
 			if cleanupErr := first.cleanup(); cleanupErr != nil {
 				t.Fatalf("newMCPStdioLaunch(second) error = %v; first cleanup error = %v", err, cleanupErr)
@@ -4496,6 +4496,9 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 		}
 		for _, launch := range []mcpStdioLaunch{first, second} {
 			home := commandEnvironmentValue(t, launch.command, "HOME")
+			if launch.command.Dir != home {
+				t.Fatalf("command.Dir = %q, want the home %q of a server without a project", launch.command.Dir, home)
+			}
 			for key, suffix := range map[string]string{
 				"XDG_CONFIG_HOME":  "config",
 				"XDG_CACHE_HOME":   "cache",
@@ -4697,30 +4700,76 @@ func TestMCPCallExecutorStdioEnvironmentBoundary(t *testing.T) {
 		}
 	})
 
-	t.Run("Should launch stdio servers in the projected working directory", func(t *testing.T) {
+	// Invariant: a stdio server starts in its configured folder, then in its project, and with the home
+	// that the operator selected. Owner: stdio launch; canonical suite: executor_test.go.
+	t.Run("Should start a stdio server in the correct folder with the correct home", func(t *testing.T) {
 		t.Parallel()
 
-		workingDir := t.TempDir()
-		executor := &CallExecutor{}
-		server := compozyconfig.MCPServer{
-			Name: "local", Transport: compozyconfig.MCPServerTransportStdio,
-			Command: os.Args[0], CWD: workingDir,
-		}
-		launch, err := executor.newMCPStdioLaunch(
-			t.Context(),
-			server,
-			userMCPExecutorTarget(server.Name),
-		)
+		projectDir, configuredDir, operatorHome, homesDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+		target := userMCPExecutorTarget("local")
+		isolatedHome, err := StdioHomeDir(homesDir, target)
 		if err != nil {
-			t.Fatalf("newMCPStdioLaunch() error = %v", err)
+			t.Fatalf("StdioHomeDir() error = %v", err)
 		}
-		t.Cleanup(func() {
-			if cleanupErr := launch.cleanup(); cleanupErr != nil {
-				t.Errorf("stdio home cleanup error = %v", cleanupErr)
+		for _, tc := range []struct {
+			name, cwd, project string
+			policy             compozyconfig.MCPHomePolicy
+			env                map[string]string
+			wantDir, wantHome  string
+		}{
+			{name: "configured folder", cwd: configuredDir, project: projectDir,
+				wantDir: configuredDir, wantHome: isolatedHome},
+			{name: "project folder", project: projectDir, wantDir: projectDir, wantHome: isolatedHome},
+			{name: "own home", wantDir: isolatedHome, wantHome: isolatedHome},
+			{name: "operator home", policy: compozyconfig.MCPHomePolicyOperator,
+				wantDir: operatorHome, wantHome: operatorHome},
+			{name: "home from the definition", project: projectDir, env: map[string]string{"HOME": configuredDir},
+				wantDir: projectDir, wantHome: configuredDir},
+		} {
+			spec, err := (&CallExecutor{}).mcpStdioSpec(t.Context(), &ResolvedServer{
+				Server: compozyconfig.MCPServer{
+					Name: "local", Transport: compozyconfig.MCPServerTransportStdio, Command: os.Args[0],
+					CWD: tc.cwd, HomePolicy: tc.policy, Env: tc.env,
+				},
+				Target: target, ProjectDir: tc.project,
+			})
+			if err != nil {
+				t.Fatalf("%s: mcpStdioSpec() error = %v", tc.name, err)
 			}
+			launch, err := newMCPStdioProcess(
+				t.Context(), spec, mcpStdioLayout{homesDir: homesDir, operatorHome: operatorHome}, nil,
+			)
+			if err != nil {
+				t.Fatalf("%s: newMCPStdioProcess() error = %v", tc.name, err)
+			}
+			if launch.command.Dir != tc.wantDir {
+				t.Fatalf("%s: command.Dir = %q, want %q", tc.name, launch.command.Dir, tc.wantDir)
+			}
+			if got := commandEnvironmentValue(t, launch.command, "HOME"); got != tc.wantHome {
+				t.Fatalf("%s: HOME = %q, want %q", tc.name, got, tc.wantHome)
+			}
+			if err := launch.cleanup(); err != nil {
+				t.Fatalf("%s: cleanup error = %v", tc.name, err)
+			}
+			if _, err := os.Stat(tc.wantHome); err != nil {
+				t.Fatalf("%s: home after the launch = %v, want it kept", tc.name, err)
+			}
+		}
+	})
+
+	t.Run("Should explain a server folder that does not belong to a project", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := (&CallExecutor{}).mcpStdioSpec(t.Context(), &ResolvedServer{
+			Server: compozyconfig.MCPServer{
+				Name: "local", Transport: compozyconfig.MCPServerTransportStdio, Command: os.Args[0], CWD: "tools",
+			},
+			Target: userMCPExecutorTarget("local"),
 		})
-		if launch.command.Dir != workingDir {
-			t.Fatalf("command.Dir = %q, want %q", launch.command.Dir, workingDir)
+		requireReason(t, err, toolspkg.ReasonMCPUnreachable)
+		failure, ok := errors.AsType[*toolspkg.ToolError](err)
+		if !ok || !strings.Contains(failure.PublicMessage, "use an absolute path") {
+			t.Fatalf("mcpStdioSpec() error = %#v, want the way to correct the folder", err)
 		}
 	})
 }
@@ -6415,7 +6464,9 @@ func TestClientStdioLiteralInputs(t *testing.T) {
 			InputValues: map[string]compozyconfig.MCPInputValue{"QUERY": {Value: "  query  "}, "EMPTY": {Value: ""}},
 		}
 		executor := newTestMCPExecutor(t, server)
-		spec, err := executor.resolveMCPStdioSpec(t.Context(), server, userMCPExecutorTarget(server.Name))
+		spec, err := executor.resolveMCPStdioSpec(t.Context(), &ResolvedServer{
+			Server: server, Target: userMCPExecutorTarget(server.Name),
+		})
 		if err != nil || !slices.Equal(spec.args, []string{"  query  ", ""}) {
 			t.Fatalf("literal arguments = %q, %v", spec.args, err)
 		}

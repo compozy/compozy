@@ -193,7 +193,7 @@ func (e *CallExecutor) openPooledStdioClient(ctx context.Context, resolved *Reso
 
 func (e *CallExecutor) clientStdioSpec(ctx context.Context, resolved *ResolvedServer) (mcpStdioSpec, error) {
 	if resolved.listingSpec == nil {
-		return e.mcpStdioSpec(ctx, resolved.Server, resolved.Target)
+		return e.mcpStdioSpec(ctx, resolved)
 	}
 	if err := e.prepareMCPDataDir(resolved.Server); err != nil {
 		return mcpStdioSpec{}, err

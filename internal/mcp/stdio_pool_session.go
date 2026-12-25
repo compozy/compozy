@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -15,19 +13,18 @@ import (
 
 const (
 	// stdioStableUptime is how long a child must live before its exit stops escalating backoff.
-	stdioStableUptime = time.Minute
-	// legacyStdioHomeMinAge protects homes of per-call launches from older daemons still running.
-	legacyStdioHomeMinAge = time.Hour
-	maxStdioReapInterval  = 30 * time.Second
-	minStdioReapInterval  = 10 * time.Millisecond
+	stdioStableUptime    = time.Minute
+	maxStdioReapInterval = 30 * time.Second
+	minStdioReapInterval = 10 * time.Millisecond
 	// minStdioSlotRetention keeps an unused target's negotiated protocol (for cache-first discovery),
 	// backoff history, and last stderr well past the idle close of its child.
 	minStdioSlotRetention    = time.Hour
 	stdioSlotRetentionFactor = 6
 )
 
-// run owns one child from launch to removal of its isolated home.
+// run owns one child from launch to the release of its home.
 func (p *StdioSessionPool) run(session *stdioSession, spec mcpStdioSpec) {
+	defer p.childEnded(session, spec)
 	launch, err := newMCPStdioProcess(p.processCtx, spec, p.layout, session.stderr)
 	if err != nil {
 		p.finishConnect(session, nil, err)
@@ -232,64 +229,10 @@ func (p *StdioSessionPool) reapIdleOnce() {
 				p.retireLocked(current)
 			}
 		}
-		if slot.current == nil && !now.Before(slot.retryAt) && now.Sub(slot.lastSeen) >= retention {
+		if slot.current == nil && slot.children == 0 && !now.Before(slot.retryAt) &&
+			now.Sub(slot.lastSeen) >= retention {
 			slot.releaseSecretProtection()
 			delete(p.slots, key)
 		}
 	}
-}
-
-// SweepOrphanHomes removes stdio homes left behind by an earlier daemon generation. Every home
-// under the pool root belongs to this daemon home, whose lock the caller holds; legacy homes in the
-// OS temp directory are removed only once they are old enough to rule out a live per-call launch.
-func (p *StdioSessionPool) SweepOrphanHomes() (int, error) {
-	if p == nil {
-		return 0, nil
-	}
-	p.mu.Lock()
-	active := len(p.slots)
-	p.mu.Unlock()
-	if active > 0 {
-		return 0, errors.New("mcp: sweep stdio homes after sessions started")
-	}
-	var errs []error
-	removed := 0
-	if p.layout.homesDir != "" {
-		count, err := removeStdioHomes(p.layout.homesDir, 0, p.cfg.now())
-		removed += count
-		errs = append(errs, err)
-	}
-	count, err := removeStdioHomes(os.TempDir(), legacyStdioHomeMinAge, p.cfg.now())
-	removed += count
-	errs = append(errs, err)
-	return removed, errors.Join(errs...)
-}
-
-func removeStdioHomes(dir string, minAge time.Duration, now time.Time) (int, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("mcp: list stdio homes in %q: %w", dir, err)
-	}
-	var errs []error
-	removed := 0
-	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), mcpStdioHomeNamePrefix) {
-			continue
-		}
-		if minAge > 0 {
-			info, err := entry.Info()
-			if err != nil || now.Sub(info.ModTime()) < minAge {
-				continue
-			}
-		}
-		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
-			errs = append(errs, fmt.Errorf("mcp: remove orphaned stdio home %q: %w", entry.Name(), err))
-			continue
-		}
-		removed++
-	}
-	return removed, errors.Join(errs...)
 }

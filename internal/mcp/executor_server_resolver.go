@@ -26,6 +26,9 @@ type ResolvedServer struct {
 	Server                 compozyconfig.MCPServer
 	Target                 mcpauth.Target
 	HealthKey              RuntimeHealthKey
+	// ProjectDir is the root folder of the project that owns a stdio server. It is empty for a user or
+	// profile server. It stays out of Server.CWD, because the definition digest includes that field.
+	ProjectDir string
 }
 
 // ServerResolver returns the daemon-visible MCP server selected by one source.

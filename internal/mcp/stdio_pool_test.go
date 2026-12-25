@@ -428,7 +428,6 @@ func TestStdioSessionPool(t *testing.T) {
 		if strings.Contains(tail, stdioPoolSecretValue) || strings.Contains(tail, encodedSecret) {
 			t.Fatalf("StderrTail() = %q, leaked the resolved secret_env value after the request ended", tail)
 		}
-		fixture.requireNoHomes(t)
 	})
 
 	t.Run("Should launch a repaired definition without waiting out the old backoff", func(t *testing.T) {
@@ -520,25 +519,92 @@ func TestStdioSessionPool(t *testing.T) {
 		fixture.waitForHomes(t, 1)
 	})
 
-	t.Run("Should close idle children and remove their homes", func(t *testing.T) {
+	// Invariant: the home of an isolated server lives as long as its declaration, not as long as its child.
+	// Owner: stdio pool; canonical suite: TestStdioSessionPool.
+	t.Run("Should give the next child the home of an idle-closed child", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newStdioPoolFixture(t, StdioPoolConfig{IdleTimeout: 100 * time.Millisecond}, nil)
-		requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+		descriptor := requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+		signIn := filepath.Join(fixture.home(t), "config", "sign-in")
+		if err := os.WriteFile(signIn, []byte("kept"), 0o600); err != nil {
+			t.Fatalf("write fixture sign-in: %v", err)
+		}
 		fixture.waitForNoSession(t)
-		fixture.requireNoHomes(t)
+		callMCPTool(t, fixture.executor, descriptor, json.RawMessage(`{"message":"again"}`))
+		if got := fixture.launches(); got != 2 {
+			t.Fatalf("stdio launches = %d, want a second child", got)
+		}
+		if data, err := os.ReadFile(signIn); err != nil || string(data) != "kept" {
+			t.Fatalf("sign-in after the second launch = %q, %v", data, err)
+		}
+		fixture.waitForHomes(t, 1)
 	})
 
-	t.Run("Should stop children and remove homes on close", func(t *testing.T) {
+	t.Run("Should remove the home of a deleted server after its child ends", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newStdioPoolFixture(t, StdioPoolConfig{}, nil)
 		requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
-		fixture.waitForHomes(t, 1)
+		if err := fixture.pool.RemoveHome(fixture.target()); err != nil {
+			t.Fatalf("RemoveHome() error = %v", err)
+		}
+		fixture.waitForNoSession(t)
+		fixture.waitForHomes(t, 0)
+	})
+
+	t.Run("Should sweep only old homes without a declared server", func(t *testing.T) {
+		t.Parallel()
+
+		homesDir := t.TempDir()
+		pool, err := NewStdioSessionPool(StdioPoolConfig{Root: t.TempDir(), HomesDir: homesDir})
+		if err != nil {
+			t.Fatalf("NewStdioSessionPool() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := pool.Close(context.WithoutCancel(t.Context())); err != nil {
+				t.Errorf("Close() error = %v", err)
+			}
+		})
+		declared := userMCPExecutorTarget("declared")
+		old := time.Now().Add(-2 * stdioHomeRetention)
+		homes := make(map[string]string)
+		for name, usedAt := range map[string]time.Time{"declared": old, "deleted": old, "recent": time.Now()} {
+			home, err := StdioHomeDir(homesDir, userMCPExecutorTarget(name))
+			if err != nil {
+				t.Fatalf("StdioHomeDir(%s) error = %v", name, err)
+			}
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(home, usedAt, usedAt); err != nil {
+				t.Fatal(err)
+			}
+			homes[name] = home
+		}
+		if removed, err := pool.SweepOrphanHomes(); err != nil {
+			t.Fatalf("SweepOrphanHomes() = %d, %v", removed, err)
+		}
+		removed, err := pool.SweepUnusedHomes([]mcpauth.Target{declared})
+		if err != nil || removed != 1 {
+			t.Fatalf("SweepUnusedHomes() = %d, %v, want the old home of the deleted server", removed, err)
+		}
+		for name, home := range homes {
+			if _, err := os.Stat(home); (err != nil) != (name == "deleted") {
+				t.Fatalf("home %s after the sweep = %v", name, err)
+			}
+		}
+	})
+
+	t.Run("Should stop children on close", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newStdioPoolFixture(t, StdioPoolConfig{}, nil)
+		requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
 		if err := fixture.pool.Close(testContext(t)); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
-		fixture.requireNoHomes(t)
+		fixture.waitForNoSession(t)
 		_, err := fixture.executor.ListTools(testContext(t), fixture.source())
 		if err == nil {
 			t.Fatal("ListTools() after Close error = nil, want closed pool")
@@ -800,10 +866,14 @@ func (f *stdioPoolFixture) homes(t *testing.T) []os.DirEntry {
 	return entries
 }
 
-func (f *stdioPoolFixture) requireNoHomes(t *testing.T) {
+func (f *stdioPoolFixture) home(t *testing.T) string {
 	t.Helper()
 
-	f.waitForHomes(t, 0)
+	home, err := StdioHomeDir(filepath.Join(f.root, "homes"), f.target())
+	if err != nil {
+		t.Fatalf("StdioHomeDir() error = %v", err)
+	}
+	return home
 }
 
 func (f *stdioPoolFixture) waitForHomes(t *testing.T, want int) {
