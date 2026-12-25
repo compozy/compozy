@@ -132,6 +132,8 @@ func cloneDaemonMCPServer(src compozyconfig.MCPServer) compozyconfig.MCPServer {
 		Transport:        src.Transport,
 		Command:          src.Command,
 		CWD:              src.CWD,
+		HomePolicy:       src.HomePolicy,
+		ToolTimeout:      src.ToolTimeout,
 		Args:             slices.Clone(src.Args),
 		Env:              cloneStringMap(src.Env),
 		SecretEnv:        cloneStringMap(src.SecretEnv),

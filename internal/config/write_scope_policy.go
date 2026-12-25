@@ -30,6 +30,7 @@ func bootConsumedGlobalPath(clean []string) bool {
 	}
 	return slices.Equal(clean, toolSurfaceToolsClarifyTimeoutSegments) ||
 		slices.Equal(clean, mcpStatusProbeTimeoutSegments) ||
+		slices.Equal(clean, mcpToolCallTimeoutSegments) ||
 		hasPrefix(mcpStdioConfigSegments) ||
 		hasPrefix(sessionAuthRecoverySegments) ||
 		hasPrefix(sessionSpawnSegments) ||

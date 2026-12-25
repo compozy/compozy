@@ -105,6 +105,7 @@ func toMCPServerDecls(servers []compozyconfig.MCPServer) []MCPServerDecl {
 			Args:      append([]string(nil), server.Args...),
 			Env:       cloneStringMap(server.Env),
 			SecretEnv: cloneStringMap(server.SecretEnv),
+			CWD:       server.CWD, HomePolicy: server.HomePolicy, ToolTimeout: server.ToolTimeout,
 		})
 	}
 	return decls
@@ -122,5 +123,6 @@ func cloneMCPServerDecl(decl MCPServerDecl) MCPServerDecl {
 		Args:      append([]string(nil), decl.Args...),
 		Env:       cloneStringMap(decl.Env),
 		SecretEnv: cloneStringMap(decl.SecretEnv),
+		CWD:       decl.CWD, HomePolicy: decl.HomePolicy, ToolTimeout: decl.ToolTimeout,
 	}
 }

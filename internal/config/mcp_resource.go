@@ -49,6 +49,8 @@ func normalizeMCPServerResourceSpec(spec MCPServer) MCPServer {
 	normalized.Transport = MCPServerTransport(strings.TrimSpace(string(normalized.Transport)))
 	normalized.Command = strings.TrimSpace(normalized.Command)
 	normalized.CWD = strings.TrimSpace(normalized.CWD)
+	normalized.HomePolicy = MCPHomePolicy(strings.TrimSpace(string(normalized.HomePolicy)))
+	normalized.ToolTimeout = strings.TrimSpace(normalized.ToolTimeout)
 	normalized.URL = strings.TrimSpace(normalized.URL)
 	for idx, arg := range normalized.Args {
 		normalized.Args[idx] = strings.TrimSpace(arg)
