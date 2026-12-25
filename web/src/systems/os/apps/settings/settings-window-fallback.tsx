@@ -23,6 +23,7 @@ function SettingsNavSkeleton({ activeSlug }: { activeSlug: SettingsSectionSlug }
   const allSections = filterSettingsSections("", locale);
   return (
     <SettingsNavFrame
+      activeSlug={activeSlug}
       aria-hidden="true"
       data-testid="settings-section-nav-skeleton"
       footer={<SkeletonText className="w-28 text-eyebrow" />}
@@ -37,6 +38,7 @@ function SettingsNavSkeleton({ activeSlug }: { activeSlug: SettingsSectionSlug }
               return (
                 <div
                   className={cn(SETTINGS_NAV_ITEM_CLASS, settingsNavItemTone(isActive))}
+                  data-active={isActive ? "true" : undefined}
                   key={section.slug}
                 >
                   <SettingsNavItemContent isActive={isActive} section={section} />

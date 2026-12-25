@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -58,6 +59,22 @@ describe("AlwaysOnEmptyChat", () => {
 
     await user.click(screen.getByRole("button", { name: /Run a read preview/i }));
     expect(onSelectPrompt).toHaveBeenCalledWith(expect.stringMatching(/read-only preview/i));
+  });
+
+  it("Should put the starter in the composer in the language of the interface", async () => {
+    const user = userEvent.setup();
+    const previous = getLocalePreference();
+    setLocalePreference("pt-BR");
+    try {
+      const { onSelectPrompt } = renderEmptyChat({ connectedTools: [] });
+      await user.click(screen.getByRole("button", { name: /Criar lembrete pessoal/ }));
+      expect(onSelectPrompt).toHaveBeenCalledExactlyOnceWith(
+        "Na sexta-feira às 10:00, me lembre de revisar minhas pendências."
+      );
+    } finally {
+      cleanup();
+      setLocalePreference(previous);
+    }
   });
 
   it("Should show Connect an app when no external tools are connected and surface a contextual prompt for app-backed starters", async () => {

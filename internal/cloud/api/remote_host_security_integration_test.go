@@ -20,6 +20,9 @@ import (
 	"github.com/compozy/compozy/internal/testutil/remotetest"
 )
 
+// controlReconnect bounds the return of a control link. The computer waits a random time before each attempt.
+const controlReconnect = 10 * time.Second
+
 func TestCloudRemoteHostSecurity(t *testing.T) {
 	t.Parallel()
 	// The CLI subtest uses the daemon socket under this home.
@@ -77,7 +80,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 			checkCloseBeforeAck(t, relay, epoch+1, &closed)
 			relay.move(second.Server.URL)
 			expectTerminalClose(t, socket, 4503)
-			testutil.Eventually(t, "device revocation applied on reconnect", 3*time.Second, func() bool {
+			testutil.Eventually(t, "device revocation applied on reconnect", controlReconnect, func() bool {
 				return lab.readSnapshot(t).SecurityEpoch > epoch
 			})
 			status, body := tunnel.Request(t, lab.input(t, http.MethodGet, "/api/sessions", nil, member, mint))
@@ -95,7 +98,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 			checkCloseBeforeAck(t, relay, epoch+1, &closed)
 			relay.move(second.Server.URL)
 			expectTerminalClose(t, socket, 4503)
-			testutil.Eventually(t, "narrowed scopes applied on reconnect", 3*time.Second, func() bool {
+			testutil.Eventually(t, "narrowed scopes applied on reconnect", controlReconnect, func() bool {
 				return slices.Equal(
 					snapshotScopes(lab.readSnapshot(t), member.id),
 					[]remoteproto.Scope{remoteproto.ScopeSessions},
@@ -123,7 +126,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 		link.expectRequest(t, http.StatusServiceUnavailable, "access_unconfirmed")
 		link.expectMintRefused(t, link.grant(t))
 		link.relay.move(link.upstream)
-		link.awaitAdmitted(t, 5*time.Second)
+		link.awaitAdmitted(t, controlReconnect)
 		link.mint(t)
 
 		// The link pings on real time. Each window ends only when a ping confirms the access again.
@@ -157,7 +160,7 @@ func TestCloudRemoteHostSecurity(t *testing.T) {
 		expectTerminalClose(t, socket, 4503)
 
 		link.relay.move(link.upstream)
-		testutil.Eventually(t, "phone revocation applied on reconnect", 5*time.Second, func() bool {
+		testutil.Eventually(t, "phone revocation applied on reconnect", controlReconnect, func() bool {
 			return link.lab.readSnapshot(t).SecurityEpoch > epoch
 		})
 		link.expectRequest(t, http.StatusForbidden, "device_revoked")

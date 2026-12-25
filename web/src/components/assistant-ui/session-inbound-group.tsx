@@ -12,15 +12,22 @@ import {
   SessionMessageJumpContext,
   type SessionMessageJump,
 } from "@/systems/session/contexts/session-message-jump-context-value";
+import { TranscriptDisclosuresContext } from "@/systems/session/contexts/transcript-disclosures-context-value";
 import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-session-runtime-render-context";
 import {
+  sameInboundGroups,
   sessionInboundGroups,
   type GroupableMessage,
   type SessionInboundGroup,
   type SessionInboundGroupMember,
 } from "@/systems/session/lib/session-message-groups";
 import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
+import { createThreadStableValue } from "@/systems/session/lib/thread-stable-value";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
+import {
+  rememberInboundGroups,
+  type TranscriptDisclosures,
+} from "@/systems/session/lib/transcript-disclosures";
 
 import {
   notifyDisclosureToggled,
@@ -31,7 +38,9 @@ import { deriveSessionRows } from "./session-timeline.logic";
 
 /** Which inbound groups the reader opened; every group starts collapsed. */
 const inboundGroupLogic = createStoreLogic({
-  context: { expanded: new Set<string>() },
+  context: (remembered: ReadonlySet<string> | undefined): { expanded: ReadonlySet<string> } => ({
+    expanded: remembered ?? new Set<string>(),
+  }),
   on: {
     toggled: (context, event: { id: string }) => {
       const expanded = new Set(context.expanded);
@@ -47,6 +56,14 @@ const inboundGroupLogic = createStoreLogic({
 });
 
 type InboundGroupStore = ReturnType<typeof inboundGroupLogic.createStore>;
+
+function openInboundGroupStore(disclosures: TranscriptDisclosures | null): InboundGroupStore {
+  const store = inboundGroupLogic.createStore(disclosures?.inboundGroups);
+  if (disclosures) {
+    store.subscribe(({ context }) => rememberInboundGroups(disclosures, context.expanded));
+  }
+  return store;
+}
 
 const InboundGroupMembersContext = createContext<ReadonlyMap<
   string,
@@ -74,12 +91,15 @@ function isSilentMessage(message: ThreadMessageLike, locale: Locale): boolean {
 }
 
 const EMPTY_INBOUND_GROUPS: ReadonlyMap<string, SessionInboundGroupMember> = new Map();
+// Every row reads this lookup, so a delta that changes no group keeps the same one.
+const stableGroups =
+  createThreadStableValue<ReadonlyMap<string, SessionInboundGroupMember>>(sameInboundGroups);
 
 function inboundGroupMembers(messages: readonly ThreadMessageLike[], locale: Locale) {
   const cached = groupsByMessages.get(messages);
   if (cached) return cached;
   const raw = sessionInboundGroups(messages, message => isSilentMessage(message, locale));
-  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : raw;
+  const members = raw.size === 0 ? EMPTY_INBOUND_GROUPS : stableGroups(messages, raw);
   groupsByMessages.set(messages, members);
   return members;
 }
@@ -97,7 +117,8 @@ export function SessionInboundGroupsProvider({
   children: ReactNode;
 }) {
   const locale = useLocale();
-  const [store] = useState(() => inboundGroupLogic.createStore(undefined));
+  const disclosures = use(TranscriptDisclosuresContext);
+  const [store] = useState(() => openInboundGroupStore(disclosures));
   // Read the same snapshot as MessageById. The readonly thread publishes new
   // props in an effect. Grouping the incoming props earlier hides the previous
   // card for a commit before its replacement is available.

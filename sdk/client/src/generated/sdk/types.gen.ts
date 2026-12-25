@@ -808,9 +808,11 @@ export type AgentMCPServerInput = {
   args?: Array<string>;
   auth?: SettingsMCPAuthConfigPayload | null;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   reference?: boolean;
@@ -820,6 +822,7 @@ export type AgentMCPServerInput = {
   secret_headers?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -829,9 +832,11 @@ export type AgentMCPServerJSON = {
   auth?: SettingsMCPAuthConfigViewPayload | null;
   broken_reference?: boolean;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   reference?: boolean;
@@ -841,6 +846,7 @@ export type AgentMCPServerJSON = {
   secret_headers?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -1411,6 +1417,7 @@ export type AttentionNotificationPayload = {
   agent_name?: string;
   badge?: string;
   detail: string;
+  failure_streak?: number;
   finished: boolean;
   generation: number;
   id: string;
@@ -1421,6 +1428,7 @@ export type AttentionNotificationPayload = {
   mcp_auth?: MCPAuthNoticePayload | null;
   node_id?: string;
   occurred_at: string;
+  paused_job?: boolean;
   redacted: boolean;
   request_kind?: string;
   resource?: string;
@@ -1475,7 +1483,9 @@ export type AutomationHealthPayload = {
 
 export type AutomationLastRunPayload = {
   ended_at?: string | null;
+  failure_streak?: number;
   id: string;
+  paused_job?: boolean;
   skip_reason?: string;
   started_at?: string | null;
   status: "scheduled" | "running" | "delegated" | "completed" | "failed" | "canceled";
@@ -3348,6 +3358,7 @@ export type CreateJobRequest = {
   delivery_mode?: string;
   enabled?: boolean | null;
   expires_at?: string | null;
+  failure_limit?: number | null;
   fire_limit?: FireLimitConfig | null;
   loop_target?: LoopTarget | null;
   name: string;
@@ -3376,6 +3387,7 @@ export type CreateSessionRequest = {
   agent_name?: string;
   computer?: string;
   folder_id?: string;
+  idempotency_key?: string;
   lineage_kind?: string;
   name?: string;
   new_worktree?: NewSessionWorktreeRequest | null;
@@ -3824,6 +3836,7 @@ export type EvaluateRequest = {
 };
 
 export type EvaluateResult = {
+  load_error?: TabLoadError | null;
   tab_id: string;
   value: unknown;
 };
@@ -5687,6 +5700,7 @@ export type HostedPeer = {
 
 export type HostedStatus = {
   diagnosis?: string;
+  diagnosis_code?: string;
   enabled: boolean;
   hostname: string | null;
   state: string;
@@ -5808,6 +5822,7 @@ export type JobPayload = {
   delivery_mode?: string;
   enabled: boolean;
   expires_at?: string | null;
+  failure_limit?: number;
   fire_limit: FireLimitConfig;
   id: string;
   last_read_status?: JobReadStatus | null;
@@ -6155,6 +6170,9 @@ export type LoginResult = {
 
 export type LogsListResponse = {
   events: Array<LogEventPayload>;
+  next_after_seq?: number;
+  next_before_seq?: number;
+  truncated: boolean;
 };
 
 export type LogsResult = {
@@ -7288,12 +7306,20 @@ export type MCPServerApproval = {
   reason?: string;
 };
 
+export type MCPServerLaunch = {
+  folder?: string;
+  folder_error?: string;
+  home: string;
+  home_folder?: string;
+};
+
 export type MCPServerRow = {
   approval?: MCPServerApproval | null;
   args?: Array<string>;
   callable_count: number;
   command?: string;
   failure_class?: string;
+  launch?: MCPServerLaunch | null;
   name: string;
   owner: string;
   profile?: string;
@@ -8013,11 +8039,20 @@ export type ObserveHealthPayload = {
   failures: ObserveFailureHealthPayload;
   global_db_size_bytes: number;
   persistence: ObservePersistenceHealthPayload;
+  reasons?: Array<ObserveHealthReasonPayload>;
   retention: ObserveRetentionHealthPayload;
   session_db_size_bytes: number;
   status: string;
   uptime_seconds: number;
   version: string;
+};
+
+export type ObserveHealthReasonPayload = {
+  code: string;
+  count: number;
+  last_at?: string | null;
+  message: string;
+  severity: string;
 };
 
 export type ObserveOverviewPayload = {
@@ -9287,6 +9322,7 @@ export type ProviderErrorDiagnostic = {
   next_action: string;
   occurrence_count: number;
   provider: string;
+  retry_at?: string | null;
 };
 
 export type ProviderListResponse = {
@@ -9375,8 +9411,10 @@ export type ProviderStatusPayload = {
   code?: string;
   default: boolean;
   display_name?: string;
+  enabled: boolean;
   env_policy?: string;
   home_policy?: string;
+  in_use: boolean;
   last_probe_at?: string | null;
   login: ProviderLoginDescriptorPayload;
   message?: string;
@@ -9384,6 +9422,7 @@ export type ProviderStatusPayload = {
   name: string;
   state: string;
   status_command?: string;
+  unverified: boolean;
 };
 
 export type ProviderSummaryPayload = {
@@ -9861,6 +9900,11 @@ export type RemoteDevicesResponse = {
   devices: Array<RemoteDeviceResponse>;
 };
 
+export type RemoteDiagnosis = {
+  code: string;
+  message: string;
+};
+
 export type RemoteLinkRequest = {
   link_token?: string;
 };
@@ -9897,6 +9941,7 @@ export type RemoteStatusResponse = {
   cloud_route: HostedStatus;
   computer_id: string;
   control_link: string;
+  diagnosis?: RemoteDiagnosis | null;
   direct: DirectStatus;
   enabled: boolean;
   entitlement: EntitlementStatus | null;
@@ -10687,6 +10732,38 @@ export type SessionActivityHealthPayload = {
   turn_id?: string;
   turn_source?: string;
   turn_started_at?: string | null;
+};
+
+export type SessionAgentChoice = {
+  appearance: {
+    [key: string]: unknown;
+  };
+  fallback_chain?: Array<SessionAgentRoute>;
+  kind?: string;
+  label: string;
+  model?: string;
+  name: string;
+  provider: string;
+  reasoning_effort?: string;
+  speed?: "normal" | "fast";
+};
+
+export type SessionAgentChoicesResponse = {
+  agents: Array<SessionAgentChoice>;
+  instances: Array<SessionAgentInstanceChoice>;
+};
+
+export type SessionAgentInstanceChoice = {
+  agent_name: string;
+  id: string;
+  main_session_id: string;
+};
+
+export type SessionAgentRoute = {
+  model: string;
+  provider: string;
+  reasoning_effort?: string;
+  speed?: "normal" | "fast";
 };
 
 export type SessionAggregatePayload = {
@@ -11548,6 +11625,7 @@ export type SessionInputPayload = {
   held: boolean;
   held_instance_id?: string;
   held_reason?: string;
+  held_until?: string | null;
   id: string;
   idempotency_key?: string;
   mentions?: Array<SessionInputMentionPayload>;
@@ -12379,10 +12457,13 @@ export type SessionStatusResponse = {
     | "unknown"
     | "needs-attention"
     | "waiting";
+  computer_move?: ComputerMovePayload | null;
+  created_at?: string | null;
   derivation?: SessionDerivationPayload | null;
   diagnostics?: Array<DiagnosticItem>;
   eligible_for_wake: boolean;
   escalated?: boolean | null;
+  failure?: SessionFailurePayload | null;
   health: "healthy" | "degraded" | "stale" | "dead" | "unknown";
   ineligibility_reason?:
     | "session_prompt_active"
@@ -12397,8 +12478,24 @@ export type SessionStatusResponse = {
   pending_interactions: Array<PendingInteractionPayload>;
   queue?: SessionQueueSummaryPayload | null;
   reply_watches?: Array<ReplyWatchPayload>;
+  runtime?: SessionRuntimePayload | null;
   session_id: string;
   state: "idle" | "prompting" | "stopped" | "detached";
+  stop_detail?: string;
+  stop_reason?:
+    | "completed"
+    | "owner_released"
+    | "user_canceled"
+    | "max_iterations"
+    | "loop_detected"
+    | "timeout"
+    | "budget_exceeded"
+    | "error"
+    | "agent_crashed"
+    | "hook_stopped"
+    | "shutdown"
+    | "session_move";
+  supervision?: SupervisionState | null;
   updated_at: string;
   verified?: boolean | null;
   wake_state?: HeartbeatWakeStatePayload | null;
@@ -12867,7 +12964,7 @@ export type SettingsGeneralConfigPayload = {
   permissions: SettingsPermissionsPayload;
   redact: SettingsRedactPayload;
   /**
-   * Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.
+   * Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.
    *
    * @deprecated
    */
@@ -13233,6 +13330,13 @@ export type SettingsMCPExtensionOverridePayload = {
   url?: string;
 };
 
+export type SettingsMCPLaunchPayload = {
+  folder?: string;
+  folder_error?: string;
+  home: string;
+  home_folder?: string;
+};
+
 export type SettingsMCPSecretPreservationPayload = {
   oauth_client_secret?: boolean;
   secret_env?: Array<string>;
@@ -13258,10 +13362,13 @@ export type SettingsMCPServerItemPayload = {
   catalog_entry?: string;
   catalog_version?: string;
   command?: string;
+  cwd?: string;
   definition_source?: string;
   disabled?: boolean;
   env_keys?: Array<string>;
   headers_configured?: boolean;
+  home_policy?: string;
+  launch?: SettingsMCPLaunchPayload | null;
   name: string;
   override?: SettingsMCPExtensionOverridePayload | null;
   owner?: string;
@@ -13272,6 +13379,7 @@ export type SettingsMCPServerItemPayload = {
   scope: "user" | "profile" | "workspace" | "agent";
   secret_env_keys?: Array<string>;
   source_metadata: SettingsSourceMetadataPayload;
+  tool_timeout?: string;
   transport: string;
   url?: string;
   workspace_id?: string;
@@ -13281,17 +13389,20 @@ export type SettingsMCPServerPayload = {
   args?: Array<string>;
   auth?: SettingsMCPAuthConfigPayload | null;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
   headers?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   secret_env?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -13351,6 +13462,9 @@ export type SettingsMarketplaceResponse = {
 
 export type SettingsObservabilityConfigPayload = {
   enabled: boolean;
+  /**
+   * Warning level for the size of the saved data. CompozyOS does not enforce it.
+   */
   max_global_bytes: number;
   retention_days: number;
   transcripts: SettingsObservabilityTranscriptPayload;
@@ -13390,9 +13504,23 @@ export type SettingsObservabilityRuntimePayload = {
   uptime_seconds: number;
 };
 
+/**
+ * Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.
+ *
+ * @deprecated
+ */
 export type SettingsObservabilityTranscriptPayload = {
+  /**
+   * @deprecated
+   */
   enabled: boolean;
+  /**
+   * @deprecated
+   */
   max_bytes_per_session: number;
+  /**
+   * @deprecated
+   */
   segment_bytes: number;
 };
 
@@ -14956,7 +15084,7 @@ export type TabLife = {
 export type TabLoadError = {
   certificate?: CertificateDetails | null;
   /**
-   * Both browser runtimes report the same network codes. Other failures use load_failed.
+   * Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.
    */
   code:
     | "net::ERR_NAME_NOT_RESOLVED"
@@ -14972,7 +15100,8 @@ export type TabLoadError = {
     | "net::ERR_TOO_MANY_REDIRECTS"
     | "net::ERR_BLOCKED_BY_CLIENT"
     | "net::ERR_ABORTED"
-    | "load_failed";
+    | "load_failed"
+    | "renderer_crashed";
   retry_url?: string;
   url: string;
 };
@@ -15679,6 +15808,7 @@ export type ToolCallEventPayload = {
   error_code?:
     | "agent_instance_not_found"
     | "agent_instance_starting"
+    | "agent_not_found"
     | "approval_rejected"
     | "attention_requires_action"
     | "compaction_unsupported"
@@ -15901,6 +16031,7 @@ export type ToolErrorPayload = {
   code:
     | "agent_instance_not_found"
     | "agent_instance_starting"
+    | "agent_not_found"
     | "approval_rejected"
     | "attention_requires_action"
     | "compaction_unsupported"
@@ -16580,6 +16711,7 @@ export type UpdateJobRequest = {
   delivery_mode?: string | null;
   enabled?: boolean | null;
   expires_at?: string | null;
+  failure_limit?: number | null;
   fire_limit?: FireLimitConfig | null;
   loop_input_command?: string | null;
   loop_target?: LoopTarget | null;
@@ -17273,6 +17405,7 @@ export type WorktreePayload = {
   created_branch: boolean;
   created_head?: string;
   dirty: boolean | null;
+  empty_submodules?: Array<string>;
   id: string;
   name: string;
   origin: string;
@@ -17366,9 +17499,11 @@ export type AgentMCPServerInputWritable = {
   args?: Array<string>;
   auth?: SettingsMCPAuthConfigPayload | null;
   command?: string;
+  cwd?: string;
   env?: {
     [key: string]: string;
   };
+  home_policy?: string;
   name: string;
   read_only_tools?: Array<string>;
   reference?: boolean;
@@ -17384,6 +17519,7 @@ export type AgentMCPServerInputWritable = {
   secret_headers?: {
     [key: string]: string;
   };
+  tool_timeout?: string;
   transport?: string;
   url?: string;
 };
@@ -28243,6 +28379,10 @@ export type GetDoctorData = {
 
 export type GetDoctorErrors = {
   /**
+   * Unknown probe id or category
+   */
+  400: ErrorPayload;
+  /**
    * Internal server error
    */
   500: ErrorPayload;
@@ -28384,7 +28524,7 @@ export type InstallExtensionErrors = {
    */
   409: ErrorPayload | ExtensionOperationErrorPayload;
   /**
-   * Extension trust decision or package validation failure
+   * Extension trust decision, package validation failure, or an extension that did not start
    */
   422: ErrorPayload | ExtensionOperationErrorPayload | ExtensionValidationErrorPayload;
   /**
@@ -28723,7 +28863,7 @@ export type UpdateExtensionsErrors = {
    */
   404: ErrorPayload;
   /**
-   * Extension trust or input configuration is required
+   * Extension trust or input configuration is required, or the new version did not start
    */
   422: ErrorPayload | ExtensionOperationErrorPayload;
   /**
@@ -28903,7 +29043,7 @@ export type UpdateExtensionErrors = {
    */
   404: ErrorPayload;
   /**
-   * Extension trust or input configuration is required
+   * Extension trust or input configuration is required, or the new version did not start
    */
   422: ErrorPayload | ExtensionOperationErrorPayload;
   /**
@@ -29010,7 +29150,7 @@ export type SetExtensionEnablementErrors = {
    */
   409: ExtensionOperationErrorPayload;
   /**
-   * Extension inputs are required, or experimental: its dependencies are unmet
+   * Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet
    */
   422: ExtensionOperationErrorPayload;
   /**
@@ -30093,7 +30233,11 @@ export type ListLogsData = {
      */
     since?: string;
     /**
-     * Maximum number of records to return
+     * Return the newest rows before this event summary sequence
+     */
+    before_seq?: number;
+    /**
+     * Maximum number of records in one page. Default 200, maximum 1000
      */
     limit?: number;
     /**
@@ -32061,9 +32205,13 @@ export type ListPermissionEntriesData = {
   path?: never;
   query?: {
     /**
-     * UTC calendar days including today, 1 through 90 (default 30)
+     * Calendar days including today, 1 through 90 (default 30)
      */
     days?: string;
+    /**
+     * IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC
+     */
+    tz?: string;
     /**
      * Filter by agent name
      */
@@ -32121,9 +32269,13 @@ export type GetPermissionRollupData = {
   path?: never;
   query?: {
     /**
-     * UTC calendar days including today, 1 through 90 (default 30)
+     * Calendar days including today, 1 through 90 (default 30)
      */
     days?: string;
+    /**
+     * IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC
+     */
+    tz?: string;
     /**
      * Filter by agent name
      */
@@ -32213,7 +32365,7 @@ export type ListProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -32262,7 +32414,7 @@ export type TerminateProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -32462,11 +32614,7 @@ export type GetProfileSelectionsData = {
     /**
      * Selection scope
      */
-    scope?: "global" | "workspace";
-    /**
-     * Workspace selection lens
-     */
-    workspace_id?: string;
+    scope?: "global";
   };
   url: "/api/profiles/selection";
 };
@@ -36257,6 +36405,10 @@ export type ListSessionsData = {
      */
     include_health?: boolean;
     /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
      * Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.
      */
     include_ancestors?: boolean;
@@ -36559,6 +36711,58 @@ export type CreateSessionResponses = {
 };
 
 export type CreateSessionResponse = CreateSessionResponses[keyof CreateSessionResponses];
+
+export type ListSessionAgentChoicesData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Workspace id, name, or path used to resolve workspace-local agents
+     */
+    workspace?: string;
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/sessions/agent-choices";
+};
+
+export type ListSessionAgentChoicesErrors = {
+  /**
+   * Invalid profile selection
+   */
+  400: ErrorPayload;
+  /**
+   * Agent identity is denied
+   */
+  403: ErrorPayload;
+  /**
+   * Workspace not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Agent instances are unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type ListSessionAgentChoicesError =
+  ListSessionAgentChoicesErrors[keyof ListSessionAgentChoicesErrors];
+
+export type ListSessionAgentChoicesResponses = {
+  /**
+   * OK
+   */
+  200: SessionAgentChoicesResponse;
+};
+
+export type ListSessionAgentChoicesResponse =
+  ListSessionAgentChoicesResponses[keyof ListSessionAgentChoicesResponses];
 
 export type ArchiveStoppedSessionsData = {
   /**
@@ -37149,6 +37353,10 @@ export type SearchSessionsData = {
      * Filter by exact agent definition name; cannot be combined with agents
      */
     agent?: string;
+    /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
     /**
      * Repeatable session kinds; any selected value matches
      */
@@ -38339,6 +38547,10 @@ export type GetGlobalSessionTranscriptData = {
      */
     before_sequence?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -38382,6 +38594,75 @@ export type GetGlobalSessionTranscriptResponses = {
 export type GetGlobalSessionTranscriptResponse =
   GetGlobalSessionTranscriptResponses[keyof GetGlobalSessionTranscriptResponses];
 
+export type ReadGlobalSessionTranscriptImageData = {
+  body?: never;
+  path: {
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Digest of the image reference; hexadecimal SHA-256 of the image bytes
+     */
+    digest: string;
+  };
+  query: {
+    /**
+     * toolCallId of the transcript part that holds the reference
+     */
+    tool_call_id: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/sessions/{session_id}/transcript/images/{digest}";
+};
+
+export type ReadGlobalSessionTranscriptImageErrors = {
+  /**
+   * Invalid digest or tool call id
+   */
+  400: ErrorPayload;
+  /**
+   * Session or image not found
+   */
+  404: ErrorPayload;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadGlobalSessionTranscriptImageError =
+  ReadGlobalSessionTranscriptImageErrors[keyof ReadGlobalSessionTranscriptImageErrors];
+
+export type ReadGlobalSessionTranscriptImageResponses = {
+  /**
+   * Image bytes
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadGlobalSessionTranscriptImageResponse =
+  ReadGlobalSessionTranscriptImageResponses[keyof ReadGlobalSessionTranscriptImageResponses];
+
 export type GetGlobalSessionInheritedTranscriptData = {
   body?: never;
   path: {
@@ -38399,6 +38680,10 @@ export type GetGlobalSessionInheritedTranscriptData = {
      * Return inherited entries whose stable start sequence is before this cursor
      */
     before_sequence?: number;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */
@@ -42102,9 +42387,9 @@ export type ListToolsErrors = {
    */
   400: ProfileErrorPayload;
   /**
-   * Profile not found
+   * Agent or profile not found
    */
-  404: ProfileErrorPayload;
+  404: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Profile archived or unavailable
    */
@@ -42293,9 +42578,9 @@ export type SearchToolsErrors = {
    */
   400: ProfileErrorPayload | ToolErrorResponse;
   /**
-   * Profile not found
+   * Agent or profile not found
    */
-  404: ProfileErrorPayload;
+  404: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Profile archived or unavailable
    */
@@ -42555,9 +42840,9 @@ export type ListToolsetsErrors = {
    */
   400: ProfileErrorPayload;
   /**
-   * Profile not found
+   * Agent or profile not found
    */
-  404: ProfileErrorPayload;
+  404: ProfileErrorPayload | ToolErrorResponse;
   /**
    * Profile archived or unavailable
    */
@@ -51894,6 +52179,10 @@ export type ListWorkspaceSessionsData = {
      */
     include_health?: boolean;
     /**
+     * Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.
+     */
+    include_capabilities?: boolean;
+    /**
      * Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.
      */
     include_ancestors?: boolean;
@@ -52594,7 +52883,7 @@ export type DeleteSessionAttachmentErrors = {
    */
   400: ErrorPayload;
   /**
-   * Session not found
+   * Session not found, or the attachment is not stored (attachment_not_found)
    */
   404: ErrorPayload;
   /**
@@ -52659,7 +52948,7 @@ export type ReadSessionAttachmentBytesErrors = {
    */
   400: ErrorPayload;
   /**
-   * Session not found
+   * Session not found, or the attachment is not stored (attachment_not_found)
    */
   404: ErrorPayload;
   /**
@@ -56173,7 +56462,7 @@ export type ListSessionProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -56233,7 +56522,7 @@ export type TerminateSessionProcessesErrors = {
    */
   403: ErrorPayload;
   /**
-   * Session not found
+   * Session or workspace not found
    */
   404: ErrorPayload;
   /**
@@ -57677,6 +57966,10 @@ export type ListSessionToolsData = {
 
 export type ListSessionToolsErrors = {
   /**
+   * Session or agent not found
+   */
+  404: ErrorPayload | ToolErrorResponse;
+  /**
    * Internal daemon error
    */
   500: ToolErrorResponse;
@@ -57726,6 +58019,10 @@ export type SearchSessionToolsErrors = {
    * Malformed search request
    */
   400: ToolErrorResponse;
+  /**
+   * Session or agent not found
+   */
+  404: ErrorPayload | ToolErrorResponse;
   /**
    * Internal daemon error
    */
@@ -57845,6 +58142,10 @@ export type GetSessionTranscriptData = {
      */
     before_sequence?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -57888,6 +58189,79 @@ export type GetSessionTranscriptResponses = {
 export type GetSessionTranscriptResponse =
   GetSessionTranscriptResponses[keyof GetSessionTranscriptResponses];
 
+export type ReadSessionTranscriptImageData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Digest of the image reference; hexadecimal SHA-256 of the image bytes
+     */
+    digest: string;
+  };
+  query: {
+    /**
+     * toolCallId of the transcript part that holds the reference
+     */
+    tool_call_id: string;
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}";
+};
+
+export type ReadSessionTranscriptImageErrors = {
+  /**
+   * Invalid digest or tool call id
+   */
+  400: ErrorPayload;
+  /**
+   * Session or image not found
+   */
+  404: ErrorPayload;
+  /**
+   * Requested range not satisfiable
+   */
+  416: unknown;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Transcript projection is incompatible
+   */
+  503: ErrorPayload;
+};
+
+export type ReadSessionTranscriptImageError =
+  ReadSessionTranscriptImageErrors[keyof ReadSessionTranscriptImageErrors];
+
+export type ReadSessionTranscriptImageResponses = {
+  /**
+   * Image bytes
+   */
+  200: Blob | File;
+  /**
+   * Image byte range
+   */
+  206: Blob | File;
+};
+
+export type ReadSessionTranscriptImageResponse =
+  ReadSessionTranscriptImageResponses[keyof ReadSessionTranscriptImageResponses];
+
 export type GetSessionInheritedTranscriptData = {
   body?: never;
   path: {
@@ -57909,6 +58283,10 @@ export type GetSessionInheritedTranscriptData = {
      * Return inherited entries whose stable start sequence is before this cursor
      */
     before_sequence?: number;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */

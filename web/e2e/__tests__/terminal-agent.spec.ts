@@ -134,6 +134,25 @@ async function approveOnce(harness: AgentHarness, appPage: Page): Promise<void> 
   await expect(harness.sessionUI.permissionPrompt).toBeHidden();
 }
 
+/** The operator lets this agent type into every terminal of the workspace, for example from Settings. */
+async function allowTerminalInput(harness: AgentHarness, runtime: BrowserRuntime): Promise<void> {
+  if (!runtime.requestOperatorJSON) {
+    throw new Error("this runtime does not accept operator requests");
+  }
+  await runtime.requestOperatorJSON(
+    `/api/tool-approval-grants?workspace_id=${encodeURIComponent(harness.workspace.id)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        tool_id: "compozy__terminal_write",
+        decision: "allow",
+        scope: "agent",
+        agent_name: MOCK_AGENT,
+      }),
+    }
+  );
+}
+
 async function stopHoldingTurn(harness: AgentHarness, appPage: Page): Promise<void> {
   const sessionBase = `/api/workspaces/${encodeURIComponent(
     harness.workspace.id
@@ -314,6 +333,7 @@ test("E2E-003: deliberate agent exec stays discoverable from approval through jo
     // Explicit opening materializes exactly one window for this terminal identity.
     await expect(terminalWindow).toHaveCount(1);
     // Keep the process live until its exact window and output have been observed.
+    await allowTerminalInput(harness, runtime);
     const released = await harness.client.callTool({
       name: "compozy__terminal_write",
       arguments: { terminal_id: terminalId, data: "continue\n" },
@@ -562,21 +582,26 @@ test("E2E-021: a password prompt is answered in the conversation and its termina
   }
 });
 
-test("E2E-006: terminal writes stay promptless across terminal generations", async ({
+test("E2E-006: terminal input asks once and an agent grant covers later terminals", async ({
   appPage,
   runtime,
 }) => {
   const harness = await startAgentHarness(appPage, runtime);
+  let activeCall: ReturnType<Client["callTool"]> | undefined;
   try {
     const firstTerminal = await openAgentTerminal(harness, "shared-input-a");
-    const firstWrite = await harness.client.callTool({
+    // The agent limited to reads may not type a command before the operator allows it.
+    activeCall = harness.client.callTool({
       name: "compozy__terminal_write",
       arguments: { terminal_id: firstTerminal, data: "printf 'shared-first\\n'\\n" },
       _meta: { toolCallId: "e2e-terminal-first-write" },
     });
+    await approveOnce(harness, appPage);
+    const firstWrite = await activeCall;
+    activeCall = undefined;
     expect(firstWrite.isError).toBeFalsy();
-    await expect(harness.sessionUI.permissionPrompt).toBeHidden();
 
+    await allowTerminalInput(harness, runtime);
     const followUp = await harness.client.callTool({
       name: "compozy__terminal_write",
       arguments: { terminal_id: firstTerminal, data: "printf 'shared-follow-up\\n'\\n" },
@@ -594,7 +619,7 @@ test("E2E-006: terminal writes stay promptless across terminal generations", asy
     expect(secondWrite.isError).toBeFalsy();
     await expect(harness.sessionUI.permissionPrompt).toBeHidden();
   } finally {
-    await teardownHostedMcp(harness.connection, undefined);
+    await teardownHostedMcp(harness.connection, activeCall);
   }
 });
 

@@ -79,7 +79,8 @@ function JournalFacet({
     <CommandSelect open={open} onOpenChange={setOpen}>
       <CommandSelectTrigger
         className="h-control-compact w-auto max-w-44"
-        aria-label={facetLabel}
+        // Without a value the trigger shows the name of the filter itself.
+        fieldLabel={selected ? facetLabel : undefined}
         selected={Boolean(value)}
         label={selected?.label ?? facetLabel}
       />

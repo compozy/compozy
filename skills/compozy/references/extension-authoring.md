@@ -3,7 +3,7 @@
 Write a CompozyOS extension. Lifecycle mechanics — generation handles, instance scoping, dev overlays,
 reload semantics, logs, install trust, publish credentials — live in
 `references/extensions.md`. Native tool IDs and risk flags live in
-`references/native-tools.md`. Read this file for what goes in the code.
+`references/native-tools-management.md`. Read this file for what goes in the code.
 
 ## Contents
 
@@ -207,7 +207,7 @@ workspace; cross-workspace reads are rejected. For `loops/executions/result`, se
 base64-decoded bytes before decoding UTF-8 text.
 
 The retired `tasks/*` Host API methods and `task.read`/`task.write` permissions were removed in
-CompozyOS v0.9.0. Existing extension manifests declaring them still load with a diagnostic warning
+CompozyOS v0.8.5. Existing extension manifests declaring them still load with a diagnostic warning
 and receive `host_api_retired` if they invoke a retired method.
 
 ### Durable session runtime
@@ -289,7 +289,9 @@ observable; `reviews_unavailable` reports a read that failed this time. Create a
 `credential_absent`, `credential_expired`, `rate_limited`, or `unsupported_remote` as safe causes;
 never return credential values. A `rate_limited` capabilities or status result may carry `retry_after`;
 the daemon then calls that provider for no forge read until that time (one minute when absent), and
-reuses an available capabilities answer per remote set for ten minutes.
+reuses an available capabilities answer per remote set for ten minutes. `remote_urls` holds the forge
+address: the daemon replaces an SSH host alias of `github.com`, `gitlab.com` or `bitbucket.org`, and a
+remote on another host arrives unchanged.
 
 A `heartbeat.source` item can carry `case_key` and `status`, which feed case tracking. Send them only
 when the request lists them in `features`. Their rules are in `references/agent-definitions.md`.
@@ -413,7 +415,9 @@ kind `extension_host`, canonical `input_schema`/`output_schema`, risk metadata, 
 Resource-only extensions hand-write only `resources.skills|agents|loops|automation|layouts`. An
 automation resource using the removed `memory.consolidated` event fails validation in v0.6.1.
 Resource paths resolve inside the extension root; `{{config_dir}}` is that root and
-`{{env:NAME}}` reads the daemon process environment. Hooks, tools, command groups, MCP servers,
+`{{env:NAME}}` reads the daemon process environment. A template or an `env:` reference cannot read
+`COMPOZY_VAULT_KEY` or a `COMPOZY_INTERNAL_*` variable. Bind each credential through `secret_env`.
+Provenance lists each daemon variable that the manifest reads as `daemon_env:<NAME>`. Hooks, tools, command groups, MCP servers,
 dynamic resource publication, and subprocess behavior require a supported code toolchain.
 
 When one extension ships both a Loop and tools, actions in that Loop may call only tools owned by

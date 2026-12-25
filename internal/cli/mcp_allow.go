@@ -1,10 +1,18 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
+	"io"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/spf13/cobra"
+)
+
+const (
+	mcpHomeIsolated = "isolated"
+	mcpHomeOperator = "operator"
+	mcpHomeCustom   = "custom"
 )
 
 func newMCPAllowCommand(deps commandDeps) *cobra.Command {
@@ -85,6 +93,10 @@ func newMCPAllowCommand(deps commandDeps) *cobra.Command {
 func resolveMCPApprovalDigest(
 	cmd *cobra.Command, client DaemonClient, name string, body *contract.SettingsMCPApprovalRequest,
 ) error {
+	format, err := resolveOutputFormat(cmd)
+	if err != nil {
+		return err
+	}
 	scope := contract.SettingsLayeredScopeProfile
 	collection, listErr := client.ListSettingsMCPServers(cmd.Context(), scope, body.WorkspaceID, body.Profile)
 	if listErr != nil {
@@ -113,8 +125,32 @@ func resolveMCPApprovalDigest(
 		); err != nil {
 			return err
 		}
+		if err := writeMCPLaunch(cmd.ErrOrStderr(), format, server.Launch); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// writeMCPLaunch shows the folder and the home that a stdio server gets at its next start.
+func writeMCPLaunch(out io.Writer, format OutputFormat, launch *contract.SettingsMCPLaunchPayload) error {
+	if launch == nil {
+		return nil
+	}
+	home := format.label("a private folder of this server")
+	switch launch.Home {
+	case mcpHomeOperator:
+		home = format.label("your home folder")
+	case mcpHomeCustom:
+		home = format.label("a folder that the definition selects")
+	}
+	if launch.HomeFolder != "" {
+		home = fmt.Sprintf("%s (%s)", home, launch.HomeFolder)
+	}
+	_, err := fmt.Fprintf(
+		out, format.label("  Folder: %s\n  Home: %s\n"), cmp.Or(launch.FolderError, launch.Folder), home,
+	)
+	return err
 }
 
 func formatMCPApprovalOutput(name, label, profile string, revoke bool) string {

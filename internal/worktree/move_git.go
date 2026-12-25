@@ -14,12 +14,16 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/diagnostics"
+	"github.com/compozy/compozy/internal/procutil"
 )
 
 const moveHeadsPrefix = "refs/heads/"
 
 const (
-	gitCommit          = "commit"
+	gitCommit = "commit"
+	// moveCommandTimeout is the maximum of session.move.phase_timeout. The caller sets the shorter limit of its
+	// phase, because the size of the repository sets the duration of a snapshot, a bundle or an import.
+	moveCommandTimeout = 15 * time.Minute
 	moveOriginTimeout  = 10 * time.Minute
 	MoveProjectTimeout = moveOriginTimeout + 2*defaultGitTimeout
 )
@@ -28,6 +32,7 @@ var (
 	ErrMoveNotGit                    = errors.New("move_not_git")
 	ErrMoveNoOrigin                  = errors.New("move_no_origin")
 	ErrMoveDetachedHead              = errors.New("move_detached_head")
+	ErrMoveOperationInProgress       = errors.New("move_operation_in_progress")
 	ErrMoveShallowRepository         = errors.New("move_shallow_repository")
 	ErrMoveLFSUnpushed               = errors.New("move_lfs_unpushed")
 	ErrMoveCaptureUnstable           = errors.New("move_capture_unstable")
@@ -36,6 +41,10 @@ var (
 	ErrMoveReleasePreviewStale       = errors.New("release_preview_stale")
 	ErrMoveCheckoutInUse             = errors.New("move_checkout_in_use")
 )
+
+// MoveOperationAdvice tells how to continue after ErrMoveOperationInProgress.
+const MoveOperationAdvice = "Finish or abort the merge, cherry-pick, revert or rebase in the source checkout, " +
+	"then try again."
 
 type ErrMoveNestedRepoDirty struct{ Path string }
 
@@ -72,6 +81,27 @@ func (e *ErrMoveOriginTransportUnsupported) Error() string {
 	return "move_origin_transport_unsupported: " + e.Scheme
 }
 
+// ErrMoveGitTimeout names the Git command of a move that reached its time limit.
+type ErrMoveGitTimeout struct {
+	Command string
+	Cause   error
+}
+
+func (e *ErrMoveGitTimeout) Error() string {
+	return fmt.Sprintf("git %s did not finish in time: %v", e.Command, e.Cause)
+}
+func (e *ErrMoveGitTimeout) Unwrap() error { return e.Cause }
+
+func moveGitError(err error, args []string) error {
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	for len(args) > 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+	return &ErrMoveGitTimeout{Command: args[0], Cause: err}
+}
+
 type moveGit struct {
 	runner  moveGitRunner
 	path    string
@@ -83,14 +113,18 @@ func (s *Service) moveGit(path string) (moveGit, error) {
 	if !ok {
 		return moveGit{}, errors.New("worktree: git runner lacks move plumbing")
 	}
-	return moveGit{runner: runner, path: path}, nil
+	return moveGit{runner: runner, path: path, options: moveGitOptions{timeout: moveCommandTimeout}}, nil
 }
 
 func (g moveGit) run(ctx context.Context, args ...string) (string, error) {
 	var output bytes.Buffer
 	g.options.output = &output
 	err := g.runner.runMoveGit(ctx, g.path, g.options, args...)
-	return output.String(), err
+	if errors.Is(err, procutil.ErrCommandNotReaped) {
+		// The process can still write to the buffer, so it is not safe to read.
+		return "", moveGitError(err, args)
+	}
+	return output.String(), moveGitError(err, args)
 }
 
 func (g moveGit) value(ctx context.Context, args ...string) (string, error) {
@@ -111,7 +145,7 @@ func (g moveGit) moveGitPath(ctx context.Context, name string) (string, error) {
 }
 
 func (g moveGit) command(ctx context.Context, args ...string) error {
-	return g.runner.runMoveGit(ctx, g.path, g.options, args...)
+	return moveGitError(g.runner.runMoveGit(ctx, g.path, g.options, args...), args)
 }
 
 func (g moveGit) withInput(input string) moveGit {
@@ -218,7 +252,7 @@ func (s *Service) CheckMovePrerequisites(
 	}
 	if err := fetch.command(ctx, args...); err != nil {
 		if ctx.Err() != nil {
-			return MovePrerequisites{}, ctx.Err()
+			return MovePrerequisites{}, errors.Join(ctx.Err(), err)
 		}
 		result.Fetch = "failed"
 		result.FetchError = diagnostics.RedactAndBound(err.Error(), 2048)

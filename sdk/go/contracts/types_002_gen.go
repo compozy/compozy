@@ -124,6 +124,7 @@ type AgentSoulHistoryResponse struct {
 type AgentSoulMutationAfterPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
+	ProfileID        string    `json:"profile_id,omitempty"`
 	WorkspaceID      string    `json:"workspace_id,omitempty"`
 	AgentName        string    `json:"agent_name,omitempty"`
 	SourcePath       string    `json:"source_path,omitempty"`
@@ -237,6 +238,7 @@ type AgentSoulSectionPayload struct {
 type AgentSoulSnapshotResolvedPayload struct {
 	Event            HookEvent `json:"event"`
 	Timestamp        time.Time `json:"timestamp"`
+	ProfileID        string    `json:"profile_id,omitempty"`
 	WorkspaceID      string    `json:"workspace_id,omitempty"`
 	AgentName        string    `json:"agent_name,omitempty"`
 	SourcePath       string    `json:"source_path,omitempty"`

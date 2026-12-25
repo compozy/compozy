@@ -99,33 +99,36 @@ Nas opções avançadas, **Padrão do provider** inicia com o valor que o provid
 Uma sessão criada dentro de outra registra essa origem em `lineage`.
 
 - A ferramenta nativa `compozy__session_create` vincula automaticamente a sessão que fez a chamada. O servidor deduz o vínculo pela identidade da sessão vinculada, sem receber parâmetros da ferramenta. Só o registra se a nova sessão estiver no workspace de quem fez a chamada.
-- `compozy session new --parent <session-id>` e o campo `parent_session_id` de `POST /api/sessions` criam um vínculo explícito. A sessão mãe precisa existir no workspace de destino, mesmo que esteja inativa.
-- Se a criação por HTTP/UDS tiver cabeçalhos validados de identidade do agente e nenhuma sessão mãe explícita, a sessão de origem será a mãe.
+- `compozy session new` cria a sessão como operador, sem sessão pai. Dentro de uma sessão gerenciada, `--from-session auto` vincula essa sessão como criadora, e o comando mostra uma dica quando você não usa a opção. `--from-session <session-id>` indica outra sessão ativa como criadora. Uma versão futura tornará `auto` o padrão dentro de uma sessão gerenciada.
+- `compozy session new --parent <session-id>` e o campo `parent_session_id` de `POST /api/sessions` criam um vínculo explícito. A sessão pai precisa existir no workspace de destino, mesmo que esteja inativa. O CompozyOS recusa a criação se a sessão pai estiver em outro workspace.
+- Se a criação por HTTP/UDS tiver cabeçalhos validados de identidade do agente e nenhuma sessão pai explícita, a sessão de origem será a sessão pai.
 
-O registro de origem define `lineage.parent_session_id`, herda `root_session_id` da árvore da sessão mãe e calcula `spawn_depth` no servidor. A sessão mantém `type: "user"`, sem TTL, parada automática, limite de criação de sessões ou redução de permissões. Apenas a [criação segura](/docs/sessions/safe-spawn) gera sessões filhas sob controle. Consulte a hierarquia com os filtros de catálogo `parent=<id>` para filhas diretas e `root=<id>` para a árvore inteira, inclusive a raiz. Eles estão disponíveis em `compozy session list --parent/--root` e `compozy__session_list`.
+Uma sessão pai deduzida nunca impede a criação. Se a criadora estiver em outro workspace ou perfil, ou for uma conversa lateral, a nova sessão não terá sessão pai. O CompozyOS ainda registra a criadora. Cada item de `GET /api/permissions` dessa sessão a indica em `initiator_kind` e `initiator_id`. Uma sessão com sessão pai mantém o iniciador da raiz. Por isso, use `lineage.kind` para encontrar as sessões que um agente criou abaixo de uma conversa sua.
+
+O registro de origem define `lineage.parent_session_id`, herda `root_session_id` da árvore da sessão pai e calcula `spawn_depth` no servidor. A sessão mantém `type: "user"`, sem TTL, parada automática, limite de criação de sessões ou redução de permissões. Apenas a [criação segura](/docs/sessions/safe-spawn) gera sessões filhas sob controle. Consulte a hierarquia com os filtros de catálogo `parent=<id>` para filhas diretas e `root=<id>` para a árvore inteira, inclusive a raiz. Eles estão disponíveis em `compozy session list --parent/--root` e `compozy__session_list`.
 
 ### Tipo de vínculo
 
-Toda leitura de sessão (`GET …/sessions/{id}`, `compozy session status` e cada linha de `compozy session list -o json`) inclui `lineage.kind`. Esse campo indica a relação com a sessão mãe.
+Toda leitura de sessão (`GET …/sessions/{id}`, `compozy session status` e cada linha de `compozy session list -o json`) inclui `lineage.kind`. Esse campo indica a relação com a sessão pai.
 
 | Tipo         | Significado                                                            |
 | ------------ | ---------------------------------------------------------------------- |
-| `""`         | Sessão raiz sem vínculo com uma sessão mãe.                            |
-| `provenance` | Sessão de usuário criada com uma sessão mãe. É o padrão de `--parent`. |
-| `recovery`   | Sessão de usuário criada para recuperar uma sessão mãe que falhou.     |
+| `""`         | Sessão raiz sem vínculo com uma sessão pai.                            |
+| `provenance` | Sessão de usuário criada com uma sessão pai. É o padrão de `--parent`. |
+| `recovery`   | Sessão de usuário criada para recuperar uma sessão pai que falhou.     |
 | `spawn`      | Sessão sob controle criada por spawn ou spawn-role.                    |
 | `continue`   | Sessão que continua outra com um agente diferente.                     |
 | `fork`       | Sessão criada como fork de outra.                                      |
 
-Sessões `continue` e `fork` também incluem `origin_agent_name`. Os forks incluem `origin_message_id`. O campo `parent_session_id` indica a sessão de origem apenas para registrar a procedência. Cada continuação ou fork cria uma sessão independente de nível superior. Ela aparece em uma linha própria na lista e não conta como filha da origem nem a mantém ativa. A continuação preserva a posição da antecessora na lista. Ao continuar uma sessão filha, por exemplo após uma reinicialização do daemon, a nova sessão aparece sob a mesma mãe. A linha do catálogo registra a mãe em `tree_parent_session_id`. Excluir uma continuação anterior da cadeia preserva essa posição. Se você excluir a filha original, cujo vínculo com a mãe é o único registro da posição, as continuações voltam ao nível superior. Uma continuação mantém as permissões e o ciclo de vida de uma sessão de nível superior. Sessões criadas por spawn, origem e recuperação são filhas da respectiva sessão mãe. Os filtros `parent=` e `root=` usam os campos armazenados sem alterações. Portanto, incluem continuações e forks. Consulte `lineage.kind` para diferenciá-los. A criação comum aceita apenas `provenance` ou `recovery` e exige uma sessão mãe em ambos os casos.
+Sessões `continue` e `fork` também incluem `origin_agent_name`. Os forks incluem `origin_message_id`. O campo `parent_session_id` indica a sessão de origem apenas para registrar a procedência. Cada continuação ou fork cria uma sessão independente de nível superior. Ela aparece em uma linha própria na lista e não conta como filha da origem nem a mantém ativa. A continuação preserva a posição da antecessora na lista. Ao continuar uma sessão filha, por exemplo após uma reinicialização do daemon, a nova sessão aparece sob a mesma sessão pai. A linha do catálogo registra a sessão pai em `tree_parent_session_id`. Excluir uma continuação anterior da cadeia preserva essa posição. Se você excluir a filha original, cujo vínculo com a sessão pai é o único registro da posição, as continuações voltam ao nível superior. Uma continuação mantém as permissões e o ciclo de vida de uma sessão de nível superior. Sessões criadas por spawn, origem e recuperação são filhas da respectiva sessão pai. Os filtros `parent=` e `root=` usam os campos armazenados sem alterações. Portanto, incluem continuações e forks. Consulte `lineage.kind` para diferenciá-los. A criação comum aceita apenas `provenance` ou `recovery` e exige uma sessão pai em ambos os casos.
 
 ```bash
 compozy session new --agent codex --parent sess-1234 --lineage-kind recovery
 ```
 
-Em HTTP/UDS, envie `"lineage_kind": "recovery"` junto de `parent_session_id`. Qualquer outro valor ou um tipo sem sessão mãe retorna `400`.
+Em HTTP/UDS, envie `"lineage_kind": "recovery"` junto de `parent_session_id`. Qualquer outro valor ou um tipo sem sessão pai retorna `400`.
 
-O sistema atualiza automaticamente as sessões anteriores à definição dos tipos de vínculo. Sessões criadas por spawn e spawn-role exibem `spawn`, as demais com uma sessão mãe exibem `provenance` e as sessões raiz exibem `""`. A atualização abrange o catálogo e o arquivo de metadados de cada sessão. A leitura de um arquivo antigo nunca o reescreve. O sistema salva o tipo na próxima mudança de estado da sessão.
+O sistema atualiza automaticamente as sessões anteriores à definição dos tipos de vínculo. Sessões criadas por spawn e spawn-role exibem `spawn`, as demais com uma sessão pai exibem `provenance` e as sessões raiz exibem `""`. A atualização abrange o catálogo e o arquivo de metadados de cada sessão. A leitura de um arquivo antigo nunca o reescreve. O sistema salva o tipo na próxima mudança de estado da sessão.
 
 ## Como executar uma sessão ativa
 
@@ -154,6 +157,19 @@ curl -N -X POST http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234
     }
   }'
 ```
+
+O comando escreve a resposta do agente em stdout à medida que ela chega. Ele escreve o estado do turno, como uma chamada de ferramenta ou uma permissão pendente, em stderr. Assim, um pipe recebe apenas a resposta. Com `-o json`, o comando escreve o registro completo de eventos quando o turno termina.
+
+Se você pressionar `Ctrl+C`, apenas o comando para. O turno continua na sessão. Leia-o com `compozy session history <id>` ou interrompa-o com `compozy session prompt-cancel <id>`.
+
+Leia uma mensagem longa de um arquivo ou da entrada padrão com `-`.
+
+```bash
+compozy session prompt sess-1234 --message-file ./review-request.md
+git diff | compozy session prompt sess-1234 --message-file -
+```
+
+`compozy session continue` e `compozy spawn` aceitam a mesma flag para a primeira mensagem.
 
 Passe outras opções de seleção e valores booleanos anunciados com flags tipadas que aceitam repetição. Por exemplo, variantes do Opus 5 no Cursor podem oferecer o controle Thinking.
 
@@ -265,11 +281,11 @@ Uma sessão ativa continua processando um turno de prompt por vez. Os modos expl
 
 O editor de mensagens da Web fica disponível para sessões `user`, `system`, `coordinator` e `spawned` ativas ou paradas que atendam aos requisitos. Com a sessão ocupada, os controles da Web permitem enfileirar um prompt, orientar ou interromper o turno atual ou parar a geração. Esses controles atuam no turno. Sessões gerenciadas pelo daemon continuam sem as ações de ciclo de vida das sessões de usuário, como renomear, limpar, conectar, excluir ou parar a sessão. Na Web, as sessões de manutenção ocultas permanecem disponíveis apenas para leitura.
 
-| Modo        | CLI                                                                             | Formato HTTP                                                                                                                                                                                                              | Resultado                                                                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queue`     | `compozy session prompt <id> "<text>" --queue`                                  | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"queue","message":"...","message_id":"msg_queue_1234","idempotency_key":"idem_queue_1234","runtime":{...}}`                                            | Salva a entrada e a configuração do runtime na ordem de chegada (FIFO). O resultado informa `status: "queued"`, `delivery: "after_turn"`, ID da fila, posição e geração.    |
-| `interrupt` | `compozy session prompt <id> "<text>" --interrupt --expected-turn-id turn_1234` | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"interrupt","expected_turn_id":"turn_1234","message":"...","message_id":"msg_interrupt_1234","idempotency_key":"idem_interrupt_1234","runtime":{...}}` | Determina o turno esperado quando omitido ou valida o turno informado, avança a geração da fila e retorna `status: "interrupting"` com `delivery: "interrupt_then_prompt"`. |
-| `steer`     | `compozy session prompt <id> "<text>" --steer --expected-turn-id turn_1234`     | `POST /api/workspaces/:workspace/sessions/:id/steer` com `{"text":"...","message_id":"msg_steer_1234","idempotency_key":"idem_steer_1234","expected_turn_id":"turn_1234"}`                                                | Insere a instrução no turno ativo se houver suporte. Caso contrário, registra a interrupção como fallback. Informa `disposition` e `steer_delivery`.                        |
+| Modo        | CLI                                                                          | Formato HTTP                                                                                                                                                                                                              | Resultado                                                                                                                                                                   |
+| ----------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queue`     | `compozy session prompt <id> "<text>" --queue`                               | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"queue","message":"...","message_id":"msg_queue_1234","idempotency_key":"idem_queue_1234","runtime":{...}}`                                            | Salva a entrada e a configuração do runtime na ordem de chegada (FIFO). O resultado informa `status: "queued"`, `delivery: "after_turn"`, ID da fila, posição e geração.    |
+| `interrupt` | `compozy session prompt <id> "<text>" --interrupt --expected-turn turn_1234` | `POST /api/workspaces/:workspace/sessions/:id/prompt` com `{"mode":"interrupt","expected_turn_id":"turn_1234","message":"...","message_id":"msg_interrupt_1234","idempotency_key":"idem_interrupt_1234","runtime":{...}}` | Determina o turno esperado quando omitido ou valida o turno informado, avança a geração da fila e retorna `status: "interrupting"` com `delivery: "interrupt_then_prompt"`. |
+| `steer`     | `compozy session prompt <id> "<text>" --steer --expected-turn turn_1234`     | `POST /api/workspaces/:workspace/sessions/:id/steer` com `{"text":"...","message_id":"msg_steer_1234","idempotency_key":"idem_steer_1234","expected_turn_id":"turn_1234"}`                                                | Insere a instrução no turno ativo se houver suporte. Caso contrário, registra a interrupção como fallback. Informa `disposition` e `steer_delivery`.                        |
 
 A resposta do prompt é a fonte oficial do resultado. Consulte `disposition` e `steer_delivery` para saber o que aconteceu. Os marcadores da transcrição preservam o histórico e não funcionam como um segundo canal de resultados da ação.
 
@@ -283,18 +299,18 @@ Use o ID da entrada que consta no resultado do enfileiramento ou em `session inp
 compozy session input list sess-1234
 compozy session input edit sess-1234 queue_entry_1234 "Run the focused test first."
 compozy session input steer sess-1234 queue_entry_1234 "Prefer the smaller patch." \
-  --expected-turn-id turn_1234
+  --expected-turn turn_1234
 compozy session input cancel sess-1234 queue_entry_1234
 ```
 
-`edit` e `steer` geram novos valores de `message_id` e `idempotency_key`. Informe os dois valores originais juntos somente para repetir exatamente a mesma alteração. `steer` exige `--expected-turn-id`, que rejeita requisições destinadas a um turno anterior. HTTP e UDS expõem as mesmas operações do daemon.
+`edit` e `steer` geram novos valores de `message_id` e `idempotency_key`. Informe os dois valores originais juntos somente para repetir exatamente a mesma alteração. Com a opção `--expected-turn`, `steer` rejeita requisições destinadas a um turno anterior. HTTP e UDS expõem as mesmas operações do daemon.
 
-| Operação                      | Endpoint                                                                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Listar                        | `GET /api/workspaces/:workspace/sessions/:id/prompt/queue`                                               |
-| Editar                        | `PUT /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`                               |
-| Usar como orientação do turno | `POST /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id/steer` com `expected_turn_id` |
-| Cancelar                      | `DELETE /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`                            |
+| Operação                      | Endpoint                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| Listar                        | `GET /api/workspaces/:workspace/sessions/:id/prompt/queue`                        |
+| Editar                        | `PUT /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`        |
+| Usar como orientação do turno | `POST /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id/steer` |
+| Cancelar                      | `DELETE /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`     |
 
 Use `POST /api/workspaces/:workspace/sessions/:id/prompt/cancel` para encerrar o turno atual sem substituição. Se o texto substituto precisar ser executado em seguida, use o modo de prompt `interrupt` ou `steer` com `expected_turn_id`. Cada transição de entrada com a sessão ocupada grava um marcador na transcrição para resumos, reprodução e auditoria.
 
@@ -328,6 +344,7 @@ O próximo prompt de qualquer origem (editor, CLI, HTTP/UDS, entrega de resposta
 
 - O CompozyOS recarrega a mesma sessão ACP com `session/load`, cujo prazo padrão é de 90 segundos.
 - Se o carregamento falhar, ele inicia outra sessão ACP e reproduz a transcrição dentro do limite de `session.derive.max_replay_bytes`. Se o carregamento exceder o prazo e a reprodução também falhar, HTTP e UDS retornam `504 session_rebind_timeout` com `retryable: true`. O editor da Web mantém seu rascunho. Tente enviar o prompt de novo ou use Continuar ou Fork para levar a conversa a uma nova sessão do provider.
+- Se o próprio provider não iniciar, HTTP e UDS retornam `409 provider_start_failed` com `retryable: true`. O agente não recebeu a mensagem, e o editor da Web mantém seu rascunho.
 - Se o prompt escolher outro provider ou modelo, o sistema vincula a rota escolhida e leva a transcrição, como em uma troca de runtime em execução.
 
 Se o daemon encerrar de modo inesperado com o runtime liberado, a recuperação na inicialização encerra a sessão em `stopped` com `stop_reason: "shutdown"` e o detalhe `daemon exited while the idle session runtime was released`. O sistema não registra uma falha. Um prompt posterior retoma a sessão com `session/load`.
@@ -485,7 +502,7 @@ curl -X POST http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/st
 
 `wait:false` retorna 202 com `status: "stopping"`. Já `wait:true` retorna 200 com o resultado final da operação de parada, inclusive quando a falta de confirmação exige atenção. Uma sessão já parada retorna 200 sem iniciar outra operação. Fechar o cliente solicitante não interrompe uma parada aceita. A ferramenta nativa controlada `compozy__session_stop` aceita a mesma opção `wait` e os mesmos campos de resultado. As regras de aprovação e de proibição de agir sobre a própria sessão continuam válidas. A [política de acesso ao workspace](/docs/sessions/permissions#cross-workspace-access) verifica o workspace e o perfil de destino.
 
-Para manter a compatibilidade até a v0.4, requisições HTTP/UDS sem `wait` ainda recebem respostas síncronas 204 com um aviso de migração. Chamadas nativas sem `wait` mantêm o resultado síncrono anterior e incluem `deprecation`. Envie um booleano explícito. A versão v0.5.0 remove as requisições síncronas implícitas.
+Para manter a compatibilidade, requisições HTTP/UDS sem `wait` ainda recebem respostas síncronas 204 com um aviso de migração. Chamadas nativas sem `wait` mantêm o resultado síncrono anterior e incluem `deprecation`. Envie um booleano explícito. Uma versão futura remove as requisições síncronas implícitas.
 
 A parada começa com a transição `active -> stopping`, solicita o cancelamento cooperativo e, se necessário, avança para a parada do processo e o encerramento forçado do grupo. A opção `session.stop.cooperative_grace` configura a primeira fase (padrão `10s`). A verificação após cada uma das duas etapas forçadas tem prazo de cinco segundos. O PID e o horário de início precisam confirmar a identidade do processo encerrado antes da publicação do estado terminal. As leituras da sessão exibem `verified` e a flag persistente `escalated`. O cancelamento do turno usa a mesma sequência, preserva a sessão lógica e vincula um novo processo se o anterior tiver sido encerrado à força.
 
@@ -521,7 +538,7 @@ A operação HTTP e UDS aceita o parâmetro de consulta opcional `stop`.
 curl -X POST "http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234/archive?stop=true"
 ```
 
-A ferramenta nativa `compozy__session_archive` aceita a mesma entrada `stop: true`. O daemon segue o fluxo normal de parada, que cancela o turno ativo e para as sessões de subagentes. Em seguida, arquiva a sessão. Se ela já estiver parada, o arquivamento segue o fluxo habitual. Se a parada falhar, a sessão permanece fora do arquivo e a requisição retorna `409` com o código `session_archive_stop_failed`. Na Web, **Arquivar** aparece como **Parar e arquivar** em uma sessão em execução e faz a mesma chamada. O arquivamento em lote aceita sessões em execução e paradas juntas e informa cada resultado separadamente.
+A ferramenta nativa `compozy__session_archive` aceita a mesma entrada `stop: true`. O daemon segue o fluxo normal de parada, que cancela o turno ativo e para as sessões de subagentes. Em seguida, arquiva a sessão. Se ela já estiver parada, o arquivamento segue o fluxo habitual. Se a parada falhar, a sessão permanece fora do arquivo e a requisição retorna `409` com o código `session_archive_stop_failed`. Na Web, **Arquivar** aparece como **Parar e arquivar** em uma sessão em execução e faz a mesma chamada. O arquivamento em lote aceita sessões em execução e paradas juntas e informa cada resultado separadamente. A confirmação oferece **Desfazer**, que restaura todas as sessões arquivadas por essa ação. Uma sessão que estava em execução volta parada.
 
 Restaure a sessão no catálogo padrão antes de reiniciá-la.
 
@@ -537,7 +554,7 @@ O CompozyOS usa limites de tempo distintos para cada finalidade.
 
 | Limite de tempo                            | O que ele protege                                                                                     |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `session.limits.timeout`                   | Obsoleto e sem efeito. Removido na v0.5.0. Não encerra sessões.                                       |
+| `session.limits.timeout`                   | Obsoleto e sem efeito. Removido na v0.10.0. Não encerra sessões.                                      |
 | `session.supervision.quiet_after`          | Silêncio em um turno em andamento até o aviso único. Zero desativa a supervisão de silêncio.          |
 | `session.supervision.stop_grace`           | Silêncio contínuo no turno após o aviso e antes da sequência padrão de parada.                        |
 | `session.supervision.idle_release_after`   | Tempo ocioso até a liberação do processo do agente. Zero desativa a liberação.                        |
@@ -576,7 +593,7 @@ O sistema ignora uma conversa pelo primeiro motivo aplicável da tabela.
 | `later`          | Uma das sessões está em Mais tarde.                                             |
 | `caller`         | A conversa inclui a sessão que fez a requisição.                                |
 
-Sessões já arquivadas na conversa não impedem a operação nem são arquivadas de novo. Cada conversa usa uma transação própria que verifica todas as regras novamente. Se algo mudar após a leitura, o sistema ignora a conversa pelo motivo atual. Uma falha em uma conversa (`archive_failed`) mantém as outras arquivadas. Se uma conversa deixar de ser de nível superior após a leitura por arquivamento, exclusão ou mudança para outra sessão, não há mais o que arquivar e ela sai do relatório. O campo `archived[].session_ids` lista todas as sessões arquivadas pela requisição, começando pela de nível superior. O campo `archived[].restore_ids` traz a mesma lista sem os subagentes, que são restaurados com a sessão mãe. Para desfazer a operação, desarquive as sessões dessa lista uma por vez, na ordem indicada. Os campos `skip_counts` e `failure_count` contam todas as conversas ignoradas e com falha. Já `skipped` e `failures` listam as primeiras 100 de cada grupo e definem `skipped_truncated` ou `failures_truncated` quando esse limite é excedido.
+Sessões já arquivadas na conversa não impedem a operação nem são arquivadas de novo. Cada conversa usa uma transação própria que verifica todas as regras novamente. Se algo mudar após a leitura, o sistema ignora a conversa pelo motivo atual. Uma falha em uma conversa (`archive_failed`) mantém as outras arquivadas. Se uma conversa deixar de ser de nível superior após a leitura por arquivamento, exclusão ou mudança para outra sessão, não há mais o que arquivar e ela sai do relatório. O campo `archived[].session_ids` lista todas as sessões arquivadas pela requisição, começando pela de nível superior. O campo `archived[].restore_ids` traz a mesma lista sem os subagentes, que são restaurados com a sessão pai. Para desfazer a operação, desarquive as sessões dessa lista uma por vez, na ordem indicada. Os campos `skip_counts` e `failure_count` contam todas as conversas ignoradas e com falha. Já `skipped` e `failures` listam as primeiras 100 de cada grupo e definem `skipped_truncated` ou `failures_truncated` quando esse limite é excedido.
 
 Na CLI, `compozy session archive --stopped` faz o mesmo no projeto atual, em `--workspace <ref>` ou em `--all-workspaces`. A opção `--dry-run` exibe uma prévia. O comando imprime um resumo como `Archived 14 threads (31 sessions) in platform.` seguido de `Skipped 3 threads: 2 waiting_on_you, 1 running.`. Com `-o json`, imprime a resposta sem alterações. Se alguma conversa falhar, o código de saída é `1`. A opção `--stopped` não aceita ID de sessão nem pode ser combinada com `--stop`, `--with-children` ou flags de processo (código de saída `2`).
 
@@ -618,7 +635,7 @@ compozy session remove sess-1234
 curl -X DELETE http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234
 ```
 
-A remoção primeiro para a sessão ativa. Depois exclui a linha persistente do catálogo e o diretório da sessão e emite um sinal de exclusão do catálogo no workspace. Após a remoção, consultas de status ou detalhes informam que a sessão não existe. Se a exclusão falhar antes da remoção do diretório, o CompozyOS preserva ou restaura o estado correto do catálogo para evitar indicar uma sessão parcialmente excluída.
+A remoção primeiro para a sessão ativa. Depois exclui a linha persistente do catálogo e o diretório da sessão e emite um sinal de exclusão do catálogo no workspace. Após a remoção, consultas de status ou detalhes informam que a sessão não existe. Se a exclusão falhar antes da remoção do diretório, o CompozyOS preserva ou restaura o estado correto do catálogo para evitar indicar uma sessão parcialmente excluída. Um layout de desktop que o CompozyOS não consegue atualizar não retém a sessão: o conteúdo é removido, e o daemon termina a limpeza em segundo plano, mesmo após uma reinicialização.
 
 Ao remover uma sessão, suas filhas permanecem como sessões de nível superior. Acrescente `--with-children` (`with_children=true` em HTTP e UDS) para removê-las também, começando pelas mais profundas. A remoção não é atômica. Se houver falha, as sessões ainda não processadas permanecem e o erro identifica a filha que falhou.
 
@@ -662,12 +679,12 @@ O motivo de parada explica por que a sessão do CompozyOS parou. O diagnóstico 
 
 - `kind` identifica o tipo de falha com um valor estável legível por máquina.
 - `summary` contém um diagnóstico de tamanho limitado, sem dados sensíveis.
-- `crash_bundle_path` indica o caminho do pacote de diagnóstico sem dados sensíveis, quando o CompozyOS coletou um.
+- `crash_bundle_path` indica o caminho do pacote de diagnóstico sem dados sensíveis, quando o CompozyOS coletou um. O caminho permanece depois que a retenção remove o arquivo.
 
 O mesmo objeto de falha aparece no status da sessão, na lista de sessões em JSON, nos eventos SSE terminais da sessão e em `compozy status`.
 
 ```bash
-compozy session status sess-1234 -o json | jq '.session.failure'
+compozy session status sess-1234 -o json | jq '.failure'
 ```
 
 A tabela mostra os tipos de falha atuais.
@@ -687,6 +704,10 @@ A tabela mostra os tipos de falha atuais.
 | `unknown_failure`      | O CompozyOS encontrou um erro sem classificação mais específica.                                                |
 
 Por padrão, o sistema grava os pacotes de diagnóstico em `~/.compozy/logs/crash-bundles/`. São documentos JSON com o esquema `compozy.session_crash_bundle.v2`, as identidades da sessão e do provider, o tipo de falha, os metadados do processo, o texto do erro e a saída stderr capturada, quando disponível. Para processos encerrados, os metadados também incluem `exit_code` e o `signal` de encerramento, se o sistema operacional os disponibilizar. Antes da gravação, o sistema limita o tamanho do conteúdo e remove dados sensíveis. Só o proprietário tem permissão de acesso aos arquivos.
+
+Um provider pode recusar um prompt por limite de uso, falta de login ou modelo indisponível. Enquanto o processo dele continua ativo, essa recusa não cria um pacote de diagnóstico. O objeto `failure` e a transcrição contêm a recusa.
+
+Ao iniciar e depois a cada hora, o daemon remove os pacotes de diagnóstico com mais de 30 dias. Ele também mantém no máximo 500 pacotes e remove primeiro os mais antigos. A exclusão de uma sessão não remove os pacotes dela. Um [pacote de suporte](/docs/operations/support-bundles) contém os 20 mais recentes.
 
 ## Classificação de falhas e reparo da transcrição
 
@@ -740,9 +761,9 @@ O CompozyOS registra a finalidade de cada sessão.
 
 O daemon não recupera diretórios cujos metadados indiquem outro tipo. Consulte [Diretórios de sessão que o daemon não recupera](#session-directories-the-daemon-does-not-recover).
 
-Sessões coordenadoras são raízes na hierarquia. A criação de uma tarefa por si só não cria a sessão. Ela só é criada quando o trabalho coordenado executável entra na fila. Sessões criadas por spawn registram sessão mãe, raiz, profundidade, função, TTL e metadados de permissões. Assim, o CompozyOS pode encerrar as filhas quando o TTL expira ou a sessão mãe para.
+Sessões coordenadoras são raízes na hierarquia. A criação de uma tarefa por si só não cria a sessão. Ela só é criada quando o trabalho coordenado executável entra na fila. Sessões criadas por spawn registram sessão pai, raiz, profundidade, função, TTL e metadados de permissões. Assim, o CompozyOS pode encerrar as filhas quando o TTL expira ou a sessão pai para.
 
-Quando há uma sessão que iniciou o Loop, as sessões de sistema criadas para um objetivo do Loop a registram como origem. Esse vínculo agrupa o objetivo sob a origem nas visualizações de sessões. O objetivo permanece independente da criação segura de sessões filhas. Ele não herda permissões de criação, TTL, limite de filhas nem comportamento de parada da sessão mãe. Excluir a origem preserva a sessão do objetivo e o vínculo registrado. Quando a sessão mãe registrada deixa de estar disponível, as visualizações exibem o objetivo como raiz.
+Quando há uma sessão que iniciou o Loop, as sessões de sistema criadas para um objetivo do Loop a registram como origem. Esse vínculo agrupa o objetivo sob a origem nas visualizações de sessões. O objetivo permanece independente da criação segura de sessões filhas. Ele não herda permissões de criação, TTL, limite de filhas nem comportamento de parada da sessão pai. Excluir a origem preserva a sessão do objetivo e o vínculo registrado. Quando a sessão pai registrada deixa de estar disponível, as visualizações exibem o objetivo como raiz.
 
 ## Próximas etapas
 

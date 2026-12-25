@@ -87,8 +87,8 @@ describe("TerminalSettingsSections", () => {
     expect(screen.getByTestId("settings-terminal-exit-retention")).toHaveValue("15m");
     expect(screen.getByTestId("settings-terminal-recording")).not.toBeChecked();
     expect(screen.getByTestId("settings-terminal-recording-retention")).toHaveValue("30");
-    expect(screen.getByTestId("settings-terminal-max-per-workspace")).toHaveValue("8");
-    expect(screen.getByTestId("settings-terminal-max-per-daemon")).toHaveValue("32");
+    expect(screen.getByTestId("settings-terminal-max-per-workspace")).toHaveValue("32");
+    expect(screen.getByTestId("settings-terminal-max-per-daemon")).toHaveValue("128");
     expect(screen.getByTestId("settings-terminal-max-subscribers")).toHaveValue("16");
     // 1 MiB, shown in the unit a person would read it in.
     expect(screen.getByLabelText("Scrollback kept per terminal")).toHaveValue("1");

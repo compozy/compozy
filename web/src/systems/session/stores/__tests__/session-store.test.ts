@@ -18,7 +18,8 @@ vi.mock("@/lib/user-feedback", () => ({ notifyUser: mockNotifyUser }));
 // never affect another session; Goal feedback remains coherent; and a first prompt typed before its
 // session existed is delivered at most once and never persisted or destroyed by a refusal.
 // Typing reaches storage once per pause, and a hide or a discard writes at once, so a normal exit
-// loses no text and a sent draft never returns; two windows never overwrite each other's drafts.
+// loses no text and a sent draft never returns; two windows never overwrite each other's drafts, and
+// text that one window typed after the draft that the other one sent stays.
 // Boundary IN: Session-local drafts, first-prompt handoff (store transitions + `sendFirstPrompt`),
 // and Goal feedback transitions.
 // Boundary OUT: React subscriptions and prompt transport, owned by their consumer suites.
@@ -194,7 +195,10 @@ describe("session store", () => {
         remove: () => {
           const deliver = storeFromAnotherWindow({});
           window.dispatchEvent(new Event("pagehide"));
-          expect(storedDrafts()).toEqual({ "session-b": "new only here" });
+          expect(storedDrafts()).toEqual({
+            "session-a": "message, edited",
+            "session-b": "new only here",
+          });
           deliver();
         },
       },
@@ -206,7 +210,7 @@ describe("session store", () => {
         },
       },
     ])(
-      "Should drop waiting text of a draft another window removed, $order, and keep a new one",
+      "Should keep text that another window never saw when it removes the draft, $order",
       ({ remove }) => {
         type("session-a", "message");
         vi.advanceTimersByTime(300);
@@ -214,11 +218,34 @@ describe("session store", () => {
         type("session-b", "new only here");
         remove();
 
-        expect(sessionStore.getSnapshot().context.drafts).toEqual({ "session-b": "new only here" });
+        const kept = { "session-a": "message, edited", "session-b": "new only here" };
+        expect(sessionStore.getSnapshot().context.drafts).toEqual(kept);
         vi.advanceTimersByTime(300);
-        expect(storedDrafts()).toEqual({ "session-b": "new only here" });
+        expect(storedDrafts()).toEqual(kept);
       }
     );
+
+    it("Should not bring back a draft that another window sent", () => {
+      type("session-a", "message");
+      vi.advanceTimersByTime(300);
+      // Typed and deleted again: the waiting text is the text that the other window sends.
+      type("session-a", "message!");
+      type("session-a", "message");
+      writeFromAnotherWindow({});
+
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({});
+      vi.advanceTimersByTime(2_000);
+      expect(storedDrafts()).toEqual({});
+    });
+
+    it("Should take the drafts of another window when Back or Forward restores the page", () => {
+      type("session-a", "old text");
+      window.dispatchEvent(new Event("pagehide"));
+      // The page is away, so no storage event arrives.
+      storeFromAnotherWindow({ "session-a": "newer text" });
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(sessionStore.getSnapshot().context.drafts).toEqual({ "session-a": "newer text" });
+    });
 
     it("Should keep a draft written here after the change that a late event reports", () => {
       const deliver = storeFromAnotherWindow({ "session-b": "from the other window" });

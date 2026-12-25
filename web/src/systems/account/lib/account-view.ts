@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/account";
+import { getLocalTimezone } from "@compozy/ui";
 import type {
   AccountDeviceFixture,
   AccountPlan,
@@ -50,6 +51,16 @@ export function isAccountCloudUnreachableError(error: unknown): boolean {
     return error.code === "account_cloud_unreachable" || error.status === 503;
   }
   return false;
+}
+
+/** What the device list of the account can show: its rows, a placeholder, or why it has no rows. */
+export type AccountDevicesState = "loading" | "ready" | "cloud-unreachable" | "failed";
+
+/** A list that was read once stays readable through a later failure. */
+export function accountDevicesState(devices: unknown, error: Error | null): AccountDevicesState {
+  if (devices !== undefined) return "ready";
+  if (error === null) return "loading";
+  return isAccountCloudUnreachableError(error) ? "cloud-unreachable" : "failed";
 }
 
 function normalizeProvider(provider: string | undefined): AccountProvider | null {
@@ -453,7 +464,7 @@ export function toAccountTokenView(
   };
 }
 
-/** Formats a grace-period deadline (`Dec 3, 14:00` or date) for the grace banner. */
+/** Formats a grace-period deadline (`Dec 3, 14:00`) in the time zone of the reader. */
 export function formatGraceUntil(iso: string | null | undefined, locale = getLocale()): string {
   if (!iso) return m.account_later({}, { locale });
   const date = new Date(iso);
@@ -463,7 +474,7 @@ export function formatGraceUntil(iso: string | null | undefined, locale = getLoc
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-    timeZone: "UTC",
+    hourCycle: "h23",
+    timeZone: getLocalTimezone(),
   });
 }

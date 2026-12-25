@@ -1,6 +1,8 @@
 import * as shell from "@compozy/i18n/messages/shell";
 import * as m from "@compozy/i18n/messages/shell_commands";
 import { getLocale, type Locale } from "@compozy/i18n";
+import { Empty } from "@compozy/ui";
+import { MessagesSquare } from "@compozy/ui/icons";
 
 import type { useSessionCatalog } from "@/systems/session";
 
@@ -65,12 +67,15 @@ export function paletteSessionsBrowseContent({
         label={m.shell_commands_loading_sessions({}, { locale })}
       />
     ) : (
-      <OsPaletteViewNote placement="empty">
-        {emptySessionsMessage(
+      <Empty
+        className="pb-16"
+        icon={MessagesSquare}
+        role="status"
+        title={emptySessionsMessage(
           { filterId, allWorkspaces: projection.dataScope?.kind === "all", archived },
           locale
         )}
-      </OsPaletteViewNote>
+      />
     ),
     // The note says "Loading sessions…" only under rows already on screen (a page or a search
     // still coming); with none yet, the placeholder above is the whole story.

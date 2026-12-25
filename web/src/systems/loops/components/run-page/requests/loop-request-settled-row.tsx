@@ -5,7 +5,7 @@ import {
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/loops";
 import { useLocale } from "@compozy/i18n/react";
-import { cn, formatRelativeTime, StateGlyph } from "@compozy/ui";
+import { cn, StateGlyph, Time } from "@compozy/ui";
 
 import type { LoopRequestView } from "../../../lib/loop-request-model";
 
@@ -33,9 +33,10 @@ export function LoopRequestSettledRow({ view, withDivider }: LoopRequestSettledR
         </p>
       </div>
       {view.resolution?.at ? (
-        <span className="shrink-0 pt-0.5 font-mono text-mono-id whitespace-nowrap text-subtle">
-          {formatRelativeTime(view.resolution.at, undefined, locale)}
-        </span>
+        <Time
+          className="shrink-0 pt-0.5 font-mono text-mono-id whitespace-nowrap text-subtle"
+          iso={view.resolution.at}
+        />
       ) : null}
     </div>
   );

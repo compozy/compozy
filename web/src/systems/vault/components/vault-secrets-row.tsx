@@ -101,8 +101,9 @@ function VaultSecretsRowBody({ secret }: { secret: VaultSecret }) {
         </ListingRow.Name>
         <ListingRow.Meta>
           <span>{vaultSecretLocation(secret.ref) || secret.namespace}</span>
-          <ListingRow.MetaDot />
-          <span>
+          {/* A narrow row gives each fact its own line, so there is nothing for a dot to divide. */}
+          <ListingRow.MetaDot className="@max-md/listing-row:hidden" />
+          <span className="@max-md/listing-row:basis-full">
             {m.vault_updated_9({}, { locale })}{" "}
             <Time data-testid={`vault-secrets-updated-${secret.ref}`} iso={secret.updated_at} />
           </span>

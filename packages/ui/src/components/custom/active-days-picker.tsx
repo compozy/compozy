@@ -17,6 +17,7 @@ import {
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { FieldHeader, FieldLabel } from "../field";
+import { presetPillStyles } from "../input-styles";
 import { useActiveDaysPicker } from "./hooks/use-active-days-picker";
 
 export interface ActiveDaysPickerProps {
@@ -82,17 +83,14 @@ function ActiveDaysPresets({
         return (
           <Button
             aria-pressed={active}
-            className={cn(
-              "rounded-pill border border-line bg-canvas text-muted-foreground hover:bg-surface-2 hover:text-fg",
-              active && "border-line-strong bg-selected font-medium text-fg-strong"
-            )}
+            className={presetPillStyles}
             data-slot="active-days-preset"
             disabled={disabled}
             key={preset.days.join("-")}
             onClick={() => onApplyPreset(preset.days)}
             size="xs"
             type="button"
-            variant="quiet"
+            variant="outline"
           >
             {preset.label}
           </Button>
@@ -133,7 +131,7 @@ function ActiveDaysGrid({
               size === "sm" ? "h-8 text-eyebrow" : "h-9 text-small-body",
               active
                 ? "border-line-strong bg-selected text-fg-strong shadow-inset-strong"
-                : "border-line-soft bg-sunken text-subtle hover:border-line hover:bg-surface-2 hover:text-fg",
+                : "border-line-soft bg-sunken text-subtle not-disabled:hover:border-line not-disabled:hover:bg-surface-2 not-disabled:hover:text-fg",
               disabled && "cursor-not-allowed opacity-50"
             )}
             data-day={day.key}

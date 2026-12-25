@@ -99,6 +99,13 @@ Walk, in an isolated home (never the operator's default home or port):
    product opens only once `daemon.status` is `running`, as before, and no notice appears.
 6. Relaunch during boot (issue 1252 walk): with the app asking for the serving phase, the
    bootstrap attaches to the booting lock owner as soon as it serves, before `daemon.json` exists.
+7. Update at the serving phase: open a newer app over a running, desktop-owned daemon that has
+   sessions interrupted mid-turn. Expected: the bootstrap stream shows `provision started` events with
+   `readiness.phase: "stopping"` and then `"starting"`, and ends on `ready completed` with
+   `resolution: "provision"` and `readiness.phase: "serving"` for the new pid. The product window opens
+   while `$COMPOZY_HOME/restarts/<operation>.json` still reads `starting`, and exactly one daemon
+   process exists. The journal then reads `ready`. `compozy daemon restart` in a terminal still returns
+   only when the daemon is ready.
 
 `TestDaemonBootstrapDesktopHandoff` in the CLI bootstrap suite, `bootstrap-state.test.ts`,
 `bootstrap-event.test.ts`, `bootstrap-runner.test.ts` and `boot-journey.test.ts` in the desktop

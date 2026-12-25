@@ -1,7 +1,7 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/workspace";
 import { useLocale } from "@compozy/i18n/react";
-import { useId } from "react";
+import { type RefObject, useId, useRef } from "react";
 import { Trash2, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -15,8 +15,10 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
+  FieldContent,
   FieldDescription,
   FieldLabel,
+  cn,
 } from "@compozy/ui";
 import { useWorktreeRemovalBatch } from "@/systems/workspace/hooks/use-worktree-removal-batch";
 import type { WorktreeRemovalBatch } from "@/systems/workspace/hooks/use-worktree-removal-selection";
@@ -135,7 +137,7 @@ function BranchOptIn({ model }: { model: BatchModel }) {
         data-testid="worktree-bulk-delete-branch"
         onCheckedChange={checked => model.setDeleteBranch(checked === true)}
       />
-      <div className="grid gap-0.5">
+      <FieldContent>
         <FieldLabel htmlFor={branchId}>
           {m.workspace_also_delete_local_branches({}, { locale })}
         </FieldLabel>
@@ -146,7 +148,7 @@ function BranchOptIn({ model }: { model: BatchModel }) {
           {m.workspace_only_merged_branches_are_deleted_the_default_branch({}, { locale })}
           {hasDiscovered ? m.workspace_discovered_worktrees_keep_theirs({}, { locale }) : null}
         </FieldDescription>
-      </div>
+      </FieldContent>
     </Field>
   );
 }
@@ -167,7 +169,8 @@ export function WorktreeBulkRemoveDialog({
   const failures = model.results.filter(result => result.status === "failed").length;
   const done = successes === total;
   const forceCount = model.forceEligible.length;
-  if (model.forceTargets.length > 0) return <WorktreeBulkForceConfirmation model={model} />;
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmingForce = model.forceTargets.length > 0;
   return (
     <Dialog
       open
@@ -175,11 +178,18 @@ export function WorktreeBulkRemoveDialog({
         if (!open && !model.running) onClose();
       }}
     >
+      {/* The batch stays mounted, but hidden, below its force confirmation. To replace it would
+          return the focus to the opener of the batch, or to the last button of the confirmation. */}
       <DialogContent
+        ref={dialogRef}
         showCloseButton={false}
         unframed
-        className="max-h-[calc(100%-2rem)] auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere sm:max-w-md"
+        className={cn(
+          "max-h-[calc(100%-2rem)] auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere sm:max-w-md",
+          confirmingForce && "opacity-0"
+        )}
         data-testid="worktree-bulk-remove-dialog"
+        inert={confirmingForce}
       >
         <DialogHeader variant="ruled">
           <DialogTitle>{batchTitle(model, successes, locale)}</DialogTitle>
@@ -243,12 +253,22 @@ export function WorktreeBulkRemoveDialog({
             ) : null}
           </div>
         </DialogFooter>
+        {confirmingForce ? (
+          <WorktreeBulkForceConfirmation model={model} returnFocusRef={dialogRef} />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function WorktreeBulkForceConfirmation({ model }: { model: BatchModel }) {
+function WorktreeBulkForceConfirmation({
+  model,
+  returnFocusRef,
+}: {
+  model: BatchModel;
+  /** The batch dialog. The button that opened this confirmation is disabled while a run is active. */
+  returnFocusRef: RefObject<HTMLDivElement | null>;
+}) {
   const locale = useLocale();
 
   const count = model.forceTargets.length;
@@ -286,7 +306,7 @@ function WorktreeBulkForceConfirmation({ model }: { model: BatchModel }) {
       cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={model.running}
       onConfirm={() => void model.confirmForce()}
-      contentProps={{ "data-testid": "worktree-bulk-force-dialog" }}
+      contentProps={{ "data-testid": "worktree-bulk-force-dialog", finalFocus: returnFocusRef }}
     />
   );
 }

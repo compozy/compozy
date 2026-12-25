@@ -200,23 +200,6 @@ func (c *daemonClient) HookEvents(ctx context.Context, query HookEventsQuery) ([
 	return response.Events, nil
 }
 
-func (c *daemonClient) ListLogs(ctx context.Context, query LogsListQuery) ([]LogEventRecord, error) {
-	var response struct {
-		Events []LogEventRecord `json:"events"`
-	}
-	if err := c.doJSON(
-		ctx,
-		http.MethodGet,
-		"/api/logs",
-		logsListValues(query),
-		nil,
-		&response,
-	); err != nil {
-		return nil, err
-	}
-	return response.Events, nil
-}
-
 func (c *daemonClient) StreamLogs(
 	ctx context.Context,
 	query LogsListQuery,

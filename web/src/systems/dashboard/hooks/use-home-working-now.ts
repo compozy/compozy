@@ -82,8 +82,14 @@ export function useHomeWorkingNow(
     total: sessionCount + loopCount,
     sessionCount,
     loopCount,
+    sessionsKnown: !sessionsQuery.isError,
+    loopsKnown: !loopRunsQuery.isError,
     status: deriveWorkingNowStatus(cards.length > 0, anyLoading, anyError),
     errorMessage,
+    retry: () => {
+      void sessionsQuery.refetch();
+      void loopRunsQuery.refetch();
+    },
   };
 }
 

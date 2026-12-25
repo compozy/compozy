@@ -1769,6 +1769,14 @@ func (q *deriveQueueSummaryHook) SessionInputQueueSummary(
 type deriveLedgerFault struct {
 	*globaldb.GlobalDB
 	dropDerived atomic.Bool
+	reads       atomic.Int32
+}
+
+func (l *deriveLedgerFault) ListEventSummaries(
+	ctx context.Context, query store.EventSummaryQuery,
+) ([]store.EventSummary, error) {
+	l.reads.Add(1)
+	return l.GlobalDB.ListEventSummaries(ctx, query)
 }
 
 func (l *deriveLedgerFault) WriteEventSummary(ctx context.Context, summary store.EventSummary) error {
@@ -2485,15 +2493,24 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		if !listed {
 			t.Fatalf("child %s not listed after restart", childID)
 		}
-		for attempt, want := range []int{1, 0} {
-			emitted, err := h.manager.ReconcileDerivedSessionEvents(testutil.Context(t), infos)
-			if err != nil || emitted != want {
-				t.Fatalf("ReconcileDerivedSessionEvents(#%d) = %d, %v, want %d", attempt+1, emitted, err, want)
+		for attempt, step := range []struct {
+			retainedSince time.Time
+			want          int
+		}{
+			// Retention removes the event of an older child, so its absence is no loss.
+			{retainedSince: result.Child.CreatedAt.Add(time.Hour)},
+			{want: 1},
+			{},
+		} {
+			emitted, err := h.manager.ReconcileDerivedSessionEvents(testutil.Context(t), infos, step.retainedSince)
+			if err != nil || emitted != step.want {
+				t.Fatalf("ReconcileDerivedSessionEvents(#%d) = %d, %v, want %d", attempt+1, emitted, err, step.want)
 			}
 		}
 		rows := h.derivedLedgerRows(t, childID)
-		if len(rows) != 1 {
-			t.Fatalf("session.derived rows after reconciliation = %d, want exactly 1", len(rows))
+		if len(rows) != 1 || !rows[0].Timestamp.Equal(result.Child.CreatedAt) {
+			t.Fatalf("session.derived rows after reconciliation = %+v, want one at the creation of the child %s",
+				rows, result.Child.CreatedAt)
 		}
 		var payload map[string]any
 		if err := json.Unmarshal(rows[0].ContentValue(), &payload); err != nil {
@@ -2505,6 +2522,31 @@ func TestDeriveCommitBoundaries(t *testing.T) {
 		}
 		if rows := h.derivedLedgerRows(t, source.ID); len(rows) != 0 {
 			t.Fatalf("source session.derived rows = %d, want none", len(rows))
+		}
+	})
+
+	// Invariant: each start checks every retained child, so the check reads the ledger once for all.
+	t.Run("Should read the event ledger once for all derived children", func(t *testing.T) {
+		t.Parallel()
+		ledger := &deriveLedgerFault{}
+		h := newDeriveHarness(t, func(db *globaldb.GlobalDB) Option {
+			ledger.GlobalDB = db
+			return WithEventLedger(ledger)
+		})
+		source := h.newDeriveSource(t)
+		children := make([]*Info, 0, 2)
+		for _, key := range []string{"idem_ledger_first", "idem_ledger_second"} {
+			result, err := h.manager.ContinueSession(testutil.Context(t), h.continueOpts(source, key))
+			if err != nil {
+				t.Fatalf("ContinueSession(%s) error = %v", key, err)
+			}
+			children = append(children, result.Child)
+		}
+		ledger.reads.Store(0)
+		emitted, err := h.manager.ReconcileDerivedSessionEvents(testutil.Context(t), children, time.Time{})
+		if err != nil || emitted != 0 || ledger.reads.Load() != 1 {
+			t.Fatalf("ReconcileDerivedSessionEvents() = %d, %v with %d ledger reads, want 0 with 1 read",
+				emitted, err, ledger.reads.Load())
 		}
 	})
 
@@ -5093,7 +5135,7 @@ func TestSideCommitRecoveryAndRaces(t *testing.T) {
 			result.Child.Derivation.Kind != store.LineageKindSide {
 			t.Fatalf("side receipt=%+v %v", receipt, err)
 		}
-		emitted, err := h.manager.ReconcileDerivedSessionEvents(t.Context(), []*Info{result.Child})
+		emitted, err := h.manager.ReconcileDerivedSessionEvents(t.Context(), []*Info{result.Child}, time.Time{})
 		if err != nil || emitted != 1 || len(h.derivedLedgerRows(t, result.ChildSessionID)) != 1 {
 			t.Fatalf("side reconciliation=%d %v", emitted, err)
 		}
@@ -5467,7 +5509,7 @@ func TestSideDerivation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := h.manager.ReconcileDerivedSessionEvents(ctx, []*Info{info}); err != nil {
+				if _, err := h.manager.ReconcileDerivedSessionEvents(ctx, []*Info{info}, time.Time{}); err != nil {
 					t.Fatal(err)
 				}
 				waitForDeriveConsumption(t, h, id)

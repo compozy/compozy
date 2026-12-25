@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-supervise-agent-terminal
 expected: Every agent command shows its exact command and working directory before running, commands that cannot be classified always ask, the fixed irreversible set can never be made automatic, ordinary grants remain listed and revocable, and terminal input has no separate typing grant or administration surface.
 entry_points: Pending approvals in the session; terminal exec approval prompt; tool approval grants section; permissions settings allowlist; compozy terminal exec; compozy__terminal_write
-qa_status: blocked-verify
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -17,9 +17,11 @@ overlaps: ET-terminal-shared-control; ET-native-tool-approval-grants
 ---
 
 QA impact 2026-09-04: the terminal-scoped typing grant was deleted. Reset to verify ordinary command
-policy still applies and no obsolete typing-grant prompt, row, or configuration survives. Agent terminal
-input follows the permission ceiling: `approve-reads` and `approve-all` never prompt for it, while
-`deny-all` asks before every `compozy__terminal_write` like any other tool call.
+policy still applies and no obsolete typing-grant prompt, row, or configuration survives.
+
+QA impact 2026-12-24: terminal input runs commands, so `compozy__terminal_write` now asks at every
+level below `approve-all`. Before this change `approve-reads` ran it without a prompt. Reset to
+`untested` for step 5.
 
 Planned by integrated-terminal task 09 for the approval and grant surface (`_uiux.md` S6). This file
 now owns ordinary terminal command policy and the absence of a special typing grant.
@@ -34,8 +36,10 @@ Walk:
    piped installer — and confirm it prompts even under the autonomous tier.
 4. Attempt a command from the fixed irreversible set and confirm it cannot be allowlisted and is
    presented with its destructive treatment.
-5. Have an authorized agent write into two terminals and confirm neither path creates a terminal-scoped
-   typing prompt or grant; any ordinary native-tool grant behaves like the other tool grants.
+5. Run an agent at `approve-reads`. Have it write into a terminal that the operator opened and into one
+   that it opened. Confirm that each write asks and that a rejected write sends no bytes. Set an
+   agent-wide allow for `compozy__terminal_write` and confirm that writes to both terminals run without
+   a prompt. Confirm that no terminal-scoped typing grant exists.
 6. Confirm no terminal configuration or grants row exposes the removed typing policy.
 7. Approve an ordinary `terminal_exec` call with `allow-once` while its prompt remains active and
    confirm the exact command executes once. Repeat the same command and then a changed command;

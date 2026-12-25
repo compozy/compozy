@@ -7,6 +7,38 @@ import (
 	"time"
 )
 
+// IgnoredMoveInventory is a daemon API value.
+type IgnoredMoveInventory struct {
+	Entries            []IgnoredMoveEntry
+	Count              int
+	Bytes              int64
+	BytesPartial       bool
+	RegenerablePresent []string
+}
+
+// Image is a daemon API value.
+type Image struct {
+	URL   string `json:"url,omitempty"`
+	Token string `json:"token,omitempty"`
+	Emoji string `json:"emoji,omitempty"`
+}
+
+// ImporterState is a daemon API value.
+type ImporterState string
+
+// IngressBindRequest is a daemon API value.
+type IngressBindRequest struct {
+	SubjectKind string `json:"subject_kind"`
+	SubjectID   string `json:"subject_id"`
+	Confirmed   bool   `json:"confirmed"`
+}
+
+// IngressBindingResponse is a daemon API value.
+type IngressBindingResponse struct {
+	Binding IngressPayload `json:"binding"`
+	Changed bool           `json:"changed"`
+}
+
 // IngressPayload is a daemon API value.
 type IngressPayload struct {
 	SubjectKind                 string     `json:"subject_kind"`
@@ -127,6 +159,7 @@ type JobPayload struct {
 	Enabled             bool                             `json:"enabled"`
 	Retry               RetryConfig                      `json:"retry"`
 	FireLimit           FireLimitConfig                  `json:"fire_limit"`
+	FailureLimit        int                              `json:"failure_limit,omitempty"`
 	Source              JobSource                        `json:"source"`
 	CreatedAt           time.Time                        `json:"created_at"`
 	UpdatedAt           time.Time                        `json:"updated_at"`
@@ -403,48 +436,3 @@ type LoginImportSourceProfile struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
-
-// LoginImportStatus is a daemon API value.
-type LoginImportStatus struct {
-	Supported            bool                      `json:"supported"`
-	Enabled              bool                      `json:"enabled"`
-	State                ImporterState             `json:"state"`
-	Source               string                    `json:"source"`
-	Sources              []LoginImportSource       `json:"sources"`
-	SourceProfile        *LoginImportSourceProfile `json:"source_profile,omitempty"`
-	KeepInSync           bool                      `json:"keep_in_sync"`
-	SiteCount            int                       `json:"site_count"`
-	KeptCount            int                       `json:"kept_count"`
-	LastSyncedAt         *time.Time                `json:"last_synced_at,omitempty"`
-	PausedReason         LoginPausedReason         `json:"paused_reason"`
-	AllSites             *bool                     `json:"all_sites,omitempty"`
-	Offer                bool                      `json:"offer"`
-	NeedsMacOSPrompt     bool                      `json:"needs_macos_prompt"`
-	UnsupportedReason    ErrorCode                 `json:"unsupported_reason,omitempty"`
-	WaitingDestinations  []LoginImportDestination  `json:"waiting_destinations"`
-	RemovingDestinations []LoginImportDestination  `json:"removing_destinations"`
-	FailedDestinations   []LoginImportDestination  `json:"failed_destinations"`
-	OperationID          string                    `json:"operation_id,omitempty"`
-}
-
-// LoginImportSummary is a daemon API value.
-type LoginImportSummary struct {
-	Supported bool   `json:"supported"`
-	State     string `json:"state"`
-}
-
-// LoginImportUpdate is a daemon API value.
-type LoginImportUpdate struct {
-	Source          string `json:"source,omitempty"`
-	KeepInSync      *bool  `json:"keep_in_sync,omitempty"`
-	OfferDismissed  *bool  `json:"offer_dismissed,omitempty"`
-	PromptAnnounced bool   `json:"prompt_announced,omitempty"`
-}
-
-// LoginPage is a daemon API value.
-type LoginPage struct {
-	Requests []PendingLogin `json:"requests"`
-}
-
-// LoginPausedReason is a daemon API value.
-type LoginPausedReason string

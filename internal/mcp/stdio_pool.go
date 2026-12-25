@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,9 +33,13 @@ const (
 
 // StdioPoolConfig configures the daemon-owned stdio MCP session pool.
 type StdioPoolConfig struct {
-	// Root is a daemon-owned directory for isolated child homes and shared npm/uv package caches.
+	// Root is a daemon-owned directory for shared npm/uv package caches.
 	// Empty keeps temporary homes under the OS temp directory with per-launch caches.
-	Root               string
+	Root string
+	// HomesDir holds one persistent home for each isolated server. Empty selects a directory below Root.
+	HomesDir string
+	// OperatorHome is the home of a server with the operator home policy. Empty selects the process home.
+	OperatorHome       string
 	IdleTimeout        time.Duration
 	ConnectTimeout     time.Duration
 	MaxConcurrentCalls int
@@ -83,6 +88,9 @@ type stdioSlot struct {
 	protocol           string
 	catalogRevision    uint64
 	lastSeen           time.Time
+	// children counts the processes that use the home of the target, with retired ones that still end.
+	children   int
+	removeHome bool
 }
 
 type stdioSession struct {
@@ -93,6 +101,8 @@ type stdioSession struct {
 	ready   chan struct{}
 	err     error
 	session *mcpsdk.ClientSession
+	// progress restarts the limits of the tool calls that run on this child.
+	progress toolProgressRouter
 
 	// Guarded by StdioSessionPool.mu.
 	inFlight    int
@@ -108,7 +118,7 @@ type stdioSession struct {
 // NewStdioSessionPool constructs a pool and starts its idle reaper. Close releases every child.
 func NewStdioSessionPool(cfg StdioPoolConfig) (*StdioSessionPool, error) {
 	cfg = normalizeStdioPoolConfig(cfg)
-	layout, err := prepareMCPStdioLayout(cfg.Root)
+	layout, err := prepareMCPStdioLayout(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -153,17 +163,17 @@ func normalizeStdioPoolConfig(cfg StdioPoolConfig) StdioPoolConfig {
 	return cfg
 }
 
-func prepareMCPStdioLayout(root string) (mcpStdioLayout, error) {
-	if root == "" {
-		return mcpStdioLayout{}, nil
+func prepareMCPStdioLayout(cfg StdioPoolConfig) (mcpStdioLayout, error) {
+	layout := mcpStdioLayout{operatorHome: cfg.OperatorHome}
+	if cfg.Root == "" {
+		return layout, nil
 	}
-	if !filepath.IsAbs(root) {
-		return mcpStdioLayout{}, fmt.Errorf("mcp: stdio pool root %q must be absolute", root)
-	}
-	layout := mcpStdioLayout{
-		homesDir: filepath.Join(root, "homes"),
-		npmCache: filepath.Join(root, "npm"),
-		uvCache:  filepath.Join(root, "uv"),
+	layout.homesDir = cmp.Or(cfg.HomesDir, filepath.Join(cfg.Root, legacyStdioHomesDirName))
+	layout.npmCache, layout.uvCache = filepath.Join(cfg.Root, "npm"), filepath.Join(cfg.Root, "uv")
+	if !filepath.IsAbs(cfg.Root) || !filepath.IsAbs(layout.homesDir) {
+		return mcpStdioLayout{}, fmt.Errorf(
+			"mcp: stdio pool root %q and homes %q must be absolute", cfg.Root, layout.homesDir,
+		)
 	}
 	for _, dir := range []string{layout.homesDir, layout.npmCache, layout.uvCache} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -171,44 +181,6 @@ func prepareMCPStdioLayout(root string) (mcpStdioLayout, error) {
 		}
 	}
 	return layout, nil
-}
-
-type stdioLease struct {
-	pool    *StdioSessionPool
-	session *stdioSession
-	once    sync.Once
-}
-
-// acquire returns a live session for spec, launching it at most once for concurrent callers.
-// The launch runs on the pool lifetime, so a caller deadline never aborts a slow first start.
-func (p *StdioSessionPool) acquire(ctx context.Context, spec mcpStdioSpec) (*stdioLease, error) {
-	session, err := p.sessionFor(spec)
-	if err != nil {
-		return nil, err
-	}
-	select {
-	case <-session.ready:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	if session.err != nil {
-		return nil, session.err
-	}
-	select {
-	case session.sem <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	p.mu.Lock()
-	if session.retiring || session.terminated {
-		p.mu.Unlock()
-		<-session.sem
-		return nil, stdioUnavailableError("mcp stdio server session ended; retry the request", nil)
-	}
-	session.inFlight++
-	session.lastUsed = p.cfg.now()
-	p.mu.Unlock()
-	return &stdioLease{pool: p, session: session}, nil
 }
 
 func (p *StdioSessionPool) sessionFor(spec mcpStdioSpec) (*stdioSession, error) {
@@ -254,6 +226,9 @@ func (p *StdioSessionPool) sessionFor(spec mcpStdioSpec) (*stdioSession, error) 
 		lastUsed:  now,
 	}
 	slot.current = session
+	slot.children++
+	// A server that is declared again keeps its home.
+	slot.removeHome = false
 	p.wg.Go(func() { p.run(session, spec) })
 	return session, nil
 }
@@ -332,23 +307,6 @@ func (s *stdioSlot) releaseSecretProtection() {
 	s.secretsDigest = ""
 }
 
-type stdioExchangeOutcome uint8
-
-const (
-	stdioExchangeUnobserved stdioExchangeOutcome = iota
-	stdioExchangeSucceeded
-	stdioExchangeTimedOut
-)
-
-func (l *stdioLease) release(outcome stdioExchangeOutcome) {
-	if l == nil {
-		return
-	}
-	l.once.Do(func() {
-		l.pool.releaseSession(l.session, outcome)
-	})
-}
-
 func (p *StdioSessionPool) releaseSession(session *stdioSession, outcome stdioExchangeOutcome) {
 	p.mu.Lock()
 	session.inFlight--
@@ -373,7 +331,6 @@ func (p *StdioSessionPool) releaseSession(session *stdioSession, outcome stdioEx
 		p.closeSessionLocked(session)
 	}
 	p.mu.Unlock()
-	<-session.sem
 }
 
 func (p *StdioSessionPool) loggerFor(slot *stdioSlot) *slog.Logger {

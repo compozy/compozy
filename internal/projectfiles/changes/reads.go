@@ -146,22 +146,29 @@ func (e *GitEngine) Bases(ctx context.Context, root projectfiles.Root, q string,
 		"refs/remotes",
 	)
 	if err != nil {
-		return result, ErrNotARepository
+		if stateErr := e.workTreeError(ctx, root, err); stateErr != nil {
+			return result, stateErr
+		}
+		return result, gitUnavailable(err)
 	}
-	def, source, baseErr := e.resolveBase(ctx, root, "")
+	base, baseErr := e.resolveBase(ctx, root, "")
+	if baseErr == nil {
+		base, _, baseErr = e.forkPoint(ctx, root, base)
+	}
+	// A recorded commit is a valid base, but it has no name in the list.
+	result.Resolvable = baseErr == nil
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		short, full, ok := strings.Cut(line, "\x00")
 		if !ok || strings.HasSuffix(full, "/HEAD") {
 			continue
 		}
-		ref := BaseRef{Ref: short, Kind: "local", IsDefault: baseErr == nil && short == def}
+		ref := BaseRef{Ref: short, Kind: "local", IsDefault: result.Resolvable && short == base.ref}
 		if strings.HasPrefix(full, "refs/remotes/") {
 			ref.Kind = "remote"
 		}
 		if ref.IsDefault {
-			ref.Source = source
+			ref.Source = base.source
 			result.Default = new(ref)
-			result.Resolvable = true
 			continue
 		}
 		if strings.Contains(short, q) {

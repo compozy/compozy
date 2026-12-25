@@ -47,7 +47,7 @@ func (s *DirectorySource) Fetch(ctx context.Context) (*Document, error) {
 	if body == nil {
 		return nil, err
 	}
-	document, decodeErr := DecodeDocument(body)
+	document, decodeErr := decodeFeed(body)
 	if err := errors.Join(err, decodeErr); err != nil {
 		return document, err
 	}
@@ -58,7 +58,7 @@ func (s *DirectorySource) Fetch(ctx context.Context) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	return document, ApplyCompatibility(document, body, metadata)
+	return applyFeedCompatibility(document, body, metadata)
 }
 
 // FetchPresets reads only the v3 preset catalog from the configured directory.
@@ -70,7 +70,7 @@ func (s *DirectorySource) FetchPresets(ctx context.Context) (*PresetDocument, er
 	if body == nil {
 		return nil, err
 	}
-	document, decodeErr := DecodePresets(body)
+	document, decodeErr := decodeFeedPresets(body)
 	return document, errors.Join(err, decodeErr)
 }
 

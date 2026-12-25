@@ -11,6 +11,7 @@ import type {
   TranscriptMessage,
 } from "@/systems/session/types";
 
+import { queueStoryStreamResponse } from "./session-thread-story-queue-stream";
 import { liveToolTranscript } from "./session-thread-story-quiet-transcripts";
 import { transcriptPayload } from "./session-thread-story-transcripts";
 
@@ -59,6 +60,7 @@ export interface QueueStoryEntry {
   owner_id?: string;
   held?: boolean;
   held_reason?: string;
+  held_until?: string;
   synthetic_kind?: string;
   coalesced_wakes?: number;
   origin?: PromptOriginPayload;
@@ -223,6 +225,7 @@ function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
     delivery: "after_turn",
     held: entry.held ?? false,
     held_reason: entry.held_reason,
+    held_until: entry.held_until,
     enqueued_at: new Date(loadedAt - 30_000).toISOString(),
     id: entry.id,
     idempotency_key: `idk_${entry.id}`,
@@ -272,48 +275,6 @@ export interface QueueStorySceneOptions {
   replace?: "replaced" | "entry_dispatching" | "entry_terminal";
 }
 
-const STREAM_ENCODER = new TextEncoder();
-
-/**
- * The session's live stream as the daemon opens it: one `transcript_snapshot`
- * of the same transcript the REST page served, then the connection stays open.
- * Without it the transport reads "disconnected" after its grace and the
- * composer refuses every busy send before a request leaves — production truth
- * for a dead stream, not the state these scenes show.
- */
-function queueStoryStreamResponse(transcript: TranscriptMessage[]): Response {
-  const snapshot = {
-    ...transcriptPayload(transcript),
-    reset: false,
-    session_id: queueStorySession.id,
-    workspace_id: queueStorySession.workspace_id,
-  };
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      controller.enqueue(
-        STREAM_ENCODER.encode(
-          [
-            ": storybook session stream",
-            "",
-            "event: transcript_snapshot",
-            `data: ${JSON.stringify(snapshot)}`,
-            "",
-            "",
-          ].join("\n")
-        )
-      );
-    },
-  });
-  return new Response(stream, {
-    headers: {
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "Content-Type": "text/event-stream",
-    },
-    status: 200,
-  });
-}
-
 /**
  * MSW handlers over one mutable queue. Reads and writes share the same list,
  * so the strip always shows the daemon's answer, never a frozen fixture.
@@ -353,7 +314,7 @@ export function queueStoryHandlers({
     ),
     compozyApiMock.get(
       "/api/workspaces/{workspace_id}/sessions/{session_id}/stream",
-      ({ response }) => response.untyped(queueStoryStreamResponse(transcript))
+      ({ response }) => response.untyped(queueStoryStreamResponse(queueStorySession, transcript))
     ),
     compozyApiMock.get("/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue", () =>
       HttpResponse.json(list())

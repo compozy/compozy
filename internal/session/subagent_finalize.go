@@ -191,7 +191,7 @@ func (s *subagentService) finalizeAvailable(
 	if child.Info.State == StateStopped {
 		activity = store.SubagentChildActivityStopped
 	}
-	settled, changed, err := s.store.FinalizeSubagent(
+	settled, changed, err := s.finalizeSubagentWithRetry(
 		ctx,
 		store.SubagentFinalize{
 			ID:              row.ID,
@@ -208,12 +208,15 @@ func (s *subagentService) finalizeAvailable(
 	if err != nil || !changed {
 		return err
 	}
+	// The committed result still needs its route when the write outlived the caller.
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
+	defer cancel()
 	// Terminal publication precedes delivery transitions and happens only for the winning finalizer.
-	s.publishTerminal(ctx, &settled)
-	if err := s.planDelivery(ctx, &settled); err != nil {
+	s.publishTerminal(settleCtx, &settled)
+	if err := s.planDelivery(settleCtx, &settled); err != nil {
 		return err
 	}
-	return s.settleParent(ctx, row.ParentSessionID)
+	return s.settleParent(settleCtx, row.ParentSessionID)
 }
 
 func (s *subagentService) settleParent(ctx context.Context, parent string) error {

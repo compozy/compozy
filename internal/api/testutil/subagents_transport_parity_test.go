@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -180,16 +181,19 @@ func (p *subagentParityProcesses) Refresh(context.Context) (sessionprocess.Snaps
 	return sessionprocess.Snapshot{Supported: true}, nil
 }
 
-func (p *subagentParityProcesses) Terminate(
+func (p *subagentParityProcesses) TerminateSessions(
 	_ context.Context,
-	id string,
-	_ []sessionprocess.Identity,
-	scope sessionprocess.Scope,
+	ids []string,
 	allow func(sessionprocess.Owner) bool,
 ) ([]sessionprocess.Result, error) {
-	if id != "child-tree" || scope != sessionprocess.AllIncludingTools ||
-		!allow(sessionprocess.Owner{WorkspaceID: "ws-registry", ProfileID: store.DefaultProfileID}) ||
-		allow(sessionprocess.Owner{WorkspaceID: "other", ProfileID: store.DefaultProfileID}) {
+	owner := sessionprocess.Owner{
+		SessionID:   "child-tree",
+		WorkspaceID: "ws-registry",
+		ProfileID:   store.DefaultProfileID,
+	}
+	foreign := owner
+	foreign.WorkspaceID = "other"
+	if !slices.Equal(ids, []string{owner.SessionID}) || !allow(owner) || allow(foreign) {
 		return nil, errors.New("unexpected process termination scope")
 	}
 	p.terminations++

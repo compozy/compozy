@@ -26,6 +26,17 @@ func (m *Manager) validateJobLoopTarget(ctx context.Context, job Job) error {
 	return m.validateLoopTarget(ctx, job.ProfileID, job.LoopTarget, loopStartKindForAutomation(&job, nil))
 }
 
+// validateJobUpdate also accepts a disabled job whose unchanged Loop target is gone. Such a job fails on
+// each fire, so the operator and the failure limit must be able to stop it.
+func (m *Manager) validateJobUpdate(ctx context.Context, current Job, next Job) error {
+	err := m.validateJobDefinition(ctx, next)
+	if err != nil && !next.Enabled && isUnavailableSavedLoopTarget(err) &&
+		sameLoopTarget(current.LoopTarget, next.LoopTarget) {
+		return nil
+	}
+	return err
+}
+
 func (m *Manager) validateTriggerLoopTarget(ctx context.Context, trigger Trigger) error {
 	if !trigger.IsLoopTarget() {
 		return nil

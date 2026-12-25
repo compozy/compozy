@@ -2,7 +2,8 @@ import * as messages from "@compozy/i18n/messages/ui";
 import { getLocale } from "@compozy/i18n";
 /**
  * Pure 5-field cron expression parsing, validation, and weekly round-trip helpers
- * used by `SchedulePicker`.
+ * used by `SchedulePicker`. The grammar is the grammar of the daemon (the standard
+ * parser of robfig/cron v3), so a client accepts and refuses the same expressions.
  */
 
 import {
@@ -27,8 +28,21 @@ export interface ParsedCronFields {
   daysOfMonth: Set<number>;
   months: Set<number>;
   daysOfWeek: Set<number>;
+  /** The day of the month is open (`*` or `?`), so it does not select days on its own. */
   domWildcard: boolean;
+  /** The weekday is open (`*` or `?`), so it does not select days on its own. */
   dowWildcard: boolean;
+}
+
+interface CronFieldBounds {
+  readonly min: number;
+  readonly max: number;
+  readonly names?: ReadonlyMap<string, number>;
+}
+
+interface CronFieldValues {
+  readonly values: Set<number>;
+  readonly wildcard: boolean;
 }
 
 const JS_DAY_TO_WEEKDAY = new Map<number, Weekday>(
@@ -37,28 +51,39 @@ const JS_DAY_TO_WEEKDAY = new Map<number, Weekday>(
 const WEEKDAY_TO_JS_DAY = new Map<Weekday, number>(
   WEEKDAY_ITEMS.map(item => [item.key, item.jsDay])
 );
-const CRON_DOW_NAMES: Readonly<Record<string, number>> = {
-  sun: 0,
-  mon: 1,
-  tue: 2,
-  wed: 3,
-  thu: 4,
-  fri: 5,
-  sat: 6,
+const MINUTE_BOUNDS: CronFieldBounds = { min: 0, max: 59 };
+const HOUR_BOUNDS: CronFieldBounds = { min: 0, max: 23 };
+const DAY_OF_MONTH_BOUNDS: CronFieldBounds = { min: 1, max: 31 };
+const MONTH_BOUNDS: CronFieldBounds = {
+  min: 1,
+  max: 12,
+  names: new Map([
+    ["jan", 1],
+    ["feb", 2],
+    ["mar", 3],
+    ["apr", 4],
+    ["may", 5],
+    ["jun", 6],
+    ["jul", 7],
+    ["aug", 8],
+    ["sep", 9],
+    ["oct", 10],
+    ["nov", 11],
+    ["dec", 12],
+  ]),
 };
-const CRON_MONTH_NAMES: Readonly<Record<string, number>> = {
-  jan: 1,
-  feb: 2,
-  mar: 3,
-  apr: 4,
-  may: 5,
-  jun: 6,
-  jul: 7,
-  aug: 8,
-  sep: 9,
-  oct: 10,
-  nov: 11,
-  dec: 12,
+const DAY_OF_WEEK_BOUNDS: CronFieldBounds = {
+  min: 0,
+  max: 6,
+  names: new Map([
+    ["sun", 0],
+    ["mon", 1],
+    ["tue", 2],
+    ["wed", 3],
+    ["thu", 4],
+    ["fri", 5],
+    ["sat", 6],
+  ]),
 };
 
 /** Builds a standard 5-field cron expression from weekdays and `"HH:MM"` time. */
@@ -77,81 +102,48 @@ export function buildCronExpression(days: readonly Weekday[], time: string): str
   return `${m} ${h} * * ${nums.join(",")}`;
 }
 
-function parseCronToken(
-  token: string,
-  min: number,
-  max: number,
-  names?: Readonly<Record<string, number>>
-): number | null {
-  const lower = token.trim().toLowerCase();
-  if (!lower) return null;
-  if (names && lower in names) return names[lower]!;
-  if (!/^\d+$/.test(lower)) return null;
-  const value = Number(lower);
-  if (value < min || value > max) return null;
-  return value;
+function parseCronInteger(token: string): number | null {
+  if (!/^\+?\d+$/.test(token)) return null;
+  const value = Number(token);
+  return Number.isSafeInteger(value) ? value : null;
 }
 
-function parseCronField(
-  field: string,
-  min: number,
-  max: number,
-  names?: Readonly<Record<string, number>>,
-  normalizeDow = false
-): Set<number> | null {
+function parseCronValue(token: string, bounds: CronFieldBounds): number | null {
+  return bounds.names?.get(token.toLowerCase()) ?? parseCronInteger(token);
+}
+
+/** Parses one list item: `*`, `?`, `5`, `1-5`, `MON-FRI`, or one of these with `/step`. */
+function parseCronRange(item: string, bounds: CronFieldBounds): CronFieldValues | null {
+  const [range = "", stepText, ...extraSteps] = item.split("/");
+  const [low = "", high, ...extraBounds] = range.split("-");
+  const step = stepText === undefined ? 1 : parseCronInteger(stepText);
+  if (extraSteps.length > 0 || step === null || step < 1) return null;
+
+  const open = low === "*" || low === "?";
+  if (!open && extraBounds.length > 0) return null;
+  const start = open ? bounds.min : parseCronValue(low, bounds);
+  if (start === null) return null;
+  let end: number | null = start;
+  if (open || (high === undefined && stepText !== undefined)) end = bounds.max;
+  else if (high !== undefined) end = parseCronValue(high, bounds);
+  if (end === null || start < bounds.min || end > bounds.max || start > end) return null;
+
   const values = new Set<number>();
-  const segments = field.trim().split(",");
-  if (segments.length === 0) return null;
-  const stepMax = normalizeDow ? 6 : max;
-  for (const segment of segments) {
-    const trimmed = segment.trim();
-    if (!trimmed) return null;
-    const [rangePart, stepPart, extra] = trimmed.split("/");
-    if (extra !== undefined || !rangePart) return null;
-    let step = 1;
-    if (stepPart !== undefined) {
-      if (!/^\d+$/.test(stepPart)) return null;
-      step = Number(stepPart);
-      if (step < 1) return null;
-    }
-    if (rangePart === "*") {
-      for (let value = min; value <= stepMax; value += step) {
-        values.add(normalizeDow && value === 7 ? 0 : value);
-      }
-      continue;
-    }
-    const dashParts = rangePart.split("-");
-    if (dashParts.length > 2) return null;
-    const startRaw = parseCronToken(dashParts[0]!, min, max, names);
-    if (startRaw === null) return null;
-    if (dashParts.length === 1) {
-      const normalizedStart = normalizeDow && startRaw === 7 ? 0 : startRaw;
-      if (stepPart !== undefined) {
-        for (let value = normalizedStart; value <= stepMax; value += step) {
-          values.add(value);
-        }
-      } else {
-        values.add(normalizedStart);
-      }
-      continue;
-    }
-    const endRaw = parseCronToken(dashParts[1]!, min, max, names);
-    if (endRaw === null) return null;
-    const start = normalizeDow && startRaw === 7 ? 0 : startRaw;
-    const end = normalizeDow && startRaw === 7 && endRaw === 7 ? 0 : endRaw;
-    if (normalizeDow && start > end) {
-      const endWrapped = end + 7;
-      for (let value = start; value <= endWrapped; value += step) {
-        values.add(value % 7);
-      }
-    } else {
-      if (start > end) return null;
-      for (let value = start; value <= end; value += step) {
-        values.add(normalizeDow && value === 7 ? 0 : value);
-      }
-    }
+  for (let value = start; value <= end; value += step) values.add(value);
+  return { values, wildcard: open && step === 1 };
+}
+
+function parseCronField(field: string, bounds: CronFieldBounds): CronFieldValues | null {
+  const values = new Set<number>();
+  let wildcard = false;
+  for (const item of field.split(",")) {
+    if (item === "") continue;
+    const range = parseCronRange(item, bounds);
+    if (!range) return null;
+    for (const value of range.values) values.add(value);
+    wildcard ||= range.wildcard;
   }
-  return values.size > 0 ? values : null;
+  return values.size > 0 ? { values, wildcard } : null;
 }
 
 /** Parses all 5 standard cron fields (`min hour dom month dow`) into expanded sets. */
@@ -165,20 +157,20 @@ export function parseCronFields(expr: string): ParsedCronFields | null {
     string,
     string,
   ];
-  const minutes = parseCronField(minPart, 0, 59);
-  const hours = parseCronField(hourPart, 0, 23);
-  const daysOfMonth = parseCronField(domPart, 1, 31);
-  const months = parseCronField(monthPart, 1, 12, CRON_MONTH_NAMES);
-  const daysOfWeek = parseCronField(dowPart, 0, 7, CRON_DOW_NAMES, true);
+  const minutes = parseCronField(minPart, MINUTE_BOUNDS);
+  const hours = parseCronField(hourPart, HOUR_BOUNDS);
+  const daysOfMonth = parseCronField(domPart, DAY_OF_MONTH_BOUNDS);
+  const months = parseCronField(monthPart, MONTH_BOUNDS);
+  const daysOfWeek = parseCronField(dowPart, DAY_OF_WEEK_BOUNDS);
   if (!minutes || !hours || !daysOfMonth || !months || !daysOfWeek) return null;
   return {
-    minutes: [...minutes].sort((a, b) => a - b),
-    hours: [...hours].sort((a, b) => a - b),
-    daysOfMonth,
-    months,
-    daysOfWeek,
-    domWildcard: domPart === "*",
-    dowWildcard: dowPart === "*",
+    minutes: [...minutes.values].sort((a, b) => a - b),
+    hours: [...hours.values].sort((a, b) => a - b),
+    daysOfMonth: daysOfMonth.values,
+    months: months.values,
+    daysOfWeek: daysOfWeek.values,
+    domWildcard: daysOfMonth.wildcard,
+    dowWildcard: daysOfWeek.wildcard,
   };
 }
 

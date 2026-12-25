@@ -150,7 +150,7 @@ func prepareSQLiteUpgradeDirectory(path string) error {
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	return os.Chmod(path, 0o700)
+	return fileutil.SetPrivatePermissions(path, 0o700)
 }
 
 func probeSQLiteUpgradeLink(

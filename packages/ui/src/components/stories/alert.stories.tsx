@@ -141,6 +141,38 @@ export const Accent: Story = {
   ),
 };
 
+const TONES = ["default", "destructive", "warning", "success", "info", "brand"] as const;
+
+/** Each button keeps its shape on each tone: quiet buttons and disabled buttons show an edge. */
+export const ActionsOnEveryTone: Story = {
+  args: {},
+  render: () => (
+    <div className="flex flex-col gap-3">
+      {TONES.map(tone => (
+        <Alert key={tone} role="status" variant={tone}>
+          <TriangleAlertIcon />
+          <AlertTitle>The project setup did not finish</AlertTitle>
+          <AlertDescription>One step returned an error. Run it again to continue.</AlertDescription>
+          <AlertActions>
+            <Button size="sm" variant="ghost">
+              Dismiss
+            </Button>
+            <Button size="sm" variant="outline">
+              Details
+            </Button>
+            <Button disabled size="sm">
+              Save
+            </Button>
+            <Button size="sm" variant="secondary">
+              Retry
+            </Button>
+          </AlertActions>
+        </Alert>
+      ))}
+    </div>
+  ),
+};
+
 export const WithMetaAndActions: Story = {
   args: {},
   render: () => (

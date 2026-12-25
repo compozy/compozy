@@ -33,7 +33,7 @@ import {
   canSwitchStart,
   optionsOpenByDefault,
   resolveWorkspaceOptions,
-  savedOneShotTime,
+  savedScheduleOf,
   scheduleForMode,
 } from "../lib/automation-form-edits";
 import {
@@ -47,7 +47,7 @@ import {
   type AutomationFormDoes,
   type AutomationStart,
 } from "../lib/automation-sentence";
-import { localInputToDate, parseCron, parseDuration } from "../lib/cron-engine";
+import { isValidCron, localInputToDate, parseDuration } from "../lib/cron-engine";
 import { composeEventId, parseEventSelection } from "../lib/trigger-event-id";
 import type { WorkspaceOption } from "../lib/trigger-preview";
 import type {
@@ -98,7 +98,7 @@ function scheduleClockDelay(draft: AutomationFormDraft, now: number): number | n
   if (draft.start !== "schedule") return null;
   const schedule = draft.schedule;
   if (schedule.mode === "cron") {
-    return parseCron(schedule.expr ?? "") ? delayToBoundary(now, MINUTE_MS) : null;
+    return isValidCron(schedule.expr ?? "") ? delayToBoundary(now, MINUTE_MS) : null;
   }
   if (schedule.mode === "every") {
     return parseDuration(schedule.interval ?? "") ? delayToBoundary(now, SECOND_MS) : null;
@@ -155,8 +155,8 @@ export function useAutomationForm({
 
   const [daysCleared, setDaysCleared] = useState(false);
   const [agentTouched, setAgentTouched] = useState(false);
-  // An edit may keep a one-shot time that has already passed; only a changed time must be ahead.
-  const [savedAtTime] = useState(() => savedOneShotTime(draft, mode));
+  // An edit may keep a schedule that the form would refuse, such as a one-time run in the past.
+  const [savedSchedule] = useState(() => savedScheduleOf(draft, mode));
   const clock = useScheduleClock(draft);
   const now = clock.now;
 
@@ -196,7 +196,7 @@ export function useAutomationForm({
         loopCompatible: loopCatalog.status === "compatible",
         mode,
         now,
-        savedAtTime,
+        savedSchedule,
       },
       locale
     );
@@ -337,6 +337,7 @@ export function useAutomationForm({
 
     onRetryChange: (next: AutomationRetry) => patch({ retry: next }),
     onFireLimitChange: (next: AutomationFireLimit) => patch({ fire_limit: next }),
+    onFailureLimitChange: (failedRuns: number) => patch({ failure_limit: failedRuns }),
     onEnabledChange: (enabled: boolean) => patch({ enabled }),
     onCatchUpPolicyChange: (policy: AutomationCatchUpPolicy | undefined) =>
       patchSchedule({ catch_up_policy: policy }),

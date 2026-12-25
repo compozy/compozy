@@ -66,7 +66,7 @@ export function SessionComposerSendButton({
       <InputGroupButton
         aria-label={m.web_attachments_send({}, { locale })}
         data-testid="composer-send-button"
-        disabled={disabled || edit.pending}
+        disabled={disabled || edit.pending || edit.loadingFiles}
         onClick={() => {
           void edit.submit();
         }}

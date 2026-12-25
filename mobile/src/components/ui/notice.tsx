@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { Icon, type IconComponent } from "./icon";
 import { NoticeContext } from "./notice-context";
 import { Text } from "./text";
+import { useAnnouncement } from "./use-announcement";
 
 export type NoticeTone = "muted" | "destructive";
 
@@ -18,6 +19,8 @@ export interface NoticeProps {
   /** `destructive` is a failure. `muted` is information. */
   tone?: NoticeTone;
   icon?: IconComponent;
+  /** False for a text that is part of the screen, so nothing happened that a reader must say. */
+  live?: boolean;
   /** Actions under the text. */
   children?: ReactNode;
 }
@@ -32,22 +35,24 @@ const TONE = {
   },
 } as const;
 
-/** A message about the screen, not about one field. Screen readers announce it. */
+/** A message about the screen, not about one field. Screen readers announce it when it is live. */
 export function Notice({
   text,
   detail,
   tone = "muted",
   icon = CircleAlert,
+  live = true,
   children,
 }: NoticeProps) {
   const style = TONE[tone];
+  useAnnouncement(live ? [text, detail].filter(Boolean).join(" ") : null);
   return (
     <View className={cn("gap-3 rounded-xl px-3.5 py-3", style.box)}>
       <View
         className="flex-row items-start gap-2.5"
         accessible
-        accessibilityRole="alert"
-        accessibilityLiveRegion="polite"
+        accessibilityRole={live ? "alert" : undefined}
+        accessibilityLiveRegion={live ? "polite" : "none"}
       >
         <View className="pt-0.75">
           <Icon icon={icon} size={16} color={style.icon} />

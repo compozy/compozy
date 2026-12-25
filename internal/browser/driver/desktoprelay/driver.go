@@ -113,8 +113,12 @@ func (d *Driver) FenceTakeover(ctx context.Context, epoch uint64) error {
 // FenceWriter sends the new owner with the drain so the guest can lock
 // physical input before it acknowledges the epoch.
 func (d *Driver) FenceWriter(ctx context.Context, epoch uint64, writer browser.ActorKind) error {
-	ctx, cancel := context.WithTimeout(ctx, browser.DrainTimeout)
-	defer cancel()
+	// A caller can give a hidden page more time, because that page is slow.
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, browser.DrainTimeout)
+		defer cancel()
+	}
 	agent := writer == browser.ActorAgent
 	r := d.relay
 	r.mu.Lock()

@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
   HelpTip,
   SkeletonRegion,
+  TopbarAction,
   TopbarOverflowIcon,
   useTopbarSlot,
 } from "@compozy/ui";
@@ -56,6 +57,7 @@ import { LoopDetailFrame } from "./loop-detail-frame";
 import { loopDetailTopbarIdentity } from "./loop-detail-topbar";
 import { LoopLimitsPanel } from "./loop-limits-panel";
 import { LoopRecentRuns } from "./loop-recent-runs";
+import { LoopRecentRunsError } from "./loop-recent-runs-error";
 import { LoopRecentRunsSkeleton } from "./loop-recent-runs-skeleton";
 import { LoopStartBindingsPanel, type LoopBindingPagination } from "./loop-start-bindings-panel";
 
@@ -66,6 +68,9 @@ interface LoopDetailProps {
   recentRuns: readonly LoopRun[];
   /** The recent-runs read has not answered; the list shows its skeleton, not "has not run yet". */
   recentRunsLoading?: boolean;
+  /** The recent-runs read failed with nothing cached; the list says so and offers a retry. */
+  recentRunsError?: Error | null;
+  onRetryRecentRuns?: () => void;
   bindings: readonly LoopBindingRow[];
   bindingsLoading: boolean;
   bindingJobs?: LoopBindingPagination;
@@ -89,6 +94,8 @@ export function LoopDetailView({
   graph,
   recentRuns,
   recentRunsLoading = false,
+  recentRunsError = null,
+  onRetryRecentRuns,
   bindings,
   bindingsLoading,
   bindingJobs,
@@ -120,16 +127,14 @@ export function LoopDetailView({
     ...loopDetailTopbarIdentity(loop.name, backToLoops, locale),
     actions: (
       <div className="flex items-center gap-1.5" data-testid="loop-detail-actions">
-        <Button
+        <TopbarAction
           type="button"
           variant="secondary"
-          size="sm"
+          icon={<Play aria-hidden="true" />}
+          label={m.loops_run_loop({}, { locale })}
           onClick={onRun}
           data-testid="loop-run-action"
-        >
-          <Play aria-hidden="true" className="size-3.5" />
-          {m.loops_run_loop({}, { locale })}
-        </Button>
+        />
         <LoopAutomateMenu starts={loopAutomateStarts(declaredKinds)} onAutomate={onAutomate} />
       </div>
     ),
@@ -238,6 +243,8 @@ export function LoopDetailView({
               <SkeletonRegion label={m.loops_loading_recent_runs({}, { locale })}>
                 <LoopRecentRunsSkeleton />
               </SkeletonRegion>
+            ) : recentRunsError ? (
+              <LoopRecentRunsError error={recentRunsError} onRetry={onRetryRecentRuns} />
             ) : (
               <LoopRecentRuns runs={recentRuns} />
             )}
@@ -296,10 +303,15 @@ function LoopAutomateMenu({
     <DropdownMenu>
       <DropdownMenuTrigger
         data-testid="loop-automate-action"
-        render={<Button type="button" variant="ghost" size="sm" />}
+        render={
+          <TopbarAction
+            type="button"
+            variant="ghost"
+            icon={<Zap aria-hidden="true" />}
+            label={m.loops_automate({}, { locale })}
+          />
+        }
       >
-        <Zap aria-hidden="true" className="size-3.5" />
-        {m.loops_automate({}, { locale })}
         <ChevronDown aria-hidden="true" className="size-3" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="loop-automate-menu">

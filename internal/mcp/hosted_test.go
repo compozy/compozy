@@ -251,6 +251,8 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		upstreamErr := errors.New("private upstream error")
 		registry.err = upstreamErr
 		registry.mu.Unlock()
+		reported := make(chan string, 1)
+		service.projectionFailed = func(_ context.Context, sessionID string) { reported <- sessionID }
 		if _, err := service.Bind(
 			t.Context(),
 			HostedBindRequest{SessionID: "sess-projection-failed", Nonce: hostedLaunchNonce(t, launch.Args)},
@@ -267,6 +269,39 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 		) {
 			t.Fatalf("readiness = %v, want safe projection failure", err)
 		}
+		if sessionID := <-reported; sessionID != "sess-projection-failed" {
+			t.Fatalf("reported session = %q, want the session without tools", sessionID)
+		}
+	})
+
+	t.Run("Should not report the build of a released session", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			executable := hostedTestExecutable(t, "compozy")
+			registry := &hostedRegistryStub{releaseList: make(chan struct{})}
+			service := newHostedTestService(t, executable, registry, time.Now)
+			service.projectionFailed = func(_ context.Context, sessionID string) {
+				t.Errorf("released session %q reported missing tools", sessionID)
+			}
+			launch, err := service.Launch(
+				t.Context(), HostedLaunchRequest{SessionID: "sess-released", EagerTools: true},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.ArmLaunch(t.Context(), "sess-released"); err != nil {
+				t.Fatal(err)
+			}
+			request := HostedBindRequest{SessionID: "sess-released", Nonce: hostedLaunchNonce(t, launch.Args)}
+			bound := make(chan error, 1)
+			go func() { _, err := service.Bind(t.Context(), request, hostedTestPeer(executable)); bound <- err }()
+			synctest.Wait()
+			service.ReleaseSession("sess-released")
+			if err := <-bound; err == nil {
+				t.Fatal("bind of a released session succeeded")
+			}
+			synctest.Wait()
+		})
 	})
 
 	for _, action := range []string{"replace", "release", "cancel"} {
@@ -393,6 +428,121 @@ func TestHostedServiceBindNonceLifecycle(t *testing.T) {
 				t.Fatalf("replacement bind readiness = %v", err)
 			}
 		})
+	})
+
+	// Invariant: a proxy that replaces a lost one gets the bind and its projection, and no proxy takes a live bind.
+	// Owner: hosted service bind lifecycle; canonical suite: TestHostedServiceBindNonceLifecycle.
+	t.Run("Should give the running build of a lost proxy to its replacement", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			executable := hostedTestExecutable(t, "compozy")
+			release := make(chan struct{})
+			registry := &hostedRegistryStub{
+				views:       []tools.ToolView{hostedToolView("compozy__hosted_echo")},
+				releaseList: release,
+			}
+			service := newHostedTestService(t, executable, registry, time.Now)
+			launch, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: "sess-replaced"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := service.ArmLaunch(t.Context(), "sess-replaced"); err != nil {
+				t.Fatal(err)
+			}
+			request := HostedBindRequest{SessionID: "sess-replaced", Nonce: hostedLaunchNonce(t, launch.Args)}
+			replacement := hostedTestPeer(executable)
+			replacement.PID++
+			lostCtx, stopLostProxy := context.WithCancel(t.Context())
+			defer stopLostProxy()
+			lost := make(chan error, 1)
+			go func() { _, err := service.Bind(lostCtx, request, hostedTestPeer(executable)); lost <- err }()
+			synctest.Wait()
+			if _, err := service.Bind(t.Context(), request, replacement); !errors.Is(err, ErrHostedNonceInvalid) {
+				t.Fatalf("second proxy during a live request = %v, want invalid nonce", err)
+			}
+			stopLostProxy()
+			if err := <-lost; !errors.Is(err, context.Canceled) {
+				t.Fatalf("lost bind = %v, want canceled", err)
+			}
+			var bound HostedBindResponse
+			replaced := make(chan error, 1)
+			go func() {
+				var err error
+				bound, err = service.Bind(t.Context(), request, replacement)
+				replaced <- err
+			}()
+			synctest.Wait()
+			close(release)
+			if err := <-replaced; err != nil {
+				t.Fatalf("replacement bind = %v", err)
+			}
+			if got := registry.listCallCount(); got != 1 || len(bound.Tools) != 1 {
+				t.Fatalf("replacement got %d tools after %d builds, want the first build", len(bound.Tools), got)
+			}
+			if _, err := service.StreamProjection(t.Context(), bound.BindID, replacement, bound.Digest); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.WaitForBind(t.Context(), "sess-replaced"); err != nil {
+				t.Fatalf("replacement readiness = %v", err)
+			}
+		})
+	})
+
+	t.Run("Should replace a bind that its stopped proxy never confirmed", func(t *testing.T) {
+		t.Parallel()
+		now := time.Now()
+		executable := hostedTestExecutable(t, "compozy")
+		registry := &hostedRegistryStub{views: []tools.ToolView{hostedToolView("compozy__hosted_echo")}}
+		service := newHostedTestService(t, executable, registry, func() time.Time { return now })
+		stopped := 0
+		service.peerAlive = func(pid int) bool { return pid != stopped }
+		launch, err := service.Launch(t.Context(), HostedLaunchRequest{SessionID: "sess-unconfirmed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.ArmLaunch(t.Context(), "sess-unconfirmed"); err != nil {
+			t.Fatal(err)
+		}
+		request := HostedBindRequest{SessionID: "sess-unconfirmed", Nonce: hostedLaunchNonce(t, launch.Args)}
+		first := hostedTestPeer(executable)
+		replacement := first
+		replacement.PID++
+		bound, err := service.Bind(t.Context(), request, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.Bind(t.Context(), request, replacement); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("second proxy beside a live one = %v, want invalid nonce", err)
+		}
+		stopped = first.PID
+		if _, _, err := service.ActivationCatalog(t.Context(), "sess-unconfirmed"); !errors.Is(
+			err,
+			ErrHostedBindNotFound,
+		) {
+			t.Fatalf("catalog of a stopped proxy = %v, want no bind", err)
+		}
+		if _, err := service.ToolDigest(t.Context(), "sess-unconfirmed"); !errors.Is(err, ErrHostedBindNotFound) {
+			t.Fatalf("tool digest of a stopped proxy = %v, want no bind", err)
+		}
+		replaced, err := service.Bind(t.Context(), request, replacement)
+		if err != nil || replaced.Digest != bound.Digest {
+			t.Fatalf("replacement bind = %#v, %v, want the first projection", replaced, err)
+		}
+		if _, err := service.StreamProjection(t.Context(), bound.BindID, first, bound.Digest); !errors.Is(
+			err,
+			ErrHostedPeerInvalid,
+		) {
+			t.Fatalf("stream of the stopped proxy = %v, want an invalid peer", err)
+		}
+		if _, err := service.StreamProjection(
+			t.Context(), replaced.BindID, replacement, replaced.Digest,
+		); err != nil {
+			t.Fatal(err)
+		}
+		stopped = replacement.PID
+		if _, err := service.Bind(t.Context(), request, first); !errors.Is(err, ErrHostedNonceInvalid) {
+			t.Fatalf("bind after the confirmation = %v, want consumed nonce", err)
+		}
 	})
 
 	for _, late := range []bool{false, true} {
@@ -1704,8 +1854,11 @@ func TestHostedServiceProjectionGenerationCache(t *testing.T) {
 		check(first.BindID, 0, 1)
 		epoch.Advance()
 		check(second.BindID, 0, 2)
-		releaseSecret := redact.RegisterRequiredSecret("mcp-fallback-test-secret-5e88")
-		defer releaseSecret()
+		releaseUnrelated := redact.RegisterRequiredSecret("mcp-fallback-test-secret-5e88")
+		defer releaseUnrelated()
+		check(first.BindID, 0, 2)
+		releaseMatching := redact.RegisterRequiredSecret("mcp__fixture__echo")
+		defer releaseMatching()
 		check(first.BindID, 0, 3)
 	})
 
@@ -3803,6 +3956,8 @@ func newHostedTestService(
 	if err != nil {
 		t.Fatalf("NewHostedService() error = %v", err)
 	}
+	// The peers of these tests have no real process.
+	service.peerAlive = func(int) bool { return true }
 	return service
 }
 
@@ -3823,6 +3978,8 @@ func newHostedTestServiceWithProjectionGeneration(
 	if err != nil {
 		t.Fatalf("NewHostedService() error = %v", err)
 	}
+	// The peers of these tests have no real process.
+	service.peerAlive = func(int) bool { return true }
 	return service
 }
 

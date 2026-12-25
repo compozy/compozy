@@ -69,10 +69,12 @@ compozy mcp allow sentry --workspace my-project
 
 ```text
 sentry · stdio · npx [-y @sentry/mcp-server]
+  Folder: /Users/you/work/my-project
+  Home: a private folder of this server (/Users/you/.compozy/mcp/homes/compozy-mcp-5d0c…)
 Allowed sentry in my-project for profile default. Sessions can use it from their next message.
 ```
 
-A primeira linha mostra exatamente o que você está aprovando. Agentes e scripts informam o digest consultado com `--digest`. Se a definição mudar após a consulta, o CompozyOS rejeita a aprovação.
+As primeiras linhas mostram exatamente o que você está aprovando: o comando, a pasta em que ele inicia e a pasta home que ele recebe. **Configurações** e o controle **MCP** de uma sessão mostram as mesmas pastas acima do botão **Permitir**. Um servidor que pede a sua pasta home pode ler os arquivos e os logins que ficam nela. Agentes e scripts informam o digest consultado com `--digest`. Se a definição mudar após a consulta, o CompozyOS rejeita a aprovação.
 
 ```bash
 compozy mcp allow sentry --workspace my-project --digest 3f9c…
@@ -84,7 +86,7 @@ Envie uma mensagem em uma sessão do projeto. O servidor inicia e o agente pode 
 
 ## Quando é preciso aprovar novamente
 
-A aprovação vale para a definição completa do servidor. Isso inclui comando, argumentos, URL, nomes e valores de variáveis de ambiente e cabeçalhos, referências a segredos e configurações de login. Se alguém da equipe editar o arquivo ou se você receber um commit que altere algum desses itens, o servidor volta ao estado **Aguardando aprovação** · Alterado desde a sua aprovação. As ferramentas deixam de funcionar até a aprovação da nova definição. Alterar o valor armazenado no mesmo segredo do [Vault](/docs/configuration/vault) dispensa nova aprovação.
+A aprovação vale para a definição completa do servidor. Isso inclui comando, argumentos, pasta inicial, pasta home, URL, nomes e valores de variáveis de ambiente e cabeçalhos, referências a segredos e configurações de login. Se alguém da equipe editar o arquivo ou se você receber um commit que altere algum desses itens, o servidor volta ao estado **Aguardando aprovação** · Alterado desde a sua aprovação. As ferramentas deixam de funcionar até a aprovação da nova definição. Alterar o valor armazenado no mesmo segredo do [Vault](/docs/configuration/vault) dispensa nova aprovação.
 
 A tentativa de aprovar uma definição desatualizada retorna o código de erro `mcp_approval_definition_changed` e a mensagem `sentry changed since you looked at it. List it again and approve the new definition`.
 

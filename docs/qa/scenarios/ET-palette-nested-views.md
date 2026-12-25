@@ -46,9 +46,11 @@ Walk (task_11 plan — stack semantics across all four kinds):
    In the Sessions view, add two filters first: each ⌫ in the empty field removes one chip, and the next one pops.
    The back button ("Back to commands") also pops. "Show all results in Sessions" at the root pushes the view with the text.
 3. Drive the stack past depth 3 — the breadcrumb keeps ≤ 3 slots, left-truncating.
-4. Open a Grid view — ←→↑↓ navigate tiles without breaking the Esc/⌫ ladder.
+4. Open a Grid view — ↓ enters the tiles, ←→↑↓ navigate them, and ↑ in the first row returns to the
+   field, without breaking the Esc/⌫ ladder.
 5. Disable the owning extension while its view is open — the frame renders "This view isn't available"
-   naming the extension; popping still works.
+   naming the extension; popping still works. Enable it again and press **Retry**: the view opens and
+   the field has the focus. A view that stopped after three misses has no **Retry**.
 6. Set a new-tab destination intent with a stack present — the stack resets (mutual exclusion);
    zero eligible destinations render the honest empty state and Esc clears the intent.
 7. While a programmable view is on the stack, force a patch-revision gap and one acknowledged
@@ -83,3 +85,10 @@ Open a list with item details at 360px, then widen the window. Verify the detail
 the list to its side. Select another item with the keyboard and reach its metadata and actions by
 touch. Check empty results, loading, long errors, form validation and the grid selection outline.
 Verify the footer wraps and the search field still takes focus after Backspace.
+
+QA impact 2026-12-24 (web sweep): in a view with more rows than the palette shows, hold ↓ and then ↑.
+The selected row is completely visible at each step, also with many rows. Scroll with the wheel until a
+row is partly hidden and move the pointer onto it: the row is selected and the list stays still.
+
+QA impact 2026-12-25: not walked. Steps 4 and 5 are changed. Each pushed view names ⌫ as **back** in the
+footer, also the Profiles view.

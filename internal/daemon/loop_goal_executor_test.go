@@ -1158,6 +1158,13 @@ func (s *managedLifecycleClaimStore) FlushAndCheck(
 	return goalpkg.BudgetDecision{Allowed: true, BudgetVersion: 7}, nil
 }
 
+func (s *managedLifecycleClaimStore) BudgetAllows(
+	context.Context,
+	goalpkg.BudgetBoundarySnapshot,
+) (bool, error) {
+	return true, nil
+}
+
 func (s *managedLifecycleClaimStore) ClaimPreparedWorkPrompt(
 	context.Context,
 	goalpkg.ClaimPreparedWorkPromptRequest,

@@ -58,6 +58,7 @@ export function ComputersSettingsPage() {
         onClick={() => view.setAddDialogOpen(true)}
         size="sm"
         type="button"
+        variant="secondary"
       >
         <Plus aria-hidden="true" />
         {m.web_routes_add_computer({}, { locale })}
@@ -82,11 +83,7 @@ export function ComputersSettingsPage() {
 
   if (view.isGraceMode) {
     return (
-      <SettingsPageFrame
-        description={m.web_routes_run_agents_on_other_machines_share_this_computer({}, { locale })}
-        slug="computers"
-        width="wide"
-      >
+      <SettingsPageFrame slug="computers" width="wide">
         <AccountGraceSignInPrompt
           onSignIn={view.handleGoToSignIn}
           testId="computers-grace-sign-in-prompt"
@@ -97,12 +94,7 @@ export function ComputersSettingsPage() {
 
   return (
     <>
-      <SettingsPageFrame
-        description={m.web_routes_run_agents_on_other_machines_share_this_computer({}, { locale })}
-        meta={computersSettingsMeta(view, locale)}
-        slug="computers"
-        width="wide"
-      >
+      <SettingsPageFrame meta={computersSettingsMeta(view, locale)} slug="computers" width="wide">
         <GatewayUpgradeNotice />
         <ComputersBanners
           cloudUnreachable={view.cloudUnreachable}

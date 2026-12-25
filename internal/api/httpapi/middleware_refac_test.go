@@ -172,22 +172,13 @@ func TestBrowserRequestProtectionRouteBoundary(t *testing.T) {
 		})
 	}
 
-	for _, tc := range []struct {
-		host      string
-		forwarded bool
-	}{
-		{"localhost:2123", false},
-		{"127.0.0.1:2123", false},
-		{"[::1]:2123", false},
-		{"bridge.example:2123", true},
-	} {
-		t.Run("Should accept the configured request target "+tc.host, func(t *testing.T) {
+	for _, host := range []string{"localhost:2123", "127.0.0.1:2123", "[::1]:2123"} {
+		t.Run("Should accept the configured request target "+host, func(t *testing.T) {
 			t.Parallel()
 			engine := gin.New()
-			engine.Use(corsMiddlewareWithForwardedTarget("127.0.0.1:2123", tc.forwarded))
-			engine.Use(browserRequestProtectionMiddlewareWithForwardedTarget("127.0.0.1:2123", tc.forwarded))
+			engine.Use(corsMiddleware("127.0.0.1:2123"), browserRequestProtectionMiddleware("127.0.0.1:2123"))
 			engine.GET("/api/status", func(c *gin.Context) { c.Status(http.StatusNoContent) })
-			response := performRequest(t, engine, http.MethodGet, "http://"+tc.host+"/api/status", nil)
+			response := performRequest(t, engine, http.MethodGet, "http://"+host+"/api/status", nil)
 			if response.Code != http.StatusNoContent {
 				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 			}
@@ -299,8 +290,54 @@ func TestBrowserRequestProtectionRouteBoundary(t *testing.T) {
 		}
 	})
 
-	// Raw file bytes are GETs, which cross-origin protection admits; Fetch Metadata fences them.
-	t.Run("Should refuse raw file fetches another site initiated", func(t *testing.T) {
+	// Cross-origin protection admits every GET, so Fetch Metadata fences the reads. Only the return of an
+	// MCP sign-in and a preview page, which has an opaque origin, answer a read from another site.
+	t.Run("Should refuse each read that another site started", func(t *testing.T) {
+		t.Parallel()
+
+		handlers := newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t))
+		engine := newTestRouter(t, handlers)
+		reads := 0
+		for _, route := range engine.Routes() {
+			if route.Method != http.MethodGet || route.Path == "/api/mcp/oauth/callback" ||
+				route.Path == core.FilePreviewRoute {
+				continue
+			}
+			reads++
+			segments := strings.Split(route.Path, "/")
+			for index, segment := range segments {
+				if strings.HasPrefix(segment, ":") || strings.HasPrefix(segment, "*") {
+					segments[index] = "ws"
+				}
+			}
+			for _, site := range []string{"cross-site", "same-site"} {
+				response := performRequestWithHeaders(t, engine, http.MethodGet, strings.Join(segments, "/"), nil,
+					map[string]string{"Sec-Fetch-Site": site})
+				if response.Code != http.StatusForbidden ||
+					!strings.Contains(response.Body.String(), errCrossSiteRequestForbidden.Error()) {
+					t.Errorf("GET %s from a %s page = %d %s", route.Path, site, response.Code, response.Body)
+				}
+			}
+		}
+		if reads == 0 {
+			t.Fatal("the router registered no read")
+		}
+
+		callback := performRequestWithHeaders(t, engine, http.MethodGet, "/api/mcp/oauth/callback", nil,
+			map[string]string{"Sec-Fetch-Site": "cross-site"})
+		if strings.Contains(callback.Body.String(), errCrossSiteRequestForbidden.Error()) {
+			t.Fatalf("the return of an MCP sign-in = %d %s", callback.Code, callback.Body)
+		}
+		remote := performRequestWithHeaders(t, newRemoteOperatorRouter(handlers, false), http.MethodGet,
+			"/api/workspaces/ws/files/raw/docs/a.png", nil, map[string]string{"Sec-Fetch-Site": "cross-site"})
+		if remote.Code != http.StatusForbidden ||
+			!strings.Contains(remote.Body.String(), errCrossSiteRequestForbidden.Error()) {
+			t.Fatalf("remote file bytes from another site = %d %s", remote.Code, remote.Body)
+		}
+		assertBrowserIsolationHeaders(t, remote.Header())
+	})
+
+	t.Run("Should serve file bytes to the app and to a typed address", func(t *testing.T) {
 		t.Parallel()
 
 		handlers := newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t))
@@ -327,7 +364,7 @@ func TestBrowserRequestProtectionRouteBoundary(t *testing.T) {
 				}
 				engine.ServeHTTP(recorder, request)
 				guarded := recorder.Code == http.StatusForbidden &&
-					strings.Contains(recorder.Body.String(), errCrossSiteFetchNotAllowed.Error())
+					strings.Contains(recorder.Body.String(), errCrossSiteRequestForbidden.Error())
 				if guarded != refused {
 					t.Fatalf("%s site=%q status=%d body=%s", route, site, recorder.Code, recorder.Body.String())
 				}
@@ -344,6 +381,15 @@ func TestBrowserRequestProtectionRouteBoundary(t *testing.T) {
 		appEngine.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusNoContent {
 			t.Fatalf("app-token cross-site status = %d, want %d", recorder.Code, http.StatusNoContent)
+		}
+
+		socketEngine := gin.New()
+		socketEngine.GET("/stream", sameOriginFetchGuard, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+		handshake := performRequestWithHeaders(t, socketEngine, http.MethodGet, "/stream", nil, map[string]string{
+			"Sec-Fetch-Site": "same-site", "Connection": "Upgrade", "Upgrade": "websocket",
+		})
+		if handshake.Code != http.StatusNoContent {
+			t.Fatalf("WebSocket handshake status = %d, want %d", handshake.Code, http.StatusNoContent)
 		}
 	})
 
@@ -378,6 +424,18 @@ func TestBrowserRequestProtectionRouteBoundary(t *testing.T) {
 			t.Fatalf("OpenAI error = %#v, want cross-origin forbidden", payload.Error)
 		}
 	})
+}
+
+// assertBrowserIsolationHeaders checks that another site can neither frame, embed nor reinterpret a response.
+func assertBrowserIsolationHeaders(t *testing.T, headers http.Header) {
+	t.Helper()
+	for name, want := range map[string]string{
+		"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin",
+	} {
+		if got := strings.Join(headers.Values(name), ", "); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
 }
 
 func TestLoopbackGuardsHandleBoundHostPorts(t *testing.T) {

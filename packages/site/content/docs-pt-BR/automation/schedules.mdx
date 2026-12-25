@@ -27,7 +27,7 @@ Escolha o fuso IANA local em **Configurações → Geral → Fuso horário** ou 
 
 O comando `compozy automation jobs -o json` retorna uma página do catálogo com contagens. Antes de paginar, o daemon filtra por `scope`, `workspace`, `source` da definição (`config`, `package` ou `dynamic`), estado de ativação, Loop de destino, tipo de destino e texto. A resposta mantém as linhas em `jobs` e informa o `total` exato, o `limit` aplicado, `has_more` e `next_cursor` em `page`.
 
-A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota HTTP aceita o mesmo parâmetro de consulta `target` e `compozy__automation_jobs_list` o aceita como entrada. Definições `job.task` anteriores à v0.9.0 continuam listadas como desativadas (`retired_target`) e nunca disparam. Novas gravações de `job.task` são recusadas com `automation_target_retired`.
+A flag `--target agent|agent_instance|loop` seleciona o tipo de destino. A rota HTTP aceita o mesmo parâmetro de consulta `target` e `compozy__automation_jobs_list` o aceita como entrada. Definições `job.task` anteriores à v0.8.5 continuam listadas como desativadas (`retired_target`) e nunca disparam. Novas gravações de `job.task` são recusadas com `automation_target_retired`.
 
 Use `--limit` para limitar cada leitura e `--cursor` para continuar. O cursor está associado aos filtros que o criaram. Volte à primeira página se mudar algum filtro. Consulte todas as flags na referência gerada de [`compozy automation jobs`](/docs/cli/automation/jobs).
 
@@ -66,15 +66,16 @@ Cada job na lista e o job individual retornado por `get` incluem a execução ma
 | `enabled`                    | Não                      | O padrão é `true` para definições lidas da configuração. Jobs desativados ficam armazenados, sem registro no agendador.                                                                                                         |
 | `retry`                      | Não                      | O padrão é `{ strategy = "none" }`.                                                                                                                                                                                             |
 | `fire_limit`                 | Não                      | Os padrões são `max = 12` e `window = "1h"`, salvo se o padrão de automação mudar.                                                                                                                                              |
+| `failure_limit`              | Não                      | Falhas seguidas de execuções agendadas que pausam o job. `0` nunca pausa. Consulte [Limite de falhas](#failure-limit).                                                                                                          |
 
 ## Agende uma verificação de um agente sempre ativo
 
 Use o mesmo perfil e escopo da instância. Um job global aponta para o agente no escopo do usuário. Um job de workspace aponta para o agente desse projeto. Se especificar `target_instance_scope`, use o escopo do job. Omita `loop_target`.
 
 ```bash
-compozy automation jobs create --name morning-calendar --scope global \\
-  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \\
-  --timezone America/Sao_Paulo --delivery-mode report_always \\
+compozy automation jobs create --name morning-calendar --scope global \
+  --target-kind agent_instance --agent assistant --schedule 'cron:0 8 * * 1-5' \
+  --timezone America/Sao_Paulo --delivery-mode report_always \
   --prompt 'Summarize today’s meetings and flag conflicts.'
 compozy automation jobs list --target agent_instance --agent assistant --json
 ```
@@ -110,7 +111,7 @@ Uma atualização substitui a lista inteira de regras. Omita a lista para mantê
 
 ## Escolha um agente ou Loop como destino
 
-Defina `target_kind` como `agent` para iniciar uma sessão de agente ou `loop` para iniciar diretamente um Loop publicado. Para Loops, omita `agent_name` e `prompt`. Agendamentos `job.task` salvos antes da v0.9.0 continuam listados como desativados (`retired_target`) e nunca disparam. Novas gravações de `job.task` falham com `automation_target_retired`.
+Defina `target_kind` como `agent` para iniciar uma sessão de agente ou `loop` para iniciar diretamente um Loop publicado. Para Loops, omita `agent_name` e `prompt`. Agendamentos `job.task` salvos antes da v0.8.5 continuam listados como desativados (`retired_target`) e nunca disparam. Novas gravações de `job.task` falham com `automation_target_retired`.
 
 O campo `loop_target.workspace_id` sempre identifica o workspace ao qual o Loop pertence. Para um job de workspace, o valor deve coincidir com o `workspace_id` do job. Um job global também informa o workspace de destino explicitamente. O Loop selecionado precisa aceitar início por automação.
 
@@ -207,7 +208,15 @@ Expressões cron usam cinco campos. O CompozyOS não aceita um campo de segundos
 0 9 * * 1-5
 ```
 
-O agendador ignora um job de execução única `at` se o horário já tiver passado no momento do registro. Após o disparo de um job `at`, o CompozyOS remove o registro dele do agendador.
+Cada campo aceita `*`, `?`, listas, intervalos e passos. O campo de mês também aceita de `JAN` a `DEC`, e o campo de dia da semana, de `SUN` a `SAT`. Os números dos dias da semana vão de `0` (domingo) a `6` (sábado). O CompozyOS recusa `7` e intervalos invertidos, como `FRI-MON`. Se você restringir o dia do mês e o dia da semana, o job será executado em cada dia que atender a um dos dois.
+
+A interface web mostra as próximas execuções no fuso do agendamento. Ela recusa uma expressão que não corresponde a nenhuma data, como `0 0 31 2 *`, porque o job nunca seria executado.
+
+O CompozyOS recusa um novo agendamento único `at` com horário no passado. HTTP e UDS respondem `422` com o código `invalid_schedule_time`. Um job do `config.toml` com horário passado continua na lista e não é executado. Após o disparo de um job `at`, o CompozyOS remove o registro dele do agendador.
+
+Se o daemon estava desligado no horário de um job `at`, o job não é executado depois. O CompozyOS registra uma execução `canceled` com o motivo `misfire_grace_exceeded`, e a última execução do job aparece como **Perdida**.
+
+Um horário local que não existe, porque o relógio avança, fica sem execução. Quando o relógio local volta, uma hora do dia ocorre duas vezes. Um job `cron` com hora fixa, como `30 1 * * *`, é executado apenas na primeira. Um job com hora curinga, como `*/15 * * * *`, é executado nas duas.
 
 ## Estado persistente do agendador
 
@@ -306,7 +315,7 @@ prompt = "Run the release readiness checklist and summarize blockers."
 schedule = { mode = "at", time = "2026-04-17T15:00:00Z" }
 ```
 
-A CLI usa o prefixo `at:` nos agendamentos únicos. Ela aceita RFC3339 e converte os horários locais `YYYY-MM-DDTHH:MM` ou `YYYY-MM-DDTHH:MM:SS` para UTC.
+A CLI usa o prefixo `at:` com um horário RFC3339 nos agendamentos únicos. Ela interpreta `YYYY-MM-DDTHH:MM` e `YYYY-MM-DDTHH:MM:SS` em UTC, e não no seu horário local. Para usar o horário local, inclua a diferença em relação a UTC, como em `at:2026-04-17T12:00:00-03:00`.
 
 ```bash
 compozy automation jobs create \
@@ -372,6 +381,46 @@ O limite padrão é de `12` disparos por `1h`. Você pode alterar esse padrão p
 [automation]
 default_fire_limit = { max = 6, window = "1h" }
 ```
+
+## Limite de falhas
+
+Um job que falha todas as vezes gasta tempo e dinheiro sem resultado. O limite de falhas interrompe esse job.
+
+`failure_limit` é o número de execuções agendadas com falhas seguidas que faz o CompozyOS pausar o job. O job continua armazenado, mas desativado. O sino de notificações mostra **Pausada após 5 falhas seguidas** na última execução com falha. Corrija a causa e ative o job:
+
+```bash
+compozy automation jobs update <job-id> --enabled
+```
+
+| Job                                                                        | Limite quando você não define um                |
+| -------------------------------------------------------------------------- | ----------------------------------------------- |
+| Novo job pela interface web, CLI, HTTP, UDS, ferramenta nativa ou extensão | `5`                                             |
+| Job anterior a essa opção, do `config.toml` ou de um pacote                | Nenhum. O job mantém o agendamento após falhas. |
+
+Um job sem limite nunca é pausado. Após 5 falhas seguidas, o sino mostra **5 execuções seguidas falharam** uma única vez para essa sequência.
+
+Defina o limite com `--failure-limit` ou use `0` para desativá-lo:
+
+```bash
+compozy automation jobs update <job-id> --failure-limit 3
+```
+
+No `config.toml`, adicione a chave ao job:
+
+```toml
+[[automation.jobs]]
+name = "nightly-report"
+failure_limit = 5
+```
+
+Estas regras definem quais execuções contam:
+
+- Uma execução conta depois que a última nova tentativa falha.
+- Uma execução concluída, um Loop iniciado e uma pausa reiniciam a contagem.
+- Uma execução manual não conta.
+- Uma execução interrompida pela reinicialização do daemon não conta.
+- Para um Loop, só conta a execução em que o Loop não inicia. O resultado do Loop não conta.
+- Para um agente sempre ativo, só conta a verificação que a fila recusa.
 
 ## Exemplo de revisão diária de código
 

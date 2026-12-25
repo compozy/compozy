@@ -1,3 +1,4 @@
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { SettingsProviderEntry } from "../types";
 import { deriveProviderStateLabel, type ProviderStateLabel } from "./provider-state";
 
@@ -15,7 +16,7 @@ export function applyProviderFilters(
   providers: SettingsProviderEntry[],
   state: ProviderFilterState
 ): SettingsProviderEntry[] {
-  const query = state.nameQuery.trim().toLowerCase();
+  const query = foldSearchText(state.nameQuery.trim());
   return providers.filter(provider => {
     if (query.length > 0 && !providerMatchesQuery(provider, query)) return false;
     return !state.statusFilter || deriveProviderStateLabel(provider) === state.statusFilter;
@@ -23,8 +24,7 @@ export function applyProviderFilters(
 }
 
 function providerMatchesQuery(provider: SettingsProviderEntry, query: string): boolean {
-  return (
-    provider.name.toLowerCase().includes(query) ||
-    (provider.settings.display_name?.toLowerCase() ?? "").includes(query)
+  return [provider.name, provider.settings.display_name ?? ""].some(text =>
+    searchTextIncludes(text, query)
   );
 }

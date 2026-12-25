@@ -65,7 +65,7 @@ function SeveralNeedYou({ rows, onShow }: { rows: readonly GroupRow[]; onShow: O
   return (
     <Alert aria-label={title} className="bg-attn-tint" role="status">
       <StateGlyph state="attention" />
-      <AlertTitle className="text-attn">{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription className="text-fg">
         <ul
           className="m-0 flex list-none flex-col divide-y divide-line-soft rounded-md p-0 outline-none focus-visible:shadow-focus-ring"
@@ -126,7 +126,7 @@ export function NeedsYou({ data, onShow }: { data: Case; onShow: OnShow }) {
   return (
     <Alert aria-label={title} className="bg-attn-tint" role="status">
       <StateGlyph state="attention" />
-      <AlertTitle className="text-attn">{title}</AlertTitle>
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
         <UntrustedText className="text-fg">{questionText(first.attempt, locale)}</UntrustedText>
       </AlertDescription>

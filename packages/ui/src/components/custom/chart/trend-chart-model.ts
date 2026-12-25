@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/ui_content";
 import { getLocale } from "@compozy/i18n";
 /**
  * Pure layout model for `TrendChart`: values, ink, geometry, path shapes, the limit line,
- * direct end labels, and tooltip rows. Kept out of the component so rendering stays declarative.
+ * end labels, and tooltip rows. Kept out of the component so rendering stays declarative.
  */
 import { isFiniteNumber } from "./chart-format";
 import {
@@ -16,11 +16,12 @@ import {
 import type { ChartPlotHeight } from "./chart-layout";
 import type { ChartLimit, PlotSeries } from "./chart-types";
 
-export interface DirectSeriesLabel {
+/** A name beside the right edge of the plot. */
+export interface TrendEndLabel {
   key: string;
   label: string;
   y: number;
-  previous: boolean;
+  kind: "current" | "previous" | "limit";
 }
 
 export interface TooltipSeriesRow {
@@ -42,7 +43,7 @@ export interface TrendChartModel {
   xs: number[];
   shapes: SeriesPathShapes[];
   limitY: number | null;
-  directLabels: DirectSeriesLabel[];
+  endLabels: TrendEndLabel[];
   axisPoints: number[];
   slot: number;
   barWidth: string;
@@ -58,25 +59,43 @@ function seriesColors(series: readonly PlotSeries[], variant: TrendVariant): str
   return colors;
 }
 
-function endLabels(series: readonly PlotSeries[], geo: ChartGeometry): DirectSeriesLabel[] {
-  const items: DirectSeriesLabel[] = [];
+/** The name of each series at its last drawn point. */
+function seriesEndLabels(series: readonly PlotSeries[], geo: ChartGeometry): TrendEndLabel[] {
+  const items: TrendEndLabel[] = [];
   for (const [k, entry] of series.entries()) {
     const ys = geo.ys[k] ?? [];
     for (let i = ys.length - 1; i >= 0; i -= 1) {
       const y = ys[i];
       if (y !== null && y !== undefined) {
-        items.push({ key: entry.key, label: entry.label, y, previous: entry.previous });
+        const kind = entry.previous ? "previous" : "current";
+        items.push({ key: entry.key, label: entry.label, y, kind });
         break;
       }
     }
   }
-  items.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < items.length; i += 1) {
-    const prev = items[i - 1];
-    const curr = items[i];
-    if (prev && curr && curr.y - prev.y < 14) curr.y = Math.min(96, prev.y + 14);
-  }
   return items;
+}
+
+/** Distance between two neighbor labels, and the lowest label center, in percent of the plot. */
+const END_LABEL_GAP = 14;
+const END_LABEL_FLOOR = 96;
+
+/** Moves labels that touch down, then moves the ones above the floor up to make room. */
+function spreadEndLabels(items: readonly TrendEndLabel[]): TrendEndLabel[] {
+  const spread = items.map(item => ({ ...item })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < spread.length; i += 1) {
+    const prev = spread[i - 1];
+    const curr = spread[i];
+    if (prev && curr && curr.y - prev.y < END_LABEL_GAP) {
+      curr.y = Math.min(END_LABEL_FLOOR, prev.y + END_LABEL_GAP);
+    }
+  }
+  for (let i = spread.length - 1; i > 0; i -= 1) {
+    const prev = spread[i - 1];
+    const curr = spread[i];
+    if (prev && curr) prev.y = Math.min(prev.y, curr.y - END_LABEL_GAP);
+  }
+  return spread;
 }
 
 export function buildTrendModel(options: {
@@ -106,6 +125,11 @@ export function buildTrendModel(options: {
     !spark && limit && isFiniteNumber(limit.value) && geo.max !== geo.min
       ? Math.max(0, Math.min(100, ((geo.max - limit.value) / (geo.max - geo.min)) * 100))
       : null;
+  const endLabels =
+    bars || spark || geo.empty || series.length < 2 ? [] : seriesEndLabels(series, geo);
+  if (limit && limitY !== null) {
+    endLabels.push({ key: "limit", label: limit.label, y: limitY, kind: "limit" });
+  }
   const slot = 100 / Math.max(1, count);
   const group = slot * (count > 24 ? 0.72 : count > 12 ? 0.62 : 0.54);
   const each = group / Math.max(1, series.length);
@@ -121,7 +145,7 @@ export function buildTrendModel(options: {
     xs,
     shapes,
     limitY,
-    directLabels: bars || spark || geo.empty || series.length < 2 ? [] : endLabels(series, geo),
+    endLabels: spreadEndLabels(endLabels),
     axisPoints,
     slot,
     barWidth: `min(${each}%, 28px)`,

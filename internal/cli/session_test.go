@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	diagnosticspkg "github.com/compozy/compozy/internal/diagnostics"
 	protocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
@@ -663,6 +666,192 @@ func TestSessionPromptIdentity(t *testing.T) {
 	})
 }
 
+func TestSessionPromptLiveAnswer(t *testing.T) {
+	t.Parallel()
+
+	report := func(ctx context.Context, events ...AgentEventRecord) error {
+		for i := range events {
+			if err := observeSessionPromptEvent(ctx, &events[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	args := []string{
+		"session", "prompt", "sess-1", "hello", "--message-id", "msg-1", "--idempotency-key", "idem-1",
+	}
+
+	t.Run("Should write the answer to stdout and the state of the turn to stderr", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			sendSessionPromptFn: func(ctx context.Context, _ string, _ SessionPromptRequest) (SessionPromptRecord, error) {
+				events := []AgentEventRecord{
+					{Type: acp.EventTypeThought, Text: "One"},
+					{Type: acp.EventTypeThought, Text: "Two"},
+					{Type: acp.EventTypeAgentMessage, Text: "I run "},
+					{Type: acp.EventTypeUsage},
+					{Type: acp.EventTypeAgentMessage, Text: "the \x1b[31mtests."},
+					{Type: acp.EventTypeToolCall, ToolCallID: "tool-1"},
+					{Type: acp.EventTypeToolCall, ToolCallID: "tool-1", Title: "go test\n./..."},
+					{Type: acp.EventTypePermission, RequestID: "req-1", Title: "Run a command"},
+					{Type: acp.EventTypePermission, RequestID: "req-1", Title: "Run a command", Decision: "allow-once"},
+					{Type: acp.EventTypeToolResult, ToolCallID: "tool-1", Title: "go test ./..."},
+					{Type: acp.EventTypeAgentMessage, Text: "They pass."},
+					{Type: acp.EventTypeDone, PromptStopReason: "max_tokens"},
+				}
+				return SessionPromptRecord{Events: events}, report(ctx, events...)
+			},
+		})
+
+		stdout, stderr, err := executeRootCommand(t, deps, args...)
+		if err != nil {
+			t.Fatalf("session prompt error = %v", err)
+		}
+		if want := "I run the [31mtests.\nThey pass.\n"; stdout != want {
+			t.Fatalf("session prompt stdout = %q, want %q", stdout, want)
+		}
+		want := "Thinking.\nTool: go test ./...\nThe agent waits for a permission: Run a command. " +
+			"Answer in the app or run `compozy session approve sess-1 --request-id req-1 --decision allow-once`.\n" +
+			"The turn stopped: max_tokens.\n"
+		if !strings.Contains(stderr, want) {
+			t.Fatalf("session prompt stderr = %q, want %q", stderr, want)
+		}
+	})
+
+	t.Run("Should keep the answer that arrived and name its message after a broken stream", func(t *testing.T) {
+		t.Parallel()
+
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			sendSessionPromptFn: func(ctx context.Context, _ string, _ SessionPromptRequest) (SessionPromptRecord, error) {
+				event := AgentEventRecord{Type: acp.EventTypeAgentMessage, Text: "Half of the answer"}
+				return SessionPromptRecord{Events: []AgentEventRecord{event}},
+					errors.Join(report(ctx, event), errSessionPromptStreamIncomplete)
+			},
+		})
+
+		code, stdout, stderr := executeRootCommandWithExit(t, deps, args...)
+		if code != 1 || stdout != "Half of the answer\n" {
+			t.Fatalf("session prompt = %d %q, want the partial answer and exit 1", code, stdout)
+		}
+		if !strings.Contains(stderr, "msg-1, run `compozy session history sess-1`") ||
+			!strings.Contains(stderr, errSessionPromptStreamIncomplete.Error()) {
+			t.Fatalf("session prompt stderr = %q, want the message ID and the cause", stderr)
+		}
+	})
+
+	t.Run("Should tell a person how to stop a turn that continues after Ctrl-C", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			sendSessionPromptFn: func(ctx context.Context, _ string, _ SessionPromptRequest) (SessionPromptRecord, error) {
+				event := AgentEventRecord{Type: acp.EventTypeAgentMessage, Text: "I start."}
+				err := report(ctx, event)
+				cancel()
+				return SessionPromptRecord{Events: []AgentEventRecord{event}}, errors.Join(err, ctx.Err())
+			},
+		})
+
+		var stdout, stderr bytes.Buffer
+		if code := executeContextWithDeps(ctx, deps, args, &stdout, &stderr); code != 1 {
+			t.Fatalf("session prompt exit = %d, want 1", code)
+		}
+		if stdout.String() != "I start.\n" || !strings.Contains(stderr.String(), "The turn continues") ||
+			!strings.Contains(stderr.String(), "`compozy session prompt-cancel sess-1`") ||
+			!strings.HasSuffix(stderr.String(), "error: stopped by the user\n") {
+			t.Fatalf("session prompt output = %q / %q, want the way to stop the turn", &stdout, &stderr)
+		}
+	})
+}
+
+func TestMessageFileFlag(t *testing.T) {
+	t.Parallel()
+
+	const brief = "Fix the \"parser\".\n\n  Keep the tests."
+	path := filepath.Join(t.TempDir(), "brief.md")
+	if err := os.WriteFile(path, []byte(brief+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(t.TempDir(), "empty.md")
+	if err := os.WriteFile(empty, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name string
+		args []string
+	}{
+		{"Should read the prompt from a file", []string{"session", "prompt", "sess-1", "--message-file", path}},
+		{"Should read the prompt from standard input", []string{"session", "prompt", "sess-1", "--message-file", "-"}},
+		{
+			"Should read the first message of a continued session from a file",
+			[]string{"session", "continue", "sess-src", "--agent", "b", "--message-file", path},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got string
+			deps := newWorkspaceTestDeps(t, repairingSourceReads(t, &stubClient{
+				getSessionOwnerFn:      deriveSourceOwner,
+				previewSessionDeriveFn: deriveSourcePreview(t),
+				sendSessionPromptFn: func(_ context.Context, _ string, request SessionPromptRequest) (SessionPromptRecord, error) {
+					got = request.Message
+					return SessionPromptRecord{Prompt: SessionPromptResultRecord{Status: "accepted"}}, nil
+				},
+				continueSessionFn: func(_ context.Context, _ SessionDeriveTarget, request SessionContinueRequest) (SessionDeriveRecord, error) {
+					got = request.Message
+					return continuedRecord(false), nil
+				},
+			}))
+			cmd := newRootCommand(deps)
+			cmd.SetIn(strings.NewReader(brief + "\n"))
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(tt.args)
+			if err := cmd.ExecuteContext(t.Context()); err != nil {
+				t.Fatalf("command error = %v", err)
+			}
+			if got != brief {
+				t.Fatalf("message = %q, want %q", got, brief)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			"Should refuse a message argument with a message file",
+			[]string{"session", "prompt", "sess-1", "hello", "--message-file", path}, "not both",
+		},
+		{
+			"Should refuse a prompt without a message",
+			[]string{"session", "prompt", "sess-1"}, "or --message-file",
+		},
+		{
+			"Should refuse an empty message file",
+			[]string{"session", "prompt", "sess-1", "--message-file", empty}, "is empty",
+		},
+		{
+			"Should refuse two sources for the message of a continued session",
+			[]string{"session", "continue", "sess-src", "--agent", "b", "--message", "go", "--message-file", path},
+			"message message-file",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, &stubClient{}), tt.args...)
+			assertErrorContains(t, err, tt.want)
+		})
+	}
+}
+
 func TestSessionRuntimeLanguage(t *testing.T) {
 	t.Run("Should keep the rejected speed and accepted tokens in localized errors", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
@@ -1023,6 +1212,104 @@ func TestSessionNewWorkspaceOptions(t *testing.T) {
 		}
 		if output.ResolutionSource != "cross_workspace_attempt" {
 			t.Fatalf("session new resolution source = %q, want cross_workspace_attempt", output.ResolutionSource)
+		}
+	})
+}
+
+// Invariant: the create request names the session that creates the new one, and only that request does. The
+// lookups before it keep the access of the operator. Owner: session new.
+func TestSessionNewCreator(t *testing.T) {
+	t.Parallel()
+
+	managed := map[string]string{agentidentity.EnvSessionID: "sess-agent", agentidentity.EnvAgent: "coder"}
+	record := func(id string) SessionRecord {
+		agent := "coder"
+		if id == "sess-other" {
+			agent = "reviewer"
+		}
+		return SessionRecord{
+			ID: id, ProfileID: store.DefaultProfileID, AgentName: agent,
+			WorkspaceID: "ws_abc", State: session.StateActive,
+		}
+	}
+	run := func(
+		t *testing.T, env map[string]string, createErr error, extra ...string,
+	) (creator agentidentity.Credentials, err error) {
+		t.Helper()
+		refuseIdentity := func(ctx context.Context, read string) {
+			t.Helper()
+			if hasOriginCredentials(clientAgentCredentials(ctx)) {
+				t.Errorf("%s carries the creator identity", read)
+			}
+		}
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			getSessionFn: func(ctx context.Context, id string) (SessionRecord, error) {
+				refuseIdentity(ctx, "session lookup")
+				return record(id), nil
+			},
+			getWorkspaceFn: func(ctx context.Context, ref string) (WorkspaceDetailRecord, error) {
+				refuseIdentity(ctx, "workspace lookup")
+				return WorkspaceDetailRecord{Workspace: WorkspaceRecord{ID: ref, RootDir: "/workspace/project"}}, nil
+			},
+			createSessionFn: func(ctx context.Context, _ CreateSessionRequest) (SessionRecord, error) {
+				creator = clientAgentCredentials(ctx)
+				return record("sess-new"), createErr
+			},
+		})
+		deps.getenv = func(key string) string { return env[key] }
+		args := append([]string{"session", "new", "--workspace", "ws_abc", "-o", "json"}, extra...)
+		_, _, err = executeRootCommand(t, deps, args...)
+		return creator, err
+	}
+
+	for _, tt := range []struct {
+		name  string
+		env   map[string]string
+		args  []string
+		want  agentidentity.Credentials
+		fault error
+	}{
+		{
+			name: "Should record the managed session for auto", env: managed, args: []string{"--from-session", "auto"},
+			want: agentidentity.Credentials{SessionID: "sess-agent", AgentName: "coder"},
+		},
+		{name: "Should record the operator outside a managed session"},
+		{name: "Should record the operator by default in a managed session", env: managed},
+		{name: "Should record the operator for none", env: managed, args: []string{"--from-session", "none"}},
+		{
+			name: "Should record a named session", env: managed, args: []string{"--from-session", "sess-other"},
+			want: agentidentity.Credentials{SessionID: "sess-other", AgentName: "reviewer"},
+		},
+		{
+			name: "Should refuse auto outside a managed session", args: []string{"--from-session", "auto"},
+			fault: errFromSessionAutoOutsideSession,
+		},
+		{
+			name: "Should refuse a blank creator", env: managed, args: []string{"--from-session", " "},
+			fault: errFromSessionBlank,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			creator, err := run(t, tt.env, nil, tt.args...)
+			if !errors.Is(err, tt.fault) {
+				t.Fatalf("session new error = %v, want %v", err, tt.fault)
+			}
+			if creator != tt.want {
+				t.Fatalf("creator = %+v, want %+v", creator, tt.want)
+			}
+		})
+	}
+
+	t.Run("Should name none when the daemon refuses the creator", func(t *testing.T) {
+		t.Parallel()
+		refusal := diagnosticspkg.NewStructuredError(contract.DiagnosticItem{
+			Code: contract.CodeIdentityStale, Title: "Agent identity error",
+			Message: "agent session identity is not active",
+		}, nil)
+		if _, err := run(t, managed, refusal); err == nil ||
+			!strings.Contains(err.Error(), "compozy session new --from-session none") {
+			t.Fatalf("refused creator error = %v, want the operator alternative", err)
 		}
 	})
 }
@@ -7086,6 +7373,44 @@ func TestSessionListAllProjectsColumn(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSessionListTerminalColumns(t *testing.T) {
+	t.Parallel()
+	for _, wide := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should select the columns of a terminal with wide %t", wide), func(t *testing.T) {
+			t.Parallel()
+			cmd := &cobra.Command{}
+			addWideTableFlag(cmd)
+			if err := cmd.Flags().Set(wideTableFlagName, strconv.FormatBool(wide)); err != nil {
+				t.Fatal(err)
+			}
+			bundle := sessionListBundle(
+				SessionListPage{
+					Sessions: []SessionRecord{
+						{ID: "sess-child", Name: "Fix the build", ProfileName: "work", Branch: "main"},
+					},
+					Ancestors: []SessionRecord{{ID: "sess-parent", ProfileName: "work"}},
+				},
+				func() time.Time { return fixedTestNow },
+			)
+			bundle.fitTable(cmd, 100)
+			human, err := bundle.human()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"sess-child", "Fix the build", "sess-parent"} {
+				if !strings.Contains(human, want) {
+					t.Fatalf("output lacks %q:\n%s", want, human)
+				}
+			}
+			for _, column := range []string{"Profile", "BRANCH", "REVIEW"} {
+				if strings.Contains(human, column) != wide {
+					t.Fatalf("output shows column %q = %t, want %t:\n%s", column, !wide, wide, human)
+				}
+			}
+		})
+	}
 }
 
 // Invariant: PR reads use the cached session projection and refresh explicitly invokes the forge route.

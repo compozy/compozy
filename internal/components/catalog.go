@@ -211,7 +211,11 @@ func (c Catalog) prompt() string {
 	)
 	text.WriteString("```openui\nroot = Card(\"Release\", [Stat(\"Merged PRs\", \"12\")])\n```\n")
 	text.WriteString("Use Link and Copy for actions and HTTPS URLs for images. ")
-	text.WriteString("Query, Mutation, @ actions and $ state are unavailable.\n\nBuilt-in components\n")
+	text.WriteString("Query, Mutation, @ actions and $ state are unavailable.\n\n")
+	// The limits belong to the renderer in packages/ui/src/lib/mermaid-renderer.ts.
+	text.WriteString("Use a mermaid fenced block for a diagram of up to 50,000 characters and 500 edges. ")
+	text.WriteString("A diagram cannot load an image or another address. If it tries, the chat shows its source.\n\n")
+	text.WriteString("Built-in components\n")
 	for _, builtin := range openUIBuiltins {
 		fmt.Fprintf(&text, "- %s(%s)\n", builtin.name, strings.Join(builtin.args(), ", "))
 	}

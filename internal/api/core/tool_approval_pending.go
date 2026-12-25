@@ -28,6 +28,9 @@ func (h *BaseHandlers) ResolvePendingToolApproval(c *gin.Context) {
 		})
 		return
 	}
+	if request.Decision == toolspkg.ApprovalApproved && !h.requirePendingApprovalOperator(c) {
+		return
+	}
 	if h.ApprovalCoordinator == nil {
 		h.respondPendingToolApprovalError(c, errors.New("tool approval coordinator is unavailable"))
 		return
@@ -96,10 +99,7 @@ func (h *BaseHandlers) respondPendingToolApprovalError(c *gin.Context, err error
 			Error: "approval_terminal", Message: "approval is already terminal",
 		})
 	default:
-		if h.Logger != nil {
-			h.Logger.Error("pending tool approval request failed", "error", err)
-		}
-		c.JSON(http.StatusServiceUnavailable, contract.CmdPaletteError{
+		c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), contract.CmdPaletteError{
 			Error: runtimeUnavailableErrorCode, Message: "tool approval runtime is unavailable",
 		})
 	}

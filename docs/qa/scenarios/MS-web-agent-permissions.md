@@ -23,7 +23,8 @@ Never, and save. Reread the agent (`compozy agent show <name> -o json`) and conf
 `session_approval: workspace` and both `permission_rules`. Remove both exceptions, save, and confirm
 `permission_rules` is gone. Try `../secrets` as a path: Save stays blocked with the reason. Open an
 on-demand agent and confirm Follow Settings names the level from Settings → General. Open an agent
-installed by an extension and confirm every control is disabled.
+installed by an extension and confirm every control is disabled. Instructions, Heartbeat and
+Permissions show the same notice, and it says to duplicate the agent to make changes.
 
 Provider reviewer availability reads `reviewer_mode` from `GET /api/providers`; when the daemon omits
 the field the page shows no reviewer warning. Verify against a provider configured with an empty
@@ -45,3 +46,7 @@ At 360px, tab through an exception in action, path, decision and remove order. E
 and verify that the inline error and blocked Save reason remain visible. Widen the pane and check
 the four controls share a row. In the access panel check the unrestricted warning, read-only source
 explanation and tool fields at narrow and wide sizes. Leave permissions unchanged after the walk.
+
+QA impact 2026-12-25: in a project, make a link whose target does not exist in a folder outside the project.
+At each level, ask the agent to write to the link. Confirm that the write is refused with the name of the
+link and that no file appears outside the project. A link to an existing file in the project still works.

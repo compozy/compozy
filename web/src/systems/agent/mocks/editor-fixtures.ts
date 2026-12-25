@@ -135,6 +135,7 @@ export function checkInsModelFixture(
     readPreview: { state: { phase: "idle" }, run: async () => undefined, reset: fn() },
     schedules: {
       jobs: [],
+      timeZone: "UTC",
       isLoading: false,
       isError: false,
       hasNextPage: false,

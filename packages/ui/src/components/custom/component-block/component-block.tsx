@@ -148,7 +148,7 @@ function CardHeaderView({
     <CardHeader className="grid-cols-1 gap-x-3 gap-y-0.5 px-4 has-data-[slot=card-action]:grid-cols-1 @[380px]/card:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
       <div className="flex min-w-0 items-start gap-2.5">
         {mark ? (
-          <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-muted-foreground">
+          <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
             {mark}
           </span>
         ) : null}
@@ -191,7 +191,10 @@ export function ComponentBlockView({
       <BlockActionsContext value={actions}>
         <BlockSourcesContext value={findSources(root)}>
           <BlockDraftContext value={draft}>
-            <Card className="gap-4 py-4" data-slot="component-block">
+            <Card
+              className="gap-4 py-4 has-data-[slot=component-block-footer]:pb-0"
+              data-slot="component-block"
+            >
               {isCard ? <CardHeaderView card={root} live={live} provenance={provenance} /> : null}
               {!isCard || body.length > 0 ? (
                 <CardContent className="flex flex-col gap-4 px-4">

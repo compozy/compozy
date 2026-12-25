@@ -8,6 +8,17 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// IsUrgentStreamEvent reports whether a person waits for this event: the end of a turn or of the
+// session, a permission request, or a question. A live view shows it without a flush delay.
+func IsUrgentStreamEvent(eventType string) bool {
+	switch eventType {
+	case EventTypeDone, EventTypeError, EventTypePermission, EventTypeClarify, events.SessionStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // BroadcastStats measures only post-append delivery, never ingest admission.
 type BroadcastStats struct {
 	Subscribers int    `json:"subscribers"`
@@ -67,14 +78,19 @@ func (b *LiveBroadcast) Publish(sequence uint64, event store.SessionEvent) bool 
 		if sub.wakeOnly {
 			// A projection wake carries the latest durable watermark, not every token.
 			// The consumer reconstructs named events and deltas from its committed cursor.
+			wake := event
 			select {
-			case sub.events <- event:
+			case sub.events <- wake:
 			default:
 				select {
-				case <-sub.events:
+				case unread := <-sub.events:
+					// The type of an urgent event stays until the consumer reads it.
+					if IsUrgentStreamEvent(unread.Type) && !IsUrgentStreamEvent(event.Type) {
+						wake.Type = unread.Type
+					}
 				default:
 				}
-				sub.events <- event
+				sub.events <- wake
 			}
 			continue
 		}

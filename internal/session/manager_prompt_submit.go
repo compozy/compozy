@@ -35,7 +35,11 @@ func (m *Manager) prepareReservedPromptSlot(
 	runtime *RuntimeSelection,
 	proc *AgentProcess,
 ) (*AgentProcess, error) {
-	return m.ensurePromptRuntime(ctx, session, runtime, proc)
+	proc, err := m.ensurePromptRuntime(ctx, session, runtime, proc)
+	if err != nil {
+		return nil, &promptRuntimeError{cause: refuseProviderStart(session, runtime, err)}
+	}
+	return proc, nil
 }
 
 func commitPromptDispatch(ctx context.Context, commit func(context.Context) error) error {
@@ -109,6 +113,12 @@ func (m *Manager) submitProfiledPromptRequest(
 	if err != nil {
 		return nil, err
 	}
+	if !defersPromptDispatchCommit(req) {
+		if err := commitPromptDispatch(promptExecutionCtx, req.commitDispatch); err != nil {
+			return nil, err
+		}
+		req.commitDispatch = nil
+	}
 	if req.releaseSlotBeforeHooks {
 		session.finishPromptSetup()
 		slotReserved = false
@@ -133,14 +143,6 @@ func (m *Manager) submitProfiledPromptRequest(
 	} else {
 		session.setCurrentSkillInvocations(req.skillInvocations)
 	}
-	// Commands commit their durable dispatch only after the pre-submit hook
-	// accepted the message: a denial or rewrite must not turn into an
-	// indeterminate dispatch.
-	if defersPromptDispatchCommit(req) {
-		if err := commitPromptDispatch(promptExecutionCtx, req.commitDispatch); err != nil {
-			return nil, err
-		}
-	}
 	events, err := m.dispatchReservedPromptRequest(
 		promptExecutionCtx, session, proc, req, message, resolvedAttachments, turnTrace, cancelPromptExecution,
 	)
@@ -164,6 +166,11 @@ func (m *Manager) dispatchReservedPromptRequest(
 ) (<-chan acp.AgentEvent, error) {
 	dispatchMessage, err := m.requestDispatchMessage(ctx, session, &req, message)
 	if err != nil {
+		return nil, err
+	}
+	// A deferred commit follows the hook and the skill expansion. A denial, a
+	// rewrite or a missing skill must not turn into an indeterminate dispatch.
+	if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
 		return nil, err
 	}
 	turnState := newPromptRequestDispatchState(session, req, message)
@@ -204,14 +211,14 @@ func (m *Manager) submitPromptInReservedSlot(
 	pumpStarted := false
 	defer func() {
 		if !pumpStarted {
-			m.finalizeTurnCheckpoint(turnState.checkpoint)
+			m.settleTurnCheckpoint(turnState.checkpoint)
 		}
 	}()
 	dispatchMessage, reserved, err := m.prepareReservedPromptInput(ctx, session, &req, dispatchInput, turnState)
 	if err != nil {
 		return nil, err
 	}
-	delivery, err := m.openDurablePromptDelivery(req.deliveryCtx, session, req.turnID)
+	delivery, err := m.openDurablePromptDelivery(ctx, req.deliveryCtx, session, req.turnID)
 	if err != nil {
 		return nil, fmt.Errorf("session: open durable prompt delivery for %q: %w", req.target, err)
 	}

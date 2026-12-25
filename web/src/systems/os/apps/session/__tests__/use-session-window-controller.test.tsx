@@ -1,5 +1,5 @@
 import { agentInstanceFixture } from "@/systems/agent/mocks";
-import type { AgentInstancePayload } from "@/systems/agent";
+import type { AgentInstancePayload, SessionAgentMain } from "@/systems/agent";
 // Suite: OS session-window controller
 // Invariant: context reads run whenever the window is live or the context sidebar is open.
 // Invariant: runtime snapshot projection remains render-stable while the runtime store is unchanged.
@@ -26,8 +26,13 @@ const mocks = vi.hoisted(() => ({
   instancesRead: {
     settled: true,
     failed: false,
+    refused: false,
     readProfiles: ["work", "home"] as string[],
     unreadProfiles: [] as string[],
+  },
+  limitedMains: {
+    mains: undefined as SessionAgentMain[] | undefined,
+    pending: false,
   },
   hasLiveGoal: undefined as boolean | undefined,
   sessionCases: vi.fn(),
@@ -55,6 +60,8 @@ vi.mock("@/systems/agent", async importOriginal => ({
     instances: mocks.instances.get(computerId) ?? [],
     ...mocks.instancesRead,
   }),
+  useSessionAgentMains: (_profile: string, _computerId: string, refused: boolean) =>
+    refused ? mocks.limitedMains : { mains: undefined, pending: false },
 }));
 
 vi.mock("@/hooks/routes/use-session-clear-dialog", () => ({
@@ -165,6 +172,12 @@ const session: SessionPayload = {
   workspace_id: "ws-1",
 };
 
+const limitedMain = (sessionId: string): SessionAgentMain => ({
+  id: "ainst-1",
+  agent_name: "general",
+  main_session_id: sessionId,
+});
+
 describe("useSessionWindowController", () => {
   beforeEach(() => {
     mocks.inspectorOpen = false;
@@ -172,9 +185,11 @@ describe("useSessionWindowController", () => {
     mocks.instancesRead = {
       settled: true,
       failed: false,
+      refused: false,
       readProfiles: ["work", "home"],
       unreadProfiles: [],
     };
+    mocks.limitedMains = { mains: undefined, pending: false };
     mocks.hasLiveGoal = undefined;
     mocks.sessionCases.mockReset().mockReturnValue(null);
     mocks.sessionCommands.mockReset();
@@ -199,7 +214,8 @@ describe("useSessionWindowController", () => {
     mocks.worktreeBinding.bound = false;
   });
 
-  it("Should admit context reads while live or open and never read vault", () => {
+  // The aggregate feeds the composer meter of a live session. The per-turn rows feed the sidebar only.
+  it("Should admit context reads while live or open, turn reads while open, and never read vault", () => {
     const input = {
       windowId: "window:sess-1",
       sessionId: "sess-1",
@@ -212,7 +228,7 @@ describe("useSessionWindowController", () => {
       enabled: true,
     });
     expect(mocks.usageTurns).toHaveBeenLastCalledWith("sess-1", "ws-1", "stopped", {
-      enabled: true,
+      enabled: false,
     });
     input.liveDataEnabled = false;
     rerender();
@@ -295,7 +311,7 @@ describe("useSessionWindowController", () => {
   ])(
     "Should report whether the always-on classification is known after a %s instances read",
     (_label, read, known) => {
-      mocks.instancesRead = { readProfiles: ["work", "home"], ...read };
+      mocks.instancesRead = { refused: false, readProfiles: ["work", "home"], ...read };
       const { result } = renderHook(() =>
         useSessionWindowController({
           windowId: "window:sess-1",
@@ -307,6 +323,60 @@ describe("useSessionWindowController", () => {
       );
       expect(result.current.alwaysOnMain).toBe(false);
       expect(result.current.alwaysOnMainKnown).toBe(known);
+    }
+  );
+
+  // Invariant: with only the sessions permission the mains alone classify the session, and the
+  // absent instance never reads as an archived agent. Without that read the failure stays.
+  it.each([
+    {
+      answer: "this session is a main",
+      limited: { mains: [limitedMain("sess-1")], pending: false },
+      want: { alwaysOnMain: true, alwaysOnMainKnown: true, alwaysOnMainReadFailed: false },
+    },
+    {
+      answer: "another session is the main",
+      limited: { mains: [limitedMain("sess-2")], pending: false },
+      want: { alwaysOnMain: false, alwaysOnMainKnown: true, alwaysOnMainReadFailed: false },
+    },
+    {
+      answer: "nothing yet",
+      limited: { mains: undefined, pending: true },
+      want: { alwaysOnMain: false, alwaysOnMainKnown: false, alwaysOnMainReadFailed: false },
+    },
+    {
+      answer: "no such read on an older computer",
+      limited: { mains: undefined, pending: false },
+      want: { alwaysOnMain: false, alwaysOnMainKnown: false, alwaysOnMainReadFailed: true },
+    },
+  ])(
+    "Should classify a session whose instances are refused after the answer: $answer",
+    ({ limited, want }) => {
+      mocks.instancesRead = {
+        settled: true,
+        failed: true,
+        refused: true,
+        readProfiles: ["work"],
+        unreadProfiles: [],
+      };
+      mocks.limitedMains = limited;
+      const { result } = renderHook(() =>
+        useSessionWindowController({
+          windowId: "window:sess-1",
+          sessionId: "sess-1",
+          workspaceId: "ws-1",
+          session: { ...session, profile_name: "work" },
+          liveDataEnabled: true,
+        })
+      );
+      expect(result.current).toMatchObject({
+        ...want,
+        alwaysOnInstance: null,
+        alwaysOnInstanceKnown: false,
+      });
+      expect(mocks.sessionTopbar).toHaveBeenLastCalledWith(
+        expect.objectContaining({ alwaysOnMain: want.alwaysOnMain })
+      );
     }
   );
 

@@ -90,20 +90,46 @@ func TestLoadServeConfig(t *testing.T) {
 
 	t.Run("Should start production without the Apple, push, and RevenueCat credentials", func(t *testing.T) {
 		t.Parallel()
-		key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
-		dsn := "postgresql://cloud@db.example.test/cloud?sslmode=verify-full"
-		settings, err := loadServeConfig(testEnv(map[string]string{
-			envEnvironment: production, envNeonPooled: dsn, envNeonDirect: dsn,
-			envSigningKID: "production-1", envSigningSeed: key,
-			envGoogleID: "google", envGoogleSecret: "value", envGitHubID: "github", envGitHubSecret: "value",
-			envTurnstileSite: "site", envTurnstileKey: "value", envPKCEKey: key,
-			"COMPOZY_CLOUD_RESEND_API_KEY": "value", "COMPOZY_CLOUD_UNSUBSCRIBE_KEY": key,
-		}))
+		settings, err := loadServeConfig(testEnv(productionEnv()))
 		requireConfigError(t, err, "")
 		if settings.Cloud.RevenueCat != nil || settings.Cloud.Push != (cloud.PushConfig{}) {
 			t.Fatal("the cloud enabled store or push access without credentials")
 		}
 	})
+
+	for _, test := range []struct {
+		name, value string
+		want        int32
+		wantErr     string
+	}{
+		{name: "Should limit the database connections of a replica by default", want: defaultMaxConns},
+		{name: "Should use the configured database connection limit", value: "35", want: 35},
+		{name: "Should refuse a database connection limit of zero", value: "0", wantErr: envMaxConns},
+		{name: "Should refuse a database connection limit that is not a number", value: "many", wantErr: envMaxConns},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			env := productionEnv()
+			env[envMaxConns] = test.value
+			settings, err := loadServeConfig(testEnv(env))
+			requireConfigError(t, err, test.wantErr)
+			if settings.Cloud.Postgres.MaxConns != test.want {
+				t.Fatalf("database connection limit = %d, want %d", settings.Cloud.Postgres.MaxConns, test.want)
+			}
+		})
+	}
+}
+
+func productionEnv() map[string]string {
+	key := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	dsn := "postgresql://cloud@db.example.test/cloud?sslmode=verify-full"
+	return map[string]string{
+		envEnvironment: production, envNeonPooled: dsn, envNeonDirect: dsn,
+		envSigningKID: "production-1", envSigningSeed: key,
+		envGoogleID: "google", envGoogleSecret: "value", envGitHubID: "github", envGitHubSecret: "value",
+		envTurnstileSite: "site", envTurnstileKey: "value", envPKCEKey: key,
+		"COMPOZY_CLOUD_RESEND_API_KEY": "value", "COMPOZY_CLOUD_UNSUBSCRIBE_KEY": key,
+	}
 }
 
 func TestLoadApple(t *testing.T) {

@@ -15,17 +15,17 @@ description: "Consulte o esquema completo de config.toml do CompozyOS, os padrõ
 Chaves TOML desconhecidas geram erros. Use as seções compatíveis descritas a seguir. A única exceção são as tabelas descontinuadas. O CompozyOS as arquiva durante a leitura e continua o carregamento. Consulte [Arquivamento das configurações descontinuadas](#archived-retired-settings).
 
 <OperatorNote>
-  O CompozyOS lê os arquivos `.env` do workspace antes de resolver `$COMPOZY_HOME`. Assim, `<workspace>/.env` pode definir `COMPOZY_HOME` para esse workspace antes de o sistema escolher o caminho da configuração global.
+  O daemon lê `COMPOZY_HOME` do ambiente do próprio processo e ignora um valor em `<workspace>/.env`. Consulte [`.env` e `COMPOZY_HOME`](/docs/workspaces/config-overlays#env-and-compozy_home).
 </OperatorNote>
 
-Antes da primeira atualização do esquema global da versão 255 para a 256, [faça backup de todo o diretório de dados](/docs/operations/database#upgrade-from-global-schema-255-to-256).
+Uma versão anterior do CompozyOS recusa um `config.toml` com uma chave que ela não conhece. Antes de instalar uma versão anterior, leia [Atualizar e voltar a uma versão anterior](/docs/operations/upgrade-and-rollback).
 
 ## Referência rápida
 
 | Seção                                                      | Finalidade                                                                                                                         | Padrão                                                                                                                                                                |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `[daemon]`                                                 | Socket UDS, relatórios de memória dos processos e escalonamento de falhas de subprocessos durante execuções de Loop.               | `socket = "$COMPOZY_HOME/daemon.sock"`, relatórios de memória a cada `5m` e escalonamento após `3` verificações com falha                                             |
-| `[daemon.reload_timeouts]`                                 | Limites de tempo para aplicar alterações nos subsistemas de provedores e MCP sem reiniciar o daemon.                               | provedores `5s`, MCP `10s`                                                                                                                                            |
+| `[daemon.reload_timeouts]`                                 | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[daemon.load]`                                            | Prioridade de CPU dos agentes e admissão de trabalho em segundo plano conforme a carga.                                            | prioridade nice `10`, limite `1.5` e espera máxima `2m`                                                                                                               |
 | `[http]`                                                   | Endereço de escuta do HTTP e do SSE.                                                                                               | `host = "localhost"`, `port = 2123`                                                                                                                                   |
 | `[app]`                                                    | Política de verificação de atualizações do aplicativo para desktop.                                                                | verificação ativa a cada 15 minutos                                                                                                                                   |
@@ -40,8 +40,8 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[window_manager]`                                         | Padrões aplicados em tempo de execução às áreas de trabalho virtuais, abas, foco, layout, transições e atalhos.                    | novas janelas em abas, sem espaços entre janelas, uma divisão visível por vez em telas pequenas e histórico de 50 entradas                                            |
 | `[defaults]`                                               | Resolução do agente padrão e do runtime da sessão, incluindo provedor, modelo e nível de raciocínio.                               | `agent = "general"`, `provider = ""`                                                                                                                                  |
 | `[roles.auto_title]`                                       | Roteamento das sessões que geram títulos automáticos.                                                                              | ativado, herda o agente que fez a chamada                                                                                                                             |
-| `[limits]`                                                 | Limite de agentes em execução simultânea no daemon.                                                                                | `max_concurrent_agents = 20`                                                                                                                                          |
-| `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.5.0.                                                                      | `timeout = "0s"`                                                                                                                                                      |
+| `[limits]`                                                 | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem.                       | sem limite                                                                                                                                                            |
+| `[session.limits]`                                         | Obsoleto. `timeout` não tem efeito e será removido na v0.10.0.                                                                     | `timeout = "0s"`                                                                                                                                                      |
 | `[session.supervision]`                                    | Controles de sinal de atividade, progresso, detecção de turnos travados e liberação do runtime ocioso.                             | sinal de atividade a cada 30 segundos, progresso em 10 minutos, silêncio de 30 minutos, tolerância de parada de 10 minutos e liberação após 30 minutos de inatividade |
 | `[session.auth_recovery]`                                  | Tempo que um turno aguarda a recuperação do login no provedor antes de falhar.                                                     | ativado, janela de 10 minutos, primeira tentativa após 15 segundos e limite de 1 minuto                                                                               |
 | `[session]`                                                | Catálogo de criação de conteúdo OpenUI no prompt de inicialização.                                                                 | `component_catalog = true`                                                                                                                                            |
@@ -61,7 +61,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[tools.clarify]`                                          | Tempo limite de uma pergunta de esclarecimento durante a execução de um agente.                                                    | Sem expiração automática quando omitido ou definido como `0s`. `5m` restaura o limite anterior                                                                        |
 | `[tools.policy]`                                           | Política para fontes MCP sem consentimento, prazo de aprovação e fontes confiáveis.                                                | servidores de projeto não aprovados desativados, prazo de aprovação de 120 segundos e nenhuma fonte confiável                                                         |
 | `[mcp.oauth]`                                              | Metadados globais do cliente OAuth do MCP e identidade do callback.                                                                | CIMD público do CompozyOS e callback local de loopback na porta `2123`                                                                                                |
-| `[mcp]`                                                    | Prazo da verificação de status do MCP.                                                                                             | `status_probe_timeout = "15s"`                                                                                                                                        |
+| `[mcp]`                                                    | Limites da verificação de status e das chamadas de ferramentas do MCP.                                                             | `status_probe_timeout = "15s"`, `tool_call_timeout = "5m"`                                                                                                            |
 | `[mcp.stdio]`                                              | Limites de reutilização e inicialização dos processos de servidores MCP locais via stdio.                                          | `10m` de inatividade, `60s` para iniciar e 8 chamadas simultâneas                                                                                                     |
 | `[[mcp_servers]]`                                          | Servidores MCP de nível superior fornecidos aos agentes.                                                                           | lista vazia                                                                                                                                                           |
 | `[providers.<name>]`                                       | Substituição de um provedor integrado ou definição de um provedor personalizado.                                                   | mapa vazio e provedores integrados                                                                                                                                    |
@@ -70,11 +70,11 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[provider_usage]`                                         | Frequência experimental da consulta de uso de provedores, desativação por provedor e consentimento para acesso ao Chaves.          | ativada, atualização a cada `5m`, todos os provedores compatíveis e sem acesso ao Chaves                                                                              |
 | `[marketplace.catalog]`                                    | Local do catálogo selecionado do marketplace e intervalos de consulta.                                                             | catálogo `main` do CompozyOS, validade de 1 h e tempo limite de 10 s                                                                                                  |
 | `[[marketplace.plugin_sources]]`                           | Registros de marketplaces de plugins e seleção de predefinições.                                                                   | valores das predefinições e registros personalizados ativados por padrão                                                                                              |
-| `[observability]`                                          | Retenção de resumos de eventos e limite global em bytes.                                                                           | ativada, 7 dias e 1 GiB                                                                                                                                               |
-| `[observability.transcripts]`                              | Tamanho dos segmentos de transcrição e limite por sessão.                                                                          | ativada, segmentos de 1 MiB e 256 MiB por sessão                                                                                                                      |
+| `[observability]`                                          | Registro da atividade dos agentes, período de retenção e nível de aviso do armazenamento.                                          | ativada, 7 dias e 1 GiB                                                                                                                                               |
+| `[observability.transcripts]`                              | Obsoletas. Essas chaves não têm efeito e a v0.10.0 as remove.                                                                      | sem efeito                                                                                                                                                            |
 | `[observability.otel]`                                     | Exportação de traces e métricas via OTLP para um coletor OpenTelemetry. Apenas no escopo global.                                   | desativada, `http/protobuf`, coletor local, amostragem `1.0` e métricas a cada `60s`                                                                                  |
 | `[observability.otel.headers]`                             | Cabeçalhos das requisições de exportação obtidos de referências `env:` ou `vault:observability/`.                                  | nenhum                                                                                                                                                                |
-| `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação desativada                                                                                                 |
+| `[log]`                                                    | Nível do log estruturado e rotação gerenciada pelo daemon.                                                                         | `level = "info"`, 10 MiB, 5 backups, 30 dias e compactação ativada                                                                                                    |
 | `[redact]`                                                 | Heurísticas adicionais de detecção de segredos em conteúdo visível aos agentes, logs e eventos salvos.                             | `enabled = true`                                                                                                                                                      |
 | `[skills]`                                                 | Descoberta de skills, raízes de origem, consultas periódicas, lista de desativação e critérios de confiança das skills instaladas. | ativada, `agents` ativo, sem fontes personalizadas e consulta a cada 3 segundos                                                                                       |
 | `[extensions.trust]`                                       | Política do operador para instalar extensões fora do catálogo selecionado.                                                         | `allow_unverified = true`. Cada instalação ainda exige consentimento                                                                                                  |
@@ -87,7 +87,7 @@ Antes da primeira atualização do esquema global da versão 255 para a 256, [fa
 | `[loops]`                                                  | Limite de execuções ativas por workspace e intervalo de reconciliação das execuções de Loops pelo daemon.                          | `max_active_executions_per_workspace = 16`, `reconcile_interval = "1m"`                                                                                               |
 | `[loops.defaults.delivery]`                                | Padrões globais e por workspace para criar Loops de entrega, inclusive a política de ciclo de vida dos nós.                        | limite de 50 iterações, 3 novas tentativas, janela de silêncio de 30 minutos e 4 ramificações paralelas                                                               |
 | `[loops.defaults.watch]`                                   | Padrões globais e por workspace para criar Loops `watch-source`, inclusive a política de ciclo de vida.                            | sem limite de iterações, 3 novas tentativas, janela de silêncio de 30 minutos e 2 ramificações paralelas                                                              |
-| `[loops.breaker]`                                          | Proteção contra falhas por destino, válida até a próxima recarga e compartilhada pelos tipos de Loop.                              | 5 falhas consecutivas de transporte e intervalo de 60 s entre verificações                                                                                            |
+| `[loops.breaker]`                                          | Proteção contra falhas por destino, com efeito imediato e compartilhada pelos tipos de Loop.                                       | 5 falhas consecutivas de transporte e intervalo de 60 s entre verificações                                                                                            |
 | `[loops.inputs.<loop-name>]`                               | Padrões globais e por workspace para entradas declaradas de um Loop.                                                               | mapa vazio, com origem explícita para cada chave                                                                                                                      |
 | `[goals]`                                                  | Padrões de metas e controles de encaminhamento persistente de eventos de sessão.                                                   | 20 turnos, proporção de contexto de 0,8 e lotes de 50 eventos a cada 100 ms                                                                                           |
 | `[[hooks.declarations]]`                                   | Hooks do runtime definidos na configuração.                                                                                        | lista vazia                                                                                                                                                           |
@@ -128,7 +128,7 @@ Em cada arquivo que contém essas opções, o carregador executa as etapas a seg
 3. Regrava o arquivo de forma atômica somente após decodificar as opções restantes.
 4. Registra um único aviso `config.retired_keys_archived` com `path` do arquivo e o campo `keys`. Esse campo lista as opções arquivadas em ordem, separadas por vírgulas, por exemplo, `keys=hooks.declarations.matcher.compaction_reason,memory,roles.dream`.
 
-Os valores arquivados permanecem no arquivo como comentários e deixam de ter efeito. Na leitura seguinte, o carregador não encontra nada para arquivar, preserva cada byte do arquivo e não registra avisos. O CompozyOS removerá esse mecanismo temporário de compatibilidade na v0.7.0. A v0.6.1 saiu sem esse mecanismo. Por isso, arquivos que ainda continham essas configurações impediam a inicialização do CompozyOS. A v0.6.2 restaura o mecanismo.
+Os valores arquivados permanecem no arquivo como comentários e deixam de ter efeito. Na leitura seguinte, o carregador não encontra nada para arquivar, preserva cada byte do arquivo e não registra avisos. A v0.6.1 saiu sem esse arquivamento. Por isso, arquivos que ainda continham essas configurações impediam a inicialização do CompozyOS. A v0.6.2 restaurou o arquivamento.
 
 O arquivamento dessas opções nunca interrompe a leitura. Para evitar conflitos com edições simultâneas, o carregador relê o arquivo antes de gravar e verifica se é o mesmo arquivo com os mesmos bytes. Se um editor, outro processo ou outro daemon tiver alterado ou substituído o arquivo, o carregador não grava nada. O mesmo ocorre quando não há permissão de gravação no arquivo ou no diretório. O arquivo permanece intacto. O carregador registra um aviso `config.retired_keys_archive_failed` com `path` do arquivo e `reason` e carrega as demais opções. As opções descontinuadas ficam inativas, mas permanecem no arquivo até que o arquivamento tenha êxito. Ao receber o aviso, permita a gravação no arquivo ou diretório ou conclua a edição. Na próxima leitura, o carregador arquiva o conteúdo atual e registra `config.retired_keys_archived`. O daemon inicia em ambos os casos.
 
@@ -151,12 +151,6 @@ memory_report_interval = "5m"
 # Escalate a session's active Loop execution after three consecutive failed subprocess health checks.
 # Set to 0 to keep status and doctor evidence without changing the execution.
 subprocess_health_escalation_threshold = 3
-
-[daemon.reload_timeouts]
-# Provider runtime reload budget. Valid range: 1s to 60s.
-providers = "5s"
-# MCP runtime reload budget. Valid range: 1s to 60s.
-mcp = "10s"
 
 [daemon.load]
 # Run agent process trees (and the tests, linters, and builds they launch) at niceness 10.
@@ -200,8 +194,8 @@ exit_retention = "15m"
 agent_idle_ttl = "10m"
 recording = false
 recording_retention_days = 30
-max_per_workspace = 8
-max_per_daemon = 32
+max_per_workspace = 32
+max_per_daemon = 128
 max_subscribers = 16
 
 [shell.sessions]
@@ -213,7 +207,7 @@ group_by = "project"
 computers = "separate"
 # Agentes always-on na lista de sessões: "inline", "strip" ou "drawer".
 always_on = "inline"
-# Deprecated in v0.4.0, removed in v0.5.0: "workspace" or "all-workspaces".
+# Deprecated since v0.4.0. Use group_by. Values: "workspace" or "all-workspaces".
 # scope = "all-workspaces"
 
 [user_scope]
@@ -278,13 +272,8 @@ speed = "fast"
 acp_options = [{ id = "thinking", bool_value = true }]
 
 [limits]
-# Positive daemon-wide agent concurrency bound.
-max_concurrent_agents = 20
-
-[session.limits]
-# Deprecated: no session enforces this key; it is removed in v0.5.0.
-# Use session.supervision.idle_release_after for idle sessions.
-timeout = "0s"
+# Background agent starts wait while this number of agents work. Set to 0 for no limit.
+max_concurrent_agents = 0
 
 [session.busy_input]
 # Busy follow-ups steer by default; queue defers them until the current turn ends.
@@ -302,7 +291,7 @@ rate_limit_window = "10m"
 # An outstanding first reply or follow-up expires after this long and wakes the sender with `expired`.
 # "24h" is the default; "0s" never expires a watch, so a sender waiting on a long-running target stays awake.
 reply_watch_ttl = "24h"
-# A queued message from another session, or a coalesced monitor wake, waiting on a turn that has run this long is injected into the live
+# A queued message from another session, a coalesced monitor wake, or a child result, waiting on a turn that has run this long is injected into the live
 # turn when the provider supports steering. "0s" disables promotion.
 queue_promote_after = "2m"
 
@@ -388,8 +377,6 @@ default_interval = "30m"
 wake_cooldown = "1m"
 # Maximum scheduler-cycle wakes across the daemon.
 max_wakes_per_cycle = 25
-# When true, wake only sessions in active runtime state.
-active_session_only = true
 # When true, authored active_hours/quiet_windows preferences are honored within bounds.
 allow_active_hours_preferences = true
 # Retention for agent_heartbeat_wake_events audit rows. Minimum 1h.
@@ -411,7 +398,7 @@ mode = "approve-all"
 [worktrees]
 # Empty uses $COMPOZY_HOME/worktrees/<workspace>/<name> for new managed checkouts.
 root = ""
-# Lowercase, slash-terminated namespace for task per-run branches.
+# Lowercase, slash-terminated namespace for the branches of Loop runs.
 run_branch_namespace = "run/"
 # Relative Git pathspecs for ignored, untracked files copied during managed creation.
 copy_list = []
@@ -467,6 +454,8 @@ trusted_sources = []
 [mcp]
 # Deadline for one settings or compozy__mcp_status probe.
 status_probe_timeout = "15s"
+# Limit of one MCP tool call. A progress notification of the server starts it again.
+tool_call_timeout = "5m"
 
 [mcp.stdio]
 # Keep one stdio MCP server process per target; close it after 10 idle minutes.
@@ -558,11 +547,6 @@ enabled = true
 retention_days = 7
 max_global_bytes = 1073741824
 
-[observability.transcripts]
-enabled = true
-segment_bytes = 1048576
-max_bytes_per_session = 268435456
-
 [observability.otel]
 enabled = false
 protocol = "http/protobuf"
@@ -583,7 +567,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 
 [redact]
 # Detect likely credentials in content before logs, streams, or event storage receive them.
@@ -832,20 +816,36 @@ O padrão de `shutdown_grace` é `"30s"`. O campo aceita durações de `"0s"` a 
 | `memory_report_interval`                 | duração           | `5m`                        | `0s` para desativar ou uma duração positiva. | Intervalo entre os registros de memória do processo do daemon nos logs e em `runtime.memory`.                                                            |
 | `subprocess_health_escalation_threshold` | inteiro           | `3`                         | `0` ou um inteiro positivo.                  | Número de verificações com falha antes de o CompozyOS mover a execução de Loop ativa da sessão para `needs_attention`. O valor `0` desativa a transição. |
 
-O daemon registra uma medição inicial na inicialização, medições periódicas nesse intervalo e uma medição final durante o encerramento. Cada registro de log `[memory]` e o item `runtime.memory` de `compozy doctor -o json` informam a alocação de heap do Go, os bytes de heap em uso, as goroutines, o tempo de atividade e a memória residente, quando o sistema operacional a disponibiliza. O campo `resident_memory_kind` diferencia a memória residente atual do valor de pico disponível no macOS. O intervalo `0s` não inicia o processo de medição, e o doctor informa que o recurso está desativado. Alterar esse campo exige reinicialização.
+O daemon registra uma medição inicial na inicialização, medições periódicas nesse intervalo e uma medição final durante o encerramento. Cada registro de log `[memory]` e o item `runtime.memory` de `compozy doctor -o json` informam a memória do processo, a memória do runtime do Go, as goroutines e o tempo de atividade. O intervalo `0s` não inicia o processo de medição, e o doctor informa que o recurso está desativado. Alterar esse campo exige reinicialização.
+
+| Campo do registro            | Significado                                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `resident_memory_bytes`      | Memória que o processo usa agora. No macOS, é o valor de Memória do Monitor de Atividade.                  |
+| `resident_memory_peak_bytes` | Maior uso de memória desde o início do daemon.                                                             |
+| `resident_memory_kind`       | `current` no macOS, no Linux e no Windows. `unavailable` quando o sistema operacional não informa o valor. |
+| `heap_alloc_bytes`           | Objetos no heap do Go, inclusive os que a próxima coleta de lixo libera.                                   |
+| `heap_in_use_bytes`          | Páginas do heap do Go que contêm objetos.                                                                  |
+| `heap_idle_bytes`            | Páginas do heap do Go sem nenhum objeto.                                                                   |
+| `heap_released_bytes`        | Parte de `heap_idle_bytes` que o Go já devolveu ao sistema operacional.                                    |
+| `runtime_sys_bytes`          | Espaço de endereços que o runtime do Go reservou, inclusive as páginas devolvidas.                         |
+
+Um vazamento aumenta `resident_memory_bytes` de um registro para o outro. Depois de uma carga curta, só `resident_memory_peak_bytes` continua alto.
 
 O campo `subprocess_health_escalation_threshold` usa o resultado de integridade informado por um subprocesso ACP ativo. Ao atingir o número configurado de falhas consecutivas, o CompozyOS move a [execução de Loop](/docs/loops/executions) vinculada à sessão de `queued`, `claimed`, `starting` ou `running` para `needs_attention`. Novas falhas não geram outra transição. Uma execução concluída, com falha ou cancelada permanece no estado final. Com um valor positivo, o término inesperado do processo ACP aciona a mesma transição imediatamente. A exceção é o worker de um Loop, que segue as regras de recuperação do próprio Loop. Defina o campo como `0` para manter as evidências em `compozy status` e `compozy doctor` sem alterar a execução. Alterar esse campo exige reinicialização.
 
 ## `[daemon.reload_timeouts]`
 
-Esses campos limitam o tempo que uma alteração de configuração sem reinicialização pode usar para recarregar cada subsistema.
+<Callout type="warn">
+  As chaves de `daemon.reload_timeouts` estão obsoletas e não têm efeito. O CompozyOS não limita o
+  tempo de recarga de uma configuração. Até o fim da v0.9, o sistema aceita leituras e gravações
+  para manter a compatibilidade com arquivos e scripts. Um valor diferente do padrão gera um aviso
+  de descontinuação no carregamento. A v0.10.0 remove essas chaves.
+</Callout>
 
-| Campo       | Tipo    | Padrão | Valores válidos  | Descrição                                                       |
-| ----------- | ------- | ------ | ---------------- | --------------------------------------------------------------- |
-| `providers` | duração | `5s`   | De `1s` a `60s`. | Limite de tempo para recarregar uma vez a tabela de provedores. |
-| `mcp`       | duração | `10s`  | De `1s` a `60s`. | Limite de tempo para recarregar uma vez os servidores MCP.      |
-
-As alterações nos dois campos valem sem reinicialização.
+| Campo       | Tipo    | Padrão | Valores válidos  | Descrição             |
+| ----------- | ------- | ------ | ---------------- | --------------------- |
+| `providers` | duração | `5s`   | De `1s` a `60s`. | Obsoleta, sem efeito. |
+| `mcp`       | duração | `10s`  | De `1s` a `60s`. | Obsoleta, sem efeito. |
 
 ## `[daemon.load]`
 
@@ -863,10 +863,10 @@ Com `admission_threshold` acima de zero, o daemon mede a carga média a cada cin
 
 ## `[http]`
 
-| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                     |
-| ------ | ------- | ----------- | ------------------------------------- | ----------------------------- |
-| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE.  |
-| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE. |
+| Campo  | Tipo    | Padrão      | Valores válidos                       | Descrição                                                                                         |
+| ------ | ------- | ----------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `host` | string  | `localhost` | Host ou endereço de escuta não vazio. | Host do servidor HTTP e SSE. Com um host que não é de loopback, a API de operador responde `403`. |
+| `port` | inteiro | `2123`      | De `1` a `65535`                      | Porta do servidor HTTP e SSE.                                                                     |
 
 Alterar qualquer um dos campos exige reinicialização.
 
@@ -882,6 +882,8 @@ Somente o daemon usa as duas chaves. Ele agenda verificações somente leitura p
 Com as verificações automáticas ativas, o daemon consulta o canal de versões na inicialização e, por padrão, a cada 15 minutos. As Configurações e a barra de menus leem o estado compartilhado a cada minuto quando ociosas. Assim, uma nova versão aparece em até cerca de 16 minutos após a publicação. O sistema preserva os intervalos definidos por você. Falhas de rede e limites de taxa do GitHub podem atrasar a descoberta.
 
 Configurações → Geral → Atualizações mostra o horário da última verificação bem-sucedida. **Verificar atualizações** chama `POST /api/settings/update/check` por HTTP ou UDS, ignora o cache normal de versões e não instala nada. Todos os clientes das Configurações compartilham um intervalo mínimo de um minuto entre as tentativas, inclusive as que falham. O cabeçalho `Retry-After` e os prazos de limite de taxa do GitHub prolongam essa espera. `GET /api/settings/update` continua como a leitura de estado em cache. O campo `runtime.checked_at` é opcional até a primeira verificação bem-sucedida. As verificações manuais continuam disponíveis com as automáticas desativadas.
+
+Alterar qualquer uma das chaves exige a reinicialização do daemon.
 
 ## `[desktop]`
 
@@ -907,7 +909,7 @@ O aplicativo para desktop separa o modelo em argumentos pelos espaços. Aspas si
 
 No Windows, indique o `.exe` do editor. Os atalhos `.cmd` e `.bat` não iniciam sem um shell.
 
-O valor tem efeito imediato, porque o aplicativo o lê a cada abertura. Os operadores o definem com `compozy config set desktop.editor_command '<template>'`, em Configurações → Geral ou com `PATCH /api/settings/general` (`config.desktop.editor_command`). Os agentes podem ler o valor com `compozy__config_get`, mas `compozy__config_set` recusa esse caminho. Assim, um agente limitado às ferramentas nativas não consegue mudar o programa que o aplicativo executa.
+O valor tem efeito imediato, porque o aplicativo o lê a cada abertura. Se o daemon não responder em até dois segundos, o aplicativo usa o último valor que leu desse daemon. Os operadores o definem com `compozy config set desktop.editor_command '<template>'`, em Configurações → Geral ou com `PATCH /api/settings/general` (`config.desktop.editor_command`). Os agentes podem ler o valor com `compozy__config_get`, mas `compozy__config_set` recusa esse caminho. Assim, um agente limitado às ferramentas nativas não consegue mudar o programa que o aplicativo executa.
 
 ## `[attention]`
 
@@ -935,11 +937,13 @@ As opções do terminal têm efeito imediato, e o sistema valida todas em conjun
 | `agent_idle_ttl`           | duração  | `10m`     | Zero ou positivo.                                      | Fecha um shell ocioso que um agente abriu. `0s` desliga a regra.                                                            |
 | `recording`                | booleano | `false`   | `true` ou `false`                                      | Inicia a gravação dos novos terminais abertos pelas interfaces compatíveis da CLI, da API e das ferramentas nativas.        |
 | `recording_retention_days` | inteiro  | `30`      | Positivo.                                              | Número de dias que o sistema mantém as gravações salvas.                                                                    |
-| `max_per_workspace`        | inteiro  | `8`       | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
-| `max_per_daemon`           | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
+| `max_per_workspace`        | inteiro  | `32`      | Positivo.                                              | Limite de terminais ativos por perfil e por workspace.                                                                      |
+| `max_per_daemon`           | inteiro  | `128`     | Positivo.                                              | Limite de terminais ativos em todo o daemon.                                                                                |
 | `max_subscribers`          | inteiro  | `16`      | Positivo.                                              | Limite de visualizadores simultâneos por terminal.                                                                          |
 
 As camadas de workspace aceitam as onze chaves. As camadas de perfil aceitam dez. Elas rejeitam `terminal.max_per_daemon` com `profile_config_key_denied`, porque esse limite pertence ao daemon. Alterar `recording` só afeta os terminais abertos depois da mudança e não inicia a gravação de um terminal existente.
+
+Um limite de terminais só recusa novos terminais. Ele nunca interrompe um comando em execução. Um comando que continua em execução depois do tempo de espera mantém o processo e vira um terminal, mesmo acima do limite. O daemon recusa um novo comando antes do início quando a soma de comandos e terminais em execução chega a quatro vezes `max_per_daemon`.
 
 `agent_idle_ttl` vale para um shell que um agente abriu. O CompozyOS fecha o shell quando todas estas condições são verdadeiras:
 
@@ -961,7 +965,7 @@ As preferências da lista de sessões têm efeito imediato nas janelas que segue
 | `group_by`  | string | `project`   | `none`, `project`, `profile`                              | Agrupa a lista de sessões por projeto (em Todos os projetos) ou por perfil (em Todos os perfis).      |
 | `computers` | string | `separate`  | `together`, `separate`                                    | Define a disposição padrão dos computadores na lista e no Kanban.                                     |
 | `always_on` | string | `inline`    | `inline`, `strip`, `drawer`                               | Define como os agentes always-on aparecem na lista de sessões.                                        |
-| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Descontinuado.** Indicação antiga de abrangência, mantida até a v0.4.0 e removida na v0.5.0.        |
+| `scope`     | string | `workspace` | `workspace`, `all-workspaces`                             | **Descontinuado.** Indicação antiga de abrangência. O sistema ainda lê a chave. Use `group_by`.       |
 
 A ordem Criação mantém as linhas das sessões principais e das filhas no lugar enquanto os agentes trabalham. Ela usa a data de criação decrescente e depois o ID decrescente. A ordem Nome compara o título visível em minúsculas Unicode e depois usa a data de criação e o ID, ambos decrescentes. As sessões sem nome usam `New session` na ordenação. Quando o título automático chega após o primeiro turno, a ordem Nome pode mover a linha uma vez, e as renomeações seguintes também podem movê-la. A ordem Criação não muda.
 
@@ -975,9 +979,9 @@ O valor `group_by = "project"` só vale em Todos os projetos, e `profile` só va
 
 ### Descontinuação de `scope`
 
-O globo da barra superior (**Todos os projetos**) agora define os projetos que você vê. Essa escolha não depende mais de uma chave de configuração. Até a v0.4.0, o sistema mantém `scope` e o retorna como você o gravou. Clientes e scripts antigos podem continuar gravando a chave. Cada gravação retorna um aviso de descontinuação que cita `shell.sessions.group_by` e o globo. Enquanto `group_by` não tem definição, os dois valores de `scope` equivalem a `group_by = "project"`, o padrão. Um `group_by` explícito sempre prevalece. `GET /api/settings/shell` informa `warnings` e `legacy_scope: { value, explicit, revision }`. A Web só ativa Todos os projetos quando encontra um `all-workspaces` explícito gravado depois da última consulta, nunca a partir do padrão.
+O globo da barra superior (**Todos os projetos**) agora define os projetos que você vê. Essa escolha não depende mais de uma chave de configuração. A chave `scope` está descontinuada desde a v0.4.0. O sistema ainda a lê e a retorna como você a gravou. Clientes e scripts antigos ainda podem gravar a chave. Cada gravação retorna um aviso de descontinuação que cita `shell.sessions.group_by` e o globo. Enquanto `group_by` não tem definição, os dois valores de `scope` equivalem a `group_by = "project"`, o padrão. Um `group_by` explícito sempre prevalece. `GET /api/settings/shell` informa `warnings` e `legacy_scope: { value, explicit, revision }`. A Web só ativa Todos os projetos quando encontra um `all-workspaces` explícito gravado depois da última consulta, nunca a partir do padrão.
 
-Na v0.5.0, o carregador converte `scope = "all-workspaces"` em `group_by = "project"` quando o agrupamento não tem definição, remove `scope` e registra um aviso no log. A próxima aplicação remove a chave de `config.toml`. Uma chave `scope` restante nunca impede o início do daemon. Para migrar agora:
+Uma chave `scope` em `config.toml` não impede o início do daemon. Uma versão futura remove a chave. Para migrar agora:
 
 ```bash
 compozy config unset shell.sessions.scope
@@ -1043,9 +1047,8 @@ O limite `nav_stack_limit` se aplica quando `compozy window navigate --mode push
 
 ### Chaves descontinuadas de `[window_manager]`
 
-A versão v0.7.0 do CompozyOS removeu as janelas flutuantes e as ações de minimizar, ampliar e encaixar. Até a v0.8.0, o sistema ainda lê e ignora as chaves a seguir e emite um aviso por chave (por exemplo, `warning: window_manager.raise_on_focus
-is retired and ignored; remove it before v0.8.0.`). As chaves são `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`, `snap.repeat_ratios`, `bindings.top_center` e `bindings.bottom_center`. O sistema lê `new_window_policy =
-"floating"` como `"tab"` e emite um aviso. A mesma regra vale para as substituições do workspace. Remova essas chaves antes da v0.8.0, que elimina esse mecanismo de compatibilidade.
+A versão v0.7.0 do CompozyOS removeu as janelas flutuantes e as ações de minimizar, ampliar e encaixar. O sistema ainda lê as chaves a seguir, mas as ignora e emite um aviso por chave. As chaves são `raise_on_focus`, `drag_away_policy`, `group_move_modifier`, `snap.edge_band`, `snap.corner_reach`, `snap.exit_slack`, `snap.repeat_ratios`, `bindings.top_center` e `bindings.bottom_center`. O sistema lê `new_window_policy =
+"floating"` como `"tab"` e emite um aviso. A mesma regra vale para as substituições do workspace. Remova essas chaves, porque uma versão futura elimina esse mecanismo de compatibilidade.
 
 ### `[window_manager.shortcuts]`
 
@@ -1070,7 +1073,7 @@ Esta tabela associa qualquer ID da paleta de comandos a um atalho global do desk
 
 `model` e `reasoning_effort` pertencem a `provider`. Agentes que definem o próprio provedor não herdam esses valores. Uma seleção explícita de runtime na sessão (`--provider`, `--model`, `--reasoning-effort` ou campos `runtime` da API) tem prioridade. Uma camada de configuração que altera `provider` descarta `model` e `reasoning_effort` herdados das camadas inferiores. Gravar outro `provider` com `compozy config set defaults.provider` ou pelas Configurações remove o modelo e o nível de raciocínio salvos nessa camada. Assim, um modelo escolhido para um provedor nunca é executado em outro. `compozy install` substitui ambos com a própria escolha de modelo. Configurações existentes sem essas chaves continuam a funcionar como antes.
 
-Em Configurações → Geral → **Padrões de sessão**, edite esta seção do perfil ativo. Você pode escolher o agente, definir provedor, modelo e nível de raciocínio no seletor de runtime (**Automático (recomendado)** salva o provedor vazio) e ajustar a preferência **Streaming suave** local do navegador. A antiga página Configurações → Padrões e os links `/settings/defaults` redirecionam para essa seção. As alterações exigem a reinicialização do daemon, como toda chave `defaults.*`. Escolha **Usar padrão do provedor** para manter o provedor e limpar as substituições de modelo e raciocínio. Escolha **Usar automático** para remover também o provedor.
+Em Configurações → Geral → **Padrões de sessão**, edite esta seção do perfil ativo. Você pode escolher o agente, definir provedor, modelo e nível de raciocínio no seletor de runtime (**Automático (recomendado)** salva o provedor vazio) e ajustar a preferência **Streaming suave** local do navegador. A antiga página Configurações → Padrões e os links `/settings/defaults` redirecionam para essa seção. As alterações valem para a próxima sessão nova, sem reiniciar o daemon. As sessões abertas mantêm o runtime. `timezone` é a única chave `defaults.*` que exige a reinicialização do daemon. Escolha **Usar padrão do provedor** para manter o provedor e limpar as substituições de modelo e raciocínio. Escolha **Usar automático** para remover também o provedor.
 
 ## `[roles.<role>]`
 
@@ -1142,18 +1145,39 @@ O HTTP e o UDS oferecem as mesmas representações `GET /api/roles` e `GET /api/
 
 ## `[limits]`
 
-| Campo                   | Tipo    | Padrão | Valores válidos   | Descrição                                                                  |
-| ----------------------- | ------- | ------ | ----------------- | -------------------------------------------------------------------------- |
-| `max_concurrent_agents` | inteiro | `20`   | Inteiro positivo. | Limite de subprocessos de agentes em execução simultânea em todo o daemon. |
+| Campo                   | Tipo    | Padrão | Valores válidos   | Descrição                                                                                                                           |
+| ----------------------- | ------- | ------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `max_concurrent_agents` | inteiro | `0`    | Zero ou positivo. | Número de agentes que podem trabalhar ao mesmo tempo antes de as inicializações em segundo plano aguardarem. `0` não define limite. |
+
+Por padrão, o CompozyOS não define limite. Um agente conta desde a inicialização até o fim do turno. Uma sessão ociosa não conta.
+
+Quando o número de agentes em trabalho atinge o limite, o CompozyOS aplica as regras a seguir.
+
+- As novas sessões de automações agendadas ou acionadas e de Loops aguardam até um agente terminar o turno.
+- Um agente que cria uma sessão filha ou delega a um subagente aguarda até 20 segundos. Depois disso, a inicialização falha com o motivo `agent_limit_reached`. O agente que faz o pedido também conta.
+- A verificação agendada de um agente always-on não é executada. Ela continua pendente e ocorre quando um agente termina o turno.
+- Uma sessão que você inicia sempre prossegue. O daemon registra o aviso `session.start.over_agent_limit` no log.
+
+O limite vale para todo o daemon, que lê o valor da configuração do usuário na inicialização. Por isso, um valor em um workspace não tem efeito e uma alteração exige reinicialização.
+
+As versões anteriores mostravam o padrão `20`, mas não o aplicavam. Ao salvar **Configurações → Geral**, o sistema também gravava esse valor em `config.toml`. No primeiro carregamento, o CompozyOS transforma esse valor em um comentário. Para limitar os agentes, defina a chave novamente.
 
 ## `[subagents]`
+
+`[subagents]` controla os [subagentes](/docs/sessions/subagents), sessões filhas às quais um agente delega uma tarefa com `compozy__subagent_delegate`. A única opção limita o tamanho da resposta repassada à sessão de origem, para que um subagente não ocupe todo o contexto dela. As permissões só podem diminuir, a delegação exige um turno ativo e as paradas se propagam às sessões filhas. Essas regras limitam a recursão.
+
+| Campo              | Tipo    | Padrão  | Valores válidos       | Descrição                                                                                                                                                                                                                        |
+| ------------------ | ------- | ------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `result_max_chars` | inteiro | `60000` | De `1000` a `1000000` | Limite de tamanho de `result` nas respostas de `compozy__subagent_status`, da CLI e das APIs HTTP e UDS. Um resultado cortado define `result_truncated: true`. O texto completo permanece na transcrição da sessão do subagente. |
+
+Um valor inválido gera um erro de validação com o caminho da chave, como `subagents.result_max_chars must be between 1000 and 1000000: 999`.
 
 ```toml
 [subagents]
 result_max_chars = 60000
 ```
 
-`result_max_chars` limita o resultado das ferramentas de subagente a um valor entre 1.000 e 1.000.000 de caracteres. O padrão é 60.000. A resposta completa permanece na transcrição da sessão filha. Quando o sistema corta o resultado, ele indica como usar `compozy__session_history` em `child_session_id`. As camadas de workspace substituem o valor global apenas no respectivo workspace. O serviço lê o valor atual quando o subagente termina. As mudanças valem para os próximos resultados sem exigir reinicialização. Subagentes não têm limites de profundidade, quantidade ou tempo de vida.
+`result_max_chars` limita o resultado das ferramentas de subagente a um valor entre 1.000 e 1.000.000 de caracteres. O padrão é 60.000. A resposta completa permanece na transcrição da sessão filha. Quando o sistema corta o resultado, ele indica como usar `compozy__session_history` em `child_session_id`. As camadas de workspace substituem o valor global apenas no respectivo workspace. O serviço lê o valor atual quando o subagente termina. As mudanças valem para os próximos resultados sem exigir reinicialização. Subagentes não têm limites próprios de profundidade, quantidade ou tempo de vida. Um limite em [`[limits]`](#limits) também vale para eles.
 
 ## `[session.restart]`
 
@@ -1180,15 +1204,15 @@ Por padrão, o sistema tenta novamente após 15 s, depois de mais 30 s e a cada 
 
 <Callout type="warn">
   `session.limits.timeout` está obsoleto e não tem efeito. O fim desse prazo não encerra nem
-  interrompe sessões. Até o fim da v0.4, o sistema aceita leituras e gravações para manter a
+  interrompe sessões. Até o fim da v0.9, o sistema aceita leituras e gravações para manter a
   compatibilidade com arquivos e scripts. Um valor diferente de zero gera um aviso de descontinuação
-  no carregamento. A v0.5.0 remove essa chave. Para liberar o agente de uma sessão ociosa, use
+  no carregamento. A v0.10.0 remove essa chave. Para liberar o agente de uma sessão ociosa, use
   [`session.supervision.idle_release_after`](#sessionsupervision).
 </Callout>
 
-| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                                                 |
-| --------- | ------- | ------ | --------------------------------------------------- | ------------------------------------------------------------------------- |
-| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. A v0.5.0 remove a opção. Use `idle_release_after`. |
+| Campo     | Tipo    | Padrão | Valores válidos                                     | Descrição                                                                  |
+| --------- | ------- | ------ | --------------------------------------------------- | -------------------------------------------------------------------------- |
+| `timeout` | duração | `0s`   | Duração no formato do Go, igual ou superior a zero. | Obsoleto e sem efeito. A v0.10.0 remove a opção. Use `idle_release_after`. |
 
 ## `[session.attachments]`
 
@@ -1201,7 +1225,7 @@ max_files_per_prompt = 10
 allowed_mime = ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/markdown", "text/plain"]
 
 [session.attachments.retention]
-max_count = 200
+max_count = 5000
 max_bytes = 1073741824
 max_age = "720h"
 ```
@@ -1211,11 +1235,15 @@ max_age = "720h"
 | `max_file_bytes`       | inteiro          | `10485760`       | Máximo de bytes armazenados por anexo.                        |
 | `max_files_per_prompt` | inteiro          | `10`             | Máximo de referências a anexos por prompt.                    |
 | `allowed_mime`         | array de strings | seis tipos da v1 | Tipos MIME exatos que o armazenamento aceita após a detecção. |
-| `retention.max_count`  | inteiro          | `200`            | Limite global de anexos mantidos.                             |
+| `retention.max_count`  | inteiro          | `5000`           | Limite global de anexos mantidos.                             |
 | `retention.max_bytes`  | inteiro          | `1073741824`     | Limite global de bytes mantidos.                              |
 | `retention.max_age`    | duração          | `720h`           | Tempo máximo de retenção antes da limpeza.                    |
 
-Todas as alterações de `session.attachments.*` têm o ciclo de vida `restart-required`. A limpeza ocorre na inicialização, nos acessos ao armazenamento e em intervalos regulares. Arquivar ou limpar uma conversa preserva os anexos. Excluir uma sessão remove o diretório de anexos dela. Remover o registro de um workspace exclui toda a árvore de anexos desse workspace. Os pacotes de suporte excluem os arquivos de anexos e os respectivos registros da árvore de diretórios.
+Os arquivos de um prompt também têm um limite fixo de 22 MiB no total. Um valor maior em `max_file_bytes` não muda esse limite, porque uma mensagem maior não cabe na entrada do agente de código.
+
+Todas as alterações de `session.attachments.*` têm o ciclo de vida `restart-required`. A limpeza ocorre na inicialização e a cada hora. Um envio também remove os arquivos mais antigos até que o novo arquivo caiba. O primeiro limite atingido remove arquivos, e um anexo que aguarda em um prompt na fila permanece. A leitura de um anexo que não está mais armazenado retorna HTTP 404 com o código `attachment_not_found`. Um arquivo danificado não interrompe os outros: o daemon registra um aviso, mantém o arquivo no disco e recusa somente esse anexo.
+
+Arquivar ou limpar uma conversa preserva os anexos. Excluir uma sessão remove o diretório de anexos dela. Remover o registro de um workspace exclui toda a árvore de anexos desse workspace. Os pacotes de suporte excluem os arquivos de anexos e os respectivos registros da árvore de diretórios.
 
 ### Como gerenciar as configurações de anexos
 
@@ -1292,7 +1320,7 @@ Configurações → Geral → **Pausar agentes ociosos após** permite editar `i
 | `stop_grace`                  | duração | `10m`  | Zero ou positivo.                  | Tempo adicional de silêncio após o aviso até interromper o turno. Zero desativa apenas a parada automática.                |
 | `timeout_cancel_grace`        | duração | `30s`  | Duração positiva no formato do Go. | Período de tolerância após o cancelamento explícito por limite de tempo do prompt.                                         |
 
-O sistema continua a ler e gravar as chaves `inactivity_warning_after` e `inactivity_timeout` durante o período de compatibilidade da v0.4 e emite um aviso de descontinuação. Remova-as antes da v0.5.0. Um arquivo que usa apenas essas chaves mantém os temporizadores absolutos independentes, inclusive avisos desativados e prazos iguais para aviso e parada. Definir qualquer uma das novas chaves de tempo ativa as novas regras para zero. Valores novos explícitos substituem os respectivos valores antigos convertidos. Para limites antigos positivos comuns, use o prazo de aviso em `quiet_after` e a diferença entre os prazos em `stop_grace`.
+As chaves antigas `inactivity_warning_after` e `inactivity_timeout` estão descontinuadas. O sistema ainda as lê e grava e emite um aviso de descontinuação. Uma versão futura as remove. Um arquivo que usa apenas essas chaves mantém os temporizadores absolutos independentes, inclusive avisos desativados e prazos iguais para aviso e parada. Definir qualquer uma das novas chaves de tempo ativa as novas regras para zero. Valores novos explícitos substituem os respectivos valores antigos convertidos. Para limites antigos positivos comuns, use o prazo de aviso em `quiet_after` e a diferença entre os prazos em `stop_grace`.
 
 ## Catálogo de componentes da sessão
 
@@ -1301,7 +1329,7 @@ O sistema continua a ler e gravar as chaves `inactivity_warning_after` e `inacti
 component_catalog = true
 ```
 
-`session.component_catalog` usa `true` por padrão. Essa opção adiciona as instruções de criação de `openui` e as assinaturas dos componentes disponíveis ao prompt inicial de novas sessões interativas e gerenciadas. Defina `false` para omitir essa seção do prompt. As funções em segundo plano do daemon omitem a seção automaticamente.
+`session.component_catalog` usa `true` por padrão. Essa opção adiciona as instruções de criação de `openui`, as regras dos diagramas Mermaid e as assinaturas dos componentes disponíveis ao prompt inicial de novas sessões interativas e gerenciadas. Defina `false` para omitir essa seção do prompt. As funções em segundo plano do daemon omitem a seção automaticamente. Uma alteração vale para novas sessões, sem reiniciar o daemon.
 
 ## `[session.derive]`
 
@@ -1328,7 +1356,7 @@ max_replay_bytes = 8192
 max_message_bytes = 4096
 ```
 
-Um arquivo `.compozy/config.toml` do workspace pode substituir qualquer uma das chaves para as sessões desse workspace.
+Um arquivo `.compozy/config.toml` do workspace pode substituir qualquer uma das chaves para as sessões desse workspace. Uma alteração vale para a próxima inicialização de sessão, sem reiniciar o daemon.
 
 ## `[session.checkpoints]`
 
@@ -1376,19 +1404,9 @@ ignored_regenerable = ["node_modules", ".venv", "venv", "target", "dist", "build
 | `clone_root`           | string           | `~/Code`    | Caminho absoluto após a expansão de `~`.           | Pasta em que **Adicionar projeto e mover** clona o projeto no destino.                                                                                 |
 | `ignored_regenerable`  | array de strings | nove pastas | Nomes simples de pastas, sem `/`.                  | Pastas ignoradas no nível superior, excluídas da contagem de arquivos a apagar e do inventário da prévia de liberação.                                 |
 
-A espera por um turno em execução não conta para `phase_timeout`. O comando de preparação do projeto no destino tem um prazo próprio. Durante a preparação, o limite `worktrees.setup_timeout` do destino (10 minutos por padrão) é somado ao prazo da origem. `ignored_regenerable` muda apenas a contagem do aviso e a prévia de liberação. Remover uma worktree ainda exclui essas pastas. As operações de clone e fetch aceitam apenas origens `https` e `ssh`. Nenhuma chave altera essa regra.
+A espera por um turno em execução não conta para `phase_timeout`. O comando de preparação do projeto no destino tem um prazo próprio. Durante a preparação, o limite `worktrees.setup_timeout` do destino (10 minutos por padrão) é somado ao prazo da origem. Em uma transferência para outro computador, `ignored_regenerable` muda apenas a contagem do aviso e a prévia de liberação. Remover uma worktree ainda exclui essas pastas. [Mover para perfil](/docs/sessions#move-a-session-to-another-profile) lê a mesma lista. Essa operação copia todos os arquivos ignorados, exceto as pastas ignoradas com esses nomes, em qualquer nível. As operações de clone e fetch aceitam apenas origens `https` e `ssh`. Nenhuma chave altera essa regra.
 
 Valores inválidos impedem a validação da configuração e geram mensagens como `session.move.phase_timeout must be between 1m and 15m` ou `session.move.ignored_regenerable contains an invalid folder name "a/b"`. Todas as alterações de `session.move.*` têm o ciclo de vida `restart-required`.
-
-## `[subagents]`
-
-`[subagents]` controla os [subagentes](/docs/sessions/subagents), sessões filhas de agentes às quais um agente delega uma tarefa com `compozy__subagent_delegate`. Subagentes não têm limite de profundidade, quantidade ou tempo de vida. As permissões só podem diminuir, a delegação exige um turno ativo e as paradas se propagam às sessões filhas. Essas regras limitam a recursão. A única opção limita o tamanho da resposta repassada à sessão de origem para evitar que um subagente ocupe todo o contexto.
-
-| Campo              | Tipo    | Padrão  | Valores válidos       | Descrição                                                                                                                                                                                                                        |
-| ------------------ | ------- | ------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `result_max_chars` | inteiro | `60000` | De `1000` a `1000000` | Limite de tamanho de `result` nas respostas de `compozy__subagent_status`, da CLI e das APIs HTTP e UDS. Um resultado cortado define `result_truncated: true`. O texto completo permanece na transcrição da sessão do subagente. |
-
-O sistema lê o valor ao concluir o trabalho de um subagente. Uma recarga afeta os subagentes que terminarem depois dela. Um valor inválido gera um erro de validação com o caminho da chave, como `subagents.result_max_chars must be between 1000 and 1000000: 999`. O arquivo `.compozy/config.toml` de um workspace pode substituir o limite para as sessões desse workspace.
 
 ## `[agents.soul]`
 
@@ -1400,7 +1418,7 @@ O sistema lê o valor ao concluir o trabalho de um subagente. Uma recarga afeta 
 | `max_body_bytes`           | inteiro  | `32768` | Inteiro positivo.                               | Tamanho máximo do corpo normalizado de `SOUL.md`. Arquivos maiores falham na validação com `oversized_body`.                                                                                           |
 | `context_projection_bytes` | inteiro  | `2048`  | Inteiro positivo. Deve ser `<= max_body_bytes`. | Limite para a representação compacta de `/agent/context.soul`.                                                                                                                                         |
 
-A camada do workspace combina os campos escalares de forma previsível. Ao definir uma chave, o sistema ajusta um valor zero ao valor positivo validado ou retorna um erro de validação tipado. Desativar a funcionalidade em tempo de execução preserva as versões salvas. A edição gerenciada continua disponível para que os operadores possam corrigir arquivos inválidos.
+A camada do workspace combina os campos escalares de forma previsível. Ao definir uma chave, o sistema ajusta um valor zero ao valor positivo validado ou retorna um erro de validação tipado. Desativar a funcionalidade em tempo de execução preserva as versões salvas. A edição gerenciada continua disponível para que os operadores possam corrigir arquivos inválidos. Uma alteração vale para novas sessões, sem reiniciar o daemon.
 
 ## `[agents.overrides.<agent>]`
 
@@ -1432,6 +1450,7 @@ permissions = "approve-all"
 
 Escopo e ordem de prioridade
 
+- Uma alteração vale para novas sessões, sem reiniciar o daemon. As sessões abertas mantêm os valores.
 - A substituição usa o nome do agente e vale para a definição selecionada, seja do workspace, global, de uma extensão ou integrada. Campos omitidos mantêm o valor da definição.
 - O sistema combina as camadas `config.toml` globais, de perfil e de workspace por agente e por campo. Assim, um workspace pode alterar apenas um campo de uma substituição global. `fallback_chain` conta como um único campo. A camada mais específica que o definir substitui toda a sequência. `fallback_chain = []` limpa uma sequência herdada ou definida no agente. Em um campo de texto, uma string vazia restaura o valor da própria definição. Para recuperar a sequência original, remova `fallback_chain` de todas as camadas.
 - A seleção do runtime da sessão (provedor, modelo ou nível de raciocínio escolhido no prompt ou na inicialização) e uma rota `[roles.<role>]` ainda têm prioridade nos campos que definem.
@@ -1452,13 +1471,13 @@ Somente o operador pode gravar nesta tabela. Edite o arquivo ou execute `compozy
 | `default_interval`                 | duração  | `30m`   | Duração positiva no formato do Go.                                 | Intervalo padrão quando os arquivos do agente omitem `min_interval`.                                                                                                 |
 | `wake_cooldown`                    | duração  | `1m`    | Duração positiva no formato do Go.                                 | Intervalo mínimo entre ativações da mesma sessão.                                                                                                                    |
 | `max_wakes_per_cycle`              | inteiro  | `25`    | Inteiro positivo.                                                  | Limite de ativações por ciclo do agendador para todo o daemon. Ativações excedentes retornam `heartbeat_rate_limited`.                                               |
-| `active_session_only`              | booleano | `true`  | `true` ou `false`                                                  | Quando o valor é verdadeiro, apenas sessões ativas que aceitam conexão podem receber ativações.                                                                      |
+| `active_session_only`              | booleano | `true`  | `true` ou `false`                                                  | Obsoleta, sem efeito. Uma ativação sempre exige uma sessão ativa que a aceite. A v0.10.0 remove essa chave.                                                          |
 | `allow_active_hours_preferences`   | booleano | `true`  | `true` ou `false`                                                  | Quando o valor é falso, o sistema ignora `active_hours` e `quiet_windows` dos arquivos do agente e informa `heartbeat_preference_ignored`.                           |
 | `wake_event_retention`             | duração  | `168h`  | Duração positiva no formato do Go. Mínimo de `1h`.                 | Retenção dos registros de auditoria de `agent_heartbeat_wake_events`. A limpeza ocorre na inicialização e nos ciclos de manutenção do agendador.                     |
 | `session_health_stale_after`       | duração  | `2m`    | Duração positiva no formato do Go.                                 | Tempo de inatividade até que a presença indicada apenas pelos metadados passe a `stale` para fins de ativação.                                                       |
 | `session_health_hook_min_interval` | duração  | `1m`    | Duração positiva no formato do Go.                                 | Intervalo mínimo entre execuções do hook `session.health.update.after` para a mesma sessão. O sistema agrupa atualizações que alteram apenas os metadados.           |
 
-`[agents.heartbeat]` não controla o sinal de atividade da concessão de execução de tarefa (`task_runs` + `ClaimNextRun` + `HeartbeatRunLease`), o sinal de atividade de `[session.supervision]` nem as demais regras de presença na saudação do runtime. Os quatro mecanismos continuam independentes.
+`[agents.heartbeat]` não controla o sinal de atividade da [concessão de uma execução de Loop](/docs/loops/executions) nem o sinal de atividade de `[session.supervision]`. Os três mecanismos são independentes.
 
 O resumo da versão salva de `HEARTBEAT.md` abrange o corpo normalizado, o JSON canônico do cabeçalho e um resumo canônico do subconjunto resolvido da configuração `[agents.heartbeat]`. Alterar qualquer campo que afete leitura, resolução de preferências, elegibilidade, retenção ou agrupamento invalida o resumo. A próxima decisão de ativação resolve os valores novamente.
 
@@ -1479,6 +1498,8 @@ Os heartbeats silenciosos, inclusive o resultado de cada origem, seguem
 | Campo  | Tipo   | Padrão        | Valores válidos                                                     | Descrição                                                                                 |
 | ------ | ------ | ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `mode` | string | `approve-all` | `deny-all`, `approve-reads`, `approve-edits`, `auto`, `approve-all` | Política de permissão padrão quando a definição de um agente não substitui `permissions`. |
+
+Uma alteração vale para novas sessões, sem reiniciar o daemon. As sessões abertas mantêm o modo.
 
 O modo também controla solicitações de sessões de agentes entre workspaces. `approve-all` permite o acesso sem perguntar. `approve-reads` pede autorização na chamada de uma ferramenta nativa e recusa o acesso nos demais casos. `deny-all` sempre recusa o acesso, sem perguntar. Não há uma chave separada de acesso ao workspace. Consulte [Permissões](/docs/sessions/permissions#cross-workspace-access).
 
@@ -1516,7 +1537,7 @@ invoke` pelas ferramentas canônicas de descoberta.
 
 O daemon lê `tools.hosted_mcp_enabled` ao iniciar. Altere a opção na configuração do usuário e reinicie o daemon. Uma substituição apenas no workspace não interrompe o proxy em execução.
 
-O limite efetivo do resultado de uma ferramenta é o menor valor positivo entre esta opção e o descritor da ferramenta. O descritor só pode reduzir o limite configurado. A conclusão de ações de Loops usa o mesmo limite máximo. `0` seleciona o teto da plataforma de 16 MiB e não oferece armazenamento ilimitado. O sistema armazena resultados aceitos acima de 16 KiB por referência ao conteúdo. Consulte-os pela interface de paginação de resultados da execução da tarefa. Isso dispensa um controle separado em Configurações e chaves adicionais.
+O limite efetivo do resultado de uma ferramenta é o menor valor positivo entre esta opção e o descritor da ferramenta. O descritor só pode reduzir o limite configurado. A conclusão de ações de Loops usa o mesmo limite máximo. `0` seleciona o teto da plataforma de 16 MiB e não oferece armazenamento ilimitado. O sistema armazena resultados aceitos acima de 16 KiB por referência ao conteúdo. Leia-os em páginas com [`compozy loop execution result`](/docs/loops/executions#inspect-executions). Isso dispensa um controle separado em Configurações e chaves adicionais.
 
 ## `[tools.artifacts]`
 
@@ -1561,11 +1582,14 @@ Conceda consentimento e indique fontes confiáveis na configuração do usuário
 
 ## `[mcp]`
 
-| Campo                  | Tipo    | Padrão | Valores válidos | Descrição                                                                                                                                                                                                                                                  |
-| ---------------------- | ------- | ------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status_probe_timeout` | duração | `15s`  | Positivo.       | Limita uma verificação de status e o tempo compartilhado para descobrir o catálogo do runtime. O máximo é metade do prazo de vínculo hospedado. As chamadas de ferramentas têm prazos próprios. Exige reinicialização e aceita apenas o escopo do usuário. |
+| Campo                  | Tipo    | Padrão | Valores válidos      | Descrição                                                                                                                                                                                                                                                  |
+| ---------------------- | ------- | ------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status_probe_timeout` | duração | `15s`  | Positivo.            | Limita uma verificação de status e o tempo compartilhado para descobrir o catálogo do runtime. O máximo é metade do prazo de vínculo hospedado. As chamadas de ferramentas têm prazos próprios. Exige reinicialização e aceita apenas o escopo do usuário. |
+| `tool_call_timeout`    | duração | `5m`   | Positivo, até `24h`. | Limite de uma chamada de ferramenta MCP. Uma notificação de progresso do servidor reinicia a contagem. Exige reinicialização e aceita apenas o escopo do usuário.                                                                                          |
 
-Se um servidor stdio ultrapassar o prazo na primeira inicialização, continuará a iniciar em segundo plano até o limite `mcp.stdio.connect_timeout`. A próxima verificação reutilizará o processo iniciado.
+Se um servidor stdio ultrapassar o prazo da verificação na primeira inicialização, continuará a iniciar em segundo plano até o limite `mcp.stdio.connect_timeout`. A próxima verificação reutilizará o processo iniciado.
+
+A contagem de `tool_call_timeout` começa quando a requisição sai para o servidor. Uma inicialização ou um login lento não consome o tempo da ferramenta. Cada notificação de progresso do MCP reinicia a contagem. Uma chamada pode durar no máximo 24 horas. Para definir um limite próprio para um servidor, use [`tool_timeout`](#mcp_servers). Quando uma chamada atinge o limite, o agente recebe o nome do servidor, o limite e a configuração que o altera. A chamada ainda pode continuar em execução no servidor.
 
 ## `[mcp.oauth]`
 
@@ -1580,17 +1604,23 @@ O documento publicado pelo CompozyOS lista apenas o callback padrão. Se você m
 
 ## `[mcp.stdio]`
 
-O daemon mantém um processo de servidor MCP via stdio para cada combinação de destino MCP (proprietário, escopo, workspace e nome do servidor) e definição de inicialização (comando, argumentos, ambiente resolvido e diretório de trabalho). A descoberta de ferramentas, as verificações de `compozy__mcp_status` e as chamadas de ferramentas compartilham o processo. Alterar a definição substitui o processo. Após `idle_timeout` sem uso, o processo encerra. O encerramento do daemon fecha todos os processos.
+O daemon mantém um processo de servidor MCP via stdio para cada combinação de destino MCP (proprietário, escopo, workspace e nome do servidor) e definição de inicialização (comando, argumentos, ambiente resolvido e pasta inicial). A descoberta de ferramentas, as verificações de `compozy__mcp_status` e as chamadas de ferramentas compartilham o processo. Alterar a definição substitui o processo. Após `idle_timeout` sem uso, o processo encerra. O encerramento do daemon fecha todos os processos.
+
+Cada servidor roda no próprio grupo de processos. Quando o servidor encerra, o CompozyOS também encerra os processos que ele iniciou, como o servidor real por trás de `npx`, `uvx` ou `sh -c`. Para manter um processo auxiliar ativo depois que o servidor encerra, inicie-o fora do servidor MCP.
 
 Se um processo falhar ao iniciar ou encerrar inesperadamente, o daemon aguarda 1 segundo antes de tentar outra vez. Depois, aguarda 2, 4 e assim por diante, até 60 segundos. Durante esse intervalo, as requisições falham imediatamente com o diagnóstico `mcp_unreachable`, sem iniciar outro processo. O diagnóstico de status inclui os últimos 2 KiB de stderr do servidor e oculta os valores resolvidos de `secret_env` e textos que aparentam conter segredos.
 
-Cada processo recebe `HOME`, `XDG_CONFIG_HOME` e `XDG_CACHE_HOME` isolados em `$COMPOZY_HOME/cache/mcp/homes/`. O sistema os remove ao encerrar o processo. Os caches de pacotes são persistentes e compartilhados. `npm_config_cache` aponta para `$COMPOZY_HOME/cache/mcp/npm` e `UV_CACHE_DIR` para `$COMPOZY_HOME/cache/mcp/uv`. Assim, os servidores `npx` e `uvx` dispensam reinstalação a cada início. Ao iniciar, o daemon remove os diretórios de dados deixados pela geração anterior.
+Cada servidor recebe `HOME`, `XDG_CONFIG_HOME` e `XDG_CACHE_HOME` próprios em `$COMPOZY_HOME/mcp/homes/`. Essa pasta home permanece quando o processo encerra. Assim, os logins e os caches do servidor continuam disponíveis na próxima inicialização. O CompozyOS remove a pasta quando você exclui o servidor em **Configurações → Servidores MCP**. Ao iniciar, o daemon remove as pastas sem uso há 30 dias quando nenhuma definição menciona o servidor. Se um servidor precisar dos arquivos ou dos logins da sua pasta home, defina `home_policy = "operator"` nele.
+
+Os caches de pacotes são persistentes e compartilhados. `npm_config_cache` aponta para `$COMPOZY_HOME/cache/mcp/npm` e `UV_CACHE_DIR` para `$COMPOZY_HOME/cache/mcp/uv`. Assim, os servidores `npx` e `uvx` dispensam reinstalação a cada início.
+
+As chamadas de ferramentas de uma sessão do CompozyOS também compartilham uma sessão MCP em cada servidor remoto. Assim, o servidor mantém o estado entre duas chamadas. A sessão MCP encerra quando a sessão do CompozyOS termina ou após `idle_timeout` sem chamadas. Um novo login ou uma alteração na definição abre outra sessão MCP.
 
 O daemon lê essas chaves uma vez na inicialização, na configuração do usuário. Alterações exigem reinicialização. O sistema rejeita essas chaves nos escopos de workspace e perfil.
 
 | Campo                  | Tipo    | Padrão | Valores válidos | Descrição                                                                                                                                        |
 | ---------------------- | ------- | ------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `idle_timeout`         | duração | `10m`  | Positivo.       | Fecha o processo do servidor MCP via stdio após esse período sem requisições.                                                                    |
+| `idle_timeout`         | duração | `10m`  | Positivo.       | Fecha o processo do servidor MCP via stdio ou a sessão no servidor MCP remoto após esse período sem requisições.                                 |
 | `connect_timeout`      | duração | `60s`  | Positivo.       | Limita a duração da inicialização do processo e da negociação MCP. Uma primeira inicialização lenta continua após o fim do prazo do solicitante. |
 | `max_concurrent_calls` | inteiro | `8`    | De `1` a `64`.  | Requisições simultâneas permitidas em um processo do servidor MCP via stdio. As demais aguardam.                                                 |
 
@@ -1598,17 +1628,20 @@ O daemon lê essas chaves uma vez na inicialização, na configuração do usuá
 
 Ao iniciar uma sessão, o CompozyOS combina os servidores MCP de nível superior com os do provedor, do agente e das skills. Eles podem apontar para processos stdio locais ou para endpoints MCP remotos de HTTP com streaming.
 
-| Campo        | Tipo             | Padrão                              | Valores válidos                                                | Descrição                                                                                                                                                |
-| ------------ | ---------------- | ----------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`       | string           | obrigatório                         | Deve conter texto após a remoção dos espaços nas extremidades. | Chave estável do servidor usada na combinação e na substituição.                                                                                         |
-| `disabled`   | booleano         | `false`                             | `true`, `false`.                                               | Desativa o servidor. Um valor `false` explícito em uma camada TOML mais específica o reativa.                                                            |
-| `transport`  | string           | inferido                            | `stdio`, `http`.                                               | Tipo de transporte. Servidores com comando usam `stdio` por padrão. Servidores com URL usam `http` por padrão.                                           |
-| `command`    | string           | obrigatório para stdio              | Comando não vazio.                                             | Comando executável de um servidor MCP local via stdio. Inválido para transportes remotos.                                                                |
-| `url`        | URL em string    | obrigatório para servidores remotos | URL absoluta.                                                  | Endpoint MCP remoto para `http`. Inválido para `stdio`.                                                                                                  |
-| `auth`       | objeto           | vazio                               | Configurações do OAuth 2.1 com PKCE.                           | Metadados de autenticação remota e configurações do cliente. Inválidos para `stdio`.                                                                     |
-| `args`       | array de strings | vazio                               | Strings.                                                       | Argumentos de processo passados ao comando.                                                                                                              |
-| `env`        | mapa de strings  | vazio                               | Chaves e valores do tipo string.                               | Valores literais de ambiente fornecidos ao servidor MCP. O CompozyOS não faz expansão de expressões do shell.                                            |
-| `secret_env` | mapa de strings  | vazio                               | Referências `env:NAME` ou `vault:mcp/**`.                      | Vínculos de segredos de ambiente que incluem o escopo para servidores stdio. O sistema resolve os valores na inicialização e os oculta nos diagnósticos. |
+| Campo          | Tipo              | Padrão                              | Valores válidos                                                | Descrição                                                                                                                                                |
+| -------------- | ----------------- | ----------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`         | string            | obrigatório                         | Deve conter texto após a remoção dos espaços nas extremidades. | Chave estável do servidor usada na combinação e na substituição.                                                                                         |
+| `disabled`     | booleano          | `false`                             | `true`, `false`.                                               | Desativa o servidor. Um valor `false` explícito em uma camada TOML mais específica o reativa.                                                            |
+| `transport`    | string            | inferido                            | `stdio`, `http`.                                               | Tipo de transporte. Servidores com comando usam `stdio` por padrão. Servidores com URL usam `http` por padrão.                                           |
+| `command`      | string            | obrigatório para stdio              | Comando não vazio.                                             | Comando executável de um servidor MCP local via stdio. Inválido para transportes remotos.                                                                |
+| `url`          | URL em string     | obrigatório para servidores remotos | URL absoluta.                                                  | Endpoint MCP remoto para `http`. Inválido para `stdio`.                                                                                                  |
+| `auth`         | objeto            | vazio                               | Configurações do OAuth 2.1 com PKCE.                           | Metadados de autenticação remota e configurações do cliente. Inválidos para `stdio`.                                                                     |
+| `args`         | array de strings  | vazio                               | Strings.                                                       | Argumentos de processo passados ao comando.                                                                                                              |
+| `env`          | mapa de strings   | vazio                               | Chaves e valores do tipo string.                               | Valores literais de ambiente fornecidos ao servidor MCP. O CompozyOS não faz expansão de expressões do shell.                                            |
+| `secret_env`   | mapa de strings   | vazio                               | Referências `env:NAME` ou `vault:mcp/**`.                      | Vínculos de segredos de ambiente que incluem o escopo para servidores stdio. O sistema resolve os valores na inicialização e os oculta nos diagnósticos. |
+| `cwd`          | caminho em string | raiz do projeto                     | Caminho absoluto ou caminho dentro do projeto.                 | Pasta em que um servidor stdio inicia. Consulte [Pasta inicial e pasta home](/docs/configuration/mcp-json#start-folder-and-home).                        |
+| `home_policy`  | string            | `isolated`                          | `isolated`, `operator`.                                        | Pasta home de um servidor stdio: uma pasta própria ou a sua.                                                                                             |
+| `tool_timeout` | duração           | `mcp.tool_call_timeout`             | Positivo, até `24h`.                                           | Limite de uma chamada de ferramenta neste servidor.                                                                                                      |
 
 Servidores remotos com OAuth armazenam apenas metadados na configuração. O cofre do CompozyOS criptografa os tokens. A API, as configurações, a CLI, os logs e as ferramentas `compozy__mcp_status` e `compozy__mcp_auth_status` disponíveis aos agentes mostram apenas o status com dados sensíveis ocultos. O daemon intermedeia a autorização e a saída da conta para o operador pela CLI, pelo HTTP e pelo UDS. O callback do navegador aceita apenas HTTP e só funciona quando o daemon escuta em um endereço de loopback.
 
@@ -1631,7 +1664,7 @@ compozy mcp auth logout remote-docs
 compozy mcp auth login remote-docs --scope workspace --workspace <workspace-id>
 ```
 
-`auth login` inicia a sessão PKCE no daemon e exibe a URL de autorização ativa. `--manual` aceita a URL de redirecionamento completa. Use esse método para acesso remoto e endereços HTTP fora da interface de loopback. O comando só indica sucesso quando o status confirma `authenticated` e `token_present`.
+`auth login` inicia a sessão PKCE no daemon e exibe a URL de autorização ativa. `--manual` aceita a URL de redirecionamento completa. Use esse método quando o navegador estiver em outro computador. O comando só indica sucesso quando o status confirma `authenticated` e `token_present`.
 
 Agentes podem consultar o mesmo status com dados sensíveis ocultos em uma sessão por `compozy__mcp_status` ou `compozy__mcp_auth_status`. Essas ferramentas nunca iniciam um fluxo OAuth no navegador. Se a autenticação faltar ou expirar, o operador deve usar os comandos de entrada e saída acima. A descoberta de ferramentas disponíveis omite ferramentas MCP bloqueadas por autenticação. A saída de status e das verificações explica como corrigir o problema.
 
@@ -1647,7 +1680,7 @@ O HTTP com streaming na versão 2026-07-28 do protocolo também ignora nomes que
 
 ## `[providers.<name>]`
 
-As chaves de provedores substituem os provedores integrados de mesmo nome ou criam um provedor personalizado. Os provedores integrados são `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`, `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway` e `xai`. Os antigos provedores integrados `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax` continuam disponíveis com um aviso `provider.retired_builtin` até a v0.5.0. Para continuar a usá-los, declare-os aqui com o próprio `command`. Consulte [Provedores integrados descontinuados](/docs/agents/providers#retired-built-in-providers).
+As chaves de provedores substituem os provedores integrados de mesmo nome ou criam um provedor personalizado. Os provedores integrados são `claude`, `codex`, `gemini`, `opencode`, `copilot`, `cursor`, `kimi-cli`, `qwen-code`, `pi`, `openrouter`, `zai`, `moonshot`, `vercel-ai-gateway` e `xai`. Os antigos provedores integrados `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax` continuam disponíveis com um aviso `provider.retired_builtin`. Uma versão futura remove essa alternativa. Para continuar a usá-los, declare-os aqui com o próprio `command`. Consulte [Provedores integrados descontinuados](/docs/agents/providers#retired-built-in-providers).
 
 | Campo                   | Tipo                             | Padrão                                                                                              | Valores válidos                                                     | Descrição                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1920,19 +1953,30 @@ Ao iniciar, o daemon restaura do cache local o último documento válido de pred
 
 ## `[observability]`
 
-| Campo              | Tipo     | Padrão       | Valores válidos   | Descrição                                                                                                                 |
-| ------------------ | -------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`          | booleano | `true`       | `true` ou `false` | Ativa os resumos globais de eventos e a observação de integridade.                                                        |
-| `retention_days`   | inteiro  | `7`          | Zero ou positivo. | Período de retenção de resumos globais de eventos, estatísticas de tokens e logs de permissões. `0` preserva o histórico. |
-| `max_global_bytes` | inteiro  | `1073741824` | Inteiro positivo. | Limite de tamanho do armazenamento global de observabilidade.                                                             |
+| Campo              | Tipo     | Padrão       | Valores válidos   | Descrição                                                                                                                                                     |
+| ------------------ | -------- | ------------ | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`          | booleano | `true`       | `true` ou `false` | Registra a atividade dos agentes no log de eventos.                                                                                                           |
+| `retention_days`   | inteiro  | `7`          | Zero ou positivo. | Período de retenção de resumos globais de eventos, estatísticas de tokens e logs de permissões. `0` preserva o histórico. Vale enquanto `enabled` for `true`. |
+| `max_global_bytes` | inteiro  | `1073741824` | Inteiro positivo. | Nível de aviso para o tamanho dos dados salvos. O CompozyOS não impõe esse limite.                                                                            |
+
+`enabled = false` interrompe o registro de prompts, mensagens dos agentes, raciocínios, planos, chamadas de ferramenta e uso de tokens no log de eventos. O resultado de cada turno, os pedidos de permissão e de esclarecimento e os eventos de ciclo de vida continuam no log. Os totais de tokens e os orçamentos não mudam. A opção também interrompe a [exportação OpenTelemetry](/docs/operations/telemetry-export) e a limpeza por retenção. Assim, o CompozyOS preserva a atividade que já registrou. As conversas não dependem dessa opção: o CompozyOS sempre salva a conversa completa de uma sessão.
+
+`max_global_bytes` é um nível de aviso, não um limite. **Configurações > Diagnóstico** compara esse valor com o tamanho dos bancos de dados global, de telemetria, de busca e das sessões e mostra um aviso a partir de 80%. O CompozyOS não exclui nada quando os bancos de dados atingem esse tamanho. Para manter menos histórico, reduza `retention_days`.
 
 ## `[observability.transcripts]`
 
-| Campo                   | Tipo     | Padrão      | Valores válidos   | Descrição                                                              |
-| ----------------------- | -------- | ----------- | ----------------- | ---------------------------------------------------------------------- |
-| `enabled`               | booleano | `true`      | `true` ou `false` | Ativa a captura de transcrições a partir dos eventos de sessão salvos. |
-| `segment_bytes`         | inteiro  | `1048576`   | Inteiro positivo. | Tamanho dos segmentos de retenção da transcrição.                      |
-| `max_bytes_per_session` | inteiro  | `268435456` | Inteiro positivo. | Limite de bytes de transcrição por sessão.                             |
+<Callout type="warn">
+  As chaves de `observability.transcripts` estão obsoletas e não têm efeito. O CompozyOS sempre
+  salva a conversa completa de uma sessão. Até o fim da v0.9, o sistema aceita leituras e gravações
+  para manter a compatibilidade com arquivos e scripts. Um valor diferente do padrão gera um aviso
+  de descontinuação no carregamento. A v0.10.0 remove essas chaves.
+</Callout>
+
+| Campo                   | Tipo     | Padrão      | Valores válidos   | Descrição             |
+| ----------------------- | -------- | ----------- | ----------------- | --------------------- |
+| `enabled`               | booleano | `true`      | `true` ou `false` | Obsoleta, sem efeito. |
+| `segment_bytes`         | inteiro  | `1048576`   | Inteiro positivo. | Obsoleta, sem efeito. |
+| `max_bytes_per_session` | inteiro  | `268435456` | Inteiro positivo. | Obsoleta, sem efeito. |
 
 ## `[observability.otel]`
 
@@ -1985,15 +2029,21 @@ O daemon grava logs estruturados em `$COMPOZY_HOME/logs/compozy.log`. O LogSink 
 
 Na v1, alterações nas chaves de `[log]` têm o ciclo de vida `restart-required`. O daemon aplica o novo mecanismo de rotação na próxima inicialização.
 
-No nível `info`, o log mostra alterações via HTTP, requisições rejeitadas, falhas do servidor e reparos em segundo plano. Leituras HTTP e execuções de hooks bem-sucedidas e varreduras em segundo plano sem alterações usam `debug`. Ative `debug` para investigar essas operações. Os registros de execução de hooks incluem os identificadores disponíveis de sessão, workspace, turno, tarefa, execução e execução de Loop para correlacionar eventos. A rotação respeita o primeiro limite atingido. Um daemon com muita atividade pode atingir cinco backups muito antes dos 30 dias. Esses limites de arquivo preservam os eventos de sessão salvos.
+No nível `info`, o log mostra alterações via HTTP, socket local e conexão remota, requisições rejeitadas, falhas do servidor e reparos em segundo plano. O campo `surface` indica o ponto de entrada, e uma falha do servidor traz a causa em `error`. Leituras bem-sucedidas, leituras canceladas pelo cliente, o sinal de presença de um app aberto, execuções de hooks bem-sucedidas e varreduras em segundo plano sem alterações usam `debug`. Um estado que se repete sem mudança também usa `debug`. Ative `debug` para investigar essas operações. Os registros de execução de hooks incluem os identificadores disponíveis de sessão, workspace, turno, tarefa, execução e execução de Loop para correlacionar eventos.
 
-| Campo              | Tipo     | Padrão  | Valores válidos                   | Descrição                                                                                 |
-| ------------------ | -------- | ------- | --------------------------------- | ----------------------------------------------------------------------------------------- |
-| `level`            | string   | `info`  | `debug`, `info`, `warn`, `error`  | Nível do log estruturado do daemon.                                                       |
-| `max_size_mb`      | inteiro  | `10`    | Inteiro positivo.                 | Faz a rotação de `compozy.log` antes que o arquivo ativo ultrapasse esse tamanho.         |
-| `max_backups`      | inteiro  | `5`     | Inteiro igual ou superior a zero. | Número máximo de backups da rotação a manter. `0` desativa o limite por quantidade.       |
-| `max_age_days`     | inteiro  | `30`    | Inteiro igual ou superior a zero. | Exclui backups com idade superior a esse número de dias. `0` desativa o limite por idade. |
-| `compress_backups` | booleano | `false` | `true` ou `false`                 | Compacta os backups com gzip após a rotação.                                              |
+Os registros de requisição contêm o modelo da rota. Eles nunca contêm o caminho bruto, a query, um cabeçalho ou um corpo.
+
+A rotação respeita o primeiro limite atingido. Um daemon com muita atividade pode atingir cinco backups muito antes dos 30 dias. Esses limites de arquivo preservam os eventos de sessão salvos.
+
+O daemon grava no máximo 300 linhas por minuto com o mesmo nível e a mesma mensagem. Depois, grava um aviso com o número de linhas descartadas. As linhas `debug` não têm esse limite. A seção `[log]` não controla `daemon-stdio.log`. Consulte [Gerenciamento de logs](/docs/operations/daemon#manage-logs).
+
+| Campo              | Tipo     | Padrão | Valores válidos                   | Descrição                                                                                 |
+| ------------------ | -------- | ------ | --------------------------------- | ----------------------------------------------------------------------------------------- |
+| `level`            | string   | `info` | `debug`, `info`, `warn`, `error`  | Nível do log estruturado do daemon.                                                       |
+| `max_size_mb`      | inteiro  | `10`   | Inteiro positivo.                 | Faz a rotação de `compozy.log` antes que o arquivo ativo ultrapasse esse tamanho.         |
+| `max_backups`      | inteiro  | `5`    | Inteiro igual ou superior a zero. | Número máximo de backups da rotação a manter. `0` desativa o limite por quantidade.       |
+| `max_age_days`     | inteiro  | `30`   | Inteiro igual ou superior a zero. | Exclui backups com idade superior a esse número de dias. `0` desativa o limite por idade. |
+| `compress_backups` | booleano | `true` | `true` ou `false`                 | Compacta os backups com gzip após a rotação.                                              |
 
 ## `[redact]`
 
@@ -2139,27 +2189,31 @@ Cada camada acrescenta tarefas. Use um nome exclusivo para cada tarefa no respec
 | `retry.max_retries`     | inteiro  | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                    | Número máximo de novas tentativas.                                               |
 | `retry.base_delay`      | string   | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                         | Intervalo inicial entre tentativas.                                              |
 | `fire_limit`            | objeto   | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                              | Limite de disparos por tarefa.                                                   |
+| `failure_limit`         | inteiro  | `0`                                                                        | De `0` a `1000`                                                                               | Falhas seguidas de execuções agendadas que pausam esta tarefa. `0` nunca pausa.  |
 
 ## `[[automation.triggers]]`
 
 As camadas acrescentam gatilhos e preservam os gatilhos anteriores de mesmo nome.
 
-| Campo                | Tipo            | Padrão                                                                     | Valores válidos                                                                                                 | Descrição                                                                                                 |
-| -------------------- | --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `scope`              | string          | obrigatório                                                                | `global` ou `workspace`                                                                                         | Escopo do vínculo.                                                                                        |
-| `name`               | string          | obrigatório                                                                | Deve conter um valor.                                                                                           | Nome do gatilho.                                                                                          |
-| `agent`              | string          | obrigatório para um agente e vazio para um Loop                            | Após remover espaços nas extremidades, `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres).                   | Agente que processa o prompt do gatilho.                                                                  |
-| `workspace`          | string          | obrigatório quando `scope = "workspace"` e vazio quando `scope = "global"` | ID ou raiz de workspace aceito pelo mecanismo de resolução de automações.                                       | Vínculo com o workspace.                                                                                  |
-| `prompt`             | string          | obrigatório                                                                | Template válido do Go aplicado ao envelope de ativação.                                                         | Prompt enviado quando o gatilho dispara.                                                                  |
-| `event`              | string          | obrigatório                                                                | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook` ou `ext.*`.                       | Nome de evento com produtor registrado. O sistema rejeita espaços nas extremidades e nomes desconhecidos. |
-| `filter`             | mapa de strings | vazio                                                                      | Chaves `kind`, `scope`, `workspace_id`, `source` ou `data.<field>` com valores não vazios.                      | Filtro do envelope de ativação.                                                                           |
-| `enabled`            | booleano        | `true`                                                                     | `true` ou `false`                                                                                               | Ativa este gatilho.                                                                                       |
-| `retry.strategy`     | string          | `none`                                                                     | `none` ou `backoff`                                                                                             | Comportamento das novas tentativas.                                                                       |
-| `retry.max_retries`  | inteiro         | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                                      | Número máximo de novas tentativas.                                                                        |
-| `retry.base_delay`   | string          | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                                           | Intervalo inicial entre tentativas.                                                                       |
-| `fire_limit`         | objeto          | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                                                | Limite de disparos por gatilho.                                                                           |
-| `endpoint_slug`      | string          | vazio                                                                      | Obrigatório quando `event = "webhook"`. Vazio nos demais casos.                                                 | Slug do endpoint do webhook.                                                                              |
-| `webhook_secret_ref` | string          | vazio                                                                      | Obrigatório quando `event = "webhook"`. Use `env:NAME` ou `vault:automation/...`. Deixe vazio nos demais casos. | Referência ao segredo usado para validar as requisições de webhook.                                       |
+| Campo                   | Tipo            | Padrão                                                                     | Valores válidos                                                                                                 | Descrição                                                                                                 |
+| ----------------------- | --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `scope`                 | string          | obrigatório                                                                | `global` ou `workspace`                                                                                         | Escopo do vínculo.                                                                                        |
+| `name`                  | string          | obrigatório                                                                | Deve conter um valor.                                                                                           | Nome do gatilho.                                                                                          |
+| `agent`                 | string          | obrigatório para um agente e vazio para um Loop                            | Após remover espaços nas extremidades, `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres).                   | Agente que processa o prompt do gatilho.                                                                  |
+| `workspace`             | string          | obrigatório quando `scope = "workspace"` e vazio quando `scope = "global"` | ID ou raiz de workspace aceito pelo mecanismo de resolução de automações.                                       | Vínculo com o workspace.                                                                                  |
+| `target_kind`           | string          | `agent`, ou `loop` quando há `loop_target`                                 | `agent`, `agent_instance`, `loop`                                                                               | Destino da execução.                                                                                      |
+| `target_instance_scope` | string          | herdado                                                                    | `global` ou o workspace do gatilho                                                                              | Escopo opcional de uma instância.                                                                         |
+| `loop_target`           | objeto          | vazio                                                                      | `workspace_id` e `loop_name`. `inputs`, `input_command` e `input_mapping` são opcionais.                        | Loop que o gatilho inicia. Obrigatório para um Loop e vazio nos demais casos.                             |
+| `prompt`                | string          | obrigatório para `agent` e vazio para um Loop                              | Template válido do Go aplicado ao envelope de ativação.                                                         | Prompt enviado quando o gatilho dispara. Instrução opcional para `agent_instance`.                        |
+| `event`                 | string          | obrigatório                                                                | `session.created`, `session.stopped`, `hook.<hook_name>.completed`, `webhook` ou `ext.*`.                       | Nome de evento com produtor registrado. O sistema rejeita espaços nas extremidades e nomes desconhecidos. |
+| `filter`                | mapa de strings | vazio                                                                      | Chaves `kind`, `scope`, `workspace_id`, `source` ou `data.<field>` com valores não vazios.                      | Filtro do envelope de ativação.                                                                           |
+| `enabled`               | booleano        | `true`                                                                     | `true` ou `false`                                                                                               | Ativa este gatilho.                                                                                       |
+| `retry.strategy`        | string          | `none`                                                                     | `none` ou `backoff`                                                                                             | Comportamento das novas tentativas.                                                                       |
+| `retry.max_retries`     | inteiro         | `0`                                                                        | `0` para `none` e positivo para `backoff`.                                                                      | Número máximo de novas tentativas.                                                                        |
+| `retry.base_delay`      | string          | vazio                                                                      | Vazio para `none` e duração positiva no formato do Go para `backoff`.                                           | Intervalo inicial entre tentativas.                                                                       |
+| `fire_limit`            | objeto          | `[automation].default_fire_limit`                                          | `max` positivo e `window` com duração positiva no formato do Go.                                                | Limite de disparos por gatilho.                                                                           |
+| `endpoint_slug`         | string          | vazio                                                                      | Obrigatório quando `event = "webhook"`. Vazio nos demais casos.                                                 | Slug do endpoint do webhook.                                                                              |
+| `webhook_secret_ref`    | string          | vazio                                                                      | Obrigatório quando `event = "webhook"`. Use `env:NAME` ou `vault:automation/...`. Deixe vazio nos demais casos. | Referência ao segredo usado para validar as requisições de webhook.                                       |
 
 Consulte [Vault](/docs/configuration/vault) para conhecer as interfaces da CLI, do HTTP, do UDS, da web e do escopo de sessão que armazenam e consultam referências a segredos criptografados do CompozyOS.
 
@@ -2172,7 +2226,7 @@ A chave de nível superior `[loops]` configura a capacidade de execução do wor
 | `max_active_executions_per_workspace` | inteiro | `16`   | Inteiro igual ou superior a zero.  | Máximo de execuções ativas de Loops com concessões vigentes por workspace de projeto. `0` desativa o limite. O escopo Usuário (`@user`) está isento.                    |
 | `reconcile_interval`                  | duração | `1m`   | Duração positiva no formato do Go. | Intervalo da varredura do daemon que finaliza os registros de execução de Loops já encerrados ou ausentes. A inicialização sempre faz esse reparo antes da recuperação. |
 
-Você pode alterar as duas chaves com `compozy config set` e `compozy__config_*`. As operações retornam `lifecycle="restart-required"` e entram em vigor ao reiniciar o daemon. Se uma camada omitir `loops.max_active_executions_per_workspace` e ainda contiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.9.0, o carregador usará a chave antiga nessa camada e preservará o arquivo. Um valor explícito de `loops.max_active_executions_per_workspace` na mesma camada sempre tem prioridade.
+Você pode alterar as duas chaves com `compozy config set` e `compozy__config_*`. As operações retornam `lifecycle="restart-required"` e entram em vigor ao reiniciar o daemon. Se uma camada omitir `loops.max_active_executions_per_workspace` e ainda contiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.8.5, o carregador usará a chave antiga nessa camada e preservará o arquivo. Um valor explícito de `loops.max_active_executions_per_workspace` na mesma camada sempre tem prioridade.
 
 ## `[loops.defaults.*]`
 
@@ -2206,20 +2260,20 @@ Somente uma definição que contém `watch-source` seleciona os padrões de moni
 
 `[[loops.defaults.delivery.autopause]]` e `[[loops.defaults.watch.autopause]]` acrescentam regras ordenadas. Cada regra contém uma expressão CEL `match` aplicada aos dados da falha e `action = "pause"`. Vale a primeira correspondência. Apenas o operador gerencia esses arrays. Agentes não podem alterá-los pela interface de configuração de valores escalares.
 
-Use `compozy config set` e as ferramentas nativas de configuração para alterar esses caminhos. As gravações retornam `lifecycle="restart-required"` porque o daemon preserva as execuções ativas após uma mudança de padrões. Quando o daemon recarrega a configuração, as próximas execuções usam os novos padrões. As execuções em andamento mantêm os valores definidos no início.
+Use `compozy config set` e as ferramentas nativas de configuração para alterar esses caminhos. As gravações retornam `lifecycle="restart-required"`. As próximas execuções usam os novos padrões após a reinicialização do daemon. As execuções em andamento mantêm os valores definidos no início.
 
 Para executores, os campos do runtime seguem esta ordem de prioridade. Primeiro vêm as regras da execução, depois o cabeçalho da tarefa importada, as regras configuradas, `params.runtime` do nó, os padrões do runtime e a definição do agente. Avaliadores usam os padrões de avaliação e `runtime` do critério. As regras de tarefas não se aplicam a eles. O sistema rejeita `model_defaults`, `params.model` escalar e `model` escalar do critério, sem convertê-los. A verificação estática `loop validate` analisa os valores originais da definição. A simulação e o envio verificam os valores em vigor no workspace e na execução antes de iniciar qualquer processo ACP.
 
 ## `[loops.breaker]`
 
-O mecanismo de proteção contra falhas de destino usa uma única política por recarga. O estado de integridade é compartilhado por workspace, família de destinos e destino, independentemente do tipo de Loop. Somente falhas `transport` contam para acionar a proteção. Falhas semânticas ou tratadas registram sucesso para o destino.
+O mecanismo de proteção contra falhas de destino usa uma única política, com efeito imediato. O estado de integridade é compartilhado por workspace, família de destinos e destino, independentemente do tipo de Loop. Somente falhas `transport` contam para acionar a proteção. Falhas semânticas ou tratadas registram sucesso para o destino.
 
 | Campo            | Padrão | Valores válidos                    | Descrição                                                                                |
 | ---------------- | ------ | ---------------------------------- | ---------------------------------------------------------------------------------------- |
 | `threshold`      | `5`    | Inteiro positivo.                  | Falhas consecutivas de transporte necessárias para suspender as chamadas ao destino.     |
 | `probe_interval` | `60s`  | Duração positiva no formato do Go. | Espera antes de permitir uma verificação de recuperação do destino no estado semiaberto. |
 
-`compozy config get|set|unset` permite alterar os dois caminhos. As mudanças na proteção entram em vigor quando o daemon recarrega a configuração. Elas não ficam fixas por execução. Os valores de ciclo de vida de cada tipo descritos acima ficam fixos quando o sistema aceita o trabalho.
+`compozy config get|set|unset` permite alterar os dois caminhos. As mudanças na proteção entram em vigor imediatamente. Elas não ficam fixas por execução. Os valores de ciclo de vida de cada tipo descritos acima ficam fixos quando o sistema aceita o trabalho.
 
 ## `[loops.inputs.<loop-name>]`
 
@@ -2240,7 +2294,7 @@ compozy config unset loops.inputs.build-feature.auto_commit \
 
 As chaves na tabela de um Loop são as entradas desse Loop. Aqui, `build-feature` representa qualquer Loop que você executar. Uma entrada em tempo de execução usa o objeto parcial `{provider, model, reasoning, speed}`.
 
-Em `/api/workspaces/{workspace_id}/loops/{name}/input-defaults`, o HTTP e o UDS permitem consultar, substituir, definir e excluir valores no escopo exato. As ferramentas nativas de configuração também oferecem esses caminhos. As alterações têm o ciclo de vida `restart-required`. Execuções existentes mantêm as entradas definidas no início.
+Em `/api/workspaces/{workspace_id}/loops/{name}/input-defaults`, o HTTP e o UDS permitem consultar, substituir, definir e excluir valores no escopo exato. As ferramentas nativas de configuração também oferecem esses caminhos. Uma alteração vale para a próxima execução, sem reiniciar o daemon. Execuções existentes mantêm as entradas definidas no início. As consultas à configuração ocultam uma entrada cujo nome parece um segredo, como `api_token`.
 
 ## `[goals]`
 
@@ -2281,7 +2335,7 @@ Para agentes, a operação equivalente é `compozy__config_set`, após consultar
 
 ## Chaves descontinuadas de tarefas, autonomia e coordenação
 
-A versão v0.9.0 descontinuou `[task]` (inclusive `[task.orchestration]`, `[task.orchestration.profile]`, `[task.orchestration.review]` e `[task.recovery]`), `[autonomy]` e `[roles.coordinator]`. O CompozyOS continuará a reconhecer essas chaves na leitura sem reescrever os arquivos de configuração. Ele registra um aviso por processo com o nome `compozy config unset <key>` e preserva essas chaves em outras gravações de `compozy config set`. Apenas `task.orchestration.max_active_runs_per_workspace` ainda é convertido por camada como alternativa a `loops.max_active_executions_per_workspace`. Consulte o [Guia de migração para a versão 0.9.0](/docs/migration#loop-substrate-0-9-0).
+A v0.8.5 descontinuou `[task]` (inclusive `[task.orchestration]`, `[task.orchestration.profile]`, `[task.orchestration.review]` e `[task.recovery]`), `[autonomy]` e `[roles.coordinator]`. O CompozyOS continuará a reconhecer essas chaves na leitura sem reescrever os arquivos de configuração. Ele registra um aviso por processo com o nome `compozy config unset <key>` e preserva essas chaves em outras gravações de `compozy config set`. Apenas `task.orchestration.max_active_runs_per_workspace` ainda é convertido por camada como alternativa a `loops.max_active_executions_per_workspace`. Consulte o [guia de migração para a v0.8.5](/docs/migration#loop-substrate-0-8-5).
 
 As ferramentas de alteração de configurações e hooks informam o ciclo de vida real nas respostas estruturadas. O sistema salva gravações em `hooks.*` e `extensions.*` como estado desejado com `applied=false`, `lifecycle="restart-required"` e `next_action="restart-daemon"`. Os agentes só devem considerar esses valores ativos após reiniciar o daemon.
 
@@ -2289,22 +2343,24 @@ As ferramentas de alteração de configurações e hooks informam o ciclo de vid
 
 O sistema combina hooks de configuração por `name`. Uma camada posterior substitui toda a declaração do hook de mesmo nome.
 
-| Campo              | Tipo             | Padrão                                                                 | Valores válidos                                                                                     | Descrição                                                                            |
-| ------------------ | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `name`             | string           | obrigatório                                                            | Deve conter um valor.                                                                               | Nome da declaração do hook.                                                          |
-| `event`            | string           | obrigatório                                                            | Evento de hook atual na notação com pontos.                                                         | Evento que aciona o hook.                                                            |
-| `mode`             | string           | `async`                                                                | `sync` ou `async`. Use `sync` somente para eventos que aceitem execução síncrona.                   | Modo de execução.                                                                    |
-| `required`         | booleano         | `false`                                                                | `true` ou `false`. Hooks obrigatórios exigem `sync`.                                                | Indica se uma falha no hook bloqueia a operação de origem.                           |
-| `priority`         | inteiro          | Se omitido, usa o padrão `500` da origem da configuração.              | Número inteiro.                                                                                     | Prioridade de execução.                                                              |
-| `timeout`          | duração          | `0s`. O executor de subprocessos usa 5 segundos quando o valor é zero. | Duração não negativa no formato do Go.                                                              | Tempo limite do hook.                                                                |
-| `matcher`          | objeto           | vazio                                                                  | Campos de correspondência compatíveis listados abaixo.                                              | Restringe os casos em que o hook se aplica.                                          |
-| `command`          | string           | vazio                                                                  | Obrigatório para hooks de subprocesso, exceto quando a declaração usa campos aninhados do executor. | Comando do subprocesso.                                                              |
-| `args`             | array de strings | vazio                                                                  | Strings.                                                                                            | Argumentos do subprocesso.                                                           |
-| `env`              | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Valores explícitos do ambiente do hook.                                              |
-| `executor.kind`    | string           | `subprocess` quando há um comando.                                     | `subprocess` ou `wasm` para configuração do usuário. `native` é exclusivo para uso interno.         | Tipo de executor.                                                                    |
-| `executor.command` | string           | vazio                                                                  | Igual a `command`.                                                                                  | Comando em formato aninhado. Não combine com command, args ou env de nível superior. |
-| `executor.args`    | array de strings | vazio                                                                  | Strings.                                                                                            | Argumentos em formato aninhado.                                                      |
-| `executor.env`     | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Ambiente em formato aninhado.                                                        |
+| Campo                 | Tipo             | Padrão                                                                 | Valores válidos                                                                                     | Descrição                                                                                      |
+| --------------------- | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `name`                | string           | obrigatório                                                            | Deve conter um valor.                                                                               | Nome da declaração do hook.                                                                    |
+| `event`               | string           | obrigatório                                                            | Evento de hook atual na notação com pontos.                                                         | Evento que aciona o hook.                                                                      |
+| `mode`                | string           | `async`                                                                | `sync` ou `async`. Use `sync` somente para eventos que aceitem execução síncrona.                   | Modo de execução.                                                                              |
+| `required`            | booleano         | `false`                                                                | `true` ou `false`. Hooks obrigatórios exigem `sync`.                                                | Indica se uma falha no hook bloqueia a operação de origem.                                     |
+| `priority`            | inteiro          | Se omitido, usa o padrão `500` da origem da configuração.              | Número inteiro.                                                                                     | Prioridade de execução.                                                                        |
+| `timeout`             | duração          | `0s`. O executor de subprocessos usa 5 segundos quando o valor é zero. | Duração não negativa no formato do Go.                                                              | Tempo limite do hook.                                                                          |
+| `matcher`             | objeto           | vazio                                                                  | Campos de correspondência compatíveis listados abaixo.                                              | Restringe os casos em que o hook se aplica.                                                    |
+| `command`             | string           | vazio                                                                  | Obrigatório para hooks de subprocesso, exceto quando a declaração usa campos aninhados do executor. | Comando do subprocesso.                                                                        |
+| `args`                | array de strings | vazio                                                                  | Strings.                                                                                            | Argumentos do subprocesso.                                                                     |
+| `env`                 | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Valores explícitos do ambiente do hook.                                                        |
+| `secret_env`          | mapa de strings  | vazio                                                                  | Referências `env:NAME` ou `vault:hooks/**`.                                                         | Vínculos de segredos com o ambiente. O CompozyOS resolve os valores quando o hook é executado. |
+| `executor.kind`       | string           | `subprocess` quando há um comando.                                     | `subprocess` ou `wasm` para configuração do usuário. `native` é exclusivo para uso interno.         | Tipo de executor.                                                                              |
+| `executor.command`    | string           | vazio                                                                  | Igual a `command`.                                                                                  | Comando em formato aninhado. Não combine com command, args ou env de nível superior.           |
+| `executor.args`       | array de strings | vazio                                                                  | Strings.                                                                                            | Argumentos em formato aninhado.                                                                |
+| `executor.env`        | mapa de strings  | vazio                                                                  | Chaves e valores do tipo string.                                                                    | Ambiente em formato aninhado.                                                                  |
+| `executor.secret_env` | mapa de strings  | vazio                                                                  | Referências `env:NAME` ou `vault:hooks/**`.                                                         | secret_env em formato aninhado.                                                                |
 
 Os campos de correspondência aceitos são `agent_name`, `agent_type`, `workspace_id`, `workspace_root`, `session_type`, `input_class`, `acp_event_type`, `turn_id`, `tool_id`, `tool_name`, `tool_read_only`, `decision_class`, `message_role`, `message_delta_type` e `compaction_trigger`. Cada família de eventos aceita apenas parte deles. `compaction_trigger` aceita `requested` ou `agent` e restringe `context.pre_compact` e `context.post_compact`, que observam compactações reais do agente. `compaction_reason` e `compaction_strategy` foram descontinuados e são arquivados durante a leitura. Consulte [Declarações de hooks](/docs/hooks/declaration#matchers).
 
@@ -2348,7 +2404,9 @@ context.post_compact
 
 ## `[client]`
 
-Limita a duração de uma requisição individual da CLI ao daemon. Essa opção ajuda em máquinas lentas e quando há concorrência de gravação no SQLite. Nesses casos, o prazo padrão pode terminar mesmo que a operação tenha êxito. A opção altera o tempo de espera da CLI e preserva o comportamento do daemon.
+Limita a duração de uma requisição individual da CLI ao daemon. Essa opção ajuda em máquinas lentas e quando há concorrência de gravação no SQLite. Nesses casos, o prazo padrão pode terminar mesmo que a operação tenha êxito.
+
+Quando o prazo termina, a CLI fecha a requisição. Uma alteração que o daemon já iniciou ainda pode ser concluída. Uma operação que roda dentro da requisição termina com ela, como um comando de `compozy terminal exec`, uma ação do navegador ou uma chamada de ferramenta.
 
 | Campo             | Tipo    | Padrão | Validação       | Ciclo de vida |
 | ----------------- | ------- | ------ | --------------- | ------------- |
@@ -2356,7 +2414,17 @@ Limita a duração de uma requisição individual da CLI ao daemon. Essa opção
 
 `COMPOZY_CLIENT_TIMEOUT` substitui a chave em uma única execução e tem prioridade sobre o arquivo. Ambas as fontes rejeitam valores fora do intervalo de 5 s a 30 min. Nenhuma ajusta o valor automaticamente.
 
-O limite se aplica apenas a requisições individuais. Fluxos de logs e terminais mantêm o próprio cliente sem tempo limite. Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
+Um comando que espera pelo próprio trabalho soma esse tempo ao prazo. Assim, o prazo não interrompe o trabalho:
+
+- `compozy terminal exec` soma `--yield`.
+- `compozy browser` soma `--timeout-ms` ou a espera padrão da operação.
+- `compozy provider usage refresh` soma `--wait`.
+- `compozy automation jobs trigger --wait` soma o próprio tempo limite.
+- `compozy tool invoke` e `compozy extension exec` somam a aprovação e a resposta mais longas que uma ferramenta pode exigir.
+
+Um comando que instala ou atualiza uma extensão, ou que adiciona, ativa ou atualiza uma fonte do marketplace, espera o download sem esse prazo, pois o daemon limita a duração do download. `compozy session move-to-profile` também espera sem esse prazo, pois o daemon limita a duração da cópia dos arquivos ignorados. Fluxos de logs e terminais também não têm limite. Pressione Ctrl-C para interromper um comando que está esperando.
+
+Perfis e configurações de workspace rejeitam `client.*`, pois a CLI resolve o prazo antes de selecionar o perfil do comando.
 
 ## `[computers]`
 
@@ -2409,23 +2477,15 @@ Error: remote.push.preview: must be one of full, title, none
 Confira o resultado com `compozy remote status --json` (`push.enabled` e `push.preview`). Consulte
 [Notificações push](/docs/computers/remote-host#push-notifications).
 
-## Páginas relacionadas
+## Comportamento de mensagens adicionais e suporte a orientações durante o turno
 
-- [mcp.json](/docs/configuration/mcp-json) documenta arquivos auxiliares JSON e a substituição de objetos inteiros.
-- [AGENT.md](/docs/configuration/agent-md) documenta `mcp_servers` e hooks locais do agente.
-- [Provedores](/docs/agents/providers) descreve a estrutura de `[providers.<id>.models]` e os padrões de `models.discovery`.
-- [Catálogo de modelos dos provedores](/docs/agents/model-catalog) explica a representação do catálogo, o endpoint compatível com OpenAI e `model.source` de extensões.
-- [Locais dos arquivos](/docs/configuration/file-locations) lista os caminhos exatos dos escopos global e de workspace.
-
-### Comportamento de mensagens adicionais e suporte a orientações durante o turno
-
-`session.busy_input.default_mode` usa `steer` por padrão. Escolha `queue` para adiar mensagens adicionais enquanto o agente estiver ocupado. Alterar esse padrão nas Configurações gerais afeta as próximas mensagens aceitas sem exigir reinicialização. O sistema ainda aceita o antigo padrão `interrupt` com um aviso durante a v0.4. A remoção está prevista para a v0.5.0. Interromper continua a exigir uma ação explícita em cada envio.
+`session.busy_input.default_mode` usa `steer` por padrão. Escolha `queue` para adiar mensagens adicionais enquanto o agente estiver ocupado. Alterar esse padrão nas Configurações gerais afeta as próximas mensagens aceitas sem exigir reinicialização. O antigo padrão `interrupt` está descontinuado. O sistema ainda o aceita com um aviso, e uma versão futura o remove. Interromper continua a exigir uma ação explícita em cada envio.
 
 Para provedores sem suporte nativo a orientações durante o turno, `steer_boundary_timeout` aguarda até `45s` pela conclusão de todas as ferramentas ativas antes de cancelar e reenviar o prompt. Defina `"0s"` para cancelar imediatamente. O sistema rejeita durações negativas. Sem observar eventos de ferramentas do runtime, o sistema mantém as orientações na fila até o fim do turno. Uma interrupção explícita sempre cancela de imediato. Alterações em `steer_boundary_timeout` entram em vigor após reiniciar o daemon.
 
-### Limites de mensagens de agentes e monitoramento de respostas
+## Limites de mensagens de agentes e monitoramento de respostas
 
-`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
+`session.messaging.rate_limit_messages` (padrão `30`, intervalo de 1 a 10.000 ou `-1` para desativar o limite) e `session.messaging.rate_limit_window` (padrão `10m`, intervalo de 1 s a 24 h) limitam quantas mensagens uma sessão de agente pode enviar à mesma sessão de destino. A contagem usa registros persistentes de mensagens aceitas. Repetir uma mensagem já aceita não aumenta a contagem. Um envio acima do limite gera `message_rate_limited` (HTTP 429), com `limit`, `window` e `retry_after_seconds` nos detalhes do erro. A recusa afeta apenas esse envio. As duas sessões continuam em execução. `session.messaging.reply_watch_ttl` libera um monitor de resposta `notify_on_complete` pendente, inclusive quando ele aguarda uma mensagem adicional. O padrão é `24h`. `0s` mantém o monitor sem expiração. Os demais valores vão de 1 minuto a 30 dias. No prazo original, o resultado `expired` ativa o remetente e o monitor deixa de contar como trabalho. `session.messaging.queue_promote_after` (padrão `2m`, `0s` ou de 10 s a 24 h) entrega uma mensagem `queue` de outra sessão a um destino que permanece no mesmo turno por muito tempo. Depois desse intervalo, se o provedor aceitar orientações durante o turno, o sistema insere no turno ativo a mensagem de agente mais antiga da fila. O ID original permanece igual para que o monitor continue a acompanhar a resposta. A mesma regra vale para ativações agrupadas de monitores e para resultados de sessões filhas. A inserção nunca interrompe nem cancela o turno ativo. Se o provedor recusar a inserção, a mensagem aguarda o fim do turno. O sistema nunca insere mensagens de agentes enquanto houver uma entrada do operador na fila. `0s` desativa a inserção. Esses valores entram em vigor na inicialização do daemon.
 
 `providers.<name>.steer_capability` aceita `steer_ext`, `concurrent_prompt` ou `none`. Uma extensão de orientação anunciada pelo provedor tem prioridade sobre essa opção. Nos demais casos, o daemon usa o valor configurado, depois uma entrada da tabela de provedores verificada pelo binário e, por último, `none`. O daemon não presume suporte à inserção de mensagens em provedores sem verificação. A opção entra em vigor ao iniciar o processo do provedor.
 
@@ -2452,9 +2512,9 @@ O diretório de execução não fornece configurações de workspace nem de perf
 
 ## Verificações proativas
 
-A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Essas opções entram em vigor após reiniciar o daemon.
+A seção `[agents.always_on]` limita o ciclo de vida da instância e a execução da triagem. Alterações em `rotation_threshold`, `check_in_max_tool_calls`, `check_in_max_write_calls` e `check_in_audit_retention` entram em vigor imediatamente. As outras opções entram em vigor após reiniciar o daemon.
 
-A seção mudou de nome na v0.5.1. A versão seguinte à v0.5.2 rejeita o nome antigo da tabela e os respectivos caminhos de configuração na CLI e nas ferramentas nativas. Os erros indicam o substituto correspondente em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
+A v0.5.1 mudou o nome desta seção. Quando um `config.toml` ainda contém a tabela antiga, o CompozyOS move os valores para `[agents.always_on]` e mantém a original como comentário inativo. A CLI e as ferramentas nativas recusam os caminhos de configuração antigos, e o erro indica o substituto em `agents.always_on`. Consulte [o guia de migração](/docs/migration#always-on-vocabulary). As mensagens de validação identificam `agents.always_on.*`.
 
 | Chave                      | Padrão      | Restrição                                      |
 | -------------------------- | ----------- | ---------------------------------------------- |
@@ -2513,3 +2573,11 @@ env_allow = []
 ### Limite de aceitação automática
 
 `[agents.always_on].auto_accept_per_day` limita o número de propostas de verificação aceitas automaticamente por instância em uma janela móvel de 24 horas. O padrão é `20`. Os valores válidos vão de `0` a `200`. Defina `0` para desativar a seleção automática. Cada ação ainda exige autorização `auto_accept: true` aprovada pelo operador. O limite não concede permissões de ferramentas.
+
+## Páginas relacionadas
+
+- [mcp.json](/docs/configuration/mcp-json) documenta arquivos auxiliares JSON e a substituição de objetos inteiros.
+- [AGENT.md](/docs/configuration/agent-md) documenta `mcp_servers` e hooks locais do agente.
+- [Provedores](/docs/agents/providers) descreve a estrutura de `[providers.<id>.models]` e os padrões de `models.discovery`.
+- [Catálogo de modelos dos provedores](/docs/agents/model-catalog) explica a representação do catálogo, o endpoint compatível com OpenAI e `model.source` de extensões.
+- [Locais dos arquivos](/docs/configuration/file-locations) lista os caminhos exatos dos escopos global e de workspace.

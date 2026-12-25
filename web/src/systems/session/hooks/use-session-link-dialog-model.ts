@@ -104,7 +104,7 @@ export function useSessionLinkDialogModel({
     setPending(true);
     setError(null);
     const { selected } = selection;
-    try {
+    const link = async () => {
       const outcomes = await settleBounded(selected, LINK_CONCURRENCY, candidate =>
         add.mutateAsync(linkRequest(candidate))
       );
@@ -130,9 +130,8 @@ export function useSessionLinkDialogModel({
       );
       selection.keep(retryable.map(({ candidate }) => candidate));
       if (failures.length === 0) closeSessionLinkDialog();
-    } finally {
-      setPending(false);
-    }
+    };
+    await link().finally(() => setPending(false));
   };
 
   return {

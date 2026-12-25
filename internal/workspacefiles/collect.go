@@ -19,14 +19,47 @@ const (
 
 var skippedWalkDirs = map[string]struct{}{".git": {}, "node_modules": {}}
 
+// listing is the outcome of one pass over a root. symlinks names the entries of
+// files that are links, so a reader resolves only those.
+type listing struct {
+	files     []string
+	symlinks  map[string]struct{}
+	truncated bool
+}
+
+func newListing(capacity int) listing {
+	return listing{files: make([]string, 0, capacity), symlinks: make(map[string]struct{})}
+}
+
+func (l *listing) record(file string, symlink bool) {
+	l.files = append(l.files, file)
+	if symlink {
+		l.symlinks[file] = struct{}{}
+	}
+}
+
+func (l *listing) snapshot() *snapshot {
+	snap := newSnapshot(l.files, l.truncated)
+	if len(l.symlinks) == 0 {
+		return snap
+	}
+	for i := range snap.entries {
+		entry := &snap.entries[i].entry
+		if _, ok := l.symlinks[entry.Path]; ok {
+			entry.Symlink = true
+		}
+	}
+	return snap
+}
+
 // collect lists root's files from git, falling back to a bounded walk outside a
 // repository or when git fails or times out.
 func (idx *index) collect(ctx context.Context, root string) (*snapshot, string, error) {
 	var gitErr error
 	if idx.git != nil {
-		files, truncated, err := idx.gitFiles(ctx, root)
+		listed, err := idx.gitFiles(ctx, root)
 		if err == nil {
-			return newSnapshot(files, truncated), sourceGit, nil
+			return listed.snapshot(), sourceGit, nil
 		}
 		gitErr = err
 		if !errors.Is(err, errNotRepository) {
@@ -35,32 +68,31 @@ func (idx *index) collect(ctx context.Context, root string) (*snapshot, string, 
 			)
 		}
 	}
-	files, truncated, err := idx.walkFiles(ctx, root)
+	walked, err := idx.walkFiles(ctx, root)
 	if err != nil {
 		return nil, "", errors.Join(gitErr, err)
 	}
-	return newSnapshot(files, truncated), sourceWalk, nil
+	return walked.snapshot(), sourceWalk, nil
 }
 
 // walkFiles lists regular files and classified symlinks under root without
 // following symlinked directories, skipping .git and node_modules directories.
 // The walk stops and reports truncation at the file cap, after visiting
 // maxWalkEntries directory entries (folders count), or at the build deadline.
-func (idx *index) walkFiles(ctx context.Context, root string) ([]string, bool, error) {
-	files := make([]string, 0, 256)
-	truncated := false
+func (idx *index) walkFiles(ctx context.Context, root string) (listing, error) {
+	walked := newListing(256)
 	visited := 0
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if path != root {
 			visited++
 			if visited > idx.maxWalkEntries {
-				truncated = true
+				walked.truncated = true
 				return fs.SkipAll
 			}
 		}
 		if err := ctx.Err(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
-				truncated = true
+				walked.truncated = true
 				return fs.SkipAll
 			}
 			return err
@@ -98,38 +130,40 @@ func (idx *index) walkFiles(ctx context.Context, root string) ([]string, bool, e
 				return nil
 			}
 		}
-		if len(files) == idx.maxFiles {
-			truncated = true
+		if len(walked.files) == idx.maxFiles {
+			walked.truncated = true
 			return fs.SkipAll
 		}
-		files = append(files, rel)
+		walked.record(rel, symlink)
 		return nil
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("workspacefiles: walk root: %w", err)
+		return listing{}, fmt.Errorf("workspacefiles: walk root: %w", err)
 	}
-	return files, truncated, nil
+	return walked, nil
 }
 
 // classifyListed applies the symlink rule to one git-listed path. A path that
 // no longer exists (a deleted tracked file) is skipped; a listed directory (a
 // submodule gitlink, listed without a trailing slash) is a folder, as mention
 // resolution classifies it; other paths that are not symlinks, or cannot
-// otherwise be inspected, are kept as listed.
-func classifyListed(root string, rel string) (string, bool) {
+// otherwise be inspected, are kept as listed. An uninspected path counts as a
+// symlink, because its real path is not known.
+func classifyListed(root string, rel string) (listed string, symlink bool, keep bool) {
 	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", false
+		return "", false, false
 	}
 	switch {
 	case err != nil:
-		return rel, true
+		return rel, true, true
 	case info.IsDir():
-		return strings.TrimSuffix(rel, "/") + "/", true
+		return strings.TrimSuffix(rel, "/") + "/", false, true
 	case info.Mode()&fs.ModeSymlink == 0:
-		return rel, true
+		return rel, false, true
 	default:
-		return ClassifySymlink(root, rel)
+		listed, keep = ClassifySymlink(root, rel)
+		return listed, true, keep
 	}
 }
 

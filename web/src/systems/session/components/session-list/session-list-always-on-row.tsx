@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { Pin } from "@compozy/ui/icons";
 import { useContext, type ReactNode } from "react";
 
-import { HoverCard, HoverCardTrigger, Icon, cn, formatAbsoluteTime } from "@compozy/ui";
+import { HoverCard, HoverCardTrigger, Icon, cn, useAbsoluteTime } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 import type { useAgentIdentityView } from "@/systems/agent/hooks/use-agent-identity-view";
@@ -140,9 +140,8 @@ function AlwaysOnRowTargetButton({
   const locale = useLocale();
 
   const emphasized = !view.archived && (view.avatarState === "needs-you" || current);
-  const tooltip = [path, host, formatAbsoluteTime(session.updated_at, locale), view.line2Text]
-    .filter(Boolean)
-    .join("\n");
+  const updated = useAbsoluteTime(session.updated_at, locale);
+  const tooltip = [title, path, host, updated, view.line2Text].filter(Boolean).join("\n");
 
   return (
     <HoverCard>

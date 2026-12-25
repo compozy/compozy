@@ -123,15 +123,6 @@ func WithCoordinatorInterrupter(interrupter CoordinatorInterrupter) Option {
 	}
 }
 
-// WithCancellationConcurrency bounds concurrent post-commit session stops.
-func WithCancellationConcurrency(limit int) Option {
-	return func(s *service) {
-		if limit > 0 {
-			s.cancellationLimit = limit
-		}
-	}
-}
-
 // WithResponderPolicy injects the daemon-owned initiator-lineage policy.
 func WithResponderPolicy(policy ResponderPolicy) Option {
 	return func(s *service) {

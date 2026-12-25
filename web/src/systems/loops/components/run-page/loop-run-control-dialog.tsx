@@ -55,7 +55,7 @@ export function LoopRunControlDialog({
   const locale = useLocale();
 
   if (!verb) return null;
-  const copy = loopRunVerbConfirmCopy(verb, runId, status, locale);
+  const copy = loopRunVerbConfirmCopy(verb, runId, locale);
   return (
     <ConfirmDialog
       cancelLabel={copy.cancelLabel}
@@ -69,10 +69,12 @@ export function LoopRunControlDialog({
       error={error}
       eyebrow={copy.eyebrow}
       footNote={
-        <>
-          <Info aria-hidden="true" />
-          <span>{copy.micro}</span>
-        </>
+        copy.micro ? (
+          <>
+            <Info aria-hidden="true" />
+            <span>{copy.micro}</span>
+          </>
+        ) : undefined
       }
       icon={LOOP_RUN_VERB_ICONS[verb]}
       iconTone={LOOP_RUN_VERB_ICON_TONE[verb]}

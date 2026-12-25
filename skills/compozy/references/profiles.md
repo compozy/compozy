@@ -24,14 +24,12 @@ Resolution order is root `--profile`, `COMPOZY_PROFILE`, the remembered choice (
 by every workspace), then `default`. An archived remembered choice falls back to `default` with the
 `archived_remembered_fallback` note.
 
-Per-workspace choices remembered before this change are a deprecated shim removed in v0.5.0. Upgrading
-seeds an empty Global slot from the most recently remembered workspace choice. Until v0.5.0 the CLI
-still resolves a workspace's legacy slot inside that workspace and prints a deprecation warning, and a
-`PUT /api/profiles/selection` with `scope: "workspace"` returns a `Warning` header. Writing the Global
-choice (`compozy profile use`, `profile create`, or the Web switcher) clears every legacy slot. `daemon`, `doctor`, and `update` ignore profile selection.
+No choice belongs to one workspace: `GET` and `PUT /api/profiles/selection` accept only
+`scope: "global"` and answer `400` to `scope: "workspace"`. `daemon`, `doctor`, and `update` ignore
+profile selection.
 
-`GET /api/profiles/selection` returns the effective `profile` for each remembered lens. When the
-remembered profile is archived, `profile` is `default` and optional `note` is
+`GET /api/profiles/selection` returns the effective `profile` of the remembered choice. When the remembered
+profile is archived, `profile` is `default` and optional `note` is
 `archived_remembered_fallback`. The stored choice remains intact and returns after unarchive.
 
 Use structured profile commands. `list` and `current` are reads; `use` persists the shared choice:
@@ -60,7 +58,7 @@ ignoring it: agent definitions (`compozy__agent_list`), agent activity, skill re
 interactions. Session catalog initial state, replay, and live events follow the same
 scope. Agent-native calls derive their immutable session profile and cannot accept a caller-supplied
 replacement. Sessions an agent creates through `compozy__session_create`, `compozy__session_spawn`,
-`compozy__subagent_delegate`, or the in-session `compozy session create` bind the caller session's
+`compozy__subagent_delegate`, or the in-session `compozy session new` bind the caller session's
 profile.
 
 A session's profile never changes. To move work started in the wrong profile, use
@@ -112,7 +110,7 @@ profile owns no work, and structured or non-interactive use requires `--yes`. Jo
 count as owned work even while paused, including configuration and extension definitions. Remove
 them through their owning automation surface before deleting the profile.
 Unarchived agent instances also block deletion. The delete plan inventories archived agent
-instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.9.0
+instances, profile-owned agent memory files, and `archived_task_records` (read-only pre-v0.8.5
 Task archive rows); deletion removes those rows and files through the recoverable lifecycle
 operation, preserving every other profile's memory and archive rows. Export archived history with
 `compozy tasks-archive export --profile <name>` before deleting a profile if you want to keep it.

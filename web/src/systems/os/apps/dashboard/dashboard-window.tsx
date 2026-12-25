@@ -2,7 +2,7 @@ import * as cases from "@compozy/i18n/messages/cases";
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useNavigate } from "@tanstack/react-router";
-import { Home, ServerOff } from "@compozy/ui/icons";
+import { ServerOff } from "@compozy/ui/icons";
 
 import { Button, ConnectionIndicator, Empty, useTopbarSlot } from "@compozy/ui";
 
@@ -83,9 +83,13 @@ function DashboardHome({ windowId }: { windowId: string }) {
     useDashboardWindowModel(windowId);
 
   useTopbarSlot({
-    glyph: <Home />,
     status: (
-      <ConnectionIndicator data-testid="home-connection-indicator" status={connectionStatus} />
+      // A narrow head has room for the page name and the actions only.
+      <ConnectionIndicator
+        className="@max-md/topbar:sr-only"
+        data-testid="home-connection-indicator"
+        status={connectionStatus}
+      />
     ),
     actions: (
       <>

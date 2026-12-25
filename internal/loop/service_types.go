@@ -4,15 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/gate"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-// WorkspaceID is the workspace owner for loop aggregate state.
+// WorkspaceID is the workspace owner for loop aggregate state. An empty value is the User scope
+// of the profile that owns the run. The API boundary refuses a request without a workspace selector.
 type WorkspaceID string
+
+// Selector returns the value that names this scope in a public path or command.
+func (w WorkspaceID) Selector() string {
+	if workspaceID := strings.TrimSpace(string(w)); workspaceID != "" {
+		return workspaceID
+	}
+	return workspaceaccess.UserSelector
+}
 
 // RunID is the durable loop_runs primary key.
 type RunID string

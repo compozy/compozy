@@ -1,0 +1,160 @@
+---
+title: Redes e proxies
+description: Configure o proxy e os certificados do CompozyOS e veja os hosts que cada recurso usa.
+---
+
+Algumas redes só permitem acesso à internet por um proxy ou assinam novamente o tráfego TLS com um certificado próprio. Esta página mostra como executar o CompozyOS nesse tipo de rede.
+
+## Como definir o proxy
+
+O daemon lê o proxy do próprio ambiente ao iniciar.
+
+| Variável      | Finalidade                                                                                   |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `HTTPS_PROXY` | Proxy para endereços `https`. A maioria das redes precisa desta variável.                    |
+| `HTTP_PROXY`  | Proxy para endereços `http`.                                                                 |
+| `NO_PROXY`    | Hosts que dispensam o proxy, separados por vírgulas. Exemplo: `.corp.example.com,10.0.0.0/8` |
+| `ALL_PROXY`   | Proxy para programas que leem este nome. O daemon repassa a variável, mas não a usa.         |
+
+Os nomes em minúsculas também funcionam.
+
+### Daemon iniciado por um shell
+
+Defina as variáveis no shell. Depois, pare o daemon e inicie-o nesse mesmo shell.
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:3128
+export HTTP_PROXY=http://proxy.example.com:3128
+export NO_PROXY=.corp.example.com
+
+compozy daemon stop
+compozy daemon start
+```
+
+`compozy daemon restart` mantém o ambiente do daemon em execução. O comando não lê variáveis novas do shell.
+
+### Serviço do usuário
+
+O systemd e o launchd não leem as variáveis do seu shell. `compozy service install` copia as variáveis de proxy e de certificados do shell para o serviço.
+
+```bash
+export HTTPS_PROXY=http://proxy.example.com:3128
+compozy service install
+compozy service status
+```
+
+`compozy service status` mostra os nomes das variáveis no serviço e nunca mostra os valores. Com `--json`, os nomes ficam em `environment`. Execute `compozy service install` novamente após alterar uma variável. Cada instalação grava as variáveis do shell atual e remove as outras.
+
+### Aplicativo para desktop
+
+O aplicativo para desktop inicia o daemon com o ambiente do próprio aplicativo. Ele importa apenas `PATH` do shell de login. Defina as variáveis para a sua conta de usuário. Depois, encerre o aplicativo, execute `compozy daemon stop` e abra o aplicativo novamente.
+
+- **macOS**: execute `launchctl setenv HTTPS_PROXY http://proxy.example.com:3128`. O macOS esquece o valor quando você sai da conta. Execute o comando novamente após cada login.
+- **Linux**: inclua `HTTPS_PROXY=http://proxy.example.com:3128` em `~/.config/environment.d/proxy.conf`. Saia da conta e entre novamente. Isso funciona em ambientes gráficos que usam sessões de usuário do systemd.
+- **Windows**: execute `setx HTTPS_PROXY "http://proxy.example.com:3128"`.
+
+Se você usa o serviço do usuário, o aplicativo se conecta ao daemon desse serviço. Nesse caso, defina as variáveis no serviço.
+
+O aplicativo baixa as próprias atualizações com as configurações de proxy do sistema operacional.
+
+## Programas que recebem o proxy
+
+| Programa                                                                         | Variáveis de proxy que ele recebe |
+| -------------------------------------------------------------------------------- | --------------------------------- |
+| Agentes com `env_policy = "filtered"` (o padrão) e os programas que eles iniciam | Todas, sem alterações             |
+| Agentes com `env_policy = "isolated"`                                            | Endereços sem credenciais         |
+| Extensões, hooks e servidores MCP locais (`stdio`) que o CompozyOS inicia        | Endereços sem credenciais         |
+
+Quando o CompozyOS repassa um proxy a um agente isolado, uma extensão, um hook ou um servidor MCP local, ele adiciona `localhost`, `127.0.0.1` e `::1` a `NO_PROXY`. As solicitações ao seu próprio computador continuam diretas.
+
+Um valor na definição de uma extensão, um hook ou um servidor MCP substitui o valor do daemon.
+
+```toml
+[[mcp_servers]]
+name = "issues"
+command = "npx"
+args = ["-y", "@example/issues-mcp"]
+env = { HTTPS_PROXY = "http://other-proxy.example.com:3128", NO_PROXY = "localhost,127.0.0.1,::1" }
+```
+
+### Endereço de proxy com senha
+
+Um endereço como `http://user:password@proxy.example.com:3128` contém credenciais. O daemon o usa nas próprias solicitações. Ele não repassa o endereço a extensões, hooks, servidores MCP locais ou agentes isolados, e `compozy service install` não o copia. Um aviso informa o nome da variável e nunca o valor.
+
+Para fornecer o endereço a um programa em que você confia, vincule-o como segredo na definição desse programa.
+
+```toml
+secret_env = { HTTPS_PROXY = "env:HTTPS_PROXY" }
+```
+
+No serviço do usuário do Linux, execute `systemctl --user edit compozy.service` e adicione o endereço.
+
+```ini
+[Service]
+Environment="HTTPS_PROXY=http://user:password@proxy.example.com:3128"
+```
+
+Depois, execute `systemctl --user restart compozy.service`. Esse arquivo é separado do arquivo gravado por `compozy service install`. Por isso, uma nova instalação o mantém.
+
+## Solicitações que não usam o proxy
+
+O CompozyOS se conecta diretamente nestas solicitações. Ele verifica o endereço do destino antes da conexão, e um proxy ocultaria esse endereço.
+
+- servidores MCP remotos e o login neles
+- downloads de extensões e plugins e a API do GitHub que os localiza
+- fontes do Marketplace em um repositório Git
+- imagens que uma extensão mostra na transcrição
+
+As conexões com outro computador pela rede local, pela tailnet ou por SSH também são diretas.
+
+Em uma rede sem acesso direto, [instale a extensão de uma pasta local](/docs/extensions/install) e use um servidor MCP local no lugar de um remoto.
+
+## Hosts para um firewall
+
+Libere os hosts dos recursos que você usa. Todas as conexões saem do seu computador pela porta 443, exceto quando a tabela indica outra porta.
+
+| Recurso                                        | Hosts                                                                                                                                                                                     | Usa o proxy             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Script de instalação                           | `compozy.com`, `github.com`, `tuf-repo-cdn.sigstore.dev` para verificar a assinatura                                                                                                      | Sim                     |
+| Login e acesso remoto                          | `cloud.compozy.com`, `*.compozy.run`                                                                                                                                                      | Sim                     |
+| Rota hospedada deste computador                | `github.com` para o conector e, depois, a Cloudflare na porta 7844                                                                                                                        | Veja abaixo             |
+| Atualizações do runtime                        | `api.github.com`, `github.com`, `tuf-repo-cdn.sigstore.dev` para verificar a assinatura                                                                                                   | Sim                     |
+| Atualizações do aplicativo para desktop        | `raw.githubusercontent.com`, `github.com`                                                                                                                                                 | Configuração do sistema |
+| Catálogo do Marketplace                        | `raw.githubusercontent.com`                                                                                                                                                               | Sim                     |
+| Extensões, plugins e publicação                | `api.github.com`, `github.com`, `uploads.github.com` e os hosts de outras fontes                                                                                                          | Não                     |
+| Adaptadores de agentes e servidores MCP do npm | `registry.npmjs.org` ou o registro definido no npm                                                                                                                                        | Sim                     |
+| Catálogo de modelos                            | `models.dev`, `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `openrouter.ai`, `ai-gateway.vercel.sh`                                                         | Sim                     |
+| Uso dos provedores                             | `api.anthropic.com`, `chatgpt.com`, `cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.googleapis.com`, `cursor.com`, `api.z.ai`, `api.kimi.com`, `openrouter.ai`, `ai-gateway.vercel.sh` | Sim                     |
+| Modelo de ditado neste computador              | `huggingface.co`, `cdn.jsdelivr.net`                                                                                                                                                      | Sim                     |
+| Navegador que o CompozyOS baixa                | `googlechromelabs.github.io`, `storage.googleapis.com`                                                                                                                                    | Sim                     |
+| Configuração de outro computador por SSH       | `github.com` a partir deste computador e a porta SSH do outro computador                                                                                                                  | Apenas o GitHub         |
+
+- O GitHub e o Hugging Face redirecionam os downloads para servidores de arquivos próprios. Libere os hosts de download que esses serviços documentam.
+- A rota hospedada precisa de uma conexão direta com a Cloudflare na porta 7844. Consulte [Rota hospedada](/docs/computers/remote-host).
+- Cada CLI de agente também se conecta aos hosts do provedor dela. Consulte a documentação do provedor.
+- Os endpoints que você configura, como um servidor de transcrição ou um coletor OpenTelemetry, usam o proxy.
+
+## Certificados
+
+Em uma rede que assina novamente o tráfego TLS (Netskope, Zscaler, proxies corporativos), cada programa precisa confiar na autoridade certificadora da rede. O daemon usa o repositório de certificados do sistema operacional. Os programas filhos costumam usar um repositório próprio. Defina a variável que cada um lê.
+
+| Variável              | Valor                                   | Lida por                           |
+| --------------------- | --------------------------------------- | ---------------------------------- |
+| `NODE_EXTRA_CA_CERTS` | Caminho de um arquivo PEM               | Programas em Node.js               |
+| `REQUESTS_CA_BUNDLE`  | Caminho de um arquivo PEM               | Programas em Python com `requests` |
+| `SSL_CERT_FILE`       | Caminho de um arquivo PEM               | Programas com OpenSSL              |
+| `SSL_CERT_DIR`        | Caminho de um diretório de certificados | Programas com OpenSSL              |
+
+Agentes, extensões, hooks e servidores MCP locais recebem essas variáveis do daemon quando elas estão definidas e não estão vazias. Elas contêm caminhos, não segredos. Um valor na definição de uma extensão, um hook ou um servidor MCP substitui o valor herdado. `compozy service install` copia as variáveis para o serviço do usuário.
+
+No Linux, o daemon também lê `SSL_CERT_FILE` e `SSL_CERT_DIR`.
+
+## Trabalho sem conexão
+
+O primeiro login precisa de uma conexão com `cloud.compozy.com`. Depois dele, as sessões locais, os Loops, os worktrees e os terminais funcionam sem a nuvem. Um agente ainda precisa dos hosts do provedor dele. Consulte [Login e uso offline](/docs/account/sign-in).
+
+## Páginas relacionadas
+
+- [Operações do daemon](/docs/operations/daemon) explica o serviço do usuário e os logs.
+- [Variáveis de ambiente](/docs/configuration/env-vars) lista as variáveis que cada programa filho recebe.
+- [Solução de problemas](/docs/operations/troubleshooting) ajuda quando o daemon não inicia.

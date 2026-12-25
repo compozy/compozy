@@ -73,12 +73,12 @@ export function automationFormDestination(
   return workspaceName(workspaceId ?? "") ?? workspaceId ?? "project";
 }
 
-/** The one-shot time an edit started from; unchanged, it may already be past. */
-export function savedOneShotTime(
+/** The schedule an edit started from; unchanged, the daemon accepts it again. */
+export function savedScheduleOf(
   draft: AutomationFormDraft,
   mode: "create" | "edit"
-): string | undefined {
-  return mode === "edit" && draft.schedule.mode === "at" ? draft.schedule.time : undefined;
+): JobSchedule | undefined {
+  return mode === "edit" ? draft.schedule : undefined;
 }
 
 /** Options opens itself when editing, when retries are on, or when the automation is off. */

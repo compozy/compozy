@@ -1,15 +1,15 @@
 ---
 title: Database Operations
-description: Back up, inspect, and clean up CompozyOS's SQLite databases.
+description: Find, inspect, and clean up CompozyOS's SQLite databases, and recover a damaged file.
 ---
 
-Use this guide when you need to back up CompozyOS state, inspect stored sessions, or retire old session
-directories.
+Use this guide when you need to inspect stored sessions, retire old session directories, or recover a damaged
+database. To copy your data, use [Back up, restore and move](/docs/operations/backup-and-restore).
 
 <OperatorNote>
   CompozyOS uses SQLite in WAL mode. A live filesystem copy must include the database file and its
-  `-wal` and `-shm` sidecar files, or use SQLite's backup command. The simplest safe backup is a
-  cold backup while the daemon is stopped.
+  `-wal` and `-shm` sidecar files, or use SQLite's backup command. The safest backup is a copy of
+  the complete home while the daemon is stopped.
 </OperatorNote>
 
 ## Find the databases
@@ -20,15 +20,15 @@ Set the home path used by the commands below:
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 ```
 
-| Path                                            | Purpose                                                                                                                                                          |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `$COMPOZY_HOME/compozy.db`                      | Global catalog for workspaces, sessions, token totals, permission logs, automation, extensions, Loops, executions, tool process checkpoints, and archived Tasks. |
-| `$COMPOZY_HOME/backups/`                        | Owner-only pre-upgrade SQLite backups (`compozy-<schema>-<timestamp>.db` + `.ok` + optional `.telemetry.db`), excluded from support bundles.                     |
-| `$COMPOZY_HOME/upgrade/`                        | Owner-only temporary copy-then-swap upgrade directory (`status.json` survives pre-commit failures), excluded from support bundles.                               |
-| `$COMPOZY_HOME/compozy.db.telemetry.db`         | Cross-session event summaries and their indexes, with an independent write lock.                                                                                 |
-| `$COMPOZY_HOME/compozy.db.search.db`            | Text index of the [session search](/docs/sessions/search#the-search-index). It is a copy of text from the session databases, so CompozyOS can build it again.    |
-| `$COMPOZY_HOME/sessions/<session-id>/events.db` | Full event store for one CompozyOS session.                                                                                                                      |
-| `$COMPOZY_HOME/sessions/<session-id>/meta.json` | Session metadata used for listing, status, resume, and boot reconciliation.                                                                                      |
+| Path                                            | Purpose                                                                                                                                                                                                                      |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$COMPOZY_HOME/compozy.db`                      | Global catalog for workspaces, sessions, token totals, permission logs, automation, extensions, Loops, executions, tool process checkpoints, and archived Tasks.                                                             |
+| `$COMPOZY_HOME/backups/`                        | Owner-only SQLite backups of the global database, made only when a home from v0.8.4 or earlier starts a newer release (`compozy-<schema>-<timestamp>.db` + `.ok` + optional `.telemetry.db`). Excluded from support bundles. |
+| `$COMPOZY_HOME/upgrade/`                        | Owner-only temporary copy-then-swap upgrade directory (`status.json` survives pre-commit failures), excluded from support bundles.                                                                                           |
+| `$COMPOZY_HOME/compozy.db.telemetry.db`         | Cross-session event summaries and their indexes, with an independent write lock.                                                                                                                                             |
+| `$COMPOZY_HOME/compozy.db.search.db`            | Text index of the [session search](/docs/sessions/search#the-search-index). It is a copy of text from the session databases, so CompozyOS can build it again.                                                                |
+| `$COMPOZY_HOME/sessions/<session-id>/events.db` | Full event store for one CompozyOS session.                                                                                                                                                                                  |
+| `$COMPOZY_HOME/sessions/<session-id>/meta.json` | Session metadata used for listing, status, resume, and boot reconciliation.                                                                                                                                                  |
 
 The global database is an index and catalog. The per-session `events.db` files hold the detailed
 session timeline.
@@ -84,88 +84,18 @@ or replace database ownership.
   caption="CompozyOS separates global catalog state from per-session event history."
 />
 
-## Back up while the daemon is stopped
+## Back up and restore
 
-This example copies the databases and session files.
-Before an upgrade, [copy the complete home](#back-up-the-complete-home-before-an-upgrade).
-Prevent automatic restarts until the backup is complete.
+<a id="back-up-while-the-daemon-is-stopped"></a>
+<a id="back-up-the-complete-home-before-an-upgrade"></a>
+<a id="back-up-a-live-daemon-with-sqlite"></a>
 
-```bash
-export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-backup="$HOME/compozy-backups/$(date +%Y%m%d-%H%M%S)"
+Copy [the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home), and not only the databases.
+The databases do not contain the Vault key, attached files, profiles, agents and extension data. Without the Vault
+key, the stored secrets in `compozy.db` do not open.
 
-compozy daemon stop
-mkdir -p "$backup"
-cp -a "$COMPOZY_HOME"/compozy.db* "$backup"/
-cp -a "$COMPOZY_HOME/sessions" "$backup"/sessions
-```
-
-These commands copy the global and telemetry databases, their WAL sidecars, session event databases and session metadata.
-If you use Swarm, [copy each workspace and profile store](/docs/extensions/swarm#recover-after-a-swarm-upgrade)
-into `$backup/extension-data/` while the daemon is offline.
-
-After you verify the backup, restart the daemon.
-
-```bash
-compozy daemon start
-```
-
-## Back up the complete home before an upgrade
-
-Quit the desktop app. If the daemon runs, use `compozy daemon stop` and wait for it to stop.
-Keep both stopped until the copy finishes. Run the following Bash commands on macOS or Linux.
-
-```bash
-(
-  set -eu
-  umask 077
-  source_dir="$(cd "${COMPOZY_HOME:-$HOME/.compozy}" && pwd -P)"
-  destination="$(cd "$HOME" && pwd -P)"
-  case "$destination/" in
-    "${source_dir%/}/"*)
-      echo "Choose a backup location outside the CompozyOS home." >&2
-      exit 1
-      ;;
-  esac
-  backup="$(mktemp -d "$destination/compozy-backup.XXXXXXXX")"
-  cp -a "$source_dir" "$backup/home"
-  printf '%s\n' "$backup/home"
-)
-```
-
-The command prints the path to a new copy in a private directory.
-The copy includes configuration, profiles, agents, skills, extension data, databases, sidecars and session files under the home.
-If you use Swarm, [verify each workspace and profile store](/docs/extensions/swarm#recover-after-a-swarm-upgrade) in the copy.
-The copy preserves symbolic links. Protect this copy as private data.
-Keep separate backups of external workspaces, link targets and credentials in the system keychain.
-
-Keep the original backup intact. For recovery, use a separate working copy with the matching daemon version.
-Preserve the upgraded home before you put the working copy at the original location.
-Verify the workspace IDs and configuration before you resume work.
-
-## Back up a live daemon with SQLite
-
-Use SQLite's backup command when you cannot stop the daemon. This procedure excludes Swarm stores and captures.
-
-```bash
-export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
-backup="$HOME/compozy-backups/$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$backup/sessions"
-
-sqlite3 "$COMPOZY_HOME/compozy.db" ".backup '$backup/compozy.db'"
-sqlite3 "$COMPOZY_HOME/compozy.db.telemetry.db" ".backup '$backup/compozy.db.telemetry.db'"
-
-find "$COMPOZY_HOME/sessions" -mindepth 2 -maxdepth 2 -name events.db -type f -print0 |
-while IFS= read -r -d '' db; do
-  session_dir="$(basename "$(dirname "$db")")"
-  mkdir -p "$backup/sessions/$session_dir"
-  sqlite3 "$db" ".backup '$backup/sessions/$session_dir/events.db'"
-  cp -a "$(dirname "$db")/meta.json" "$backup/sessions/$session_dir/meta.json"
-done
-```
-
-This reads each database through SQLite with its committed WAL state. Each file reflects its own
-backup time; use a stopped-daemon backup when you need one consistent restore point across files.
+[Back up, restore and move](/docs/operations/backup-and-restore) has the procedures for a stopped daemon, for a
+running daemon, for a restore and for a move to another computer.
 
 ## Inspect the global catalog
 
@@ -201,6 +131,8 @@ where state in ('running', 'interrupting')
 order by updated_at desc;
 ```
 
+CompozyOS deletes the checkpoint of a finished process after seven days, or when you delete its session.
+
 The global catalog records summaries and indexes. Use the session event database when you need the
 ordered event stream for one session.
 
@@ -213,7 +145,7 @@ CompozyOS versions each SQLite authority as an independent Goose migration strea
 | `global`    | `$COMPOZY_HOME/compozy.db` global runtime tables        | `goose_db_version_global`    |
 | `telemetry` | `$COMPOZY_HOME/compozy.db.telemetry.db` event summaries | `goose_db_version_telemetry` |
 | `session`   | Per-session `events.db`                                 | `goose_db_version_session`   |
-| `workspace` | Workspace-local `.compozy/compozy.db`                   | `goose_db_version_workspace` |
+| `workspace` | `$COMPOZY_HOME/workspaces/<workspace-id>/compozy.db`    | `goose_db_version_workspace` |
 | `search`    | `$COMPOZY_HOME/compozy.db.search.db` session text index | `goose_db_version_search`    |
 
 Before CompozyOS runs pending SQL migrations, it rejects pre-Goose markers, validates the embedded
@@ -223,16 +155,14 @@ version table to repair drift and does not read an incompatible database as a fa
 The `search` stream has a different rule, because its file is derived. If the file is damaged or newer
 than the binary, CompozyOS deletes it and builds it again.
 
-### Upgrade from global schema 255 to 256
+<a id="upgrade-from-global-schema-255-to-256"></a>
 
-Before the first start, stop the daemon and [copy the complete home](#back-up-the-complete-home-before-an-upgrade).
-Keep a copy of the complete home, including session files, the telemetry database and all sidecars.
-This upgrade adds a failure code to runtime diagnostics. It does not create an automatic backup.
+### Databases after an update
 
-A daemon that supports only schema 255 refuses the upgraded database.
-Use a binary that supports schema 256, or deploy a forward fix.
-If you must use the old binary, start it with a separate copy of the matching pre-upgrade backup.
-That copy lacks later changes. Preserve the upgraded home. Never lower a schema version by hand.
+Most releases add migrations, and an older release refuses the migrated databases. An update does not make a
+backup of them. [Copy the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home) before you update.
+[Update and roll back](/docs/operations/upgrade-and-rollback) lists the releases that change a database, and has
+the steps to return to an older release. Never lower a schema version by hand.
 
 ### Inspect the active schema
 
@@ -355,7 +285,7 @@ must move a directory, use the conservative filesystem procedure below instead o
    compozy daemon stop
    ```
 
-3. Back up `COMPOZY_HOME` using the cold backup steps above.
+3. [Back up the complete home](/docs/operations/backup-and-restore#back-up-the-complete-home).
 
 4. Move the old stopped session directory into an archive location:
 
@@ -392,8 +322,8 @@ If this happens:
 2. Make a cold copy of the complete containing `COMPOZY_HOME` or workspace `.compozy` family, including every
    database and SQLite sidecar.
 3. Diagnose the copy. Do not run repair or migration writes against the original files.
-4. Restore a complete known-good family, or select a separate fresh `COMPOZY_HOME` when discarding the
-   retained state is acceptable.
+4. [Restore a complete known-good family](/docs/operations/backup-and-restore#restore-a-backup), or select a
+   separate fresh `COMPOZY_HOME` when discarding the retained state is acceptable.
 5. Start the daemon and run `compozy doctor`.
 
 Do not restore only the `.db` file while retaining sidecars from another point in time. The original
@@ -401,6 +331,7 @@ family is recovery evidence, not a backup strategy.
 
 ## Related pages
 
+- [Back up, restore and move](/docs/operations/backup-and-restore) copies and restores the complete home.
 - [Daemon Operations](/docs/operations/daemon) covers the runtime files that point to these databases.
 - [Session Events](/docs/sessions/events) explains the session event stream stored in `events.db`.
 - [File Locations](/docs/configuration/file-locations) lists the full `COMPOZY_HOME` layout.

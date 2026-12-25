@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -90,7 +91,8 @@ func eventSummaryAllowsGlobalScope(eventType string) bool {
 }
 
 // EventSummaryQuery filters event summaries through one explicit profile or the
-// AllProfiles aggregate.
+// AllProfiles aggregate. Each read is bounded: a zero Limit selects
+// DefaultEventSummaryLimit, and BeforeSequence or AfterSequence continues it.
 type EventSummaryQuery struct {
 	// SequenceOrder selects a bounded recent stream window; Forward selects its next page, including cursor zero.
 	SequenceOrder bool
@@ -110,8 +112,10 @@ type EventSummaryQuery struct {
 	Component     string
 	ErrorOnly     bool
 	AfterSequence int64
-	Since         time.Time
-	Limit         int
+	// BeforeSequence selects the newest rows below this sequence.
+	BeforeSequence int64
+	Since          time.Time
+	Limit          int
 }
 
 // Validate rejects an implicit profile lens before checking query bounds.
@@ -124,6 +128,12 @@ func (q EventSummaryQuery) Validate() error {
 	}
 	if q.AfterSequence < 0 {
 		return fmt.Errorf("store: invalid event summary after sequence %d", q.AfterSequence)
+	}
+	if q.BeforeSequence < 0 {
+		return fmt.Errorf("store: invalid event summary before sequence %d", q.BeforeSequence)
+	}
+	if q.BeforeSequence > 0 && q.ReadsForward() {
+		return errors.New("store: event summary before and after sequences exclude each other")
 	}
 	if !eventspkg.ValidOutcome(q.Outcome) {
 		return fmt.Errorf("store: invalid event summary outcome %q", q.Outcome)

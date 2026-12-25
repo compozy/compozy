@@ -437,6 +437,63 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		})
 	}
 
+	// Invariant: a wake that the queue of the creator refused is offered again until the creator admits it
+	// or the child advances.
+	for _, test := range []struct {
+		name      string
+		badge     Badge
+		wantCalls int
+	}{
+		{name: "Should deliver a refused result after the creator queue drains", badge: BadgeDone, wantCalls: 3},
+		{name: "Should drop a refused alarm after its child stopped", badge: BadgeWaitingForInput, wantCalls: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			notifier := &recordingSpawnWakeNotifier{err: ErrSpawnWakeRetryable}
+			manager := spawnWakeTestManager(notifier, nil)
+			manager.sessions = map[string]*Session{"child-1": {ID: "child-1", State: StateStopped}}
+			supervise := func() {
+				t.Helper()
+				if err := manager.Supervise(t.Context(), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manager.dispatchSpawnWake(t.Context(), spawnWakeTestInfo(true), test.badge)
+			supervise()
+			notifier.mu.Lock()
+			notifier.err = nil
+			notifier.mu.Unlock()
+			supervise()
+			supervise()
+			if _, events := notifier.calls(); len(events) != test.wantCalls {
+				t.Fatalf("wake calls = %d, want %d", len(events), test.wantCalls)
+			}
+		})
+	}
+
+	// Invariant: a queue row that merges the results of several children never presents them as one child.
+	t.Run("Should name no single child on a row that merges several results", func(t *testing.T) {
+		t.Parallel()
+		prompt := &store.SessionInputSyntheticPrompt{
+			Metadata: []byte(`{"child_session_id":"child-1","child_agent_name":"researcher","badge":"done",` +
+				`"reason":"completed","wake_event_id":"wake-1"}`),
+			CoalesceKey: SpawnWakeCoalesceKey,
+		}
+		single, err := syntheticPromptMeta(prompt)
+		if err != nil || single.InputKind() != acp.PromptSyntheticKindSessionChild ||
+			single.ChildSessionID != "child-1" || single.Reason != "completed" || pendingCoalescedWakes(prompt) != 0 {
+			t.Fatalf("single result = %+v, %v; want the child itself", single, err)
+		}
+		prompt.CoalescedMessageIDs = []string{"wake-2", "wake-3"}
+		merged, err := syntheticPromptMeta(prompt)
+		if err != nil || merged.InputKind() != acp.PromptSyntheticKindSessionChild ||
+			merged.ChildSessionID != "" || merged.ChildAgentName != "" || merged.Badge != "" ||
+			merged.Reason != "children_coalesced" || merged.Summary != "3 child sessions" ||
+			pendingCoalescedWakes(prompt) != 3 {
+			t.Fatalf("merged results = %+v, %v; want a neutral summary of three children", merged, err)
+		}
+	})
+
 	// Invariant: child attention names native sign-in separately from a permission request.
 	// Owner: session spawn wake; canonical dispatch suite.
 	for _, tc := range []struct {
@@ -650,19 +707,24 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		parentID    string
 		notifierErr error
 		wantReason  string
+		wantLevel   slog.Level
 	}{
 		{
 			name: "Should audit creator opt out", notify: false,
-			parentID: "parent-1", wantReason: "wake_creator_disabled",
+			parentID: "parent-1", wantReason: "wake_creator_disabled", wantLevel: slog.LevelDebug,
 		},
-		{name: "Should audit self wake", notify: true, parentID: "child-1", wantReason: "self_wake"},
+		{
+			name: "Should audit self wake", notify: true, parentID: "child-1",
+			wantReason: "self_wake", wantLevel: slog.LevelDebug,
+		},
 		{
 			name: "Should audit a creator that is not live", notify: true, parentID: "parent-1",
-			notifierErr: ErrSpawnWakeSessionNotLive, wantReason: "session_not_live",
+			notifierErr: ErrSpawnWakeSessionNotLive, wantReason: "session_not_live", wantLevel: slog.LevelWarn,
 		},
 		{
 			name: "Should audit delivery failure", notify: true, parentID: "parent-1",
-			notifierErr: errors.New("provider rejected compozy_claim_private-token"), wantReason: "delivery_failed",
+			notifierErr: errors.New("provider rejected compozy_claim_private-token"),
+			wantReason:  "delivery_failed", wantLevel: slog.LevelWarn,
 		},
 	}
 	for _, test := range tests {
@@ -680,6 +742,8 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 			if got := logs.String(); !strings.Contains(got, "session.spawn_wake.suppressed") ||
 				!strings.Contains(got, "suppression_reason="+test.wantReason) {
 				t.Fatalf("wake audit log = %q, want suppression %q", got, test.wantReason)
+			} else if !strings.Contains(got, "level="+test.wantLevel.String()+" ") {
+				t.Fatalf("wake audit log = %q, want level %s", got, test.wantLevel)
 			} else if strings.Contains(got, "compozy_claim_private-token") {
 				t.Fatalf("wake audit log leaked claim token: %q", got)
 			}
@@ -707,8 +771,25 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 		}
 		h.manager.retryChildSettleWake(t.Context(), child.Info())
 		_, wakes := notifier.calls()
-		if len(wakes) != 1 || wakes[0].completedTurnID == "nested-turn" {
+		if len(wakes) != 1 || wakes[0].settledTurnID == "nested-turn" {
 			t.Fatalf("child wakes = %+v, want only the original completion", wakes)
+		}
+	})
+	t.Run("Should not report a turn that a restart interrupted as completed", func(t *testing.T) {
+		t.Parallel()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		stream, err := h.manager.Prompt(t.Context(), child.ID, "complete the assignment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		recordReplyEvent(t, h, child, acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "interrupted-turn"})
+		recordReplyEvent(t, h, child, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "interrupted-turn",
+			StopReason: string(store.StopShutdown), Text: "Interrupted by daemon restart."})
+		h.manager.retryChildSettleWake(t.Context(), child.Info())
+		if _, wakes := notifier.calls(); len(wakes) != 1 {
+			t.Fatalf("child wakes = %+v, want only the completed turn", wakes)
 		}
 	})
 	// Invariant: a same-badge completion survives lookup failure and an older reply watch.
@@ -752,7 +833,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 				defer func() { h.manager.replyWatches = nil }()
 			}
 			wake := h.manager.publishLifecycleAttentionTransitionWakeLocked(
-				t.Context(), before, &after, true, completedTurnID,
+				t.Context(), before, &after, settledTurn{id: completedTurnID},
 			)
 			if wake == nil {
 				t.Fatal("same-badge completion did not schedule delivery")
@@ -818,6 +899,52 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			}
 			if events[0].Reason != want {
 				t.Fatalf("reason=%s, want %s", events[0].Reason, want)
+			}
+		})
+	}
+	for _, watched := range []bool{false, true} {
+		name := "Should report the failed turn of an unattended provenance child"
+		if watched {
+			name = "Should report the failed turn of a watched provenance child"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, parent, notifier := newAlwaysOnWakeHarness(t)
+			child := createAlwaysOnWakeChild(t, h, parent.ID)
+			if watched {
+				if _, err := h.manager.SessionPresence(t.Context(), child.ID, "", true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.driver.mu.Lock()
+			h.driver.promptHook = func(proc *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
+				events := make(chan acp.AgentEvent, 1)
+				events <- acp.AgentEvent{Type: acp.EventTypeError, SessionID: proc.handle.SessionID,
+					TurnID: req.TurnID, Timestamp: h.manager.now(), Error: "The model refused the request."}
+				close(events)
+				return events, nil
+			}
+			h.driver.mu.Unlock()
+			stream, err := h.manager.Prompt(t.Context(), child.ID, "finish the assigned work")
+			if err != nil {
+				t.Fatal(err)
+			}
+			collectEvents(t, stream)
+			info := child.Info()
+			if got := TurnFailedAttention(info, BadgeForInfo(info)); got == watched || BadgeForInfo(info) == BadgeDone {
+				t.Fatalf("badge = %s, failed attention = %t with a viewer = %t", BadgeForInfo(info), got, watched)
+			}
+			h.manager.forgetSpawnWakeEvents(child.ID)
+			h.manager.retryChildSettleWakes(t.Context())
+			_, wakes := notifier.calls()
+			if len(wakes) != 1 || !wakes[0].Automatic || wakes[0].Reason != SpawnWakeReasonFailed ||
+				wakes[0].Badge != BadgeFailed || !strings.Contains(wakes[0].Detail, "The model refused the request.") {
+				t.Fatalf("wakes = %+v, want one automatic failed wake with the cause", wakes)
+			}
+			meta := &acp.PromptSyntheticMeta{Kind: SpawnWakeKindChildSettled, ChildSessionID: child.ID,
+				WakeEventID: wakes[0].WakeEventID, Badge: string(wakes[0].Badge), Reason: string(wakes[0].Reason)}
+			if err := h.manager.validateSpawnWake(t.Context(), parent.ID, meta); err != nil {
+				t.Fatalf("queued failed wake validation = %v, want current", err)
 			}
 		})
 	}
@@ -1202,8 +1329,7 @@ func TestAlwaysOnChildSettleWake(t *testing.T) {
 			t.Context(),
 			before,
 			&after,
-			true,
-			"later-turn",
+			settledTurn{id: "later-turn"},
 		); wake != nil {
 			wake()
 		}
@@ -1355,7 +1481,7 @@ func spawnWakeTestManager(notifier SpawnWakeNotifier, logs *bytes.Buffer) *Manag
 		logs = &bytes.Buffer{}
 	}
 	return &Manager{
-		logger:              slog.New(slog.NewTextHandler(logs, nil)),
+		logger:              slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		spawnWakeNotifier:   notifier,
 		spawnWakeEventIDs:   make(map[string]struct{}),
 		spawnWakeEventOrder: make([]string, 0),
@@ -1382,19 +1508,48 @@ func spawnWakeTestInfo(notify bool) *Info {
 	}
 }
 
-// Invariant: a canceled child turn must not emit a completed spawn wake, while
-// the same terminal edge still wakes the creator for a normal completion.
+// Invariant: the badge and the spawn wake report how the turn ended. A canceled child
+// turn wakes nobody, and a failed turn never reports a completed result.
 // Owner: spawn wake dispatch; canonical spawn_wake_test.go suite.
 func TestFinishPromptPumpSpawnWakeCancelSuppression(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		canceled  bool
-		wantWakes int
+		name       string
+		canceled   bool
+		failed     bool
+		watched    bool
+		stop       acp.PromptStopReason
+		fatal      *store.SessionFailure
+		wantReason SpawnWakeReason
+		wantBadge  Badge
 	}{
-		{name: "Should suppress the completed wake for a canceled turn", canceled: true, wantWakes: 0},
-		{name: "Should deliver the completed wake for a normal turn", canceled: false, wantWakes: 1},
+		{name: "Should suppress the completed wake for a canceled turn", canceled: true, wantBadge: BadgeDone},
+		{
+			name: "Should suppress the failed wake for an error that confirms a cancellation", canceled: true,
+			failed: true, wantBadge: BadgeDone,
+		},
+		{
+			name:       "Should deliver the completed wake for a normal turn",
+			wantReason: SpawnWakeReasonCompleted, wantBadge: BadgeDone,
+		},
+		{
+			name: "Should suppress the completed wake for a turn that the provider canceled",
+			stop: acp.PromptStopReasonCancelled, wantBadge: BadgeDone,
+		},
+		{
+			name: "Should deliver a failed wake for a failed turn", failed: true,
+			wantReason: SpawnWakeReasonFailed, wantBadge: BadgeNeedsAttention,
+		},
+		{
+			name: "Should deliver a failed wake for a failed turn with a viewer", failed: true, watched: true,
+			wantReason: SpawnWakeReasonFailed, wantBadge: BadgeIdle,
+		},
+		{
+			name:      "Should leave the report of a fatal turn to the stop of the session",
+			fatal:     &store.SessionFailure{Kind: store.FailureProcess, Summary: "process exited"},
+			wantBadge: BadgeDone,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1430,28 +1585,43 @@ func TestFinishPromptPumpSpawnWakeCancelSuppression(t *testing.T) {
 			manager.mu.Lock()
 			manager.sessions[session.ID] = session
 			manager.mu.Unlock()
+			if test.watched {
+				if _, err := manager.SessionPresence(testutil.Context(t), session.ID, "", true); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			turnState := &promptTurnDispatchState{
 				session: session, turnID: "turn-1", runID: "run-1", generation: 1,
+				failed: test.failed, stopReason: test.stop,
 			}
-			manager.finishPromptPump(
-				testutil.Context(t),
-				session,
-				turnState,
-				nil,
-				nil,
-				nil,
-				&promptPumpFatal{},
-			)
+			if test.fatal != nil {
+				turn := manager.settledPromptTurn(testutil.Context(t), session, turnState, test.fatal)
+				manager.settlePromptAttention(testutil.Context(t), session, session.Info(), turn, nil)
+			} else {
+				manager.finishPromptPump(
+					testutil.Context(t),
+					session,
+					turnState,
+					nil,
+					nil,
+					nil,
+					&promptPumpFatal{},
+				)
+			}
 
-			_, events := notifier.calls()
-			if got := len(events); got != test.wantWakes {
-				t.Fatalf("completed wake deliveries = %d, want %d (%#v)", got, test.wantWakes, events)
+			if got := BadgeForInfo(session.Info()); got != test.wantBadge {
+				t.Fatalf("badge = %s, want %s", got, test.wantBadge)
 			}
-			if test.wantWakes == 1 {
-				if events[0].Reason != SpawnWakeReasonCompleted || events[0].Badge != BadgeDone {
-					t.Fatalf("wake = %#v, want completed/done", events[0])
+			_, events := notifier.calls()
+			if test.wantReason == "" {
+				if len(events) != 0 {
+					t.Fatalf("wakes = %#v, want none", events)
 				}
+				return
+			}
+			if len(events) != 1 || events[0].Reason != test.wantReason {
+				t.Fatalf("wakes = %#v, want one %s wake", events, test.wantReason)
 			}
 		})
 	}

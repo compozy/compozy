@@ -167,6 +167,25 @@ func TestExtensionKitResourcePublicationLifecycle(t *testing.T) {
 		if err != nil || triggerOverlay.EnabledOverride {
 			t.Fatalf("trigger enabled overlay = %#v, error = %v", triggerOverlay, err)
 		}
+
+		// A kit that does not load for a moment must not lose the state that a person set.
+		loadErr := errors.New("extension: read package")
+		runtime.getErr = loadErr
+		if err := syncer.Sync(ctx); !errors.Is(err, loadErr) || !isExtensionProjectionError(err) {
+			t.Fatalf("Sync(unreadable kit) error = %v, want an isolated extension error", err)
+		}
+		if err := driver.RunBoot(ctx); err != nil {
+			t.Fatalf("RunBoot(unreadable kit) error = %v", err)
+		}
+		runtime.getErr = nil
+		assertExtensionKitIntegrationCounts(t, ctx, jobStore, triggerStore, layoutStore, 2, 1, 1)
+		if _, err := db.GetJobEnabledOverlay(ctx, enabledJobID); err != nil {
+			t.Fatalf("GetJobEnabledOverlay(unreadable kit) error = %v, want the state kept", err)
+		}
+		if _, err := db.GetTriggerEnabledOverlay(ctx, triggerID); err != nil {
+			t.Fatalf("GetTriggerEnabledOverlay(unreadable kit) error = %v, want the state kept", err)
+		}
+
 		layouts, err := newWindowManagerLayoutRegistry(layoutCatalog).List(ctx, "workspace-a")
 		if err != nil {
 			t.Fatalf("layout registry List() error = %v", err)
@@ -457,6 +476,7 @@ func newExtensionKitIntegrationDriver(
 
 type extensionKitIntegrationRuntime struct {
 	extension *extensionpkg.Extension
+	getErr    error
 }
 
 func (r *extensionKitIntegrationRuntime) Start(context.Context) error  { return nil }
@@ -466,6 +486,9 @@ func (r *extensionKitIntegrationRuntime) HookDeclarations(context.Context) ([]ho
 	return nil, nil
 }
 func (r *extensionKitIntegrationRuntime) Get(name string) (*extensionpkg.Extension, error) {
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
 	if r.extension == nil || r.extension.Info.Name != name {
 		return nil, extensionpkg.ErrExtensionNotFound
 	}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
-	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 )
@@ -92,6 +91,8 @@ type outputBundle struct {
 	jsonl     func(*cobra.Command) error
 	human     func() (string, error)
 	toon      func() (string, error)
+	// layout belongs to the table that human renders. It is nil when the table has no wide form.
+	layout *humanTableLayout
 }
 
 func listBundle[T any](
@@ -104,8 +105,10 @@ func listBundle[T any](
 	humanRow func(T) []string,
 	toonRow func(T) []string,
 ) outputBundle {
+	layout := &humanTableLayout{}
 	return outputBundle{
 		jsonValue: jsonValue,
+		layout:    layout,
 		jsonl: func(cmd *cobra.Command) error {
 			if len(items) == 0 {
 				if _, ok := commandWorkspaceResolution(cmd); ok {
@@ -124,7 +127,7 @@ func listBundle[T any](
 			for _, item := range items {
 				rows = append(rows, humanRow(item))
 			}
-			return renderHumanTable(humanTitle, humanHeaders, rows), nil
+			return layout.render(humanTitle, humanHeaders, rows), nil
 		},
 		toon: func() (string, error) {
 			if toonRow == nil {
@@ -137,6 +140,26 @@ func listBundle[T any](
 			return renderToonArray(toonName, toonFields, rows), nil
 		},
 	}
+}
+
+// writeJSONLines keeps the value of the JSON output on one line when a bundle has no records of its
+// own. The command already acted, so a missing form must not turn its success into a failure.
+func (b outputBundle) writeJSONLines(cmd *cobra.Command) error {
+	switch {
+	case b.jsonl != nil:
+		return b.jsonl(cmd)
+	case b.json != nil:
+		return writeJSONLineWithoutWorkspaceResolution(cmd, b.jsonValue)
+	default:
+		return writeJSONLine(cmd, b.jsonValue)
+	}
+}
+
+func (b outputBundle) renderToon() (string, error) {
+	if b.toon != nil {
+		return b.toon()
+	}
+	return renderJSONPreview(b.jsonValue)
 }
 
 type keyValue struct {
@@ -190,18 +213,12 @@ func writeCommandOutput(cmd *cobra.Command, bundle outputBundle) error {
 		}
 		return writeJSON(cmd, bundle.jsonValue)
 	case OutputJSONL:
-		if bundle.jsonl == nil {
-			return cliErrorf("cli: jsonl formatter is required")
-		}
 		if err := writeAggregateReadResolutionFrame(cmd); err != nil {
 			return err
 		}
-		return bundle.jsonl(cmd)
+		return bundle.writeJSONLines(cmd)
 	case OutputToon:
-		if bundle.toon == nil {
-			return cliErrorf("cli: toon formatter is required")
-		}
-		rendered, err := bundle.toon()
+		rendered, err := bundle.renderToon()
 		if err != nil {
 			return err
 		}
@@ -210,6 +227,7 @@ func writeCommandOutput(cmd *cobra.Command, bundle outputBundle) error {
 		if bundle.human == nil {
 			return cliErrorf("cli: human formatter is required")
 		}
+		bundle.fitTable(cmd, terminalColumns(cmd.OutOrStdout()))
 		rendered, err := bundle.human()
 		if err != nil {
 			return err
@@ -294,69 +312,6 @@ func renderHumanSectionResult(title string, rows []keyValue) (string, error) {
 	}
 
 	return strings.TrimRight(buffer.String(), "\n"), nil
-}
-
-func renderHumanTable(title string, headers []string, rows [][]string) string {
-	title, headers = humanTableLabels(title, headers)
-	var builder strings.Builder
-	if title != "" {
-		builder.WriteString(title)
-		builder.WriteByte('\n')
-		builder.WriteString(strings.Repeat("=", humanTableCellWidth(title)))
-		builder.WriteByte('\n')
-	}
-	if len(headers) == 0 {
-		return strings.TrimRight(builder.String(), "\n")
-	}
-
-	separators := make([]string, 0, len(headers))
-	for _, header := range headers {
-		separators = append(separators, strings.Repeat("-", max(3, humanTableCellWidth(header))))
-	}
-
-	tableRows := make([][]string, 0, len(rows)+2)
-	tableRows = append(tableRows, headers, separators)
-	if len(rows) == 0 {
-		tableRows = append(tableRows, []string{humanLabel("(empty)")})
-	} else {
-		tableRows = append(tableRows, rows...)
-	}
-	widths := humanTableColumnWidths(tableRows)
-	for _, row := range tableRows {
-		writeHumanTableRow(&builder, row, widths)
-	}
-
-	return strings.TrimRight(builder.String(), "\n")
-}
-
-func humanTableColumnWidths(rows [][]string) []int {
-	var widths []int
-	for _, row := range rows {
-		for column, cell := range row {
-			if column == len(widths) {
-				widths = append(widths, 0)
-			}
-			widths[column] = max(widths[column], humanTableCellWidth(cell))
-		}
-	}
-	return widths
-}
-
-func writeHumanTableRow(builder *strings.Builder, row []string, widths []int) {
-	for column, cell := range row {
-		if column > 0 {
-			builder.WriteString("  ")
-		}
-		builder.WriteString(cell)
-		if column < len(row)-1 && column < len(widths) {
-			builder.WriteString(strings.Repeat(" ", max(0, widths[column]-humanTableCellWidth(cell))))
-		}
-	}
-	builder.WriteByte('\n')
-}
-
-func humanTableCellWidth(cell string) int {
-	return utf8.RuneCountInString(cell)
 }
 
 func renderHumanBlocks(blocks ...string) string {

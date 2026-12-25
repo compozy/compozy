@@ -2,12 +2,42 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
+
+const agentListGuidance = `Run "compozy agent list" to see the agents.`
+
+// agentNotFoundError names an agent that no definition provides. Its text tells the client how to see the agents.
+type agentNotFoundError struct {
+	message string
+	cause   error
+}
+
+func newAgentNotFoundError(name string) error {
+	return &agentNotFoundError{
+		message: fmt.Sprintf("Agent %q does not exist. %s", name, agentListGuidance),
+		cause:   compozyconfig.ErrAgentDefinitionNotFound,
+	}
+}
+
+func newWorkspaceAgentNotFoundError(name string, workspaceLabel string) error {
+	return &agentNotFoundError{
+		message: fmt.Sprintf(
+			"Agent %q is not available in workspace %q. %s",
+			name, workspaceLabel, agentListGuidance,
+		),
+		cause: workspacepkg.ErrAgentNotAvailable,
+	}
+}
+
+func (e *agentNotFoundError) Error() string { return e.message }
+
+func (e *agentNotFoundError) Unwrap() error { return e.cause }
 
 func statusForAgentDefinitionError(err error) int {
 	switch {

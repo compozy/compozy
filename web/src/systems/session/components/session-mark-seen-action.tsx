@@ -4,7 +4,7 @@ import { DropdownMenuItem, Spinner, Tooltip, TooltipContent, TooltipTrigger } fr
 import { CheckCheck } from "@compozy/ui/icons";
 
 import { useMarkSessionSeenAction } from "../hooks/use-mark-session-seen";
-import { ENDED_EARLY_ATTENTION, sessionAttentionReason } from "../lib/session-attention-reason";
+import { namesTurnEnd, sessionAttentionReason } from "../lib/session-attention-reason";
 import { sessionBadgeOf } from "../lib/session-badge";
 import type { SessionPayload } from "../types";
 
@@ -17,10 +17,9 @@ export function SessionMarkSeenAction({ session }: { session: SessionPayload }) 
 
   const { pending, onMarkSeen } = useMarkSessionSeenAction();
   if (!session.attention_dismissible) return null;
-  const reason =
-    session.attention === ENDED_EARLY_ATTENTION
-      ? sessionAttentionReason(session, sessionBadgeOf(session), locale)
-      : null;
+  const reason = namesTurnEnd(session.attention)
+    ? sessionAttentionReason(session, sessionBadgeOf(session), locale)
+    : null;
   const reasons = reason?.detail.split("\n") ?? [];
   const Glyph = pending ? Spinner : CheckCheck;
   return (

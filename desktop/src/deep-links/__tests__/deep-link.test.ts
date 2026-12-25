@@ -14,7 +14,7 @@ import {
 
 import { DeepLinkQueue, lastDeepLink, parseDeepLink, productNavigationURL } from "../deep-link";
 
-// Invariant: only absolute, hostless product paths reach the renderer, and a pre-ready burst is last-wins exactly once.
+// Invariant: only absolute, hostless product paths reach the renderer, never an API document, and a pre-ready burst is last-wins exactly once.
 // Owner: desktop deep-link boundary. Canonical suite: deep-link.test.ts.
 describe("deep-link policy", () => {
   it("Should accept product paths and preserve their query", () => {
@@ -30,6 +30,11 @@ describe("deep-link policy", () => {
     "compozyos://open/../etc",
     "compozyos://open/%2e%2e/etc",
     "compozyos://open/..%5c..%5cetc",
+    // The URL parser removes the tab, so the path would become the host "evil.com".
+    "compozyos://open/%09/evil.com/x",
+    "compozyos://open/api/status",
+    "compozyos://open/%61pi/status?format=json",
+    "compozyos://open/%2561pi/status",
     "https://example.com/sessions/abc",
   ])("Should reject hostile target %s to the default view", input => {
     expect(parseDeepLink(input)).toEqual({ kind: "default" });

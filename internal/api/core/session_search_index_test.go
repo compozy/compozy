@@ -279,6 +279,31 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should give small rows only to a reader that declines the capabilities", func(t *testing.T) {
+		t.Parallel()
+		service := &searchIndexStub{result: sessionsearch.Result{
+			Sessions: []sessionsearch.SessionHit{{SessionID: "sess-a", Title: "Needle", MatchCount: 1}},
+		}}
+		catalog := &searchCatalogStub{rows: []*session.Info{{
+			ID: "sess-a", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-a", State: session.StateStopped,
+			AdvertisedCommands: []store.SessionAdvertisedCommand{{Name: "compact", Description: "Compact"}},
+		}}}
+		f := newSearchFixture(t, service, catalog)
+		for query, want := range map[string]int{"": 1, "&include_capabilities=false": 0} {
+			recorder := performRequest(
+				t, f.Engine, http.MethodGet, "/search?q=needle&all_workspaces=true"+query, nil,
+			)
+			var body contract.SessionSearchResponse
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if recorder.Code != http.StatusOK || len(body.Sessions) != 1 ||
+				len(body.Sessions[0].Session.AvailableCommands) != want {
+				t.Fatalf("search%s = %d %s, want %d commands", query, recorder.Code, recorder.Body, want)
+			}
+		}
+	})
+
 	t.Run("Should leave out a thread that loses its text while the rows are read", func(t *testing.T) {
 		t.Parallel()
 		var rows []*session.Info
@@ -442,6 +467,10 @@ func TestBaseHandlersSearchSessions(t *testing.T) {
 		{
 			name: "a parameter of the session list", query: "q=a&cursor=x",
 			code: contract.SessionSearchParameterInvalidCode, field: "cursor",
+		},
+		{
+			name: "a capability choice that is not a boolean", query: "q=a&include_capabilities=maybe",
+			code: contract.SessionSearchParameterInvalidCode, field: "include_capabilities",
 		},
 	} {
 		t.Run("Should refuse "+tc.name, func(t *testing.T) {

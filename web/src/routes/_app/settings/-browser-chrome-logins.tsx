@@ -13,6 +13,7 @@ import {
   Switch,
   formatRelativeTime,
   toast,
+  useRelativeTick,
 } from "@compozy/ui";
 import { AlertCircle, AlertTriangle, KeyRound, Trash2 } from "@compozy/ui/icons";
 import { useState } from "react";
@@ -104,7 +105,7 @@ function blockedReason(status: BrowserLoginImportStatus, locale: Locale) {
   return loginImportFailureText({ code, message: "" }, locale);
 }
 
-function importFacts(status: BrowserLoginImportStatus, locale: Locale) {
+function importFacts(status: BrowserLoginImportStatus, now: number, locale: Locale) {
   const sites = status.site_count ?? 0;
   const count = { count: new Intl.NumberFormat(locale).format(sites) };
   const one = new Intl.PluralRules(locale).select(sites) === "one";
@@ -118,7 +119,7 @@ function importFacts(status: BrowserLoginImportStatus, locale: Locale) {
       : m.web_routes_chrome_logins_count_sites(count, { locale }),
     status.last_synced_at &&
       m.web_routes_chrome_logins_last_sync(
-        { time: formatRelativeTime(status.last_synced_at, undefined, locale) },
+        { time: formatRelativeTime(status.last_synced_at, now, locale) },
         { locale }
       ),
   ]
@@ -136,12 +137,13 @@ function CurrentLogins({
   blocked?: string;
 }) {
   const locale = useLocale();
+  const now = useRelativeTick(status.last_synced_at ?? "");
   const waits = login.busy || login.changing || login.removal.pending;
   return (
     <>
       <SettingRow
         label={<RowLabel />}
-        description={importFacts(status, locale)}
+        description={importFacts(status, now, locale)}
         control={
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {!blocked && (

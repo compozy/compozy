@@ -115,6 +115,10 @@ func (h *BaseHandlers) respondSessionFilesRootError(
 	}
 	if status >= http.StatusInternalServerError {
 		h.logSessionReadError("session.files.search", sessionID, redactSessionFilesRoot(root, err))
+		if clientCanceled(c, err) {
+			h.respondError(c, status, context.Canceled)
+			return
+		}
 		h.respondError(c, status, errSessionFilesSearchFailed)
 		return
 	}
@@ -144,7 +148,7 @@ func (e redactedRootError) Unwrap() error { return e.cause }
 func (h *BaseHandlers) respondSessionFilesError(c *gin.Context, status int, code string, err error) {
 	payload := ErrorPayloadForStatus(status, err, h.MaskInternalErrors)
 	payload.Code = code
-	c.JSON(status, payload)
+	c.JSON(FailureStatus(c, status, err), payload)
 }
 
 func sessionFilesResponse(result workspacefiles.Result) contract.SessionFilesResponse {

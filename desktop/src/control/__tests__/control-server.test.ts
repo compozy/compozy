@@ -1,14 +1,28 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { writeFileAtomic } from "../../files/atomic-write";
+import { ensurePrivateDirectory } from "../../files/private-directory";
+import { resolveDesktopPaths } from "../../home";
 import { ControlServer } from "../control-server";
 import { controlEndpoint } from "../control-endpoint";
 import { deleteControlToken, rotateControlToken, tokenMatches } from "../control-token";
+import { publishLegacyControl, removeLegacyControl } from "../legacy-control";
 
 interface WireResponse {
   readonly schema_version: number;
@@ -85,6 +99,14 @@ async function windowsPermissions(path: string, pipe = false) {
     protected: boolean;
     allowed: string[];
   };
+}
+
+async function grantEveryoneRead(directory: string): Promise<void> {
+  await promisify(execFile)(
+    join(process.env.SystemRoot || "C:\\Windows", "System32", "icacls.exe"),
+    [directory, "/grant", "*S-1-1-0:(OI)(CI)R"],
+    { timeout: 10_000, windowsHide: true }
+  );
 }
 
 // Invariant: the control channel accepts only the current owner token and keeps files, messages, and methods bounded.
@@ -253,11 +275,7 @@ describe("control server", () => {
           [permissions.user, "S-1-5-18", "S-1-5-32-544"].sort()
         );
         // Invariant: token rotation removes inherited access granted after initial protection.
-        await promisify(execFile)(
-          join(process.env.SystemRoot || "C:\\Windows", "System32", "icacls.exe"),
-          [home, "/grant", "*S-1-1-0:(OI)(CI)R"],
-          { timeout: 10_000, windowsHide: true }
-        );
+        await grantEveryoneRead(home);
         expect((await windowsPermissions(home)).allowed).toContain("S-1-1-0");
         const token = await rotateControlToken(tokenPath);
         for (const path of [home, tokenPath]) {
@@ -295,6 +313,100 @@ describe("control server", () => {
     }
   );
 
+  // Issue #2473: an ACL on the home reaches each worktree and removes the access of other programs.
+  it.skipIf(process.platform !== "win32")(
+    "Should protect only the control folder and never the home",
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), "compozy-control-home-"));
+      const paths = resolveDesktopPaths({ COMPOZY_HOME: home });
+      const controlFolder = dirname(paths.appToken);
+      const errors: unknown[] = [];
+      let server: ControlServer | null = null;
+      try {
+        await grantEveryoneRead(home);
+        const before = await windowsPermissions(home);
+        await writeFileAtomic(paths.appRecord, "{}\n", 0o600);
+        const token = await rotateControlToken(paths.appToken);
+        server = await ControlServer.start(
+          paths.appSocket,
+          token,
+          async () => ({ ready: true }),
+          () => undefined
+        );
+        await publishLegacyControl(paths, error => errors.push(error));
+
+        expect(errors).toEqual([]);
+        expect(await windowsPermissions(home)).toEqual(before);
+        const protectedPaths = [controlFolder, paths.appToken, join(home, "app.token")];
+        for (const permissions of await Promise.all(
+          protectedPaths.map(async path => await windowsPermissions(path))
+        )) {
+          expect(permissions.allowed.sort()).toEqual(
+            [permissions.user, "S-1-5-18", "S-1-5-32-544"].sort()
+          );
+        }
+        const response = await request(join(home, "app.sock"), {
+          schema_version: 1,
+          id: 1,
+          token: (await readFile(join(home, "app.token"), "utf8")).trim(),
+          method: "diagnose",
+        });
+        expect(response.result).toEqual({ ready: true });
+
+        const changedAt = (await stat(controlFolder, { bigint: true })).ctimeNs;
+        await ensurePrivateDirectory(controlFolder, true);
+        expect((await stat(controlFolder, { bigint: true })).ctimeNs).toBe(changedAt);
+      } finally {
+        await server?.close();
+        await rm(home, { recursive: true, force: true });
+      }
+    }
+  );
+
+  // A CLI of the previous release finds the Windows control files only in the home.
+  it("Should copy the Windows control files to the home and remove the copies", async () => {
+    const home = await mkdtemp(join(tmpdir(), "compozy-control-legacy-"));
+    const paths = resolveDesktopPaths({ COMPOZY_HOME: home }, "win32");
+    const controlFolder = dirname(paths.appSocket);
+    try {
+      expect(controlFolder).toBe(join(home, "app"));
+      await mkdir(controlFolder);
+      await writeFile(paths.appSocket, "pipe\n");
+      await writeFile(paths.appToken, "token\n");
+      await writeFile(join(home, "app.sock"), "stale pipe\n");
+
+      const errors: unknown[] = [];
+      await publishLegacyControl(paths, error => errors.push(error));
+      expect(errors).toEqual([]);
+      expect(await readFile(join(home, "app.sock"), "utf8")).toBe("pipe\n");
+      expect(await readFile(join(home, "app.token"), "utf8")).toBe("token\n");
+      expect((await readdir(controlFolder)).sort()).toEqual(["app.sock", "app.token"]);
+
+      await removeLegacyControl(paths);
+      expect(await readdir(home)).toEqual(["app"]);
+
+      // The app starts without the copies when it cannot write them.
+      await rm(paths.appToken);
+      await publishLegacyControl(paths, error => errors.push(error));
+      expect(errors).toHaveLength(1);
+      expect(await readdir(home)).toEqual(["app"]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["darwin", "linux"] as const)(
+    "Should keep the control files in the home on %s",
+    platform => {
+      const home = join(tmpdir(), "compozy-control-unix");
+      expect(resolveDesktopPaths({ COMPOZY_HOME: home }, platform)).toMatchObject({
+        appSocket: join(home, "app.sock"),
+        appToken: join(home, "app.token"),
+        legacyControl: null,
+      });
+    }
+  );
+
   it("Should compare token bytes without accepting length or content differences", () => {
     expect(tokenMatches("abc", "abc")).toBe(true);
     expect(tokenMatches("abc", "abd")).toBe(false);
@@ -318,6 +430,47 @@ describe("control server", () => {
         ).rejects.toThrow("0700");
       } finally {
         await rm(home, { recursive: true, force: true });
+      }
+    }
+  );
+
+  // The runtime accepts a home on another disk through a link, so the app must accept it too.
+  it.skipIf(process.platform === "win32")(
+    "Should serve a home that is a symbolic link to a private directory only",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "compozy-control-link-"));
+      const disk = join(root, "disk");
+      const home = join(root, "home");
+      const socketPath = join(home, "app.sock");
+      const start = async () =>
+        await ControlServer.start(
+          socketPath,
+          "token",
+          async method => ({ method }),
+          () => undefined
+        );
+      let server: ControlServer | null = null;
+      try {
+        await mkdir(disk, { mode: 0o700 });
+        await symlink(disk, home);
+        server = await start();
+        const answer = await request(socketPath, {
+          schema_version: 1,
+          id: 1,
+          token: "token",
+          method: "diagnose",
+          params: {},
+        });
+        expect(answer.result).toEqual({ method: "diagnose" });
+        await server.close();
+        server = null;
+        expect(await readdir(disk)).toEqual([]);
+
+        await chmod(disk, 0o755);
+        await expect(start()).rejects.toThrow("0700");
+      } finally {
+        await server?.close();
+        await rm(root, { recursive: true, force: true });
       }
     }
   );

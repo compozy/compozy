@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/browser";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import { browserLocation, parseAddress, searchEngineName } from "./browser-address";
 
 export interface AddressTab {
@@ -101,9 +102,9 @@ export function addressSuggestions(
 ): AddressSuggestion[] {
   const text = input.trim();
   if (!text) return [];
-  const term = text.toLowerCase();
+  const term = foldSearchText(text);
   const matches = (...values: (string | undefined)[]) =>
-    values.some(value => value?.toLowerCase().includes(term));
+    values.some(value => value && searchTextIncludes(value, term));
   const openTabs = tabs
     .filter(tab => matches(tab.title, tab.url, tab.session))
     .slice(0, limits.tabs);

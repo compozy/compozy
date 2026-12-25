@@ -60,7 +60,7 @@ const meta: Meta<typeof RadioCardGroup> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function Group({ className }: { className?: string }) {
+function Group({ className, readOnly }: { className?: string; readOnly?: boolean }) {
   const [value, setValue] = useState<Level | null>("edit");
   return (
     <RadioCardGroup
@@ -68,6 +68,7 @@ function Group({ className }: { className?: string }) {
       className={className}
       onValueChange={setValue}
       options={OPTIONS}
+      readOnly={readOnly}
       value={value}
     />
   );
@@ -79,6 +80,11 @@ export const Column: Story = {
 
 export const Grid: Story = {
   render: () => <Group className="grid-cols-2" />,
+};
+
+/** The choice of a definition that this screen cannot change. The cards keep the focus. */
+export const ReadOnly: Story = {
+  render: () => <Group readOnly />,
 };
 
 export const KeyboardNavigation: Story = {

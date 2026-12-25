@@ -73,7 +73,7 @@ func TestWindowManagerHandlers(t *testing.T) {
 				requireWindowManagerError(
 					t,
 					response,
-					http.StatusNotFound,
+					statusClientClosedRequest,
 					contract.WindowManagerErrorWorkspaceNotFound,
 				)
 			}
@@ -127,7 +127,12 @@ func TestWindowManagerHandlers(t *testing.T) {
 			return response
 		}
 		requireWindowManagerStatus(t, disconnected(http.MethodPut, path+"/layout", body), http.StatusOK)
-		requireWindowManagerStatus(t, disconnected(http.MethodPut, path+"/layout", body), http.StatusConflict)
+		requireWindowManagerError(
+			t,
+			disconnected(http.MethodPut, path+"/layout", body),
+			statusClientClosedRequest,
+			contract.WindowManagerErrorRevisionConflict,
+		)
 		requireWindowManagerStatus(
 			t,
 			disconnected(http.MethodPost, path+"/clients", `{"workspace_id":"workspace-a","client_id":"client"}`),

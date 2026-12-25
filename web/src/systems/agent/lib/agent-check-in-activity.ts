@@ -1,6 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
-import { agentDateTimeFormatter } from "./agent-date-time";
 import * as m from "@compozy/i18n/messages/agent_editors";
+import { localeFormatter } from "@compozy/ui";
 import type { AgentInstanceCheckIn, AgentInstancePayload } from "../types";
 import { summarizeToolCalls, toolsStatusLabel } from "./agent-check-in-tool-calls";
 
@@ -177,7 +177,7 @@ function isToday(at: string, now: Date) {
   );
 }
 
-const CLOCK = agentDateTimeFormatter({
+const CLOCK = localeFormatter(Intl.DateTimeFormat, {
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",

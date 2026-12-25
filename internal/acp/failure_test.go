@@ -218,6 +218,18 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			wantAction: ProviderFailureActionLogin,
 		},
 		{
+			name: "Should classify an ended sign-in as login",
+			err: &acpsdk.RequestError{
+				Code:    -32603,
+				Message: "Internal error",
+				Data: map[string]any{
+					"error": "Your access could not be refreshed. Please log out and sign in again.",
+				},
+			},
+			wantKind:   ProviderFailureUnauthenticated,
+			wantAction: ProviderFailureActionLogin,
+		},
+		{
 			name: "Should classify unknown models as change model",
 			err: &acpsdk.RequestError{
 				Code:    -32603,
@@ -267,6 +279,59 @@ func TestProviderFailureDiagnosticFromErrorClassifiesProviderRecoveryActions(t *
 			wantKind:   ProviderFailureTransient,
 			wantAction: ProviderFailureActionRetry,
 		},
+		{
+			name: "Should classify the ACP quota code without quota wording as retry",
+			err: fmt.Errorf("wrapped: %w", &acpsdk.RequestError{
+				Code: -32003, Message: "You've reached your Fable limit",
+			}),
+			wantKind: ProviderFailureRateLimited, wantAction: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify the Claude error kind before the text",
+			err: &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"errorKind": "model_not_found", "details": "status 503"},
+			},
+			wantKind: ProviderFailureInvalidModel, wantAction: ProviderFailureActionChangeModel,
+		},
+		{
+			name: "Should keep a limit that only the text of a server error names",
+			err: &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"errorKind": "server_error", "details": "All accounts are cooling down"},
+			},
+			wantKind: ProviderFailureRateLimited, wantAction: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify a server error without a known text as retry",
+			err: &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error", Data: map[string]any{"errorKind": "server_error"},
+			},
+			wantKind: ProviderFailureTransient, wantAction: ProviderFailureActionRetry,
+		},
+		{
+			name: "Should classify a refused content as a message change",
+			err: &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error", Data: map[string]any{"codexErrorInfo": "cyberPolicy"},
+			},
+			wantKind: ProviderFailureContentPolicy, wantAction: ProviderFailureActionNoRetry,
+		},
+		{
+			name: "Should classify a proxy without a route for the model as unavailable",
+			err: &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"details": "unknown provider for model gpt-0"},
+			},
+			wantKind: ProviderFailureModelUnavailable, wantAction: ProviderFailureActionChangeModel,
+		},
+		{
+			name: "Should classify a failed name lookup as retry",
+			err: &acpsdk.RequestError{
+				Code: -32603, Message: "Internal error",
+				Data: map[string]any{"details": "getaddrinfo ENOTFOUND api.example.test"},
+			},
+			wantKind: ProviderFailureTransient, wantAction: ProviderFailureActionRetry,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -313,6 +378,56 @@ func TestFailureFromErrorAddsProviderRecoveryMetadata(t *testing.T) {
 			if !strings.Contains(failure.Summary, want) {
 				t.Fatalf("FailureFromError() summary = %q, want %q", failure.Summary, want)
 			}
+		}
+	})
+}
+
+// Invariant: each refusal carries its own reset time, on the event and in the stored summary.
+func TestPromptErrorEventCarriesProviderReset(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should publish the reset time and clear it after a refusal without one", func(t *testing.T) {
+		t.Parallel()
+
+		process := &AgentProcess{SessionID: "session", providerName: "provider-a"}
+		at := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
+		reset := at.Add(5 * time.Hour)
+		limited := process.promptErrorEvent(PromptRequest{TurnID: "turn-1"}, &acpsdk.RequestError{
+			Code: -32003, Message: "Usage limit reached", Data: map[string]any{"resetsAt": reset.Format(time.RFC3339)},
+		}, at)
+		if limited.ProviderError == nil || limited.ProviderError.RetryAt == nil ||
+			!limited.ProviderError.RetryAt.Equal(reset) {
+			t.Fatalf("provider error = %#v, want the reset time %s", limited.ProviderError, reset)
+		}
+		stored, ok := ProviderFailureDiagnosticFromSummary(limited.Failure.Summary)
+		if !ok || stored.Kind != ProviderFailureRateLimited || !stored.RetryAt.Equal(reset) || stored.Guidance == "" {
+			t.Fatalf("stored diagnostic = %#v from %q", stored, limited.Failure.Summary)
+		}
+		clone := CloneProviderErrorDiagnostic(limited.ProviderError)
+		*clone.RetryAt = at
+		if !limited.ProviderError.RetryAt.Equal(reset) {
+			t.Fatal("a cloned diagnostic shares its reset time")
+		}
+
+		unknown := process.promptErrorEvent(PromptRequest{TurnID: "turn-2"}, &acpsdk.RequestError{
+			Code: -32003, Message: "Usage limit reached",
+		}, at.Add(time.Minute))
+		if unknown.ProviderError == nil || unknown.ProviderError.RetryAt != nil ||
+			unknown.ProviderError.OccurrenceCount != 2 {
+			t.Fatalf("provider error = %#v, want a second refusal without a reset time", unknown.ProviderError)
+		}
+	})
+
+	t.Run("Should count a relative delay from the time of the refusal", func(t *testing.T) {
+		t.Parallel()
+
+		at := time.Date(2026, time.November, 10, 18, 30, 0, 0, time.UTC)
+		event := (&AgentProcess{providerName: "provider-a"}).promptErrorEvent(PromptRequest{}, &acpsdk.RequestError{
+			Code: -32603, Message: "Internal error", Data: map[string]any{"details": "rate limit, try again in 90s"},
+		}, at)
+		if event.ProviderError == nil || event.ProviderError.RetryAt == nil ||
+			!event.ProviderError.RetryAt.Equal(at.Add(90*time.Second)) {
+			t.Fatalf("provider error = %#v, want a reset 90 seconds after the refusal", event.ProviderError)
 		}
 	})
 }

@@ -20,6 +20,9 @@ type AuthFailureLimiter struct {
 	mu       sync.Mutex
 	failures map[string]authFailureWindow
 	maximum  int
+	// parallel limits the attempts of a source at the same moment. At zero, an attempt reserves one of its
+	// failures until it ends.
+	parallel int
 	window   time.Duration
 	now      func() time.Time
 }
@@ -31,6 +34,16 @@ func NewAuthFailureLimiter(maximum int, window time.Duration, now func() time.Ti
 	return &AuthFailureLimiter{
 		failures: make(map[string]authFailureWindow), maximum: maximum, window: window, now: now,
 	}
+}
+
+// NewParallelAuthFailureLimiter limits the failures and the parallel attempts of a source separately. It
+// fits a source with many valid callers, whose parallel requests must not count as failures.
+func NewParallelAuthFailureLimiter(
+	maximum, parallel int, window time.Duration, now func() time.Time,
+) *AuthFailureLimiter {
+	limiter := NewAuthFailureLimiter(maximum, window, now)
+	limiter.parallel = parallel
+	return limiter
 }
 
 // Reconfigure applies new authentication limits without replacing active HTTP handlers.
@@ -77,12 +90,28 @@ func (l *AuthFailureLimiter) Allow(source string, localOperator bool) bool {
 	if entry.started.IsZero() {
 		entry.started = now
 	}
-	if entry.failures+entry.inFlight >= l.maximum {
+	if l.parallel > 0 {
+		if entry.failures >= l.maximum || entry.inFlight >= l.parallel {
+			return false
+		}
+	} else if entry.failures+entry.inFlight >= l.maximum {
 		return false
 	}
 	entry.inFlight++
 	l.failures[source] = entry
 	return true
+}
+
+// Blocked reports whether a source reached its failure limit. It reserves no attempt, so parallel requests with a valid
+// credential do not count against each other. An empty source is never blocked.
+func (l *AuthFailureLimiter) Blocked(source string) bool {
+	if l == nil || source == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	entry, exists := l.failures[source]
+	return exists && l.maximum > 0 && entry.failures >= l.maximum && l.now().Sub(entry.started) < l.window
 }
 
 // Failure records one failed remote authentication attempt.

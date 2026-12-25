@@ -10,11 +10,10 @@ func (m *Manager) Subscribe(ctx context.Context, request SubscriptionRequest) (S
 	if err := m.resolveWorkspace(ctx, request.WorkspaceID); err != nil {
 		return nil, err
 	}
-	lock, err := m.lockFor(request.WorkspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, request.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(request.WorkspaceID, lock)
 	snapshot, err := m.loadSnapshot(ctx, request.WorkspaceID)
 	if err != nil {
@@ -97,11 +96,10 @@ func (m *Manager) DeleteWorkspace(ctx context.Context, workspaceID WorkspaceID) 
 	if err := m.resolveWorkspace(ctx, workspaceID); err != nil {
 		return err
 	}
-	lock, err := m.lockFor(workspaceID)
+	lock, err := m.acquireWorkspaceLock(ctx, workspaceID)
 	if err != nil {
 		return err
 	}
-	lock.Lock()
 	defer m.releaseWorkspaceLock(workspaceID, lock)
 	if err := m.repository.DeleteWorkspace(ctx, workspaceID); err != nil {
 		return fmt.Errorf("delete window workspace: %w", err)

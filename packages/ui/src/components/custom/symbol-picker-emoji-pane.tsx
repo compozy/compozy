@@ -1,11 +1,13 @@
 import { useLocale } from "@compozy/i18n/react";
 import { EmojiPicker, type Locale as EmojiLocale } from "frimousse";
+import { useState } from "react";
 
 import { IDENTITY_SURFACE_VALUE, identityColorsFor } from "@compozy/client-core/identity";
 import type { SymbolPickerLabels } from "../../lib/symbol-palette";
 import { cn } from "../../lib/utils";
 import { Spinner } from "../spinner";
 import { useSymbolPickerEmojiColumns } from "./hooks/use-symbol-picker-emoji-columns";
+import { SearchInput } from "./search-input";
 
 export interface SymbolPickerEmojiPaneProps {
   /** Base URL serving Emojibase JSON as `{emojibaseUrl}/{locale}/data.json`. */
@@ -32,6 +34,7 @@ export function SymbolPickerEmojiPane({
   const language = useLocale();
   const plate = identityColorsFor(color, surface).bg;
   const { columns, cellProbe, viewport } = useSymbolPickerEmojiColumns();
+  const [query, setQuery] = useState("");
 
   return (
     <EmojiPicker.Root
@@ -48,15 +51,14 @@ export function SymbolPickerEmojiPane({
         className="pointer-events-none invisible absolute size-symbol-picker-cell"
       />
       <div className="flex items-center gap-2">
-        <EmojiPicker.Search
+        <SearchInput
           aria-label={labels.searchEmojis}
           placeholder={labels.searchEmojis}
+          containerClassName="min-w-0 flex-1"
+          control={EmojiPicker.Search}
           data-slot="symbol-picker-emoji-search"
-          className={cn(
-            "h-search min-w-0 flex-1 rounded-md border border-line bg-input px-2.5",
-            "text-small-body text-fg placeholder:text-subtle",
-            "outline-none focus-visible:shadow-focus-ring"
-          )}
+          value={query}
+          onChange={setQuery}
         />
         <EmojiPicker.SkinToneSelector
           title={labels.skinTone}

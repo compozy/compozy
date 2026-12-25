@@ -56,7 +56,8 @@ func (s *service) ApplyProviderModelCuration(
 	if err := s.requireProviderModelCatalog(); err != nil {
 		return ProviderModelCurationResult{}, err
 	}
-	if _, err := s.ensureActiveConfigState(ctx); err != nil {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
 		return ProviderModelCurationResult{}, err
 	}
 	currentConfig, _, err := s.loadConfig(ctx, ScopeUser, "", "")
@@ -84,24 +85,14 @@ func (s *service) ApplyProviderModelCuration(
 	if err != nil {
 		return ProviderModelCurationResult{}, err
 	}
-	if _, err := compozyconfig.EditConfigOverlay(
-		s.homePaths,
-		"",
-		target,
+	if _, err := compozyconfig.EditConfigOverlay(s.homePaths, "", target,
 		func(editor *compozyconfig.OverlayEditor) error {
-			return editor.UpsertArrayTableItem(
-				[]string{"providers", providerID, "models", "curated"},
-				"id",
-				modelID,
-				values[0],
-			)
+			path := []string{"providers", providerID, "models", "curated"}
+			return editor.UpsertArrayTableItem(path, "id", modelID, values[0])
 		},
 	); err != nil {
 		return ProviderModelCurationResult{}, fmt.Errorf(
-			"settings: curate provider model %q/%q: %w",
-			providerID,
-			modelID,
-			err,
+			"settings: curate provider model %q/%q: %w", providerID, modelID, err,
 		)
 	}
 
@@ -109,7 +100,9 @@ func (s *service) ApplyProviderModelCuration(
 	if err := s.emitSettingsChanged(ctx, mutation, "replace"); err != nil {
 		return ProviderModelCurationResult{}, err
 	}
-	apply, err := s.recordProviderModelsMutationApply(ctx, mutation, providerID)
+	apply, err := s.recordMutationApply(
+		ctx, mutation, collectionLiveRoots(&state.config, CollectionProviders, mutation.Lifecycle, providerID)...,
+	)
 	if err != nil {
 		return ProviderModelCurationResult{}, err
 	}

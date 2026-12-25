@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -603,6 +606,18 @@ func TestDriverEvents(t *testing.T) {
 		if _, err := d.session("popup"); err != nil {
 			t.Fatal(err)
 		}
+		if !d.route(cdp.Event{
+			SessionID: "r", Method: targetDetachedEvent, Params: json.RawMessage(`{"sessionId":"child"}`),
+		}) {
+			t.Fatal("A frame that went away stopped the page.")
+		}
+		if _, err := d.session("child"); !errors.Is(err, cdp.ErrTargetDetached) {
+			t.Fatalf("Session of the detached frame = %v", err)
+		}
+		d.closed = true
+		if _, err := d.session("child"); !errors.Is(err, os.ErrClosed) || errors.Is(err, cdp.ErrTargetDetached) {
+			t.Fatalf("Session of the closed page = %v", err)
+		}
 	})
 }
 
@@ -737,6 +752,71 @@ func testPageObserverBacklog(t *testing.T) {
 }
 
 func TestPoolAcquire(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile string
+		limit         int
+		waits         bool
+	}{
+		{"Should open another profile while the browser of a profile stops", "b", 2, false},
+		{"Should open a profile again only after its browser leaves the folder", "a", 2, true},
+		{"Should wait for the slot of a browser that stops", "b", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: tc.limit})
+				cfg := p.launchConfig()
+				launched := make(chan *process, 2)
+				for range cap(launched) {
+					proc, _ := pagePipe(t)
+					exit := make(chan error)
+					close(exit)
+					proc.done = exit
+					launched <- proc
+				}
+				p.launch = func(context.Context, string, string, bool, int) (*process, error) { return <-launched, nil }
+				t.Cleanup(func() {
+					if err := p.Close(); err != nil {
+						t.Error(err)
+					}
+				})
+				first := Profile{ProfileID: "a"}.key()
+				slow, err := p.acquire(t.Context(), first, "", cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				leave := make(chan struct{})
+				slow.workers.Go(func() {
+					select {
+					case <-leave:
+					case <-t.Context().Done():
+					}
+				})
+				if err := p.release(first, slow, false); err != nil {
+					t.Fatal(err)
+				}
+				reaped, removed, opened := make(chan error, 1), make(chan error, 1), make(chan error, 1)
+				go func() { reaped <- p.ReapIdle(time.Now().Add(time.Hour)) }()
+				synctest.Wait()
+				go func() { removed <- p.CloseIdleProcess(first) }()
+				go func() {
+					_, err := p.acquire(t.Context(), Profile{ProfileID: tc.profile}.key(), "", cfg)
+					opened <- err
+				}()
+				synctest.Wait()
+				if len(reaped) != 0 || len(removed) != 0 {
+					t.Fatal("The browser did not hold its folder.")
+				}
+				if waits := len(opened) == 0; waits != tc.waits {
+					t.Fatalf("The open waits = %t, want %t", waits, tc.waits)
+				}
+				close(leave)
+				if err := errors.Join(<-reaped, <-removed, <-opened); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 	t.Run("Should reserve a process slot without blocking other profiles during launch", func(t *testing.T) {
 		t.Parallel()
 		p := NewPool(Config{ProfileRoot: t.TempDir(), MaxBrowserProcesses: 1})
@@ -770,6 +850,50 @@ func TestPoolAcquire(t *testing.T) {
 		close(release)
 		if got := <-result; !errors.Is(got, context.Canceled) || !errors.Is(err, ErrProcessLimitReached) {
 			t.Fatalf("launch = %v, second profile = %v", got, err)
+		}
+	})
+}
+
+func TestPoolReconcileSingletonLocks(t *testing.T) {
+	t.Run("Should clean the other profiles when one profile folder cannot be read", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() <= 0 {
+			t.Skip("folder permissions do not apply to this user")
+		}
+		p := NewPool(Config{ProfileRoot: t.TempDir()})
+		t.Cleanup(func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		host, err := os.Hostname()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs := []string{p.ProfileDir(Profile{ProfileID: "a"}), p.ProfileDir(Profile{ProfileID: "b"})}
+		slices.Sort(dirs)
+		for _, dir := range dirs {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(host+"-2147483647", filepath.Join(dir, "SingletonLock")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		unreadable, healthy := dirs[0], dirs[1]
+		if err := os.Chmod(unreadable, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(unreadable, 0o700); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := p.ReconcileSingletonLocks(t.Context()); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("ReconcileSingletonLocks() error = %v, want the unreadable folder", err)
+		}
+		if _, err := os.Lstat(filepath.Join(healthy, "SingletonLock")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("stale lock of the healthy profile remains: %v", err)
 		}
 	})
 }

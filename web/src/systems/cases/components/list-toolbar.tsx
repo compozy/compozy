@@ -14,7 +14,7 @@ import {
 } from "@compozy/ui";
 
 import type { CaseListModel } from "../hooks/use-case-list";
-import { number, plural } from "../lib/format";
+import { plural } from "../lib/format";
 import { caseFilterChips } from "../lib/list-filters";
 
 export function ListToolbar({
@@ -53,7 +53,7 @@ export function ListToolbar({
               <Button
                 aria-label={
                   active > 0
-                    ? m.cases_filters_count({ count: number(active, locale) }, { locale })
+                    ? plural(active, m.cases_filters_count_one, m.cases_filters_count_other, locale)
                     : m.cases_filter({}, { locale })
                 }
                 size="sm"

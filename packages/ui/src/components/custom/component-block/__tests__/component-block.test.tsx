@@ -229,6 +229,38 @@ describe("ComponentBlock", () => {
     }
   });
 
+  // The total stands beside the ring, so the ring center holds only the share of a part.
+  it("Should show the share of the hovered part in the center of a ring breakdown", () => {
+    const { container } = render(
+      <ComponentBlock
+        block={cardBlock([
+          {
+            type: "breakdown",
+            props: {
+              variant: "ring",
+              items: [
+                { label: "Compute", value: 75 },
+                { label: "Storage", value: 25 },
+              ],
+            },
+          },
+        ])}
+      />
+    );
+
+    const breakdown = container.querySelector<HTMLElement>(
+      '[data-slot="component-block-breakdown"]'
+    ) as HTMLElement;
+    const ring = breakdown.querySelector("svg")?.parentElement as HTMLElement;
+    expect(ring).toHaveTextContent(/^$/);
+
+    fireEvent.pointerEnter(screen.getByText("Storage").closest("li") as HTMLElement);
+    expect(ring).toHaveTextContent(/^25%$/);
+
+    fireEvent.pointerLeave(breakdown);
+    expect(ring).toHaveTextContent(/^$/);
+  });
+
   // UT-060
   it("Should color a stat delta by goodWhen and copy a totals table as TSV", async () => {
     const stat = (goodWhen: "up" | "down"): BlockNode => ({
@@ -322,7 +354,15 @@ describe("ComponentBlock", () => {
     };
     const { unmount } = render(<ComponentBlock block={cardBlock([choice])} onChoose={onChoose} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Ship Monday/ }));
+    // A chord such as Command+2 belongs to the host and never answers the question.
+    const second = screen.getByRole("button", { name: /Ship Monday/ });
+    expect(fireEvent.keyDown(second, { key: "2", metaKey: true })).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+    fireEvent.keyDown(second, { key: "2" });
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
+
+    onChoose.mockClear();
+    fireEvent.click(second);
     expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
 
     unmount();

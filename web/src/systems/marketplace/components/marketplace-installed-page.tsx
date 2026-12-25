@@ -391,7 +391,7 @@ function MarketplaceUpdatesLine({
         </span>
       ) : null}
       <Button
-        className="ms-auto"
+        className="ms-auto -me-2"
         data-testid="marketplace-update-all"
         disabled={busy || pendingSomewhere}
         onClick={() => void updateAll()}

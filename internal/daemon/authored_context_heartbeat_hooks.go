@@ -84,7 +84,7 @@ func (s hookedHeartbeatAuthoringService) dispatchHeartbeatPolicyResolved(
 	policy *heartbeat.ResolvedPolicy,
 	snapshotID string,
 ) {
-	dispatchHeartbeatPolicyResolved(ctx, s.hooks, target.WorkspaceID, target.AgentName, policy, snapshotID)
+	dispatchHeartbeatPolicyResolved(ctx, s.hooks, &target, target.AgentName, policy, snapshotID)
 }
 
 func hookHeartbeatStatusService(
@@ -118,7 +118,7 @@ func (s hookedHeartbeatStatusService) Inspect(
 		dispatchHeartbeatPolicyResolved(
 			ctx,
 			s.hooks,
-			req.Target.WorkspaceID,
+			&req.Target,
 			result.AgentName,
 			&result.Policy,
 			snapshotID,
@@ -152,7 +152,7 @@ func (s hookedHeartbeatStatusService) Status(
 		dispatchHeartbeatPolicyResolved(
 			ctx,
 			s.hooks,
-			req.Target.WorkspaceID,
+			&req.Target,
 			result.AgentName,
 			&policy,
 			result.SnapshotID,

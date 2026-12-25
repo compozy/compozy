@@ -1,3 +1,4 @@
+import { Button } from "@compozy/ui";
 import { Fragment, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 
 const LABELABLE_TAGS = new Set([
@@ -85,11 +86,16 @@ export function associateSettingsControl({
 
   const supportsNativeLabel = isNativeRoot && LABELABLE_TAGS.has(control.type as string);
   const id = control.props.id ?? controlId;
+  // The text of a button or a link is its action. The label alone would hide it, so the control
+  // names itself first and then the row: "Rename Computer name".
+  const isAction = control.type === Button || control.type === "a";
+  const namesItself = isAction && !control.props["aria-labelledby"];
+  const customLabelledBy = namesItself ? mergeAttributeTokens(id, labelId) : labelledBy;
   return {
     control: cloneElement(control as ReactElement<AssociableControlProps>, {
       id,
       "aria-describedby": describedBy,
-      "aria-labelledby": supportsNativeLabel ? control.props["aria-labelledby"] : labelledBy,
+      "aria-labelledby": supportsNativeLabel ? control.props["aria-labelledby"] : customLabelledBy,
       "aria-invalid": invalid || control.props["aria-invalid"],
     }),
     labelHtmlFor: supportsNativeLabel ? id : undefined,

@@ -261,6 +261,31 @@ func TestSessionMoveSource(t *testing.T) {
 		requireMoveEqual(t, "resumed", row.RuntimeResume)
 	})
 
+	t.Run("Should name the time limit when the copy uses all of it", func(t *testing.T) {
+		t.Parallel()
+		start := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+		var elapsed atomic.Int64
+		_, _, service, input := newMoveTestSource(
+			t,
+			WithNow(func() time.Time { return start.Add(time.Duration(elapsed.Load())) }),
+		)
+		service.worktrees = moveTestWorktrees{
+			capture: func(context.Context, worktree.CaptureOptions) (worktree.MoveCapture, error) {
+				elapsed.Store(int64(service.options.PhaseTimeout))
+				return worktree.MoveCapture{}, &worktree.ErrMoveGitTimeout{
+					Command: "bundle",
+					Cause:   context.DeadlineExceeded,
+				}
+			},
+		}
+		_, err := service.Admit(t.Context(), input)
+		requireMoveOK(t, err)
+		row := completedMoveSource(t, service, store.MoveAborted)
+		requireMoveEqual(t, "move_timeout", row.ErrorCode)
+		requireMoveContains(t, row.ErrorMessage, "session.move.phase_timeout")
+		requireMoveContains(t, row.ErrorMessage, "git bundle")
+	})
+
 	t.Run("Should record stopped writers and resume after an oversized bundle", func(t *testing.T) {
 		t.Parallel()
 		_, _, service, input := newMoveTestSource(t)
@@ -585,6 +610,38 @@ func TestSessionMoveConversation(t *testing.T) {
 		page, _, err := h.manager.InheritedTranscript(t.Context(), source.Info(), transcript.PageQuery{Limit: 1})
 		requireMoveOK(t, err)
 		requireMoveEqual(t, "old", page.Entries[0].Message.ID)
+	})
+
+	t.Run("Should read an image of the copied conversation", func(t *testing.T) {
+		t.Parallel()
+		h, source, _ := newMoveGateFixture(t, store.MoveRoleTarget, store.MoveActive, false)
+		digest := fmt.Sprintf("%x", sha256.Sum256([]byte("screenshot-bytes")))
+		read := func() (transcript.ToolImage, bool) {
+			t.Helper()
+			image, found, err := h.manager.TranscriptToolImage(t.Context(), source.ID, "call", digest)
+			requireMoveOK(t, err)
+			return image, found
+		}
+		if _, found := read(); found {
+			t.Fatal("found an image before the session had a copied conversation")
+		}
+		path := store.SessionMetaFile(source.SessionDir())
+		meta, err := store.ReadSessionMeta(path)
+		requireMoveOK(t, err)
+		meta.Lineage = store.NormalizeSessionLineage(meta.ID, meta.Lineage)
+		meta.Lineage.Kind = store.LineageKindMove
+		requireMoveOK(t, store.WriteSessionMeta(path, &meta))
+		entry := moveTestText("old", "assistant", "Look")
+		entry.Message.Parts = append(entry.Message.Parts, transcript.UIMessagePart{
+			Type: "tool-Read", ToolCallID: "call",
+			Output: []byte(`{"raw":{"data":"c2NyZWVuc2hvdC1ieXRlcw==","mimeType":"image/avif"}}`),
+		})
+		data, err := json.Marshal(movedTranscript{Items: []transcript.Entry{entry}, Generation: 1})
+		requireMoveOK(t, err)
+		requireMoveOK(t, os.WriteFile(filepath.Join(source.SessionDir(), movedTranscriptFile), data, 0o600))
+		if image, found := read(); !found || string(image.Data) != "screenshot-bytes" {
+			t.Fatalf("copied image = %+v, %t", image, found)
+		}
 	})
 }
 
@@ -1203,6 +1260,7 @@ func TestSessionMoveSourceRefusals(t *testing.T) {
 		err        error
 	}{
 		{"Should refuse a detached head", "move_detached_head", worktree.ErrMoveDetachedHead},
+		{"Should refuse an open merge", "move_operation_in_progress", worktree.ErrMoveOperationInProgress},
 		{"Should refuse unpushed LFS content", "move_lfs_unpushed", worktree.ErrMoveLFSUnpushed},
 		{"Should refuse dirty nested repositories", "move_nested_repo_dirty", &worktree.ErrMoveNestedRepoDirty{Path: "nested"}},
 		{"Should refuse an oversized estimate", "move_bundle_too_large", &worktree.ErrMoveBundleTooLarge{Size: 201 << 20, Limit: 200 << 20, Estimated: true}},

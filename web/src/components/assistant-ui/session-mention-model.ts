@@ -3,6 +3,7 @@ import * as m from "@compozy/i18n/messages/web_chat";
 import type { Unstable_DirectiveFormatter, Unstable_TriggerItem } from "@assistant-ui/react";
 
 import { humanizeAgentSlug } from "@compozy/client-core/identity";
+import { foldSearchText } from "@compozy/ui";
 import { agentIdentityOf } from "@/systems/agent/lib/agent-identity";
 import { isAgentCommandPrefix } from "@/systems/session/lib/agent-command-syntax";
 import { pathMentionToken } from "@/systems/session/lib/path-mention-token";
@@ -337,14 +338,28 @@ export interface MatchSegment {
   match: boolean;
 }
 
-/** Splits `text` around its first case-insensitive occurrence of `query`. */
+/** A character with the marks that combine with it. */
+const CHARACTER_RE = /\P{M}\p{M}*|\p{M}+/gu;
+
+/** Splits `text` around its first occurrence of `query`. Case and accents do not count. */
 export function emphasizeMatch(text: string, query: string): MatchSegment[] {
-  const needle = query.trim().toLowerCase();
-  const index = needle ? text.toLowerCase().indexOf(needle) : -1;
-  if (index < 0) return [{ text, match: false }];
+  const needle = foldSearchText(query.trim());
+  const start = needle ? foldSearchText(text).indexOf(needle) : -1;
+  if (start < 0) return [{ text, match: false }];
+  // The folded text can be shorter or longer, so its offsets go back to complete characters.
+  const end = start + needle.length;
+  let from = 0;
+  let to = text.length;
+  let offset = 0;
+  for (const { 0: character, index } of text.matchAll(CHARACTER_RE)) {
+    const next = offset + foldSearchText(character).length;
+    if (offset <= start && start < next) from = index;
+    if (offset < end && end <= next) to = index + character.length;
+    offset = next;
+  }
   return [
-    { text: text.slice(0, index), match: false },
-    { text: text.slice(index, index + needle.length), match: true },
-    { text: text.slice(index + needle.length), match: false },
+    { text: text.slice(0, from), match: false },
+    { text: text.slice(from, to), match: true },
+    { text: text.slice(to), match: false },
   ].filter(segment => segment.text.length > 0);
 }

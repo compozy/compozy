@@ -1,6 +1,6 @@
 ---
 title: "Vault"
-description: "Armazene segredos criptografados gerenciados pelo CompozyOS. Consulte metadados com dados sensíveis ocultos pela CLI, pelo HTTP, pelo UDS, pela web e no escopo da sessão."
+description: "Armazene segredos criptografados no CompozyOS e consulte os metadados, com dados sensíveis ocultos, pela CLI, por HTTP, por UDS, pela web e no escopo da sessão."
 ---
 
 O cofre do CompozyOS armazena de forma criptografada os segredos gerenciados pelo daemon. Use-o quando quiser que o CompozyOS gerencie o ciclo de vida do valor sem precisar ler o ambiente do processo do daemon.
@@ -179,7 +179,7 @@ key_provider = "os-keyring"
 
 Essa opção vale para toda a máquina. O sistema rejeita substituições no perfil ou no workspace. Se você alterar a opção sem executar a migração, a operação falhará antes de consultar o chaveiro do sistema operacional. A migração registra em `vault.keyring-ready` uma confirmação local da ativação. O registro não contém chaves de criptografia nem valores de segredos.
 
-A migração mantém `vault.key` e avisa que ainda há uma cópia da chave em texto aberto no disco. Para removê-la após a verificação, passe explicitamente a opção a seguir.
+A migração mantém `vault.key` e avisa que ainda há uma cópia da chave em texto aberto no disco. Guarde uma cópia de `vault.key` em um local seguro fora deste computador antes de usar `--remove-file-key`. Nenhum comando exporta a chave do chaveiro, e um [backup do diretório inicial](/docs/operations/backup-and-restore) não a contém. Para remover o arquivo após a verificação, passe explicitamente a opção a seguir.
 
 ```bash
 compozy vault key migrate --remove-file-key

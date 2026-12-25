@@ -262,6 +262,9 @@ jobs:
       - name: Verify bundled extension languages
         run: bun packages/i18n/scripts/extension-catalogs.ts
 
+      - name: Verify the text of each daemon error
+        run: bun packages/i18n/scripts/daemon-codes.ts
+
       - name: Verify cloud source SPDX headers
         run: bash .github/scripts/cloud-license.sh
 
@@ -691,6 +694,15 @@ jobs:
         env:
           CGO_ENABLED: 0
 
+      - name: Verify the captured output of the Darwin user service
+        run: |
+          mkdir -p /tmp/gotest-json
+          gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 \
+            --jsonfile /tmp/gotest-json/gotest-darwin-service.json --packages ./internal/service -- \
+            -run '^TestCaptureOutput$' -count=1
+        env:
+          CGO_ENABLED: 0
+
       # These tests load the Security framework. They never create or read a keychain item.
       - name: Verify the Darwin keychain binding and the Chrome reader
         run: |
@@ -750,7 +762,7 @@ jobs:
       - name: Verify Windows terminal runtime
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-2.json --packages "./internal/procutil ./internal/terminal/pty ./internal/terminal" --
-          -run '^(TestWindowsProcessIdentity|TestWindowsProcessHandleTermination|TestWindowsProcessJobIdentity|TestWindowsPTYHardening|TestWindowsPipeRuntime|TestWindowsDefaultShellResolution|TestResolveCapabilities)$'
+          -run '^(TestWindowsProcessIdentity|TestWindowsProcessHandleTermination|TestWindowsProcessJobIdentity|TestSpawnDetachedLoggedProcessLeavesLauncherConsole|TestOpenBoundedLog|TestWindowsPTYHardening|TestWindowsPipeRuntime|TestWindowsDefaultShellResolution|TestResolveCapabilities)$'
           -count=1
         env:
           CGO_ENABLED: 0
@@ -808,7 +820,7 @@ jobs:
       - name: Verify Windows Vault and MCP digest key reuse
         run: >-
           gotestsum --rerun-fails=1 --rerun-fails-max-failures=5 --jsonfile .tmp/gotest-json/gotest-windows-8.json --packages "./internal/vault" --
-          -run '^TestFileKeyProviderLoadsEnvAndCreatesKeyFile$/^(Should_persist_a_private_independent_MCP_digest_key|Should_create_and_reuse_the_vault_key_across_provider_restarts)$'
+          -run '^(TestFileKeyProviderLoadsEnvAndCreatesKeyFile|TestVaultKeyringMigration)$/^(Should_migrate_a_private_key_in_a_home_that_another_Windows_user_can_read|Should_persist_a_private_independent_MCP_digest_key|Should_create_and_reuse_the_vault_key_across_provider_restarts)$'
           -count=1
         env:
           CGO_ENABLED: 0

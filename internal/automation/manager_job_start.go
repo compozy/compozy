@@ -5,18 +5,11 @@ import (
 	"errors"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
 // DefaultJobWaitTimeout bounds an explicit completion wait.
 const DefaultJobWaitTimeout = time.Minute
-
-const (
-	admissionPending int32 = iota
-	admissionAccepted
-	admissionCanceled
-)
 
 // ParseJobWaitTimeout validates the optional completion-wait budget.
 func ParseJobWaitTimeout(wait bool, raw string) (time.Duration, error) {
@@ -93,32 +86,12 @@ func (m *Manager) StartJob(ctx context.Context, id string, waitTimeout time.Dura
 func (m *Manager) startManualDispatch(
 	ctx context.Context, job Job, admitted chan<- Run, done chan<- manualDispatchResult,
 ) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.running {
-		return ErrManagerNotRunning
-	}
-	runtimeCtx := m.runtimeCtx
-	m.manualRuns.Go(func() {
-		// Request deadlines bound the response; daemon shutdown owns the detached execution.
-		dispatchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 168*time.Hour)
-		defer cancel()
-		stop := context.AfterFunc(runtimeCtx, cancel)
-		defer stop()
-		var admissionState atomic.Int32
-		stopCaller := context.AfterFunc(ctx, func() {
-			if admissionState.CompareAndSwap(admissionPending, admissionCanceled) {
-				cancel()
-			}
-		})
-		defer stopCaller()
+	return m.startOwnedDispatch(ctx, func(ctx context.Context, accept func()) {
 		var once sync.Once
-		run, err := m.dispatcher.Dispatch(dispatchCtx, DispatchRequest{
+		run, err := m.dispatcher.Dispatch(ctx, DispatchRequest{
 			Kind: DispatchKindManual, Job: &job, retainRunID: true,
 			onAdmitted: func(run Run) {
-				if admissionState.CompareAndSwap(admissionPending, admissionAccepted) {
-					stopCaller()
-				}
+				accept()
 				once.Do(func() { admitted <- run })
 			},
 		})
@@ -127,7 +100,6 @@ func (m *Manager) startManualDispatch(
 		}
 		done <- manualDispatchResult{run: run, err: err}
 	})
-	return nil
 }
 
 func manualDispatchRun(result manualDispatchResult) (Run, error) {

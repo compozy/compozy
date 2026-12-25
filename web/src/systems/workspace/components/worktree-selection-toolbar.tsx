@@ -4,6 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { ComponentProps, ReactNode } from "react";
 import { ListChecks, Trash2 } from "@compozy/ui/icons";
 import { Button, MenubarItem, cn } from "@compozy/ui";
+import { isSingular } from "@/lib/plural";
 import type { WorktreeRemovalSelection } from "@/systems/workspace/hooks/use-worktree-removal-selection";
 
 /** One-line action rows keep the nest rhythm beside two-line worktree rows. */
@@ -99,8 +100,9 @@ export function WorktreeSelectionToolbar({
           data-testid="worktree-selection-count"
           className="min-w-0 flex-1 truncate pl-2 text-micro text-subtle tabular-nums"
         >
-          {selection.count}
-          {m.workspace_selected({}, { locale })}
+          {isSingular(selection.count, locale)
+            ? m.workspace_selected_count_one({ count: selection.count }, { locale })
+            : m.workspace_selected_count_other({ count: selection.count }, { locale })}
         </span>
       ) : null}
       {selection.mode

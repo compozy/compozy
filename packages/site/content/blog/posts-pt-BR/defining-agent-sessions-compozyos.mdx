@@ -1,6 +1,6 @@
 ---
 title: "Como recuperar uma sessão de agente e saber o que foi preservado"
-description: "Recupere uma sessão interrompida no CompozyOS. Inspecione o estado do processo, preserve as edições e use uma árvore de diagnóstico para decidir como continuar e transferir o trabalho."
+description: "Recupere uma sessão interrompida no CompozyOS. Inspecione o processo, preserve as edições e use uma árvore de diagnóstico para decidir como continuar."
 date: 2026-09-11
 updated: 2026-09-11
 category: runtime
@@ -123,7 +123,7 @@ compozy session new --cwd "$PWD" --agent general \
   --parent sess_1234 --name pagination-continuation
 ```
 
-Execute o comando no repositório original e selecione o agente que pretende usar. O vínculo com a sessão pai registra a origem da nova tentativa. Ele não copia todo o contexto do provider, transfere a decisão de aceitação nem aplica os limites de duração e permissão do [safe spawn](/docs/autonomy/safe-spawn). Forneça à nova sessão instruções explícitas para a continuação.
+Execute o comando no repositório original e selecione o agente que pretende usar. O vínculo com a sessão pai registra a origem da nova tentativa. Ele não copia todo o contexto do provider, transfere a decisão de aceitação nem aplica os limites de duração e permissão do [safe spawn](/docs/sessions/safe-spawn). Forneça à nova sessão instruções explícitas para a continuação.
 
 Se a conversa terminar com uma chamada de ferramenta sem resposta, você pode consultar antes os reparos previstos para a transcrição.
 

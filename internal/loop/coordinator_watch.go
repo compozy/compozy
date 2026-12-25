@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	watchpkg "github.com/compozy/compozy/internal/loop/watch"
 )
@@ -17,6 +18,14 @@ const (
 	watchSourceSilenceReason     = "watch_source_silence"
 	watchSourceSpecInvalidReason = "watch_source_spec_invalid"
 	watchSourcePollerReason      = "watch_source_poller_unavailable"
+)
+
+const (
+	watchSourcePollInterval   = time.Minute
+	watchSourcePollMaxDelay   = 15 * time.Minute
+	watchSourcePollTimeout    = 30 * time.Second
+	watchSourcePollFailureCap = 5
+	watchSourcePollErrorLimit = 512
 )
 
 type coordinatorWatchRuntime struct {
@@ -59,20 +68,25 @@ func evaluateWatchSourceNode(
 	if runtime.poller == nil {
 		return output, watchBlockedTerminal(watchSourcePollerReason), nil
 	}
-	result, terminal, err := pollWatchSource(
-		ctx,
-		run,
-		generation,
-		resolved,
-		topology,
-		history,
-		output,
-		node,
-		outputs,
-		runtime,
-	)
+	schedule, err := watchpkg.PollScheduleFromOutputRef(output.OutputRef)
+	if err != nil {
+		return GenerationOutput{}, nil, err
+	}
+	now := runtime.now().UTC()
+	if now.Before(schedule.NextPollAt) {
+		return output, parkWatchSource(plan, run), nil
+	}
+	spec, terminal, err := watchSourceSpec(run, generation, resolved, topology, history, output, node, outputs)
 	if err != nil || terminal != nil {
 		return output, terminal, err
+	}
+	result, err := pollWatchSource(ctx, run, output, node, spec, runtime, now)
+	if err != nil {
+		schedule.Failures++
+		if ctx.Err() != nil || schedule.Failures >= watchSourcePollFailureCap {
+			return output, nil, newWatchPollFailureError(err)
+		}
+		return deferFailedWatchPoll(plan, run, output, node, schedule, runtime, now, err)
 	}
 	switch result.Outcome {
 	case watchpkg.OutcomeReady:
@@ -84,30 +98,78 @@ func evaluateWatchSourceNode(
 		setGenerationOutputRef(&output, ref)
 		return output, nil, nil
 	case watchpkg.OutcomeStalled:
-		ref, err := watchpkg.PendingOutputRef(result.Response)
+		ref, err := watchpkg.PendingOutputRef(result.Response, watchpkg.PollSchedule{})
 		if err != nil {
 			return GenerationOutput{}, nil, err
 		}
 		setGenerationOutputRef(&output, ref)
 		return output, watchStalledTerminal(), nil
 	case watchpkg.OutcomeWaiting:
-		ref, err := watchpkg.PendingOutputRef(result.Response)
+		ref, err := watchpkg.PendingOutputRef(
+			result.Response,
+			watchpkg.PollSchedule{NextPollAt: now.Add(watchSourcePollInterval)},
+		)
 		if err != nil {
 			return GenerationOutput{}, nil, err
 		}
 		setGenerationOutputRef(&output, ref)
-		if run.Status == StatusWatching {
-			plan.Yield = true
-			return output, nil, nil
-		}
-		return output, watchWaitingTerminal(), nil
+		return output, parkWatchSource(plan, run), nil
 	default:
 		return GenerationOutput{}, nil, fmt.Errorf("%w: unknown watch outcome %q", ErrValidation, result.Outcome)
 	}
 }
 
-func pollWatchSource(
-	ctx context.Context,
+// parkWatchSource leaves the run in the watching state until the next poll is due.
+func parkWatchSource(plan *CoordinatorCompletionPlan, run Run) *CoordinatorTerminal {
+	if run.Status == StatusWatching {
+		plan.Yield = true
+		return nil
+	}
+	return watchWaitingTerminal()
+}
+
+// deferFailedWatchPoll keeps the run on its source after a failed poll. An extension that restarts or
+// a short network failure must not end a run that waits for days.
+func deferFailedWatchPoll(
+	plan *CoordinatorCompletionPlan,
+	run Run,
+	output GenerationOutput,
+	node dsl.Node,
+	schedule watchpkg.PollSchedule,
+	runtime coordinatorWatchRuntime,
+	now time.Time,
+	cause error,
+) (GenerationOutput, *CoordinatorTerminal, error) {
+	schedule.NextPollAt = now.Add(watchSourcePollDelay(schedule.Failures))
+	schedule.LastError = diagnostics.RedactAndBound(cause.Error(), watchSourcePollErrorLimit)
+	ref, err := watchpkg.DeferredOutputRef(output.OutputRef, schedule)
+	if err != nil {
+		return GenerationOutput{}, nil, err
+	}
+	setGenerationOutputRef(&output, ref)
+	if runtime.logger != nil {
+		runtime.logger.Warn(
+			"loop watch source poll failed",
+			"loop_run_id", string(run.ID),
+			"workspace_id", string(run.WorkspaceID),
+			"node_id", string(node.ID),
+			"failures", schedule.Failures,
+			"next_poll_at", schedule.NextPollAt,
+			"error", schedule.LastError,
+		)
+	}
+	return output, parkWatchSource(plan, run), nil
+}
+
+func watchSourcePollDelay(failures int) time.Duration {
+	delay := watchSourcePollInterval
+	for failure := 1; failure < failures && delay < watchSourcePollMaxDelay; failure++ {
+		delay = min(2*delay, watchSourcePollMaxDelay)
+	}
+	return delay
+}
+
+func watchSourceSpec(
 	run Run,
 	generation int,
 	resolved *ResolvedDefinition,
@@ -116,8 +178,7 @@ func pollWatchSource(
 	output GenerationOutput,
 	node dsl.Node,
 	outputs []GenerationOutput,
-	runtime coordinatorWatchRuntime,
-) (watchpkg.TickResult, *CoordinatorTerminal, error) {
+) (json.RawMessage, *CoordinatorTerminal, error) {
 	namespace, err := runtimeNamespaceWithHistory(
 		run,
 		generation,
@@ -129,32 +190,42 @@ func pollWatchSource(
 		output.ItemIndex,
 	)
 	if err != nil {
-		return watchpkg.TickResult{}, nil, err
+		return nil, nil, err
 	}
-	spec, terminal, err := watchSpecRaw(node, namespace)
-	if err != nil || terminal != nil {
-		return watchpkg.TickResult{}, terminal, err
-	}
+	return watchSpecRaw(node, namespace)
+}
+
+func pollWatchSource(
+	ctx context.Context,
+	run Run,
+	output GenerationOutput,
+	node dsl.Node,
+	spec json.RawMessage,
+	runtime coordinatorWatchRuntime,
+	now time.Time,
+) (watchpkg.TickResult, error) {
 	expectedDigest, err := watchpkg.ExpectedStateDigestFromOutputRef(output.OutputRef)
 	if err != nil {
-		return watchpkg.TickResult{}, nil, err
+		return watchpkg.TickResult{}, err
 	}
 	adapter, err := watchpkg.NewAdapter(runtime.poller)
 	if err != nil {
-		return watchpkg.TickResult{}, nil, err
+		return watchpkg.TickResult{}, err
 	}
-	result, err := adapter.Tick(ctx, watchpkg.TickRequest{
+	pollCtx, cancel := context.WithTimeout(ctx, watchSourcePollTimeout)
+	defer cancel()
+	result, err := adapter.Tick(pollCtx, watchpkg.TickRequest{
 		Spec:                spec,
 		ExpectedStateDigest: expectedDigest,
 		LastProgressAt:      run.LastProgressAt,
 		SilenceWindow:       runtime.silenceWindow,
-		Now:                 runtime.now().UTC(),
+		Now:                 now,
 	})
 	if err != nil {
-		return watchpkg.TickResult{}, nil, newWatchPollFailureError(err)
+		return watchpkg.TickResult{}, err
 	}
 	logWatchTransitions(runtime, run, node, result.Transitions)
-	return result, nil, nil
+	return result, nil
 }
 
 func logWatchTransitions(

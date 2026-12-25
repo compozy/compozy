@@ -1,5 +1,6 @@
 // Suite: ticketed event source
-// Invariant: one owned transport reconnects with stable backoff and preserves its cursor.
+// Invariant: one owned transport reconnects with stable backoff and preserves its cursor. A wake ends
+// a pending wait, and a WebSocket that sent heartbeats and then went silent is replaced.
 // Boundary IN: browser EventSource tickets, retry timing, open stability, and cleanup.
 // Boundary OUT: domain payload reduction, owned by each stream consumer suite.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeferred, createEventRecorder } from "@/test/event-recorder";
 
 import { resetHostedBrowserAuth, setHostedBrowserMode } from "@/lib/hosted-browser-auth";
+import { STREAM_STALL_MS, STREAM_WAKE_STALL_MS } from "@/lib/stream-silence";
 import { createStreamEventSource } from "@/lib/ticketed-event-source";
 import { defaultEventSourceFactory } from "@/systems/session/hooks/session-stream-source";
 
@@ -180,6 +182,78 @@ describe("ticketed event source", () => {
       expect(FakeWebSocket.instances).toHaveLength(2);
     }
   );
+
+  describe("silent WebSocket", () => {
+    async function openCatalogStream() {
+      vi.useFakeTimers();
+      const source = createStreamEventSource("/api/sessions/catalog-stream", {
+        transport: "websocket",
+      });
+      const errors = vi.fn();
+      source.onerror = errors;
+      await FakeWebSocket.opened.waitForCount(1);
+      const native = FakeWebSocket.instances[0];
+      const receive = (data: string) => native.onmessage?.(new MessageEvent("message", { data }));
+      receive(": session catalog stream ready\n\n");
+      return { errors, native, receive, source };
+    }
+
+    it("Should replace a socket whose heartbeats stopped, and keep one that sends them", async () => {
+      const { errors, native, receive, source } = await openCatalogStream();
+      receive(": heartbeat\n\n");
+      await vi.advanceTimersByTimeAsync(STREAM_STALL_MS - 1);
+      receive(": heartbeat\n\n");
+      await vi.advanceTimersByTimeAsync(STREAM_STALL_MS - 1);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(errors).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(native.closed).toBe(true);
+      expect(errors).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      source.close();
+    });
+
+    it("Should keep the quiet stream of a daemon that sends no heartbeats", async () => {
+      const { errors, receive, source } = await openCatalogStream();
+      receive("event: session_catalog_changed\ndata: {}\n\n");
+      await vi.advanceTimersByTimeAsync(STREAM_STALL_MS * 4);
+      window.dispatchEvent(new Event("online"));
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(errors).not.toHaveBeenCalled();
+      source.close();
+    });
+
+    it("Should replace a socket that missed a heartbeat as soon as the computer wakes", async () => {
+      const { errors, native, receive, source } = await openCatalogStream();
+      receive(": heartbeat\n\n");
+      window.dispatchEvent(new Event("focus"));
+      expect(FakeWebSocket.instances).toHaveLength(1);
+
+      // A sleep moves the clock and no timer runs.
+      vi.setSystemTime(Date.now() + STREAM_WAKE_STALL_MS + 1);
+      window.dispatchEvent(new Event("focus"));
+      expect(native.closed).toBe(true);
+      expect(errors).toHaveBeenCalledOnce();
+      expect(FakeWebSocket.instances).toHaveLength(2);
+
+      source.close();
+      window.dispatchEvent(new Event("focus"));
+      expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
+    it("Should end a pending reconnect wait when the network returns", async () => {
+      const { native, source } = await openCatalogStream();
+      native.onerror?.(new Event("error"));
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      window.dispatchEvent(new Event("online"));
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      source.close();
+    });
+  });
 
   it("Should open a remote stream with a minted ticket", async () => {
     setHostedBrowserMode(true);

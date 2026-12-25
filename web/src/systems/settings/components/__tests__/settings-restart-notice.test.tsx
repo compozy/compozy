@@ -80,7 +80,9 @@ describe("SettingsRestartNotice", () => {
     );
 
     const notice = screen.getByRole("status");
-    expect(notice).toHaveTextContent("CompozyOS 1.2.3 is installed. The daemon is running 1.2.2.");
+    expect(notice).toHaveTextContent(
+      "CompozyOS 1.2.3 is installed. Version 1.2.2 is still running."
+    );
     expect(notice).toHaveTextContent("Restart may interrupt 2 active sessions.");
     const previous = getLocalePreference();
     try {
@@ -94,7 +96,7 @@ describe("SettingsRestartNotice", () => {
         setLocalePreference(previous);
       });
     }
-    await user.click(screen.getByRole("button", { name: "Restart daemon" }));
+    await user.click(screen.getByRole("button", { name: "Restart CompozyOS" }));
     expect(trigger).toHaveBeenCalledOnce();
   });
 
@@ -132,24 +134,24 @@ describe("SettingsRestartNotice", () => {
         <RuntimeRestartNoticeHost />
       </QueryClientProvider>
     );
-    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull();
 
     act(() => {
       queryClient.setQueryData(updateKey, settingsUpdateStatusFixture);
     });
-    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull();
 
     const displaced = { runtime_restart: { replacement_available: true } };
     act(() => {
       queryClient.setQueryData(updateKey, { ...settingsUpdateStatusFixture, ...displaced });
     });
-    expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Restart CompozyOS" })).toBeEnabled();
 
     act(() => {
       queryClient.setQueryData(updateKey, { ...settingsUpdateApplyingFixture, ...displaced });
     });
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull()
     );
 
     const active = settingsUpdateApplyingFixture.operation;
@@ -161,7 +163,7 @@ describe("SettingsRestartNotice", () => {
         operation: { ...active, phase: "restarting", holder: null },
       });
     });
-    expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Restart CompozyOS" })).toBeEnabled();
     const updateError = new Error("Update status unavailable");
     vi.mocked(getSettingsUpdate).mockRejectedValue(updateError);
     await act(async () => {
@@ -169,7 +171,7 @@ describe("SettingsRestartNotice", () => {
     });
     expect(queryClient.getQueryState(updateKey)?.error).toBe(updateError);
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull()
     );
   });
 
@@ -208,7 +210,7 @@ describe("SettingsRestartNotice", () => {
       </QueryClientProvider>
     );
     await waitFor(() => expect(fetchStatus).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull();
 
     act(() => {
       queryClient.setQueryData(statusKeys.current(), {
@@ -216,7 +218,7 @@ describe("SettingsRestartNotice", () => {
         daemon: { ...statusFixture.daemon, active_sessions: 3 },
       });
     });
-    expect(await screen.findByRole("button", { name: "Restart daemon" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Restart CompozyOS" })).toBeEnabled();
     expect(screen.getByRole("status")).toHaveTextContent(
       "Restart may interrupt 3 active sessions."
     );
@@ -263,7 +265,7 @@ describe("SettingsRestartNotice", () => {
       // The poll runs every 10 s, so only the end of the operation can clear the notice in time.
       await waitFor(() => expect(getSettingsUpdate).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
-      expect(screen.queryByRole("button", { name: "Restart daemon" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Restart CompozyOS" })).toBeNull();
     } finally {
       resetSettingsRestartStore();
     }

@@ -4,7 +4,7 @@ area: ET
 title: Sign in on the phone with Apple, Google, or GitHub and sign out
 persona: Iris
 journey: J-operate-from-phone
-expected: "Each provider signs in from a fresh install and shows the account's computers. Each sign-in enrolls a new non-admin device of kind `mobile` (\"Phone\" with the model name on the desktop). Sign-out revokes the device and its push registration, deletes local keys and caches, and shows the sign-in screen. Cancel, offline, suspended, and rate-limit states show their exact copy and enroll nothing."
+expected: "Each provider signs in from a fresh install and shows the account's computers. Each sign-in enrolls a new non-admin device of kind `mobile` (\"Phone\" with the model name on the desktop). Sign-out revokes the device and its push registration, deletes local keys and caches, and shows the sign-in screen. A sign-out that waits for the cloud ends after 10 seconds, and a sign-out that the user interrupts ends at the next start. Cancel, offline, suspended, and rate-limit states show their exact copy and enroll nothing."
 entry_points: Phone app sign-in screen; Settings → Account → Sign out; desktop Settings → Account → Devices; compozy account devices list --json; web, desktop, and CLI activation sign-in pages
 qa_status: untested
 bug_ids:
@@ -70,6 +70,18 @@ Walk (E2E-001, US-001, US-002, US-007):
     button and close the sheet. Sign in without a restart: the computers show. Do this step three
     times in light and three times in dark. Then revoke the phone from another device, one time with a
     session sheet open and one time with no sheet open. The sign-in screen shows each time.
+17. On each phone, turn on a network link conditioner profile that loses all packets (iOS **Settings →
+    Developer**, or a Wi-Fi access point without internet for Android). Sign out. The sign-in screen
+    shows in at most 10 seconds, with "This phone may still be listed. Revoke it from another device."
+    Turn the network on and sign in again. Sign out on the slow network again, and close the app from
+    the app switcher while the sign-out waits. Turn the network on and start the app. It opens on the
+    sign-in screen and not on the computers. In one minute, `compozy account devices list --json` no
+    longer has the phone. Sign in at once after such a start: the new session stays after a restart,
+    and the sessions list and the drafts of the former session do not show.
+
+QA impact 2026-12-24: step 17 added for a sign-out that waits for the cloud or stops halfway. Before,
+the app stayed signed in when it closed during a sign-out, and the wait had no total limit. The
+native code has no unit suite, so only this walk proves the step. Not walked.
 
 QA impact 2026-12-22: a sign-out, a revocation, and a start without an account now empty the encrypted
 store and keep it open (step 15). Before, they freed native memory that the app still used. Two crash

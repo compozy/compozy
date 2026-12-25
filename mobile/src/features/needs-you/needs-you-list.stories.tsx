@@ -72,6 +72,13 @@ export const NothingAndOneOffline: Story = {
   args: { state: storyList([...nothing, needsYouComputer(fixtureHome)]) },
 };
 
+/** The computer is online, but its last read failed. */
+export const OneComputerUnread: Story = {
+  args: {
+    state: storyList(fixtureNeedsYou.slice(0, 1).map(entry => ({ ...entry, stale: true }))),
+  },
+};
+
 export const Loading: Story = { args: { state: storyList([], { status: "loading" }) } };
 
 export const CannotLoad: Story = { args: { state: storyList([], { status: "error" }) } };

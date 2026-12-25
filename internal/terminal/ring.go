@@ -151,9 +151,7 @@ func (r *Ring) ReplayFrom(seq uint64) Replay {
 	var preamble []byte
 	truncated := seq < r.oldest
 	if truncated {
-		preamble = make([]byte, 0, len(resetSequence)+len(r.preamble))
-		preamble = append(preamble, resetSequence...)
-		preamble = append(preamble, r.preamble...)
+		preamble = r.replayPreambleLocked()
 	}
 	seq = min(seq, r.next)
 	segments := make([]SequencedOutputSegment, 0, len(r.segments))

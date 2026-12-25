@@ -59,7 +59,7 @@ func extensionResourceSnapshots(
 			continue
 		}
 		if loadErr != nil {
-			failures = append(failures, loadErr)
+			failures = append(failures, &extensionResourceError{extension: infos[infoIndex].Name, err: loadErr})
 			continue
 		}
 		snapshots = append(snapshots, snapshot)
@@ -142,12 +142,12 @@ func workspaceExtensionResourceSnapshots(
 				}
 				continue
 			}
-			failures = append(failures, fmt.Errorf(
+			failures = append(failures, &extensionResourceError{extension: key.Name, err: fmt.Errorf(
 				"daemon: load workspace extension %q for workspace %q resource sync: %w",
 				key.Name,
 				key.WorkspaceID,
 				loadErr,
-			))
+			)})
 			continue
 		}
 		if ext == nil || strings.TrimSpace(ext.Status.WorkspaceID) != key.WorkspaceID {
@@ -255,11 +255,11 @@ func installedExtensionProfileSnapshots(
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				failures = append(failures, fmt.Errorf(
+				failures = append(failures, &extensionResourceError{extension: info.Name, err: fmt.Errorf(
 					"daemon: project installed extension %q for profile %q: %w", info.Name,
 					profile.Name,
 					projectErr,
-				))
+				)})
 				continue
 			}
 			if !enabled {
@@ -304,13 +304,13 @@ func workspaceExtensionProfileSnapshots(
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
-				failures = append(failures, fmt.Errorf(
+				failures = append(failures, &extensionResourceError{extension: key.Name, err: fmt.Errorf(
 					"daemon: project workspace extension %q for workspace %q and profile %q: %w",
 					key.Name,
 					key.WorkspaceID,
 					profile.Name,
 					projectErr,
-				))
+				)})
 				continue
 			}
 			if !enabled || extension == nil || strings.TrimSpace(extension.Status.WorkspaceID) != key.WorkspaceID {
@@ -390,6 +390,20 @@ func workspaceExtensionKeys(ctx context.Context, registry *extensionpkg.Registry
 	return keys, nil
 }
 
+// extensionResourceError names the extension whose resources do not load.
+type extensionResourceError struct {
+	extension string
+	err       error
+}
+
+func (f *extensionResourceError) Error() string {
+	return f.err.Error()
+}
+
+func (f *extensionResourceError) Unwrap() error {
+	return f.err
+}
+
 // Failed instances withdraw their resources without blocking healthy projections.
 type extensionProjectionError struct {
 	failures []error
@@ -420,6 +434,39 @@ func joinExtensionProjectionErrors(errs ...error) error {
 	for _, err := range errs {
 		if projection, ok := errors.AsType[*extensionProjectionError](err); ok {
 			failures = append(failures, projection.failures...)
+		}
+	}
+	return newExtensionProjectionError(failures)
+}
+
+// onlyExtensionsFailed reports that the publisher published the healthy resources. A joined error also
+// has a failure of the publication itself.
+func onlyExtensionsFailed(err error) (*extensionProjectionError, bool) {
+	projection, ok := err.(*extensionProjectionError)
+	return projection, ok
+}
+
+// ignoreHeldExtensions serves a caller that does not change an extension. The publisher published the
+// healthy resources, and it reported the extensions that failed.
+func ignoreHeldExtensions(err error) error {
+	if held, only := onlyExtensionsFailed(err); only && held != nil {
+		return nil
+	}
+	return err
+}
+
+// projectionErrorFor keeps the failures of the changed extensions. A failure without a name stays,
+// because it can belong to one of them.
+func projectionErrorFor(err error, names []string) error {
+	projection, only := onlyExtensionsFailed(err)
+	if !only || len(names) == 0 {
+		return err
+	}
+	var failures []error
+	for _, failure := range projection.failures {
+		named, ok := errors.AsType[*extensionResourceError](failure)
+		if !ok || slices.Contains(names, named.extension) {
+			failures = append(failures, failure)
 		}
 	}
 	return newExtensionProjectionError(failures)

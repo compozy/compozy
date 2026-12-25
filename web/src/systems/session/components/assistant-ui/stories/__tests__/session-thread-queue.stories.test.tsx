@@ -137,6 +137,17 @@ describe("SessionThread queue stories", () => {
     expect(screen.getByTestId("composer-queued-editor")).toHaveValue("Ship it with tests");
   });
 
+  it("Should keep the edit open when Escape only cancels a composition", async () => {
+    await mountStory(composed.EditingOwnRow);
+    const editor = screen.getByTestId("composer-queued-editor");
+    fireEvent.change(editor, { target: { value: "報告" } });
+    fireEvent.keyDown(editor, { key: "Escape", isComposing: true });
+    expect(editor).toBeInTheDocument();
+    expect(editor).toHaveValue("報告");
+    fireEvent.keyDown(editor, { key: "Escape" });
+    await waitFor(() => expect(editor).not.toBeInTheDocument());
+  });
+
   it("Should preserve the unsaved annotation through a budget hold and allow saving after resume", async () => {
     const user = userEvent.setup();
     const onSaveEdit = vi.fn().mockResolvedValue("replaced");
@@ -180,6 +191,15 @@ describe("SessionThread queue stories", () => {
     expect(editor).toHaveValue("Review this failure");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSaveEdit).toHaveBeenCalledExactlyOnceWith(entry, "Review this failure");
+  });
+
+  it("Should name the reset time on a wake that waits for the provider", async () => {
+    await mountStory(composed.ProviderLimit);
+    const rows = await screen.findAllByTestId("composer-queued-prompt-row");
+    expect(within(rows[0]!).queryByTestId("composer-queued-held")).not.toBeInTheDocument();
+    expect(within(rows[1]!).getByTestId("composer-queued-held")).toHaveTextContent(
+      "Waits for the provider until Nov 3, 09:00"
+    );
   });
 
   it("Should attribute another actor's rows and drop their verbs (VC-02)", async () => {

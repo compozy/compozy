@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import { authorizeLabel, type SettingsMCPServerEntry } from "@/systems/settings";
 
 import type { AgentPayload, UpdateAgentParams } from "../types";
@@ -93,11 +94,9 @@ export function agentMCPPickerRows(
 }
 
 export function filterAgentMCPPickerRows(rows: AgentMCPPickerRow[], query: string) {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!needle) return rows;
-  return rows.filter(
-    row => row.name.toLowerCase().includes(needle) || row.source.toLowerCase().includes(needle)
-  );
+  return rows.filter(row => [row.name, row.source].some(text => searchTextIncludes(text, needle)));
 }
 
 /**

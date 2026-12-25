@@ -9,7 +9,7 @@ import { ActivityIndicator, View } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button, EmptyState, Skeleton, Text } from "@/components/ui";
+import { Button, EmptyState, Skeleton, Text, useAnnouncement } from "@/components/ui";
 import type { SessionRef } from "@/data/sessions";
 import { useThemeColor } from "@/theme/use-theme-color";
 
@@ -180,12 +180,14 @@ function Message({
 function ReconnectingLine() {
   const locale = useLocale();
   const spinner = useThemeColor("muted-foreground");
+  const spoken = m.mobile_session_reconnecting_spoken({}, { locale });
+  useAnnouncement(spoken);
   return (
     <View
       className="flex-row items-center justify-center gap-2 border-b border-line-soft bg-surface-2 py-2"
       accessible
       accessibilityLiveRegion="polite"
-      accessibilityLabel={m.mobile_session_reconnecting_spoken({}, { locale })}
+      accessibilityLabel={spoken}
     >
       <ActivityIndicator size="small" color={spinner} />
       <Text variant="meta" tone="muted" weight="medium">

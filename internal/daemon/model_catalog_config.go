@@ -88,5 +88,6 @@ func (d *Daemon) modelCatalogLiveSources(
 	return modelcatalog.NewLiveProviderSources(&modelcatalog.LiveProviderSourcesConfig{
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),
 		SecretResolver: d.modelCatalogSecretResolver(state), DefaultTimeout: timeout,
+		CredentialSlots: newModelCatalogCredentialSlots(state),
 	})
 }

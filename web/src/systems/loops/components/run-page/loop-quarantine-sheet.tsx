@@ -11,7 +11,6 @@ import {
   Button,
   Eyebrow,
   formatAbsoluteTime,
-  formatRelativeTime,
   MetadataTile,
   ScrollArea,
   Sheet,
@@ -20,6 +19,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
+  Time,
 } from "@compozy/ui";
 
 import type { LoopDefinition, LoopWatchEventsState } from "../../types";
@@ -66,7 +66,7 @@ interface LoopQuarantineSheetProps {
 interface QuarantineFactTile {
   key: string;
   label: string;
-  value: string | number;
+  value: ReactNode;
   detail?: string;
 }
 
@@ -164,7 +164,7 @@ function buildQuarantineFactTiles(
     tiles.push({
       key: "waiting",
       label: m.loops_waiting_since({}, { locale }),
-      value: formatRelativeTime(waitingSince, undefined, locale),
+      value: <Time iso={waitingSince} />,
       detail: formatAbsoluteTime(waitingSince, locale),
     });
   }

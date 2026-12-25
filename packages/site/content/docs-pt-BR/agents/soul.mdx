@@ -84,7 +84,7 @@ Um arquivo `SOUL.md` com qualquer um desses campos é inválido. O agente afetad
 2. **Montagem do prompt.** Quando `enabled=true`, o CompozyOS insere um bloco `Agent Soul` de tamanho limitado após o prompt de sistema de `AGENT.md` e antes do contexto de situação e tarefa do runtime.
 3. **`/agent/context`.** Uma versão compacta (`enabled`, `present`, `digest`, `source_path`, `role`, `truncated`, `snapshot_id`) aparece em `AgentContextPayload.soul`. O contexto compacto nunca inclui o texto integral da persona.
 4. **Atribuição de tarefa.** Para registrar a origem, `ClaimNextRun` copia os valores de `soul_snapshot_id` e `soul_digest` já carregados na sessão para `task_runs.metadata_json`. A transação de atribuição não lê `SOUL.md` do disco.
-5. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão mãe nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
+5. **Sessões filhas.** Cada sessão filha localiza o `SOUL.md` do próprio agente de destino. A persona da sessão pai nunca se torna uma instrução de comportamento para a filha. Apenas `parent_soul_digest` fica registrado nos metadados de origem.
 6. **Atualização.** `compozy session soul refresh <session-id>` volta a localizar e processar o arquivo de uma sessão ociosa. Execuções de tarefa ativas recusam a atualização com `409 soul_conflict`.
 
 Editar `SOUL.md` não altera automaticamente as sessões ativas nem as tarefas em execução. Novas sessões e atribuições usam a persona válida mais recente que o sistema resolveu.
@@ -102,7 +102,7 @@ Toda alteração em `SOUL.md` passa pelo serviço de edição gerenciada. Hooks,
 | Histórico       | `compozy agent soul history`   | `GET /api/agents/{name}/soul/history`                                  | `agent.soul.history`           | `agents/soul/history`  |
 | Reverter        | `compozy agent soul rollback`  | `POST /api/agents/{name}/soul/rollback`                                | `agent.soul.rollback`          | `agents/soul/rollback` |
 | Atualizar       | `compozy session soul refresh` | `POST /api/workspaces/:workspace_id/sessions/:session_id/soul/refresh` | `session.soul.refresh`         | Não se aplica          |
-| Versão compacta | `compozy agent context`        | `GET /api/agent/context`                                               | `agent.context.get`            | Não se aplica          |
+| Versão compacta | Não se aplica                  | `GET /api/agent/context`                                               | `agent.context.get`            | Não se aplica          |
 
 O contrato de comparação e troca (CAS) exige `expected_digest` no corpo de toda requisição de alteração. O sistema ignora cabeçalhos HTTP `If-Match`. O campo no corpo mantém o mesmo contrato de CAS na CLI, em HTTP e UDS, na API do host e nos SDKs.
 
@@ -115,12 +115,14 @@ compozy agent soul write reviewer --file SOUL.md --expected-digest sha256:1234..
 
 A resposta contém o novo digest, o digest anterior, o ID da revisão e metadados limitados sobre o autor e a origem. Cada alteração bem-sucedida adiciona um registro a `agent_soul_revisions` antes de confirmar o sucesso.
 
+O histórico também guarda o texto que você escreve em um editor. Antes que uma gravação, exclusão ou reversão gerenciada substitua um `SOUL.md` alterado fora do CompozyOS, o serviço salva o texto atual como uma revisão com o autor `system`. Reverta para essa revisão para recuperar seu texto. Se o serviço não conseguir salvar o texto, a operação falha e o arquivo não muda.
+
 ### Inspeção, histórico e reversão
 
 ```bash
 compozy agent soul inspect reviewer --json
 compozy agent soul history reviewer --json
-compozy agent soul rollback reviewer --revision rev_01J... --expected-digest sha256:current... --json
+compozy agent soul rollback reviewer --revision-id rev_01J... --expected-digest sha256:current... --json
 ```
 
 A reversão segue a mesma validação e o mesmo fluxo de CAS da gravação gerenciada. Ela rejeita revisões que violam as regras atuais de frontmatter. Para restaurar uma persona antes válida que agora contém um campo proibido, primeiro remova o campo.

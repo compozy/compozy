@@ -222,13 +222,15 @@ export function useBoardStatusLaneLabelMoves({
         focus: { lane, source: sourceLaneKey, key: sessionOccurrenceKey(owner, section) },
       });
     };
-    store.trigger.moveStarted({ owner });
-    try {
-      const updated = await mutations.patchRoot(
+    const save = () =>
+      mutations.patchRoot(
         { workspaceId: card.workspace_id ?? "", sessionId: card.id, profile },
         boardLabelMovePatch(plan, card.label_revision ?? "r0"),
         cardComputer
       );
+    store.trigger.moveStarted({ owner });
+    try {
+      const updated = await save();
       await queryClient.refetchQueries({ queryKey: sessionKeys.forComputer(cardComputer).lists() });
       if (activeView.current !== store) return;
       // A drop on No {group} can leave the card in a sibling lane.
@@ -239,7 +241,8 @@ export function useBoardStatusLaneLabelMoves({
           const id = lane.bucket.labelIdBySource.get(sourceKey);
           return id && remaining.has(id);
         });
-        finish(sibling?.key ?? targetLaneKey);
+        if (sibling) finish(sibling.key);
+        else finish(targetLaneKey);
       } else {
         finish(targetLaneKey);
       }

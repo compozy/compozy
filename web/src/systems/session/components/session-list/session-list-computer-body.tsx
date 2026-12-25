@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/session_sidebar";
 import { useLocale } from "@compozy/i18n/react";
 import { hasMultipleLabelSections } from "../../lib/session-list-label-occurrence";
 import { use } from "react";
-import { cn } from "@compozy/ui";
+import { cn, foldSearchText } from "@compozy/ui";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
 import { useOptionalUpgradeSheetActions } from "@/systems/account";
@@ -191,7 +191,7 @@ function SessionListComputerLiveBody({
           embedded
           filtering={filtering}
           folders={folders}
-          normalizedFilter={search.trim().toLocaleLowerCase()}
+          normalizedFilter={foldSearchText(search.trim())}
           onNewSession={handleNewSession}
           onProjectFolderDialog={setProjectFolderDialog}
           onSelectSession={handleSelectSession}

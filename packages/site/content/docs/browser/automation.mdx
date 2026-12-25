@@ -39,6 +39,7 @@ compozy browser journal export --tab "$TAB_ID" --format markdown-zip --out ./evi
 
 A screenshot creates an artifact. A snapshot only reads the page.
 The accessibility tree follows the page order and has a 20 KB limit. If `omitted` contains `tree`, the snapshot removed wrappers and text before links, buttons and fields.
+If `omitted` contains `frame:` and an origin, the snapshot could not read that embedded page. It still contains the main page.
 After navigation, a control change or a runtime switch, obtain new references with another snapshot.
 If `has_more` is true, pass `next_after_seq` unchanged to `--after-seq` for the next log page.
 Check `dropped_before_seq` for gaps.
@@ -53,7 +54,7 @@ Incognito tabs reject screenshot saves and Journal exports.
 
 Use `--workspace` and `--computer` to select the target. Use `-o json` for structured output.
 
-Profile and Vault policy commands ignore `--workspace` and warn until v0.8.15.
+Profile and Vault policy commands ignore `--workspace` and print a warning.
 Use `/api/browser-profiles` and `/api/browser-vault-policies`. Legacy routes also change the entire profile.
 Omit `workspace_id` from `browser/profiles/list`. Project-specific `browser.pre_navigate` hooks do not apply to `@user` tabs.
 
@@ -91,7 +92,7 @@ A new navigation replaces an unfinished request. The previous command returns th
 An HTTP 204 response or a download keeps the current page.
 
 Stream clients can send `page_info` in `display.features` after the server offers `client_features`.
-In v0.8.17, older clients receive `navigation` for page changes. This fallback ends in v0.8.18.
+Older clients receive `navigation` for page changes. A later release removes this fallback.
 
 Persistent tabs keep up to 50 history entries and 64 KiB around the current entry.
 A tab saves its scroll position before sleep or a clean shutdown. After a crash, the page can start at the top.
@@ -202,6 +203,10 @@ Obtain a new snapshot after the wait or after a tab wakes. Previous references c
 For `browser_stale_ref` with `cause: "target_covered"`, read `cover.role`, `cover.name` and `cover.ref`.
 Use the reference to act on the cover. A removed target has no cover.
 A script error in `evaluate` includes the exception text, line and column.
+If the script starts a navigation that Browser denies, the result contains its `value` and a `load_error`.
+
+A denied request of a loaded page, such as a tracker or an embedded frame, does not stop the page.
+To find it, use `compozy__browser_logs` with `failed_only: true` and look for `net::ERR_BLOCKED_BY_CLIENT`.
 
 For `press`, supply one character or a key name.
 Use `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Shift`, `Control`, `Alt`, `Meta` or `F1` through `F24`.
@@ -257,6 +262,8 @@ If the tab has a `load_error`, use `load_error.code` to choose the next step.
 | `net::ERR_CERT_AUTHORITY_INVALID`   | Check the certificate issuer and trust chain.                                   |
 | `net::ERR_TOO_MANY_REDIRECTS`       | Check the redirect chain for a loop.                                            |
 | `net::ERR_ABORTED`                  | Check whether another navigation interrupted the load.                          |
+| `net::ERR_BLOCKED_BY_CLIENT`        | Check the Browser rules and the hooks that deny this address.                   |
+| `renderer_crashed`                  | Reload the page. Its process stopped, but the tab and its history stay.         |
 | `load_failed`                       | Check the URL and browser logs. Browser uses this code for other load failures. |
 
 ## Respond to a native tool error
@@ -275,6 +282,7 @@ The page may already reflect the action. Check the tab and its Journal before yo
 | `browser_control_human`, `browser_control_agent_conflict`, `browser_control_lost` | Stop input. Check who controls the tab and wait for release.                                         |
 | `browser_annotating`, `browser_devtools_open`                                     | Let the operator finish the annotation or close DevTools.                                            |
 | `browser_tab_not_found`, `browser_tab_limit_reached`                              | List open tabs. Check the tab ID or ask the operator to close an unused tab.                         |
+| `browser_page_crashed`                                                            | Reload the tab with `compozy__browser_navigate` and `reload: true`. Then obtain a new snapshot.      |
 | `browser_profile_runtime_conflict`                                                | Check which runtime serves the profile. Ask the operator before a switch.                            |
 | `browser_process_limit_reached`                                                   | Ask the operator to close the tabs of an unused browser profile.                                     |
 | `browser_incognito_persistence_denied`                                            | Stop the screenshot save or Journal export. Incognito tabs cannot retain this evidence.              |
@@ -288,6 +296,8 @@ The page may already reflect the action. Check the tab and its Journal before yo
 | `browser_disabled`, `permission_denied`, `browser_operator_only`                  | Check Browser availability, the active session and the operator's permissions.                       |
 | `invalid_request`                                                                 | Check the input against the tool descriptor.                                                         |
 | `browser_timeout`, `browser_failed`                                               | Inspect the page and the retry flags. A timeout can occur after an action takes effect.              |
+
+If a tab closed after a browser failure, `browser_tab_not_found` contains the failure in `cause`.
 
 ### Desktop errors
 
@@ -377,8 +387,11 @@ An operator close adds `close_reason: "closed_by_user"` to the monitor result an
 ## Browser hooks
 
 Use [hook declarations](/docs/hooks/declaration) to register `browser.pre_navigate` as a synchronous guard.
-The guard runs once before each navigation request, including redirects, form submissions and popups.
+The guard runs once before each network request of a page.
+This includes documents, redirects, form submissions, popups, and resources such as images and scripts.
 It receives `tab_id`, `workspace_id`, `profile_id`, `actor`, `from_url`, `to_url` and `is_redirect`.
+For the main document of a tab, it also receives `top_level: true`. Use this field to return early for a resource.
+The daemon checks up to eight resources of a tab at the same time. A slow guard still delays the page.
 Denial stops the request with `browser_navigation_blocked`.
 If a required hook fails or times out, the daemon blocks navigation. An optional failure leaves navigation available and records the error.
 Static scheme and product origin restrictions still apply without hooks.

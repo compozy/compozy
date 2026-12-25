@@ -273,20 +273,31 @@ func (g *ObserveRepo) queryEventHourWeekdays(
 	return buckets, nil
 }
 
+func latestEventSummaryStatement(query store.OverviewWorkspaceQuery) (string, []any) {
+	profile := store.ReadScopeClause("profile_id", query.ReadScope)
+	if strings.TrimSpace(query.WorkspaceID) != "" {
+		// The workspace index has the arrival order. A sort by time reads each row of the workspace.
+		return store.BuildWhereQuery(
+			"SELECT e.timestamp FROM telemetry.event_summaries AS e INDEXED BY idx_summaries_workspace",
+			" AND "+visibleEventSummaryPredicate+" ORDER BY seq DESC LIMIT 1",
+			profile, eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
+		)
+	}
+	// Use ORDER BY + LIMIT 1 instead of MAX(timestamp): event_summaries is a TEMP VIEW
+	// with a deleted-scope anti-join, which blocks SQLite's min/max index optimization
+	// and otherwise forces a full index scan across every retained summary row.
+	return store.BuildWhereQuery(
+		"SELECT timestamp FROM event_summaries",
+		" ORDER BY timestamp DESC, seq DESC LIMIT 1",
+		profile, store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
+	)
+}
+
 func (g *ObserveRepo) queryLatestEventSummaryAt(
 	ctx context.Context,
 	query store.OverviewWorkspaceQuery,
 ) (time.Time, error) {
-	// Use ORDER BY + LIMIT 1 instead of MAX(timestamp): event_summaries is a TEMP VIEW
-	// with a deleted-scope anti-join, which blocks SQLite's min/max index optimization
-	// and otherwise forces a full index scan across every retained summary row.
-	statement, args := store.BuildWhereQuery(
-		"SELECT timestamp FROM event_summaries",
-		" ORDER BY timestamp DESC, seq DESC LIMIT 1",
-		store.ReadScopeClause("profile_id", query.ReadScope),
-		eventSummaryNonEmptyClause("workspace_id", query.WorkspaceID),
-		store.ActiveWorkspaceClause("workspace_id", query.WorkspaceID),
-	)
+	statement, args := latestEventSummaryStatement(query)
 	var latest string
 	if err := g.readDB.QueryRowContext(ctx, statement, args...).Scan(&latest); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

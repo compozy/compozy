@@ -1,4 +1,6 @@
+import { getLocale } from "@compozy/i18n";
 import { apiErrorMessage } from "@/lib/api-client";
+import { localizedCommandReason } from "../lib/cmd-palette-core-labels";
 
 export type CmdPaletteApiErrorKind = "daemon" | "malformed_response" | "transport";
 
@@ -80,10 +82,11 @@ export function responseError(
   error: unknown
 ): CmdPaletteApiError {
   const metadata = daemonErrorMetadata(error);
-  // The daemon's `message` carries the operator-facing sentence; `error` is the
-  // stable code. Prefer the message, fall back to the reason, then the code.
+  // An unavailable command has a `reason` and no `message`. The reason says more than the code.
   const daemonMessage =
-    errorString(error, "message") ?? metadata.reason ?? apiErrorMessage(error) ?? undefined;
+    metadata.reason && !errorString(error, "message")
+      ? localizedCommandReason(metadata.reason, getLocale())
+      : apiErrorMessage(error);
   return new CmdPaletteApiError(
     daemonMessage ?? `${fallback} (${response.status})`,
     response.status,

@@ -1,6 +1,6 @@
 ---
 title: "How CompozyOS's Graph/Loop Editor and Local Gateway Triggers Beat Cloud-Only Agent Orchestration"
-description: "CompozyOS's graph editor shares a single canonical definition with the file-based path, and its local gateway lets signed webhooks trigger agent work on your machine — with explicit, granular exposure controls."
+description: "CompozyOS gives the graph editor and the Loop files one canonical definition, and its local gateway lets signed webhooks start agent work on your machine."
 date: 2026-08-19
 category: runtime
 tags:
@@ -15,9 +15,11 @@ featured: false
 cover: ../covers/graph-loop-editor-local-gateway.webp
 ---
 
-> **Historical release post:** Networks, Bridges, and the product Sandbox described in this post
-> have since been removed. Tasks, autonomy, Goal, HEARTBEAT.md, and SOUL.md remain supported.
-> See the [current migration notes](/docs/migration#networks-bridges-and-sandbox-removal).
+> **Historical post (August 2026):** The local gateway in this post no longer exists. v0.8.0 replaced
+> it with [Remote Computers](/docs/computers), and the `compozy gateway` commands below do not work in
+> current releases. Tasks, the original memory feature, and the bundled `review-and-fix` Loop were also
+> removed. To start work from a webhook today, see [Webhooks](/docs/automation/webhooks). The
+> [migration guide](/docs/migration) lists each replacement.
 
 Most agent orchestration tools put you in an uncomfortable spot. Either you write every loop, branch,
 and retry condition in code with no visual representation of what's actually happening, or you hand
@@ -401,7 +403,8 @@ definition that validates identically whether you edit it visually or in a file,
 makes every inch of exposure an explicit decision — the combination is worth a look.
 
 Start with the [Loops DSL reference](/docs/loops/dsl-reference), the
-[visual editor](/docs/loops/visual-editor), and the [gateway quickstart](/docs/gateway/quickstart).
+[visual editor](/docs/loops/visual-editor), and the
+[webhook ingress guide](/docs/computers/remote-host#webhook-ingress).
 
 ## Frequently asked questions
 

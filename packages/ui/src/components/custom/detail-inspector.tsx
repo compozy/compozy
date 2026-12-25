@@ -59,7 +59,7 @@ function DetailInspectorBody({
             if (typeof value === "string") onTabChange?.(value);
           }}
         >
-          <TabsList>
+          <TabsList className="px-2">
             {tabs.map(tab => (
               <TabsTrigger key={tab.id} value={tab.id}>
                 {tab.label}
@@ -133,11 +133,12 @@ function DetailInspector({
         }
       >
         {title ? (
-          // Same header anatomy as the inline aside so the drawer reads as the same rail.
+          // Same header anatomy as the inline aside so the drawer reads as the same rail. The title
+          // is as tall as the close button of the sheet, so both share one line.
           <SheetHeader className="shrink-0 gap-0 border-b border-line px-4 py-3 pr-12">
             <SheetTitle
               data-slot="detail-inspector-header"
-              className="flex min-w-0 items-center gap-2 wrap-anywhere text-small-body font-medium tracking-normal text-fg-strong"
+              className="flex min-h-button-sm min-w-0 items-center gap-2 wrap-anywhere text-small-body font-medium tracking-normal text-fg-strong"
             >
               {title}
             </SheetTitle>

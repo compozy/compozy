@@ -38,7 +38,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 func (s *Service) reconcileOne(ctx context.Context, id string, cutoff time.Time) error {
 	work, cancel := context.WithTimeout(ctx, 3*stripeTimeout)
 	defer cancel()
-	return s.applySubscriptionRefresh(work, id, stripeEvent{}, "", cutoff)
+	return s.applySubscriptionRefresh(work, subscriptionRefresh{id: id, cutoff: cutoff})
 }
 
 func (s *Service) ReconcileComplimentary(ctx context.Context) error {

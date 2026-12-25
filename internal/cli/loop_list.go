@@ -52,6 +52,7 @@ func newLoopListCommand(deps commandDeps) *cobra.Command {
 	configureProfileReadCommand(cmd, deps)
 	cmd.Flags().BoolVar(&allWorkspaces, "all-workspaces", false, "List every project and User scope")
 	cmd.MarkFlagsMutuallyExclusive("workspace", "all-workspaces")
+	addWideTableFlag(cmd)
 	return cmd
 }
 

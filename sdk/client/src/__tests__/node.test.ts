@@ -35,7 +35,7 @@ if (process.argv[3] === "stop") {
     try { process.kill(info.pid, 0); } catch { clearInterval(timer); process.exit(0); }
   }, 10);
 } else {
-  fs.writeFileSync(file("started.json"), JSON.stringify({ pid: process.pid, args: process.argv.slice(2), url: process.env.COMPOZY_URL }));
+  fs.writeFileSync(file("started.json"), JSON.stringify({ pid: process.pid, args: process.argv.slice(2), url: process.env.COMPOZY_URL, logCopy: process.env.COMPOZY_INTERNAL_LOG_MIRROR_STDERR }));
   if (options.neverReady) {
     process.stderr.write("test initialization blocked\\n");
     if (options.ignoreTerm) process.on("SIGTERM", () => {});
@@ -127,7 +127,9 @@ async function home(options: Record<string, unknown> = {}): Promise<string> {
   return directory;
 }
 
-async function started(directory: string): Promise<{ pid: number; args: string[]; url?: string }> {
+async function started(
+  directory: string
+): Promise<{ pid: number; args: string[]; url?: string; logCopy?: string }> {
   return JSON.parse(await readFile(join(directory, "started.json"), "utf8"));
 }
 
@@ -293,6 +295,7 @@ describe.skipIf(process.platform === "win32")("Node daemon lifecycle", () => {
       const launch = await started(directory);
       expect(launch.args).toEqual(["daemon", "start", "--foreground"]);
       expect(launch.url).toBeUndefined();
+      expect(launch.logCopy).toBe("0");
       expect(owner.daemon.pid).toBe(launch.pid);
       expect(owner.daemon.userHomeDir).toBe(homedir());
       expect(owner.daemon.userHomeDir).not.toBe(directory);

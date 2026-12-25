@@ -1,6 +1,6 @@
 ---
 title: "Servidores do runtime"
-description: "Consulte os servidores MCP que cada CLI de coding agent carrega dos próprios arquivos, copie um deles para o CompozyOS e desative os servidores do runtime nas sessões."
+description: "Consulte os servidores MCP que cada CLI de coding agent carrega dos próprios arquivos, copie um para o CompozyOS e desative os servidores do runtime nas sessões."
 ---
 
 Cada CLI de coding agent executada pelo CompozyOS também pode carregar servidores MCP da sua **própria** configuração. Por exemplo, o Claude Code lê `~/.claude.json` e `.mcp.json` do projeto, e o Codex lê `~/.codex/config.toml`. Esses servidores também são carregados nas sessões do CompozyOS. Por isso, aparecem agrupados por runtime ao lado dos servidores do CompozyOS.
@@ -67,6 +67,8 @@ A gravação segue estas etapas.
 
 - O CompozyOS armazena os valores de variáveis de ambiente e cabeçalhos como segredos do [Vault](/docs/configuration/vault). A cópia usa referências a esses segredos. Os valores nunca chegam ao navegador.
 - A cópia não inclui o login. Se o servidor usar OAuth, entre uma vez pelo CompozyOS.
+- A cópia inclui o diretório de trabalho de um servidor local e o limite de tempo das ferramentas de um servidor do Codex.
+- A cópia de um servidor local recebe [a própria pasta home](/docs/configuration/mcp-json#start-folder-and-home). Se o servidor precisar dos arquivos ou dos logins da sua pasta home, defina `home_policy` como `operator`.
 - O arquivo do runtime permanece intacto e o runtime continua a carregar sua própria cópia.
 - As sessões podem usar a cópia a partir da próxima mensagem.
 
@@ -76,19 +78,19 @@ Use `--scope profile` ou `--scope workspace --workspace <project>` para outros d
 
 Se o CompozyOS não conseguir reproduzir o servidor com exatidão, a linha informa o motivo no lugar da opção **Copiar para o CompozyOS**.
 
-| Origem                                                                                                                                                                                   | Código de erro                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Plugins, conectores do claude.ai e servidores integrados ou gerenciados                                                                                                                  | `mcp_import_unsupported_source`                     |
-| Transporte SSE ou WebSocket                                                                                                                                                              | `mcp_import_unsupported_transport`                  |
-| Diretório de trabalho (`cwd`), utilitário de cabeçalhos, repasse de variáveis de ambiente, filtros por ferramenta, URL com parâmetros de consulta ou cliente OAuth específico do runtime | `mcp_import_unsupported_definition`                 |
-| O nome já existe no destino                                                                                                                                                              | `mcp_import_name_taken` (use `--name`)              |
-| O servidor mudou ou foi removido do arquivo desde a última consulta                                                                                                                      | `mcp_server_not_found` (consulte a lista novamente) |
+| Origem                                                                                                                                                    | Código de erro                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Plugins, conectores do claude.ai e servidores integrados ou gerenciados                                                                                   | `mcp_import_unsupported_source`                     |
+| Transporte SSE ou WebSocket                                                                                                                               | `mcp_import_unsupported_transport`                  |
+| Utilitário de cabeçalhos, repasse de variáveis de ambiente, filtros por ferramenta, URL com parâmetros de consulta ou cliente OAuth específico do runtime | `mcp_import_unsupported_definition`                 |
+| O nome já existe no destino                                                                                                                               | `mcp_import_name_taken` (use `--name`)              |
+| O servidor mudou ou foi removido do arquivo desde a última consulta                                                                                       | `mcp_server_not_found` (consulte a lista novamente) |
 
 Se precisar desses servidores no CompozyOS, adicione-os manualmente em **Configurações → Servidores MCP → Adicionar servidor MCP**.
 
 ## Etapa 3. Desative os servidores próprios de um runtime
 
-Às vezes, o runtime carrega cópias duplicadas ou servidores que exigem um login que a sessão não pode concluir. Nesses casos, impeça que o runtime carregue os próprios servidores em sessões do CompozyOS. Use o controle no cabeçalho do grupo do runtime, a opção **Usar os servidores MCP do próprio Claude Code nas sessões do CompozyOS** em **Configurações → Providers** ou o comando a seguir.
+Às vezes, o runtime carrega cópias duplicadas ou servidores que exigem um login que a sessão não pode concluir. Nesses casos, impeça que o runtime carregue os próprios servidores em sessões do CompozyOS. Use o controle no cabeçalho do grupo do runtime, a opção **Usar os servidores MCP do próprio Claude Code nas sessões do CompozyOS** em **Configurações → Provedores** ou o comando a seguir.
 
 ```bash
 compozy config set providers.claude.runtime_mcp off

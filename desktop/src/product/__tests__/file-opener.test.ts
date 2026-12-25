@@ -308,9 +308,9 @@ describe("file opener", () => {
     expect(escape.dialogs).toHaveLength(1);
     expect(at(escape.dialogs, 0)).toMatchObject({
       type: "warning",
-      message: "Open file outside this workspace?",
+      message: "Open file outside this project?",
       detail:
-        "/Users/d/.ssh/config\n\nAn agent mentioned this file. It is outside the session's workspace.",
+        "/Users/d/.ssh/config\n\nAn agent mentioned this file. It is outside the session's project.",
       buttons: ["Open", "Cancel"],
       defaultId: 1,
       cancelId: 1,
@@ -450,7 +450,7 @@ describe("file opener", () => {
     expect(await key.open({ path: "/Users/d/.ssh/id_ed25519", roots: ["/Users/d"] })).toEqual({
       status: "cancelled",
     });
-    expect(at(key.dialogs, 0).detail).toContain("It is outside the session's workspace.");
+    expect(at(key.dialogs, 0).detail).toContain("It is outside the session's project.");
   });
 
   it("Should always confirm the credential set even inside a planted root", async () => {
@@ -496,6 +496,31 @@ describe("file opener", () => {
       });
       expect(run.spawned).toEqual([]);
     }
+  });
+
+  it("Should keep the last editor command of the daemon while a later read fails", async () => {
+    const options: { entries: typeof REPO; executables: string[]; settings?: SettingsReply } = {
+      entries: REPO,
+      executables: ["/usr/bin/code"],
+    };
+    const run = harness(options);
+    expect(await run.open({ path: "/repo/a.ts", line: 1 })).toEqual({ status: "opened" });
+
+    options.settings = { reject: new DOMException("timed out", "TimeoutError") };
+    expect(await run.open({ path: "/repo/a.ts", line: 2 })).toEqual({ status: "opened" });
+    expect(run.spawned.map(({ command, args }) => [command, ...args])).toEqual([
+      ["/usr/bin/code", "-g", "/repo/a.ts:1"],
+      ["/usr/bin/code", "-g", "/repo/a.ts:2"],
+    ]);
+    expect(at(await run.opener.listOpenTargets(), 0)).toMatchObject({
+      id: "configured",
+      supportsLine: true,
+    });
+
+    options.settings = { body: settingsBody("") };
+    expect((await run.opener.listOpenTargets()).map(target => target.id)).not.toContain(
+      "configured"
+    );
   });
 
   it("Should give up on settings after the 2s timeout", async () => {
@@ -1119,6 +1144,10 @@ describe("Open in targets", () => {
     "/repo/id_rsa",
     "/repo/service-account-dev.json",
     "/repo/vault.keystore",
+    "/repo/deploy/production.env",
+    "/repo/infra/terraform.tfstate.backup",
+    "/repo/serviceAccountKey.json",
+    "/repo/home/.docker/config.json",
   ])("Should confirm and cancel %s before launching", async path => {
     const h = harness({ entries: { ...REPO, [path]: "file" } });
     expect(await h.opener.openWith({ target: "vscode", path, roots: ["/repo"] }, WINDOW)).toEqual({

@@ -21,15 +21,16 @@ const (
 )
 
 type stagedSessionDelete struct {
-	checkpointRefs              []store.SessionCheckpoint
-	info                        *Info
-	replacementSourceID         string
-	owner                       store.SessionDBOwner
-	originalPath                string
-	stagedPath                  string
-	committedPath               string
-	capabilities                *sessionDeleteCapabilities
-	attachments                 *stagedAttachmentDelete
+	checkpointRefs      []store.SessionCheckpoint
+	info                *Info
+	replacementSourceID string
+	owner               store.SessionDBOwner
+	originalPath        string
+	stagedPath          string
+	committedPath       string
+	capabilities        *sessionDeleteCapabilities
+	attachments         *stagedAttachmentDelete
+	// windowReconciliationPending leaves the committed folder to the deletion worker.
 	windowReconciliationPending bool
 	phase                       deleteCommitPhase
 	logicalRemovalPublished     bool
@@ -82,7 +83,10 @@ func (m *Manager) PrepareWorkspaceRemoval(
 		return nil, err
 	}
 
-	m.lifecycleMu.Lock()
+	if err := m.lifecycleMu.LockContext(ctx); err != nil {
+		unlock()
+		return nil, fmt.Errorf("session: await workspace removal lifecycle lock: %w", err)
+	}
 	if sessionID, pending := m.pendingSessionForWorkspace(targetWorkspace); pending {
 		m.lifecycleMu.Unlock()
 		unlock()
@@ -217,14 +221,13 @@ func (p *workspaceUnregisterPreparation) Commit(ctx context.Context) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	err := errors.Join(
+	// The rows are deleted, so a rollback is not possible. The next attempt opens each failed folder
+	// again, and other sessions must be able to start meanwhile.
+	defer p.releaseResources()
+	return errors.Join(
 		p.manager.commitStagedSessionDeletes(ctx, p.staged),
 		p.manager.commitStagedAttachmentDelete(ctx, p.attachments),
 	)
-	if err == nil {
-		p.releaseResources()
-	}
-	return err
 }
 
 func (*workspaceUnregisterPreparation) BeforeDelete(context.Context) error {

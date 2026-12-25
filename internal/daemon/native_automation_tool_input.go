@@ -47,6 +47,7 @@ type automationJobCreateInput struct {
 	Enabled             *bool                            `json:"enabled,omitzero"`
 	Retry               *automationpkg.RetryConfig       `json:"retry,omitzero"`
 	FireLimit           *automationpkg.FireLimitConfig   `json:"fire_limit,omitzero"`
+	FailureLimit        *int                             `json:"failure_limit,omitzero"`
 }
 
 func (i automationJobCreateInput) request() contract.CreateJobRequest {
@@ -67,6 +68,7 @@ func (i automationJobCreateInput) request() contract.CreateJobRequest {
 		Enabled:             i.Enabled,
 		Retry:               i.Retry,
 		FireLimit:           i.FireLimit,
+		FailureLimit:        i.FailureLimit,
 	}
 }
 
@@ -86,6 +88,7 @@ type automationJobUpdateInput struct {
 	Enabled             *bool                             `json:"enabled,omitzero"`
 	Retry               *automationpkg.RetryConfig        `json:"retry,omitzero"`
 	FireLimit           *automationpkg.FireLimitConfig    `json:"fire_limit,omitzero"`
+	FailureLimit        *int                              `json:"failure_limit,omitzero"`
 }
 
 func (i automationJobUpdateInput) request() contract.UpdateJobRequest {
@@ -103,6 +106,7 @@ func (i automationJobUpdateInput) request() contract.UpdateJobRequest {
 		Enabled:             i.Enabled,
 		Retry:               i.Retry,
 		FireLimit:           i.FireLimit,
+		FailureLimit:        i.FailureLimit,
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,13 @@ func TestAppControlLanguage(t *testing.T) {
 		if !ok || typed.code != invalidTargetPathCode ||
 			typed.Error() != "the app target must be an absolute product path" {
 			t.Fatalf("target error = %v", err)
+		}
+	})
+	t.Run("Should explain a refused control file in Portuguese and keep its path", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		got, ok := renderHumanExecutionError(newAppControlPermissionError("app.sock", nil))
+		if !ok || !strings.Contains(got, "permissões inesperadas") || !strings.Contains(got, "app.sock") {
+			t.Fatalf("human error = %q", got)
 		}
 	})
 }
@@ -379,6 +387,34 @@ func TestAppStatusReportsCanonicalState(t *testing.T) {
 		}
 		if report.Running || report.PID != 0 {
 			t.Fatalf("stale app status = %#v, want running=false without pid", report)
+		}
+	})
+
+	t.Run("Should name a refused control file instead of a stopped app", func(t *testing.T) {
+		t.Parallel()
+		homePaths := appTestHome(t)
+		writeAppTestRecord(t, homePaths, map[string]any{
+			"schema_version":    2,
+			"pid":               4242,
+			"started_at":        "2026-08-10T03:00:00Z",
+			"state":             "product",
+			"origin":            "http://localhost:2123/",
+			"owned":             true,
+			"diagnostic_report": appDiagnosticReportFixture(),
+		})
+		controlFile := filepath.Join(homePaths.HomeDir, "app", "app.sock")
+		deps := appTestDeps(homePaths)
+		deps.callAppControl = func(context.Context, string, string, any) (any, error) {
+			return nil, newAppControlPermissionError(controlFile, errors.New("another user has access"))
+		}
+		for _, verb := range []string{automationStatusKey, appDiagnoseMethod} {
+			args := []string{"app", verb, "-o", "json"}
+			_, err := executeAppTestCommand(t, deps, args...)
+			assertAppCommandError(t, err, appControlPermissionCode)
+			assertStructuredAppError(t, args, err, appControlPermissionCode)
+			if !strings.Contains(err.Error(), controlFile) {
+				t.Fatalf("app %s error = %v, want the path %s", verb, err, controlFile)
+			}
 		}
 	})
 
@@ -886,6 +922,62 @@ func TestAppDiagnoseReportsSafeStateAndBundles(t *testing.T) {
 		}
 	})
 
+	t.Run("Should archive the failure cause and the run that crashed before it", func(t *testing.T) {
+		t.Parallel()
+		homePaths := appTestHome(t)
+		writeAppTestLog(t, homePaths, "desktop.log.1", map[string]any{
+			"timestamp": "2026-04-02T12:00:00Z", "level": "ERROR", "boot_id": "boot_crashed",
+			"message": "product window", "error": "Product renderer exited: oom (exit code 5).",
+		})
+		writeAppTestLog(t, homePaths, "desktop.log", map[string]any{
+			"timestamp": "2026-04-03T12:00:00Z", "level": "ERROR", "boot_id": "boot_123",
+			"message": "bootstrap runtime", "error": "open " + homePaths.LogsDir + ": permission denied",
+			"step": "claim_token=raw", "status": 503,
+		})
+		writeAppTestLog(t, homePaths, "desktop-bootstrap.jsonl", map[string]any{
+			"timestamp": "2026-04-03T12:00:00Z", "level": "ERROR", "boot_id": "boot_123",
+			"message": "Start failed", "phase": "start", "status": "failed",
+		})
+		fixture := appDiagnosticReportFixture()
+		fixture["previous_crash"] = map[string]any{
+			"boot_id": "boot_crashed", "boot_phase": "product", "started_at": "2026-04-02T12:00:00Z",
+		}
+
+		contents := writeAppTestDiagnosticBundle(t, homePaths, fixture)
+		desktopLog := string(contents["desktop.log"])
+		crash := strings.Index(desktopLog, `"error":"Product renderer exited: oom (exit code 5)."`)
+		failure := strings.Index(desktopLog, `"error":"open [redacted]`)
+		if crash < 0 || failure < crash || !strings.Contains(desktopLog, `"step":"[redacted]"`) ||
+			strings.Contains(desktopLog, homePaths.HomeDir) {
+			t.Fatalf("desktop log = %q, want the crash, then the redacted failure", desktopLog)
+		}
+		if bootstrapLog := string(contents["desktop-bootstrap.jsonl"]); !strings.Contains(
+			bootstrapLog,
+			`"phase":"start","status":"failed"`,
+		) {
+			t.Fatalf("bootstrap log = %q, want the failed phase", bootstrapLog)
+		}
+	})
+
+	t.Run("Should keep the newest log lines at the archive limit", func(t *testing.T) {
+		t.Parallel()
+		homePaths := appTestHome(t)
+		records := make([]map[string]any, 0, 40)
+		for index := range cap(records) {
+			records = append(records, map[string]any{
+				"timestamp": "2026-04-03T12:00:00Z", "level": "INFO", "boot_id": "boot_123",
+				"message": fmt.Sprintf("line-%02d %s", index, strings.Repeat("a & b ", 80)),
+			})
+		}
+		writeAppTestLog(t, homePaths, "desktop.log", records...)
+
+		desktopLog := writeAppTestDiagnosticBundle(t, homePaths, appDiagnosticReportFixture())["desktop.log"]
+		if len(desktopLog) > int(appDiagnosticBundleLogTailMaxBytes) ||
+			!bytes.Contains(desktopLog, []byte("line-39")) || bytes.Contains(desktopLog, []byte("line-00")) {
+			t.Fatalf("desktop log has %d bytes, want the newest lines within the limit", len(desktopLog))
+		}
+	})
+
 	t.Run("Should repair the default bundle directory permissions", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("file mode assertions are not portable on Windows")
@@ -1249,6 +1341,42 @@ func TestAppOpenUsesValidatedProductTargets(t *testing.T) {
 		}
 		if launched || !navigated {
 			t.Fatalf("app open launched=%t navigated=%t, want authenticated navigation", launched, navigated)
+		}
+	})
+
+	t.Run("Should open the app link when the control file is refused", func(t *testing.T) {
+		t.Parallel()
+		homePaths := appTestHome(t)
+		writeAppTestRecord(t, homePaths, map[string]any{
+			"schema_version":    2,
+			"pid":               4242,
+			"started_at":        "2026-08-10T03:00:00Z",
+			"state":             "product",
+			"origin":            "http://localhost:2123/",
+			"owned":             true,
+			"diagnostic_report": appDiagnosticReportFixture(),
+		})
+		installed := true
+		deps := appTestDeps(homePaths)
+		deps.resolveAppInstallation = func(context.Context, compozyconfig.HomePaths) (appInstallation, error) {
+			return appInstallation{Installed: installed, Version: "0.3.0"}, nil
+		}
+		var opened []string
+		deps.openBrowser = func(_ context.Context, uri string) error {
+			opened = append(opened, uri)
+			return nil
+		}
+		deps.callAppControl = func(context.Context, string, string, any) (any, error) {
+			return nil, newAppControlPermissionError("app.sock", errors.New("another user has access"))
+		}
+		if _, err := executeAppTestCommand(t, deps, "app", "open", "/sessions/abc"); err != nil {
+			t.Fatalf("app open error = %v", err)
+		}
+		installed = false
+		_, err := executeAppTestCommand(t, deps, "app", "open", "/sessions/abc")
+		assertAppCommandError(t, err, appControlPermissionCode)
+		if !slices.Equal(opened, []string{"compozyos://open/sessions/abc"}) {
+			t.Fatalf("app open links = %q, want one link for the installed app", opened)
 		}
 	})
 
@@ -1757,6 +1885,48 @@ func appDiagnosticReportFixture() map[string]any {
 		},
 		"previous_crash": nil,
 	}
+}
+
+func writeAppTestLog(
+	t *testing.T,
+	homePaths compozyconfig.HomePaths,
+	name string,
+	records ...map[string]any,
+) {
+	t.Helper()
+	var lines bytes.Buffer
+	encoder := json.NewEncoder(&lines)
+	// The app writes these characters as they are, and the archive escapes them.
+	encoder.SetEscapeHTML(false)
+	for _, record := range records {
+		if err := encoder.Encode(record); err != nil {
+			t.Fatalf("Encode(%q record) error = %v", name, err)
+		}
+	}
+	if err := os.MkdirAll(homePaths.LogsDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll(logs) error = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(homePaths.LogsDir, name), lines.Bytes(), 0o600); err != nil {
+		t.Fatalf("WriteFile(%q) error = %v", name, err)
+	}
+}
+
+func writeAppTestDiagnosticBundle(
+	t *testing.T,
+	homePaths compozyconfig.HomePaths,
+	fixture map[string]any,
+) map[string][]byte {
+	t.Helper()
+	report, err := decodeAppDiagnosticReport(fixture)
+	if err != nil {
+		t.Fatalf("decode fixture report: %v", err)
+	}
+	outputPath := filepath.Join(t.TempDir(), "diagnostics.tar.gz")
+	bundle, err := writeLocalAppDiagnosticBundle(homePaths, report, outputPath, fixedTestNow, false)
+	if err != nil {
+		t.Fatalf("write diagnostic bundle: %v", err)
+	}
+	return readAppDiagnosticBundleArchive(t, bundle.Path)
 }
 
 func readAppDiagnosticBundleArchive(t *testing.T, path string) map[string][]byte {

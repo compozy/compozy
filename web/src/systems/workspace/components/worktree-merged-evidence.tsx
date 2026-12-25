@@ -94,8 +94,8 @@ function EvidenceText({
  * The evidence and its blocker are the daemon's; this row states them and lets
  * the operator act only when the daemon says it is safe. A blocker suppresses
  * the action entirely rather than disabling it, so nothing dangles as a control
- * that will never work. A downgraded verdict reads as information, not alarm:
- * the branch still exists on the remote, which is a fact, not a failure.
+ * that will never work. A daemon of an earlier release can send a downgraded
+ * verdict. It reads as information, not alarm.
  */
 export function WorktreeMergedEvidence({
   cleanup,

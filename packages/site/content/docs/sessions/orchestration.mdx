@@ -22,6 +22,11 @@ When `--until` is omitted, the target set is `waiting-for-input`, `waiting-for-a
 `stopped`, and `failed`. `done` satisfies `idle`. Explicit targets may also include `done`, `running`,
 `hung`, `unhealthy`, and `needs-attention`. Include `needs-attention` when an unverified stop should wake the caller for a retry.
 
+A turn that ends with an error leaves the session in `needs-attention` with
+`attention: "turn_failed"`. That session makes no progress without a new prompt, so the turn also
+ends a wait for `idle` or `failed`. The result reports `needs-attention`. A wait for `done` alone
+continues, because the turn has no result.
+
 The default timeout is 5 minutes. `--unbounded` keeps the CLI waiting through gapless, bounded server
 requests; the daemon never holds an unbounded HTTP/UDS request. Structured outcomes are
 `state-reached`, `timeout`, `session-gone`, `canceled`, and `overflow`.
@@ -134,13 +139,13 @@ Consecutive queued messages from other sessions and reply wakes run as one turn 
 its own message in the transcript with its own reply watch; operator input is never merged and always
 goes first. Send `supersede: true` to replace your own older message still queued for the same target.
 When the target has been in one turn longer than `session.messaging.queue_promote_after` (default 2
-minutes) and its provider supports steering, waiting agent messages and coalesced monitor wakes are
-injected into the live turn instead of waiting for it to end.
+minutes) and its provider supports steering, waiting agent messages, coalesced monitor wakes and
+child results are injected into the live turn instead of waiting for it to end.
 
 Native self-targeting returns `invalid_request`. To continue work in the same session, end the turn;
 to schedule work, use a subagent or send `compozy__session_prompt` to another session. This approved
 compatibility exception applies immediately. Existing v4 admission receipts still replay without
-origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.5.0.
+origin or a new reply watch; their boundary compatibility shim is scheduled for removal in v0.10.0.
 
 The message tool's existing cross-workspace reach is unchanged. Origin includes the sender's
 workspace so readers can resolve that session correctly.
@@ -151,6 +156,16 @@ workspace so readers can resolve that session correctly.
 cannot exceed its parent. By default, CompozyOS queues a sanitized synthetic turn on the parent when
 the child completes a turn, stops, fails, or enters a needs-you state. A canceled child turn sends no
 completed wake. The wake never interrupts an active parent prompt.
+
+When a turn of the child ends with an error, the wake reports `failed` with the error. It never
+reports that turn as completed. The child needs attention with `attention: "turn_failed"` until its
+next prompt, or until you open it.
+
+Results of several children that wait for a busy parent merge into one queue entry, up to 64
+results. That entry takes no slot of the input queue, so a full queue does not refuse a result. A
+child that waits for an answer or an approval keeps its own entry. If the queue refuses that entry,
+CompozyOS offers it again until the parent accepts it or the child continues. A daemon restart ends
+these retries, and the child still shows its attention state.
 
 To hand one task to another agent, provider, or model from inside a turn and get the answer back
 without managing a child yourself, use [subagents](/docs/sessions/subagents) instead.
@@ -165,7 +180,8 @@ compozy spawn --agent researcher --ttl-seconds 3600 \
 `notify_creator` defaults to true on HTTP, UDS, and `compozy__session_spawn`. Set it explicitly to
 false to opt out for one child. This default has no `config.toml` key.
 An active reply watch for the turn or a session monitor that covers completion carries the wake
-instead. With queued input, the completion monitor waits for the queue to drain and the opted-in
+instead, also when the turn fails. With queued input, the completion monitor waits for the queue to
+drain and the opted-in
 completion wake can still report the finished turn.
 
 Provider, model, reasoning effort, and speed are optional child-runtime overrides on the CLI,

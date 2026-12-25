@@ -49,7 +49,7 @@ func (h *BaseHandlers) AgentMe(c *gin.Context) {
 	if !ok {
 		return
 	}
-	payload := agentMePayloadFromCaller(caller)
+	payload := agentMePayloadFromCaller(caller, h.Config.Session.Spawn.MaxChildren)
 	h.enrichAgentMePayload(c.Request.Context(), caller, &payload)
 	c.JSON(http.StatusOK, contract.AgentMeResponse{Me: contract.NormalizeAgentMePayload(payload)})
 }
@@ -179,7 +179,7 @@ func hasAgentCallerIdentityCredentials(credentials agentidentity.Credentials) bo
 	return strings.TrimSpace(credentials.SessionID) != "" || strings.TrimSpace(credentials.AgentName) != ""
 }
 
-func agentMePayloadFromCaller(caller agentidentity.Caller) contract.AgentMePayload {
+func agentMePayloadFromCaller(caller agentidentity.Caller, spawnMaxChildren int) contract.AgentMePayload {
 	payload := contract.AgentMePayload{
 		Self: contract.AgentIdentityPayload{
 			SessionID: caller.Session.ID,
@@ -196,7 +196,7 @@ func agentMePayloadFromCaller(caller agentidentity.Caller) contract.AgentMePaylo
 			Name:      caller.Session.Name,
 			Type:      caller.Session.Type,
 			State:     caller.Session.State,
-			Lineage:   contract.SessionLineagePayloadFromStore(caller.Session.Lineage),
+			Lineage:   contract.SessionLineagePayloadWithSpawnDefault(caller.Session.Lineage, spawnMaxChildren),
 			CreatedAt: caller.Session.CreatedAt,
 			UpdatedAt: caller.Session.UpdatedAt,
 		},

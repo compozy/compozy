@@ -41,16 +41,6 @@ func (h *HostAPIHandler) resolveHostAPISessionListWorkspace(
 	return workspaceID, strings.TrimSpace(resolved.RootDir), nil
 }
 
-func (h *HostAPIHandler) hostAPISessionWithArchiveMetadata(
-	ctx context.Context,
-	info *session.Info,
-) (*session.Info, error) {
-	if info == nil || info.State != session.StateStopped {
-		return info, nil
-	}
-	return h.sessions.Status(ctx, info.ID)
-}
-
 func hostAPISessionMatchesArchive(info *session.Info, filter store.SessionArchiveFilter) bool {
 	if info == nil {
 		return false

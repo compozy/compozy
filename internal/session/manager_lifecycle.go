@@ -17,7 +17,7 @@ import (
 )
 
 // Create resolves an agent definition, opens the session store, and starts a new runtime session.
-func (m *Manager) Create(ctx context.Context, optsInput *CreateOpts) (_ *Session, err error) {
+func (m *Manager) Create(ctx context.Context, optsInput *CreateOpts) (created *Session, err error) {
 	opts := *optsInput
 
 	if ctx == nil {
@@ -27,6 +27,11 @@ func (m *Manager) Create(ctx context.Context, optsInput *CreateOpts) (_ *Session
 	if err := m.checkSessionCreationAdmission(ctx); err != nil {
 		return nil, err
 	}
+	ctx, releaseSlot, err := m.holdBackgroundAgentSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { releaseSlot(created) }()
 	return m.createSession(ctx, &opts)
 }
 

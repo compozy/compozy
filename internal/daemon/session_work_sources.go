@@ -359,6 +359,12 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 	if s.state.sessionMonitors == nil {
 		return false
 	}
+	childBadge := session.BadgeForInfo(child)
+	turnFailed := session.TurnFailedAttention(child, childBadge)
+	if badge == session.BadgeFailed && !turnFailed && childBadge != session.BadgeFailed {
+		// Someone watched this turn fail, so the badge does not show the failure to a monitor.
+		return false
+	}
 	for _, item := range s.state.sessionMonitors.List(creatorID) {
 		state := settledMonitorState(string(badge))
 		if item.Kind != monitor.KindSession || !slices.Contains(item.TargetSessionIDs, child.ID) {
@@ -373,7 +379,10 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 			}
 			_, covered := monitor.EvaluateTargets(
 				monitor.Spec{States: item.States, TargetScopes: item.TargetScopes, Until: monitor.UntilAny},
-				[]monitor.TargetStatus{{SessionID: child.ID, State: state, SettledRevision: child.LastSettledRevision}},
+				[]monitor.TargetStatus{{
+					SessionID: child.ID, State: state,
+					SettledRevision: child.LastSettledRevision, TurnFailed: turnFailed,
+				}},
 			)
 			if covered {
 				return true
@@ -383,19 +392,29 @@ func (s sessionWorkSources) creatorMonitorCovers(creatorID string, child *sessio
 				continue
 			}
 			if slices.ContainsFunc(item.Targets, func(target monitor.TargetStatus) bool {
-				if target.SessionID != child.ID || !target.Matched || (settledMonitorState(target.State) != state) {
-					return false
-				}
-				if target.OccurrenceID != "" {
-					return target.OccurrenceID == monitorAttentionOccurrence(child, badge)
-				}
-				return child.AttentionChangedAt != nil && !item.FiredAt.Before(*child.AttentionChangedAt)
+				return firedMonitorCovers(&target, item.FiredAt, child, badge)
 			}) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func firedMonitorCovers(
+	target *monitor.TargetStatus,
+	firedAt time.Time,
+	child *session.Info,
+	badge session.Badge,
+) bool {
+	if target.SessionID != child.ID || !target.Matched ||
+		settledMonitorState(target.State) != settledMonitorState(string(badge)) {
+		return false
+	}
+	if target.OccurrenceID != "" {
+		return target.OccurrenceID == monitorAttentionOccurrence(child, badge)
+	}
+	return child.AttentionChangedAt != nil && !firedAt.Before(*child.AttentionChangedAt)
 }
 
 // Session watches select idle for both idle and unseen completed targets.

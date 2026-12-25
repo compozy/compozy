@@ -136,6 +136,8 @@ If the extension's server uses OAuth, sign in to it once.
 | The agent says the tool doesn't exist, but the row is **Ready**.                              | The change applies at the start of a message. Send a new message instead of continuing the same turn.                                                                    |
 | A server is **Failed** (Couldn't connect).                                                    | Open it in Settings → MCP servers to read the probe error, fix the command or URL, and send another message.                                                             |
 | A local stdio server cannot find its service's socket.                                        | Give that server the [absolute socket path](/docs/configuration/mcp-json#connect-a-stdio-server-to-a-local-socket) in **Arguments**.                                     |
+| A local server starts in a terminal but fails in CompozyOS.                                   | It can need files or a sign-in in your home folder. Edit the server in **Settings → MCP servers** and select **Your home folder** in **Home folder**.                    |
+| The agent says that a tool call reached its time limit.                                       | Set a longer limit in **Time limit for each tool call** for that server. The [general limit](/docs/configuration/config-toml#mcp) is 5 minutes.                          |
 
 ## Next steps
 

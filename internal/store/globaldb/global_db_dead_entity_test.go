@@ -1,6 +1,7 @@
 package globaldb
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -172,6 +173,31 @@ func TestGlobalDBDeadEntityStore(t *testing.T) {
 		}
 		if count != 0 {
 			t.Fatalf("dead entity cascade count = %d, want 0", count)
+		}
+	})
+
+	t.Run("Should mark a User scope Loop target and refuse other kinds without a workspace", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t)
+		globalDB := openTestGlobalDB(t)
+		target := store.DeadEntity{
+			ProfileID: store.DefaultProfileID, Kind: store.DeadEntityKindLoopTarget, EntityID: "run-agent:coder",
+			Reason: "provider exited", MarkedAt: deadEntityTestTime(),
+		}
+		markDeadEntityForTest(t, globalDB, target)
+		got, found, err := globalDB.FindDeadEntity(ctx, target.DeadEntityKey)
+		if err != nil || !found || got.WorkspaceID != "" || got.Reason != target.Reason {
+			t.Fatalf("FindDeadEntity(User Loop target) = %#v, %t, %v, want the stored mark", got, found, err)
+		}
+		if err := globalDB.ClearDeadEntity(ctx, target.DeadEntityKey); err != nil {
+			t.Fatalf("ClearDeadEntity(User Loop target) error = %v", err)
+		}
+		for _, kind := range []store.DeadEntityKind{store.DeadEntityKindExtension, store.DeadEntityKindMCPSidecar} {
+			target.Kind = kind
+			if err := globalDB.MarkDeadEntity(ctx, target); !errors.Is(err, store.ErrInvalidDeadEntity) {
+				t.Fatalf("MarkDeadEntity(%s, no workspace) error = %v, want ErrInvalidDeadEntity", kind, err)
+			}
 		}
 	})
 }

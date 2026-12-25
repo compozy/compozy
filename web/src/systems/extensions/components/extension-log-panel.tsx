@@ -1,10 +1,11 @@
-import { getLocale } from "@compozy/i18n";
+import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/extensions";
 import { useLocale } from "@compozy/i18n/react";
 import {
   Button,
   cn,
   Eyebrow,
+  localeFormatter,
   Section,
   SkeletonRegion,
   SkeletonText,
@@ -14,13 +15,12 @@ import {
 
 import type { ExtensionLogsModel, ExtensionLogStreamStatus } from "../hooks/use-extension-logs";
 
-const logClock = (locale: string) =>
-  new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
+const logClock = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
 
 const statusTextForLocale = (locale = getLocale()): Record<ExtensionLogStreamStatus, string> => ({
   connecting: m.extensions_connecting_to_the_log_stream({}, { locale }),
@@ -30,9 +30,9 @@ const statusTextForLocale = (locale = getLocale()): Record<ExtensionLogStreamSta
   reconnecting: m.extensions_reconnecting_showing_retained_lines({}, { locale }),
 });
 
-function formatLogClock(timestamp: string, clock: Intl.DateTimeFormat): string {
+function formatLogClock(timestamp: string, locale: Locale): string {
   const parsed = Date.parse(timestamp);
-  return Number.isFinite(parsed) ? clock.format(parsed) : "--:--:--";
+  return Number.isFinite(parsed) ? logClock(locale).format(parsed) : "--:--:--";
 }
 
 /**
@@ -113,8 +113,6 @@ function ExtensionLogSkeleton() {
 
 function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
   const locale = useLocale();
-
-  const clock = logClock(locale);
   if (logs.isLoading && logs.entries.length === 0) {
     return <ExtensionLogSkeleton />;
   }
@@ -150,7 +148,7 @@ function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
           key={`${entry.stream_epoch}:${entry.sequence}`}
         >
           <span className="flex items-center gap-2 font-mono text-mono-id text-muted-foreground tabular-nums">
-            <span>{formatLogClock(entry.timestamp, clock)}</span>
+            <span>{formatLogClock(entry.timestamp, locale)}</span>
             <span aria-hidden="true">·</span>
             <span>{entry.sequence}</span>
           </span>

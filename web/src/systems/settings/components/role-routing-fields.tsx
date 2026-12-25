@@ -59,6 +59,7 @@ export function RoleRoutingFields({
             value={vm.agent || null}
             clearLabel={m.settings_providers_role_default({}, { locale })}
             disabled={disabled}
+            fieldLabel={m.settings_providers_agent({}, { locale })}
             className="w-64"
             triggerTestId={`${testId}-agent-select`}
             onChange={next => onAgentChange(next ?? "")}

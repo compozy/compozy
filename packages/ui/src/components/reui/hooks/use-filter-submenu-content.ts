@@ -1,6 +1,9 @@
 import type React from "react";
 import { useId, useRef, useState } from "react";
 
+import { isImeKey } from "../../../lib/ime-key";
+import { hasKeyModifier } from "../../../lib/key-modifier";
+import { foldSearchText, searchTextIncludes } from "../../../lib/search-text";
 import type { FilterFieldConfig } from "../filter-types";
 import { scheduleFilterDomSync, scrollFilterOptionIntoView } from "./use-filter-context";
 
@@ -45,7 +48,8 @@ export function useFilterSubmenuContent<T = unknown>({
     inputRef.current?.focus();
   };
 
-  const highlightSubmenuOption = (index: number) => {
+  /** The keyboard moves the highlight, so the option can be out of view. */
+  const moveHighlight = (index: number) => {
     setHighlightedIndex(index);
     if (isActive) {
       scrollFilterOptionIntoView(baseId, index);
@@ -53,13 +57,11 @@ export function useFilterSubmenuContent<T = unknown>({
   };
 
   const currentValueSet = new Set(currentValues);
+  const search = foldSearchText(searchInput);
   const filteredOptions =
-    field.options?.filter(option => {
-      const isSelected = currentValueSet.has(option.value);
-      if (isSelected) return true;
-      if (!searchInput) return true;
-      return option.label.toLowerCase().includes(searchInput.toLowerCase());
-    }) ?? [];
+    field.options?.filter(
+      option => currentValueSet.has(option.value) || searchTextIncludes(option.label, search)
+    ) ?? [];
 
   const activeHighlightedIndex =
     highlightedIndex >= 0 ? highlightedIndex : isActive && filteredOptions.length > 0 ? 0 : -1;
@@ -80,17 +82,21 @@ export function useFilterSubmenuContent<T = unknown>({
   };
 
   const handleNavigationKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    event.stopPropagation();
+    if (isImeKey(event)) return;
+    // A modified key edits the text or is a chord. It never moves the highlight.
+    if (hasKeyModifier(event)) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (filteredOptions.length > 0) {
-        highlightSubmenuOption(
+        moveHighlight(
           activeHighlightedIndex < filteredOptions.length - 1 ? activeHighlightedIndex + 1 : 0
         );
       }
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       if (filteredOptions.length > 0) {
-        highlightSubmenuOption(
+        moveHighlight(
           activeHighlightedIndex > 0 ? activeHighlightedIndex - 1 : filteredOptions.length - 1
         );
       }
@@ -104,8 +110,6 @@ export function useFilterSubmenuContent<T = unknown>({
       event.preventDefault();
       onClose?.();
     }
-
-    event.stopPropagation();
   };
 
   const handleListboxKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -124,7 +128,8 @@ export function useFilterSubmenuContent<T = unknown>({
     handleListboxKeyDown,
     handleSearchInputChange,
     handleSearchInputKeyDown: handleNavigationKeyDown,
-    highlightSubmenuOption,
+    /** The pointer highlights the option under it, so the list stays still. */
+    highlightSubmenuOption: setHighlightedIndex,
     searchInput,
   };
 }

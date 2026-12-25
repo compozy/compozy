@@ -6,7 +6,7 @@ persona: Dora
 journey: J-administer-runtime-settings
 expected: Inside an entity editor modal, an explanatory sentence no longer occupies a permanent line under its label. A `(?)` trigger sits beside the label (and beside a section title where the section itself needs explaining), and the prose appears on hover, on keyboard focus, and on click. The click path matters — on a touch device there is no hover, so tapping the trigger is the only way in, and tapping elsewhere or pressing Escape dismisses it. Escape closes the tip before it closes the dialog. The trigger is a real button with an accessible name of the form "About <label>", reaches 24x24 CSS px on desktop and 44x44 at 760px and below, and shows a 2px focus ring on keyboard focus. It is a sibling of the `<label>`, never a child, so the field's accessible name stays exactly the label text. Text the runtime owns never moves into a tip and stays on screen — "Project runtime defaults will be used.", catalog load/stale/error lines, validation errors, write-only boundary warnings, and any sentence stating what will happen on save.
 entry_points: web agent create; web vault create; web automation job/trigger editor; web task editor modal; web provider detail
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20261004-help-tip-discards-draft; BUG-20261004-help-tip-vanishes-on-tap; BUG-20261004-vault-help-name-generic
 fix_status: fixed
 retest_status: pass
@@ -66,3 +66,9 @@ remaining editor entry points have been walked. The fix commit and required gate
 2026-10-04 closure: the recorded original-persona walks and affected gate pass at baec8d019.
 Contextual-help coverage includes every named editor; Vault field identity, desktop/narrow
 targets, keyboard/touch dismissal and draft retention pass.
+
+qa-impact: 2026-12-24 the 44x44 target at 760px and below is an overlay, and the trigger keeps its 24px
+box at every width. At 390px, a label with help and a label without help have the same line height,
+the icon stays 6px from its label, and a settings row title aligns with its switch. Tap 8px above the
+icon: the tip opens. Tap the input below the label: the input takes the focus. In Portuguese, the
+mark of a required field reads "obrigatório".

@@ -1,12 +1,15 @@
 package worktree
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/compozy/compozy/internal/searchtext"
 )
 
 const fallbackSlug = "worktree"
@@ -24,14 +27,20 @@ type DerivedNames struct {
 }
 
 func SanitizeName(value string) string {
-	slug := strings.ToLower(strings.TrimSpace(value))
-	slug = nonSlugCharacter.ReplaceAllString(slug, "-")
+	return cmp.Or(nameSlug(value), fallbackSlug)
+}
+
+// nameSlug keeps the letter under each accent. It is empty when value has no Latin letter or digit.
+func nameSlug(value string) string {
+	slug := nonSlugCharacter.ReplaceAllString(searchtext.Fold(value), "-")
 	slug = repeatedDash.ReplaceAllString(slug, "-")
-	slug = strings.Trim(slug, "-")
-	if slug == "" {
-		return fallbackSlug
-	}
-	return slug
+	return strings.Trim(slug, "-")
+}
+
+// projectDirectory names the folder that holds the worktrees of one project. A project whose name
+// has no Latin letter or digit uses its id, so that two of these projects do not share one folder.
+func projectDirectory(workspace Workspace) string {
+	return cmp.Or(nameSlug(workspace.Name), SanitizeName(workspace.ID))
 }
 
 func DeriveNames(value string) DerivedNames {

@@ -1,9 +1,16 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { siteRoot } from "../content-test-utils";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { cliHeadings } from "../cli-doc";
+import { contentRoot, siteRoot } from "../content-test-utils";
+import { bundledExtensions } from "../marketplace-bundled";
+import { extensionEntries, marketplaceEntryPath } from "../marketplace-catalog";
+import { marketplacePluginPath, marketplacePlugins } from "../marketplace-plugins";
 import { absoluteUrl, canonicalPath, createPageMetadata, siteConfig } from "../site-config";
+import { basePath, sitePath } from "../site-locale";
 
 describe("site config metadata helpers", () => {
   it("builds absolute URLs and canonical paths consistently", () => {
@@ -68,16 +75,31 @@ describe("site config metadata helpers", () => {
     expect(metadata.openGraph.images[0]?.url).toBe("/pt-BR/og/docs/sessions/image.png");
   });
 
-  it("falls back to static OG image for the home page", () => {
-    const metadata = createPageMetadata({ title: "CompozyOS", path: "/" });
-    expect(metadata.openGraph.images).toEqual([
+  it("gives a page without its own image the site image, with the text that the image shows", () => {
+    expect(createPageMetadata({ title: "Pricing", path: "/pricing" }).openGraph.images).toEqual([
       {
-        url: "/opengraph-image",
+        url: "/opengraph-image/",
         width: 1200,
         height: 630,
-        alt: "CompozyOS | CompozyOS",
+        alt: "CompozyOS: the autonomous control plane for your agents",
       },
     ]);
+    const translated = createPageMetadata({ title: "Preços", path: "/pricing", locale: "pt-BR" });
+    expect(translated.twitter.images).toEqual(["/pt-BR/opengraph-image/"]);
+  });
+
+  it("shortens a long description at a sentence or a word", () => {
+    const sentence = "Search messages, read threads, and follow the discussions of your team.";
+    const more = "Find the context that you need without a change of window ";
+    function published(description: string) {
+      return createPageMetadata({ title: "Slack", path: "/marketplace/slack", description });
+    }
+
+    expect(published(`${sentence}\n ${more.repeat(3)}`).description).toBe(sentence);
+    const words = published(more.repeat(4));
+    expect(words.description.length).toBeLessThanOrEqual(165);
+    expect(more.repeat(4).startsWith(words.description.replace(/…$/, " "))).toBe(true);
+    expect(words.openGraph.description).toBe(words.description);
   });
 
   it("emits keywords when provided", () => {
@@ -118,6 +140,64 @@ describe("site config metadata helpers", () => {
   });
 });
 
+/** The English page files by canonical address. Each translated tree has the same files. */
+function pageFiles(): Map<string, string> {
+  return new Map(
+    [
+      ["docs", "/docs/"],
+      ["blog/posts", "/blog/"],
+    ].flatMap(([tree, address]) =>
+      readdirSync(resolve(contentRoot, tree), { recursive: true, encoding: "utf8" })
+        .filter(file => file.endsWith(".mdx"))
+        .map((file): [string, string] => [
+          canonicalPath(address + file.replace(/(?:(?:^|\/)index)?\.mdx$/, "")),
+          `${tree}/${file}`,
+        ])
+    )
+  );
+}
+
+/** The sections and the pages that come from data and not from a page file. */
+function dataPages(): Set<string> {
+  return new Set(
+    [
+      "/",
+      "/blog",
+      "/marketplace",
+      ...bundledExtensions.map(extension => extension.path),
+      ...extensionEntries.map(marketplaceEntryPath),
+      ...marketplacePlugins.map(marketplacePluginPath),
+    ].map(canonicalPath)
+  );
+}
+
+/** Addresses that a tagged release, a README or the npm page of a package still points at. */
+const publishedAddresses = [
+  ["/docs/cli-reference/", "/docs/cli/"],
+  ["/docs/install/", "/docs/getting-started/installation/"],
+  ["/docs/network/protocol/", "/docs/migration/#networks-bridges-and-sandbox-removal"],
+  ["/docs/bridges/progress/", "/docs/migration/#networks-bridges-and-sandbox-removal"],
+  ["/docs/cli/bridge/create/", "/docs/migration/#networks-bridges-and-sandbox-removal"],
+  ["/docs/memory/", "/docs/migration/#memory-removal"],
+  ["/docs/cli/memory/search/", "/docs/migration/#memory-removal"],
+  ["/docs/cli/skill/install/", "/docs/migration/#marketplace-acquisition-hard-cut"],
+  ["/docs/cli/bundle/activate/", "/docs/cli/extension/"],
+  ["/docs/sdk/tasks/", "/docs/migration/#loop-substrate-0-9-0"],
+  ["/marketplace/bundled/dev-cycle/", "/marketplace/bundled/spec-cycle/"],
+  ["/marketplace/extensions/", "/marketplace/"],
+  ["/marketplace/skills/find-skills/", "/marketplace/"],
+  ["/protocol/", "/docs/migration/#networks-bridges-and-sandbox-removal"],
+  ["/protocol/wire-format/", "/docs/migration/#networks-bridges-and-sandbox-removal"],
+  ["/runtime/", "/docs/"],
+  ["/runtime/migration/", "/docs/migration/"],
+  ["/runtime/cli-reference/", "/docs/cli/"],
+  ["/runtime/cli-reference/session/new/", "/docs/cli/session/new/"],
+  ["/runtime/api-reference/sessions/", "/docs/api/"],
+  ["/runtime/guides/build-your-first-extension/", "/docs/guides/build-your-first-extension/"],
+  ["/runtime/core/extensions/commands/", "/docs/extensions/commands/"],
+  ["/runtime/core/memory/", "/docs/migration/#memory-removal"],
+] as const;
+
 describe("public routes", () => {
   it("serves canonical English URLs from the localized routes without a redirect", async () => {
     // Next.js reads this global when the routing helper loads.
@@ -149,8 +229,74 @@ describe("public routes", () => {
     // each side of it becomes `//`, and the page returns 404 in production only.
     const rewrites = await nextConfig.rewrites?.();
     const rules = Array.isArray(rewrites) ? rewrites : (rewrites?.beforeFiles ?? []);
+    const redirects = (await nextConfig.redirects?.()) ?? [];
     expect(rules.length).toBeGreaterThan(0);
-    expect(rules.filter(rule => /:\w+\*\//.test(rule.destination))).toEqual([]);
+    expect(redirects.length).toBeGreaterThan(0);
+    expect([...rules, ...redirects].filter(rule => /:\w+\*\//.test(rule.destination))).toEqual([]);
+  });
+
+  describe("published addresses that moved", () => {
+    let redirectOf: (url: string) => Promise<string | null>;
+
+    beforeAll(async () => {
+      vi.stubGlobal("AsyncLocalStorage", AsyncLocalStorage);
+      const { getRedirectUrl, unstable_getResponseFromNextConfig } =
+        await import("next/experimental/testing/server");
+      const { default: nextConfig } = await import("../../next.config.mjs");
+      redirectOf = async url =>
+        getRedirectUrl(await unstable_getResponseFromNextConfig({ url, nextConfig }));
+    });
+
+    async function follow(address: string): Promise<string> {
+      let url = address;
+      for (let hop = 0; hop < 3; hop += 1) {
+        const target = await redirectOf(url);
+        if (!target) return url;
+        url = target;
+      }
+      return `${url} redirects again`;
+    }
+
+    it.each(publishedAddresses)("opens the current page of %s", async (published, current) => {
+      for (const prefix of ["", "/pt-BR"]) {
+        const address = absoluteUrl(prefix + published);
+        expect(await follow(address), address).toBe(absoluteUrl(prefix + current));
+      }
+    });
+  });
+
+  it("redirects to pages and headings that exist, and hides no current page", async () => {
+    const { default: nextConfig } = await import("../../next.config.mjs");
+    const redirects = (await nextConfig.redirects?.()) ?? [];
+    const files = pageFiles();
+    const pages = dataPages();
+
+    function exists(destination: string): boolean {
+      const [path = "", heading] = basePath(destination).split("#");
+      const file = files.get(path);
+      if (!file) return pages.has(path) && !heading;
+      if (!heading) return true;
+      // A translated heading keeps the ID of the English one. Each language writes its own anchors.
+      const english = readFileSync(resolve(contentRoot, file), "utf8");
+      if (cliHeadings(english).some(({ id }) => id === heading)) return true;
+      const translated = destination.startsWith("/pt-BR/")
+        ? readFileSync(resolve(contentRoot, file.replace(/^docs\//, "docs-pt-BR/")), "utf8")
+        : english;
+      return translated.includes(`<a id="${heading}"></a>`);
+    }
+
+    const fixed = redirects.filter(rule => !rule.destination.includes(":"));
+    expect(fixed.length).toBeGreaterThan(0);
+    expect(fixed.filter(rule => !exists(rule.destination))).toEqual([]);
+
+    const current = [...files.keys(), ...pages].map(page => sitePath(page, "pt-BR"));
+    const hidden = redirects
+      .filter(rule => rule.source.startsWith("/pt-BR/"))
+      .flatMap(rule => {
+        const match = getPathMatch(rule.source, { strict: true });
+        return current.filter(page => match(page)).map(page => `${rule.source} hides ${page}`);
+      });
+    expect(hidden).toEqual([]);
   });
 });
 

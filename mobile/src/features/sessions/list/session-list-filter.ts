@@ -178,7 +178,8 @@ function valuesOf({ session, labels, ref }: ListedSession, facet: FilterFacet): 
   }
 }
 
-const normalized = (text: string) =>
+/** A text for a search, without accents and capital letters: "revisao" finds "Revisão". */
+export const normalized = (text: string) =>
   text
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")

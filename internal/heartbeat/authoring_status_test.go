@@ -438,7 +438,8 @@ func TestManagedHeartbeatAuthoringServicePutValidateAndCAS(t *testing.T) {
 			t.Fatalf("Put(repair invalid current).Revision = %#v, want repair write revision", repaired.Revision)
 		}
 		assertHeartbeatFileContent(t, fixture.heartbeatPath, repairedBody)
-		assertHeartbeatRevisionCount(t, fixture, 1)
+		requirePreservedHeartbeat(t, fixture, repaired.Revision.ID, invalid)
+		assertHeartbeatRevisionCount(t, fixture, 2)
 		assertHeartbeatSnapshotCount(t, fixture, 1)
 	})
 
@@ -712,7 +713,8 @@ func TestManagedHeartbeatAuthoringServiceDeleteRollbackHistoryAndPersistence(t *
 		if stat, err := os.Stat(fixture.heartbeatPath); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("Stat(HEARTBEAT.md) = %#v, error = %v, want %v", stat, err, os.ErrNotExist)
 		}
-		assertHeartbeatRevisionCount(t, fixture, 1)
+		requirePreservedHeartbeat(t, fixture, deleted.Revision.ID, invalid)
+		assertHeartbeatRevisionCount(t, fixture, 2)
 		assertHeartbeatSnapshotCount(t, fixture, 1)
 	})
 
@@ -891,6 +893,135 @@ func TestManagedHeartbeatAuthoringServiceDeleteRollbackHistoryAndPersistence(t *
 			)
 		}
 		assertHeartbeatRevisionCount(t, fixture, 5)
+	})
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(heartbeatFixture, string) (heartbeat.MutationResult, error)
+	}{
+		{
+			name: "write",
+			mutate: func(fixture heartbeatFixture, digest string) (heartbeat.MutationResult, error) {
+				return fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
+					Target:         fixture.target,
+					Body:           validHeartbeatBody("Changed", "One line changed in the web app."),
+					ExpectedDigest: digest,
+				})
+			},
+		},
+		{
+			name: "delete",
+			mutate: func(fixture heartbeatFixture, digest string) (heartbeat.MutationResult, error) {
+				return fixture.authoring.Delete(fixture.ctx, heartbeat.DeleteRequest{
+					Target:         fixture.target,
+					ExpectedDigest: digest,
+				})
+			},
+		},
+	} {
+		t.Run("Should restore hand-written HEARTBEAT text after a managed "+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			fixture := newHeartbeatFixture(t)
+			handWritten := validHeartbeatBody("Mine", "Written in an editor.")
+			if err := os.WriteFile(fixture.heartbeatPath, []byte(handWritten), 0o600); err != nil {
+				t.Fatalf("WriteFile(HEARTBEAT.md) error = %v", err)
+			}
+			current, err := fixture.authoring.Validate(fixture.ctx, heartbeat.ValidateRequest{Target: fixture.target})
+			if err != nil {
+				t.Fatalf("Validate(current) error = %v", err)
+			}
+			changed, err := tc.mutate(fixture, current.Policy.Digest)
+			if err != nil {
+				t.Fatalf("%s error = %v", tc.name, err)
+			}
+
+			preserved := requirePreservedHeartbeat(t, fixture, changed.Revision.ID, handWritten)
+			if preserved.NewDigest != current.Policy.Digest {
+				t.Fatalf("preserved digest = %q, want %q", preserved.NewDigest, current.Policy.Digest)
+			}
+			if _, err := fixture.authoring.Rollback(fixture.ctx, heartbeat.RollbackRequest{
+				Target:         fixture.target,
+				RevisionID:     preserved.ID,
+				ExpectedDigest: changed.Policy.Digest,
+			}); err != nil {
+				t.Fatalf("Rollback(hand-written) error = %v", err)
+			}
+			assertHeartbeatFileContent(t, fixture.heartbeatPath, handWritten)
+			assertHeartbeatRevisionCount(t, fixture, 3)
+		})
+	}
+
+	t.Run("Should keep HEARTBEAT text that a rollback replaces or removes", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newHeartbeatFixture(t)
+		created, err := fixture.authoring.Put(fixture.ctx, heartbeat.PutRequest{
+			Target: fixture.target,
+			Body:   validHeartbeatBody("First", "Written through the service."),
+		})
+		if err != nil {
+			t.Fatalf("Put(create) error = %v", err)
+		}
+		deleted, err := fixture.authoring.Delete(fixture.ctx, heartbeat.DeleteRequest{
+			Target: fixture.target, ExpectedDigest: created.Policy.Digest,
+		})
+		if err != nil {
+			t.Fatalf("Delete() error = %v", err)
+		}
+		for _, revisionID := range []string{created.Revision.ID, deleted.Revision.ID} {
+			handWritten := validHeartbeatBody("Mine", "Written before the rollback to "+revisionID+".")
+			if err := os.WriteFile(fixture.heartbeatPath, []byte(handWritten), 0o600); err != nil {
+				t.Fatalf("WriteFile(HEARTBEAT.md) error = %v", err)
+			}
+			current, err := fixture.authoring.Validate(fixture.ctx, heartbeat.ValidateRequest{Target: fixture.target})
+			if err != nil {
+				t.Fatalf("Validate(current) error = %v", err)
+			}
+			rolledBack, err := fixture.authoring.Rollback(fixture.ctx, heartbeat.RollbackRequest{
+				Target: fixture.target, RevisionID: revisionID, ExpectedDigest: current.Policy.Digest,
+			})
+			if err != nil {
+				t.Fatalf("Rollback(%s) error = %v", revisionID, err)
+			}
+			requirePreservedHeartbeat(t, fixture, rolledBack.Revision.ID, handWritten)
+		}
+	})
+
+	t.Run("Should leave hand-written HEARTBEAT text in place when the history refuses it", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newHeartbeatFixture(t)
+		handWritten := validHeartbeatBody("Mine", "Written in an editor.")
+		if err := os.WriteFile(fixture.heartbeatPath, []byte(handWritten), 0o600); err != nil {
+			t.Fatalf("WriteFile(HEARTBEAT.md) error = %v", err)
+		}
+		current, err := fixture.authoring.Validate(fixture.ctx, heartbeat.ValidateRequest{Target: fixture.target})
+		if err != nil {
+			t.Fatalf("Validate(current) error = %v", err)
+		}
+		refused := errors.New("history is not available")
+		service, err := heartbeat.NewManagedHeartbeatAuthoringService(
+			refusingRevisionStore{AuthoringStore: fixture.db, err: refused},
+		)
+		if err != nil {
+			t.Fatalf("NewManagedHeartbeatAuthoringService() error = %v", err)
+		}
+		if _, err := service.Put(fixture.ctx, heartbeat.PutRequest{
+			Target:         fixture.target,
+			Body:           validHeartbeatBody("Other", "Must not replace the original."),
+			ExpectedDigest: current.Policy.Digest,
+		}); !errors.Is(err, refused) {
+			t.Fatalf("Put() error = %v, want %v", err, refused)
+		}
+		assertHeartbeatFileContent(t, fixture.heartbeatPath, handWritten)
+		if _, err := service.Delete(fixture.ctx, heartbeat.DeleteRequest{
+			Target:         fixture.target,
+			ExpectedDigest: current.Policy.Digest,
+		}); !errors.Is(err, refused) {
+			t.Fatalf("Delete() error = %v, want %v", err, refused)
+		}
+		assertHeartbeatFileContent(t, fixture.heartbeatPath, handWritten)
 	})
 
 	t.Run("Should reject missing rollback revisions without mutating history", func(t *testing.T) {
@@ -2099,6 +2230,44 @@ func assertHeartbeatRevisionCount(t *testing.T, fixture heartbeatFixture, want i
 	if got := len(history.Revisions); got != want {
 		t.Fatalf("len(History().Revisions) = %d, want %d", got, want)
 	}
+}
+
+// requirePreservedHeartbeat checks that the change changeID directly follows a revision of body.
+func requirePreservedHeartbeat(
+	t *testing.T,
+	fixture heartbeatFixture,
+	changeID string,
+	body string,
+) heartbeat.Revision {
+	t.Helper()
+
+	history, err := fixture.authoring.History(
+		fixture.ctx,
+		heartbeat.HistoryRequest{Target: fixture.target, Limit: 2},
+	)
+	if err != nil {
+		t.Fatalf("History() error = %v", err)
+	}
+	if len(history.Revisions) != 2 || history.Revisions[0].ID != changeID ||
+		history.Revisions[1].Operation != heartbeat.RevisionOperationWrite ||
+		history.Revisions[1].ActorKind != heartbeat.ActorKindSystem ||
+		history.Revisions[1].Body != body {
+		t.Fatalf("History().Revisions = %#v, want %q over the preserved text %q", history.Revisions, changeID, body)
+	}
+	return history.Revisions[1]
+}
+
+// refusingRevisionStore refuses each new revision of a real store.
+type refusingRevisionStore struct {
+	heartbeat.AuthoringStore
+	err error
+}
+
+func (s refusingRevisionStore) AppendHeartbeatRevision(
+	context.Context,
+	heartbeat.Revision,
+) (heartbeat.Revision, error) {
+	return heartbeat.Revision{}, s.err
 }
 
 func assertHeartbeatSnapshotCount(t *testing.T, fixture heartbeatFixture, want int) {

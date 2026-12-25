@@ -1,19 +1,15 @@
 package sessionprocess
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/compozy/compozy/internal/procutil"
-	"golang.org/x/sys/execabs"
 )
 
 // CheckoutSnapshot keeps external directories out of process lists, observations and termination targets.
@@ -31,7 +27,9 @@ func (s *Service) CheckoutSnapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	var incomplete bool
-	raw.Processes, incomplete, err = readCheckoutDirectories(ctx, raw.Processes)
+	raw.Processes, incomplete, err = collectCheckoutDirectories(
+		ctx, raw.Processes, procutil.WorkingDirectory, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser,
+	)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -91,27 +89,6 @@ func (scan *attributionScan) checkoutProcesses(terminals map[int]Terminal) []Pro
 }
 
 // Read only working directories for this scan. General enrichment also reads arguments and ports.
-func readCheckoutDirectories(
-	ctx context.Context, rows []procutil.ScannedProcess,
-) ([]procutil.ScannedProcess, bool, error) {
-	var directories map[int]string
-	if runtime.GOOS == "darwin" {
-		lookup, cancel := context.WithTimeout(ctx, CaptureTimeout)
-		defer cancel()
-		output, err := execabs.CommandContext(lookup, "/usr/sbin/lsof", "-nP", "-d", "cwd", "-F0pn").Output()
-		if err != nil {
-			return nil, true, fmt.Errorf("session processes: read working directories: %w", err)
-		}
-		directories = parseCheckoutDirectories(output)
-	}
-	return collectCheckoutDirectories(ctx, rows, func(pid int) (string, error) {
-		if runtime.GOOS == "linux" {
-			return os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd")
-		}
-		return directories[pid], nil
-	}, procutil.InspectProcess, procutil.ProcessOwnedByOtherUser)
-}
-
 func collectCheckoutDirectories(
 	ctx context.Context, rows []procutil.ScannedProcess,
 	read func(int) (string, error), inspect func(int) (procutil.ScannedProcess, error), otherUser func(int) bool,
@@ -120,7 +97,7 @@ func collectCheckoutDirectories(
 	incomplete := false
 	for i := range rows {
 		if err := ctx.Err(); err != nil {
-			return nil, true, err
+			return nil, true, fmt.Errorf("session processes: read working directories: %w", err)
 		}
 		p := &rows[i]
 		if p.Zombie || p.KernelThread || p.PID <= 0 {
@@ -172,30 +149,4 @@ func verifyCheckoutDirectory(
 	}
 	p.CWD = cwd
 	return nil
-}
-
-// lsof terminates fields with NUL and separates records with a newline.
-func parseCheckoutDirectories(output []byte) map[int]string {
-	directories := make(map[int]string)
-	var pid int
-	for field := range bytes.SplitSeq(output, []byte{0}) {
-		field = bytes.TrimPrefix(field, []byte{'\n'})
-		if len(field) == 0 {
-			continue
-		}
-		switch field[0] {
-		case 'p':
-			id, err := strconv.Atoi(string(field[1:]))
-			if err != nil {
-				pid = 0
-				continue
-			}
-			pid = id
-		case 'n':
-			if pid > 0 {
-				directories[pid] = string(field[1:])
-			}
-		}
-	}
-	return directories
 }

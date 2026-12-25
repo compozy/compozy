@@ -32,6 +32,17 @@ Targeted verification and screenshots for this repair are recorded in
 `docs/qa/reports/2026-10-16-issue-738-image-preview.md`; the historical pass above covers
 the earlier persistence journey and does not imply a fresh daemon or Linux app run.
 
+## Images in the cache, and an image that does not load
+
+1. Open a sent image in a long session and record the network requests. Scroll until its row leaves
+   the window, then scroll back. The image shows again, and no second download of its bytes occurs.
+2. Request the bytes address with the `ETag` of the first response in `If-None-Match`. The daemon
+   answers 304 without a body.
+3. Block the bytes address in the browser and reload the session. A frame of the same size shows the
+   file name, "Couldn't load the image" and **Retry**. The conversation does not move.
+4. Remove the block and press **Retry** with the keyboard. The image loads, and the focus is on it.
+5. Repeat step 3 in Portuguese and in a 320px window. The text stays inside the frame.
+
 ## Unsent attachments across session switches — #922
 
 In session A, type text, paste two images, and attach a text file. Switch the same
@@ -78,3 +89,16 @@ emptied, and the agent answered. Before: two image tiles loading
 provider.
 
 On a touch device inspect the filename over a pasted image without hovering. With a keyboard, focus the image and verify the same name appears before opening the preview.
+
+## Text and files in one clipboard
+
+A clipboard can hold text and files together. Paste each of these into a session composer that
+already has text, and into the draft of a new side chat:
+
+1. Cells of a spreadsheet, or a paragraph of a text document. The text arrives. No picture tile appears.
+2. A chat message or a web page selection with a picture. The text and the picture both arrive.
+3. An image from **Copy image** in a browser. Only the picture arrives, without its address.
+4. Two files copied in the file manager. Both files arrive, without their names as text.
+
+Component coverage: `session-thread.test.tsx`, the paste cases of the attachments suite. The
+clipboards of real applications still need a walk.

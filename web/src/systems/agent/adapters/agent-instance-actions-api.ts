@@ -1,6 +1,13 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/agent";
-import { apiBaseUrl, clientID, computerApiPath, daemonFetch } from "@/lib/api-client";
+import {
+  apiBaseUrl,
+  apiErrorCode,
+  clientID,
+  computerApiPath,
+  daemonFetch,
+  defaultApiErrorMessage,
+} from "@/lib/api-client";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type {
@@ -29,15 +36,11 @@ async function postInstanceAction<T>(
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    const parsed = (await response.json().catch(() => null)) as {
-      code?: string;
-      message?: string;
-      error?: string;
-    } | null;
+    const parsed: unknown = await response.json().catch(() => null);
     throw new AgentInstanceApiError(
-      parsed?.message ?? parsed?.error ?? `${fallback}: ${response.status}`,
+      defaultApiErrorMessage(fallback, response, parsed),
       response.status,
-      parsed?.code
+      apiErrorCode(parsed)
     );
   }
   return (await response.json()) as T;

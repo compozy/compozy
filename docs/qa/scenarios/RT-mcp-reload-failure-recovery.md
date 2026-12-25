@@ -44,7 +44,15 @@ Steps:
    persisted user message and one provider delivery. Repeat step 7 with a runtime that was bound
    successfully and then idle-released, keeping the MCP catalog unchanged.
 
-Pass: steps 2, 4, 6, 7 and 8 as described. Failed binds leave the previous activation fingerprint
+9. Start a session with an agent that connects its tools during the first prompt, and one with the
+   `codex` provider behind a custom command. Repeat the projection fault of step 7 for both. Each
+   turn runs. The transcript shows one line in the language of the interface: "CompozyOS tools did
+   not load. The agent works without them until your next message." Check the Web app and the phone.
+   Clear the fault and send a message. The agent has the tools, and the history is complete.
+10. Delay the first projection for 25 seconds. Stop the proxy process after 5 seconds, and let the
+    agent start a second one. The second proxy gets the tools, and the daemon builds them only once.
+
+Pass: steps 2, 4, 6, 7, 8, 9 and 10 as described. Failed binds leave the previous activation fingerprint
 and user message count intact.
 
 src: .compozy/tasks/mcp-extension-hot-activation/_tests.md

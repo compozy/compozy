@@ -5,6 +5,7 @@
 // can honor, and a daemon-unavailable banner that withdraws Refresh but keeps cached rows.
 // Boundary IN: domain components fed view models built from `_dx.md` fixtures.
 // Boundary OUT: request wiring (hooks suite), popover/overlay placement (os desktop-menubar).
+import { LocaleProvider } from "@compozy/i18n/react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -284,6 +285,28 @@ describe("Provider usage components", () => {
       expect(detail.getByText("pedro@example.com")).toBeInTheDocument();
     });
 
+    it.each([
+      ["en", /· off$/],
+      ["pt-BR", /· desativado$/],
+    ] as const)("Should say in %s that a spend cap is off", async (locale, state) => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const target = claudeOkTarget(NOW);
+      const spend_caps = target.spend_caps.map(cap => ({ ...cap, enabled: false }));
+      render(
+        <LocaleProvider locale={locale}>
+          <ProviderUsagePanel
+            chrome="window"
+            viewModel={viewModelOf([{ ...target, spend_caps }])}
+            isMacHost
+            onRefresh={vi.fn()}
+            onAction={vi.fn()}
+          />
+        </LocaleProvider>
+      );
+      await user.click(screen.getByRole("button", { name: /^Claude/ }));
+      expect(screen.getByText(state)).toBeInTheDocument();
+    });
+
     it("Should read the provider error once and keep the retry action reachable by keyboard", async () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       const message = "The provider is temporarily unavailable";
@@ -361,7 +384,7 @@ describe("Provider usage components", () => {
       });
       await user.click(screen.getByRole("button", { name: /^Cursor/ }));
       expect(within(row("Cursor")).getByText("Couldn't load usage")).toBeInTheDocument();
-      expect(screen.getByRole("alert")).toHaveTextContent("Daemon unavailable");
+      expect(screen.getByRole("alert")).toHaveTextContent("CompozyOS unavailable");
       expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       expect(within(row("Codex")).getByText("72% used")).toBeInTheDocument();
@@ -423,6 +446,9 @@ describe("Provider usage components", () => {
       expect(screen.queryByRole("status")).toBeNull();
       expect(screen.getByText("Provider usage is turned off")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Refresh provider usage/ })).toBeNull();
+      // One way to the settings: the body's action replaces the footer link.
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+      expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument();
     });
   });
 });

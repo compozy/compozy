@@ -43,3 +43,12 @@ QA impact 2026-12-20 (notification storm & stacked toasts):
 - Non-public sessions (`SessionTypeTriage`, internal spawn roles, verification, side chats) never publish `session_attention_changed` or `approval_expired` and cannot be targeted by `target_session_id`.
 - Catalog stream replay excludes `session_attention_changed` and `operator_notification` so WebSocket reconnects never replay stale toast bursts.
 - `<ThemeToaster>` renders stacked (`expand={false}`, `visibleToasts={3}`, 5.5 s duration, hover-to-expand, no overflow ledge) with visible cards carrying their own surface behind the front toast and hidden 4th+ cards non-interactive and out of tab order; long toast bodies and bell reasons clamp to 2 lines (`line-clamp-2`); the delivery engine micro-batches in chronological order (350 ms), waits for stale `done` rows to refresh into `needs-you` within the resolve grace window, deduplicates (15 s) with bounded maps and stable per-session toast keys, shares the 10 s sound cooldown across in-app chimes and OS notifications (`silent` on subsequent alerts), and auto-dismisses `needs-you` toasts immediately on SSE resolution edges. Automated: `attention-delivery.test.ts`, `attention-sound.test.ts`, `attention-toast-presenter.test.tsx`, `sonner.test.tsx`, `attention.spec.ts`, `session_stream_broadcast_test.go`, `session_notify_test.go`, `agent_notify_test.go`, `native_tools_test.go`, `session_wake_bridge_test.go`.
+
+QA impact 2026-12-24 (system notifications):
+- In the desktop app, turn on system notifications, minimize the window, and let one session ask for input. Click the system notification. The window comes back in front and shows that session.
+- Let a second session ask while the app is in the background, and answer it from another client. Its system notification leaves the notification list of the operating system, also after its toast is gone. A terminal request behaves the same way.
+- Not walked yet. Automated: `system-notification-channel.test.ts`, `use-attention-notifier.test.ts`, `product-bridge-controller.test.ts`.
+
+qa-impact: 2026-12-24 toasts use the interface font that Settings › Appearance selects. They start 8px
+below the menu bar at every width. At 390px, a toast takes the width of the window less 8px on each
+side, and the bell stays visible and can be clicked.

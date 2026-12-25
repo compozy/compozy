@@ -204,6 +204,11 @@ with `--timeout`, and move the generation root with `--output-dir` (a custom out
 standalone packaging — only `<source>/dist` can back a dev link). Resource-only sources do not accept
 `--build-command` because their build never executes code.
 
+A build command that runs for more than 10 minutes ends with an error. A build that an agent starts
+with `compozy__extensions_build` runs in the daemon and gets no credential of the daemon. If the
+build needs one, for example a token for a private registry, run `compozy extension build` in your
+own shell.
+
 ```bash
 compozy extension validate ./dist/gen-cc1358…
 ```
@@ -244,6 +249,7 @@ compozy extension logs my-ext --follow
   deltas and atomically replaces the snapshot on `extension_log_reset`. The ring is live retention,
   not durable history. In JSONL follow output, reset is an explicit record with
   `event: "extension_log_reset"`, `stream_epoch`, and the replacement `logs` array, even when empty.
+  When the daemon restarts, `--follow` connects again for about two minutes, then exits with code 69.
 
 ### Instances
 
@@ -425,6 +431,11 @@ prevents reuse. A `forge/pr_create` request with `head_sha` must reuse only an o
 matching the head branch, base, commit and requested draft state, or reject the conflict.
 Ordinary requests without that field retain the existing branch-based contract.
 
+`remote_urls` holds the forge address, not the SSH host alias of the user. For the remote
+`git@github.com-work:org/repo.git`, a provider receives `ssh://git@github.com/org/repo.git`. The
+daemon does this for `github.com`, `gitlab.com` and `bitbucket.org`. A remote on any other host arrives
+as Git reports it, without credentials.
+
 The bundled `forge-github` provider serves `github.com`, supports drafts, and resolves a bound
 `GITHUB_TOKEN` before the operator's `gh auth token`. See the assisted-exit guide for secret binding
 and the zero-credential browser path.
@@ -584,7 +595,7 @@ A session-triggered notice counts toward that session’s sending limits and ret
 hop count and `when_busy` policy. The triggering session does not become a reply target.
 Leave the flag unset when forwarding a message from the caller.
 
-**Upgrading an extension.** Starting in v0.9.0, a prompt without `invocation_id` carries
+**Upgrading an extension.** Starting in v0.8.7, a prompt without `invocation_id` carries
 the extension's identity, including a sender header in the prompt the provider receives.
 This also applies to timers and background jobs. Queued notices follow operator and peer
 messages in normal dispatch order and wait while the instance is paused. They remain
@@ -615,7 +626,7 @@ Activity from another extension instance cannot suppress these flags.
 If neither flag is true, keep the key and check again.
 An active request can still commit after a timeout.
 
-During v0.9.x, a background retry can reuse a retained `session-prompt/v5` receipt
+Until v0.10.0, a background retry can reuse a retained `session-prompt/v5` receipt
 that predates sender attribution. Only completed admissions without an origin, human
 input or app input qualify. The workspace, session, message ID, idempotency key,
 operation and original request fingerprint must match. Replay leaves history unchanged.
@@ -783,9 +794,9 @@ Authored context also fires observation hooks — `agent.soul.snapshot.resolved`
 `agent.soul.mutation.after`, `agent.heartbeat.policy.resolved`, `agent.heartbeat.wake.before` (the
 only sync-eligible one; `cancel: true` vetoes `timer` and `instance_check` wakes,
 while legacy wake sources ignore cancellation), `agent.heartbeat.wake.after`, and
-`session.health.update.after`. Their payloads carry compact provenance — snapshot ids, digests,
-redacted actor and origin — and never raw `SOUL.md`/`HEARTBEAT.md` bodies, raw claim tokens, or full
-prompt transcripts.
+`session.health.update.after`. Their payloads carry compact provenance — the owner profile, snapshot ids,
+digests, redacted actor and origin — and never raw `SOUL.md`/`HEARTBEAT.md` bodies, raw claim tokens,
+or full prompt transcripts.
 
 For proactive wake cancellation, hooks may return `{"cancel":true,"reason":"maintenance_window"}`.
 The persisted wake event keeps `hook_cancelled` as its reason and records the supplied text in
@@ -807,7 +818,8 @@ Soul tool.
 Any extension may ship a static kit that the daemon publishes while the extension is enabled:
 skills, agent directories, automation TOML, layout JSON, loops, hooks, and MCP servers. Paths resolve
 inside the extension root and may not escape it; `{{config_dir}}` expands to that root and
-`{{env:NAME}}` reads the daemon process environment.
+`{{env:NAME}}` reads the daemon process environment. Bind a credential through `secret_env`: a
+template cannot read [the variables CompozyOS reserves](/docs/extensions/manifest#subprocess).
 
 Field-by-field reference: [Extension Manifest](/docs/extensions/manifest).
 
@@ -926,7 +938,9 @@ error.
 `compozy extension status <name>` reports the honest picture, including `consecutive_failures` and
 `restart_backoff_ms`, so a crash-looping extension is distinguishable from a stably-failed one.
 
-- `enable` and `disable` reload the manager while the daemon is running.
+- Install, update, `enable`, `disable`, and removal restart only the processes of that extension. The
+  other extensions keep running. The calls in progress in the changed extension get up to five seconds
+  to finish. After that, they end with an error.
 - Daemon shutdown sends a cooperative `shutdown` first, then escalates through the subprocess layer.
 - A dev instance that fails activation keeps its last-good generation running.
 

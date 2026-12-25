@@ -55,7 +55,7 @@ The ACP driver validates these before launch:
 - Each non-empty additional dir must be absolute and resolve to an existing directory.
 - Duplicate additional dirs are removed after symlink resolution.
 - An additional dir equal to the primary workspace root is skipped.
-- Permissions must be `deny-all`, `approve-reads`, or `approve-all`.
+- Permissions must be one of the [permission modes](/docs/sessions/permissions#permission-modes): `deny-all`, `approve-reads`, `approve-edits`, `auto`, or `approve-all`.
 
 ## Delegated provider commands
 
@@ -219,11 +219,13 @@ authoritative at the execution boundary.
 If the provider does not advertise a compatible mediated mode, CompozyOS falls back to the static
 permission-to-session-mode mapping below.
 
-| CompozyOS permission | ACP mode names CompozyOS tries                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `approve-all`        | `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
-| `approve-reads`      | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
-| `deny-all`           | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
+| CompozyOS permission | ACP mode names CompozyOS tries                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `approve-all`        | `agent`, `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
+| `auto`               | The reviewer mode of the provider, then the names of `approve-edits`                                    |
+| `approve-edits`      | `acceptEdits`, `accept-edits`, `workspace-write`, `accept_edits`, `auto_edit`                           |
+| `approve-reads`      | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
+| `deny-all`           | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
 
 If no reported mode matches, CompozyOS skips `session/set_mode` and still keeps its own inbound
 permission policy. Filesystem permission checks use the primary workspace root as the sandbox.
@@ -286,6 +288,23 @@ child session.
 Use [Safe Spawn](/docs/sessions/safe-spawn) for command flags, constraints, and lifecycle
 hooks.
 
+## Cold npm adapter installs
+
+For `npx` package commands, CompozyOS prepares the package before starting the
+Agent Client Protocol (ACP) handshake. Preparation has a separate five-minute
+budget, including waiting behind another preparation. ACP initialize keeps its
+30-second deadline. The configured command, package version selector, working
+directory, and environment are preserved; `@latest` continues to track releases.
+
+Local binaries and `--no-install` commands retain npm's existing lookup behavior.
+Preparation uses npm's `--package` and `--call` options. Standard positional,
+`--package`/`-p`, and package-plus-`--call` forms are supported. Use `--option=value`
+for additional npm options; unfamiliar separate-value options pass through without
+preparation so existing commands retain their behavior.
+
+If the package does not install or does not answer, follow
+[The npm package of the provider does not start](/docs/operations/troubleshooting#the-npm-package-of-the-provider-does-not-start).
+
 ## Edge cases
 
 | Case                                           | Behavior                                                                                                 |
@@ -308,23 +327,3 @@ hooks.
 - [Providers](/docs/agents/providers) lists the built-in provider commands.
 - [Session Lifecycle](/docs/sessions/lifecycle) explains how the spawned process is wrapped by a durable CompozyOS session.
 - [Safe Spawn](/docs/sessions/safe-spawn) covers agent-initiated child sessions.
-
-### Cold npm adapter installs
-
-For `npx` package commands, CompozyOS prepares the package before starting the
-Agent Client Protocol (ACP) handshake. Preparation has a separate five-minute
-budget, including waiting behind another preparation. ACP initialize keeps its
-30-second deadline. The configured command, package version selector, working
-directory, and environment are preserved; `@latest` continues to track releases.
-
-Local binaries and `--no-install` commands retain npm's existing lookup behavior.
-Preparation uses npm's `--package` and `--call` options. Standard positional,
-`--package`/`-p`, and package-plus-`--call` forms are supported. Use `--option=value`
-for additional npm options; unfamiliar separate-value options pass through without
-preparation so existing commands retain their behavior.
-
-An interrupted install can leave an npm lock. Retry the session: npm can recover
-its abandoned lock within the preparation budget. Do not delete your npm cache.
-If initialization still times out, the session failure and `compozy doctor`
-include recovery guidance. Run the configured adapter command locally to diagnose
-registry or filesystem failures, then retry; no CompozyOS restart is needed.

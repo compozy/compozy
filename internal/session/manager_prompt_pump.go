@@ -289,7 +289,9 @@ func (m *Manager) finishPromptPump(
 	if fatalPromptFailure == nil {
 		m.recordTurnEndedEarly(lifecycleCtx, session, turnState)
 	}
-	m.settlePromptAttention(lifecycleCtx, session, before, turnState, activity)
+	turn := m.settledPromptTurn(lifecycleCtx, session, turnState, fatalPromptFailure)
+	m.recordTurnFailed(lifecycleCtx, session, turn)
+	m.settlePromptAttention(lifecycleCtx, session, before, turn, activity)
 	if session != nil {
 		session.supervisionInspectMu.Unlock()
 	}
@@ -298,7 +300,8 @@ func (m *Manager) finishPromptPump(
 		m.dispatchTurnEnd(lifecycleCtx, turnState, time.Time{})
 	}
 	if turnState != nil {
-		m.finalizeTurnCheckpoint(turnState.checkpoint)
+		// Before the slot is free, so that the next dispatch waits for the record of this turn.
+		m.settleTurnCheckpoint(turnState.checkpoint)
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	m.releasePromptSlot(session, turnState, fatalPromptFailure)
@@ -368,7 +371,7 @@ func (m *Manager) settlePromptAttention(
 	ctx context.Context,
 	target *Session,
 	before *Info,
-	turnState *promptTurnDispatchState,
+	turn settledTurn,
 	activity *promptActivitySupervisor,
 ) {
 	if target == nil {
@@ -381,7 +384,6 @@ func (m *Manager) settlePromptAttention(
 	if activity != nil {
 		activity.finish(m.now())
 	}
-	m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(),
-		!promptTurnWasCanceled(target, turnState), promptTurnID(turnState))
+	m.publishLifecycleAttentionTransitionWake(ctx, before, target.Info(), turn)
 	m.flushEarlyStopRetry(ctx, target)
 }

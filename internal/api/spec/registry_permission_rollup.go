@@ -2,6 +2,14 @@ package spec
 
 import "github.com/compozy/compozy/internal/api/contract"
 
+func permissionTimeZoneQueryParam() ParameterSpec {
+	return queryParam(
+		"tz",
+		"IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC",
+		false,
+	)
+}
+
 func getPermissionRollupOperationSpec() OperationSpec {
 	return OperationSpec{
 		Method:      httpMethodGet,
@@ -12,7 +20,8 @@ func getPermissionRollupOperationSpec() OperationSpec {
 		Tags:        []string{specObserveKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: withProfileScope(
-			queryParam("days", "UTC calendar days including today, 1 through 90 (default 30)", false),
+			queryParam("days", "Calendar days including today, 1 through 90 (default 30)", false),
+			permissionTimeZoneQueryParam(),
 			queryParam("agent", "Filter by agent name", false),
 			boolQueryParam("unattended", "Include only automation, daemon and extension initiators"),
 		),
@@ -36,7 +45,8 @@ func getPermissionEntriesOperationSpec() OperationSpec {
 		Tags:        []string{specObserveKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
 		Parameters: withProfileScope(
-			queryParam("days", "UTC calendar days including today, 1 through 90 (default 30)", false),
+			queryParam("days", "Calendar days including today, 1 through 90 (default 30)", false),
+			permissionTimeZoneQueryParam(),
 			queryParam("agent", "Filter by agent name", false),
 			boolQueryParam("unattended", "Include only automation, daemon and extension initiators"),
 		),

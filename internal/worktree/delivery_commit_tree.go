@@ -34,6 +34,7 @@ func (s *Service) deliveryExpectedTree(ctx context.Context, item Worktree, paths
 		args = append(args, paths...)
 	}
 	if _, stderr, err := runner.RunWithIndex(ctx, item.Path, index, args...); err != nil {
+		err = deliveryResultError(ctx, err)
 		return "", fmt.Errorf(
 			"worktree: stage isolated delivery tree: %s: %w",
 			exitCommandOutput(nil, stderr, err),

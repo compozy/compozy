@@ -30,6 +30,13 @@ overlaps: ET-terminal-browser-lifecycle; ET-terminal-limits-capabilities
 10. Hide a new terminal before its first output. Print one line and exit. Restore the tab after the retained read.
 11. Check for one copy of that line. Repeat with the retained read unavailable. The queued line must still appear once.
 
+qa-impact: 2026-12-24 a first attach now restores the retained output instead of one screen. Print about
+500 KiB of numbered colored lines, reload the page and scroll up: the lines and the colors are there, and no
+gap notice shows. Repeat after more than 1 MiB of output: the newest retained part is there. Repeat while a
+command prints continuously. Then run a full-screen program for more than 1 MiB of output, leave it and
+reload: the shell shows without remains of the program. Reload again while the program is open: its screen
+is exact. Repeat with `compozy terminal attach`. Flag only: the next QA cycle owns live retesting.
+
 qa-impact: 2026-11-12 (#1607) each Web attach attempt now has a 10 s deadline to reach `ATTACHED`,
 covering the pass mint and a socket that stays in `CONNECTING` or opens silently. A stalled attempt
 retries through the usual backoff with a fresh pass. After three stalls in a row the pane stops

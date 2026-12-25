@@ -618,6 +618,23 @@ describe("OpenUIFence", () => {
     expect(new Set(scopedIds)).toEqual(new Set([null, "cb_1"]));
   });
 
+  it.each(["active", "removed"] as const)(
+    "names the extension of a nested render when the extension is %s",
+    status => {
+      render(
+        <OpenUIFence
+          code={ISSUE_FENCE}
+          host={host({
+            snapshots: [snapshot("root/1", "ENG-142 Fix login redirect")],
+            provenance: () => ({ extensionTitle: "Linear", status }),
+          })}
+        />
+      );
+
+      expect(screen.getByRole("img", { name: "From Linear" })).toBeInTheDocument();
+    }
+  );
+
   it("UT-044: replays a snapshot through an incompatible schema and drops an unsnapshotted node", () => {
     const incompatible = library(
       { Ext_Linear_IssueCard: definition([["issue", "object"]], ["issue"]) },

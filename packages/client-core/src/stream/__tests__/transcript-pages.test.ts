@@ -1,19 +1,21 @@
 // Suite: transcript pages (US-013.AC-2, US-013.AC-3, US-013.EC-1)
 // Invariant: live frames merge into the loaded pages by entry position, with no duplicate and no
 // gap; a frame of another history never merges; a resume names the last applied sequence and its
-// history.
+// history; the synthetic entry of a stop leaves when the session continues.
 // Boundary IN: the pure page, frame, and resume-cursor model.
 // Boundary OUT: the SSE transport, the HTTP read, and the query cache.
 
 import { describe, expect, it } from "vitest";
 
 import { sessionStreamQuery } from "../stream-cursor";
-import type { TranscriptEntry } from "../transcript-entries";
+import { withoutSupersededEntries, type TranscriptEntry } from "../transcript-entries";
 import {
+  appendSyntheticTranscriptMessage,
   applyTranscriptDelta,
   applyTranscriptSnapshot,
   flattenTranscriptEntries,
   reconcileAdmittedPrompt,
+  reconcileRefetchedTranscriptHead,
   transcriptFrameCanApply,
   transcriptPageFromResponse,
   transcriptStreamCursor,
@@ -177,6 +179,62 @@ describe("transcript pages", () => {
       [3, 5],
       [6, 9],
       [7, 9],
+    ]);
+  });
+
+  // Invariant: a batch without its superseded copies gives the same pages as the complete batch,
+  // also when another history stops it. Owner: transcript pages; canonical suite: this file.
+  it("Should leave out only the entry copies that the batch itself replaces", () => {
+    const frame = (
+      generation: number,
+      cursor: number,
+      entries: TranscriptEntry<TestMessage>[]
+    ) => ({
+      cursor,
+      entries,
+      epoch: 1,
+      generation,
+      has_more: false,
+      max_sequence: cursor,
+      session_id: "chat",
+    });
+    const frames = [
+      frame(1, 2, [entry(1, 1, "question"), entry(2, 2, "draft")]),
+      frame(1, 3, [entry(2, 3, "longer draft")]),
+      frame(2, 9, [entry(2, 9, "another history")]),
+      frame(1, 10, [entry(2, 10, "after the stop")]),
+    ];
+    const kept = withoutSupersededEntries(frames);
+    expect(kept.map(entries => entries.map(item => item.sequence))).toEqual([[1], [3], [9], [10]]);
+
+    const applyBatch = (entriesByFrame: TranscriptEntry<TestMessage>[][]) => {
+      let pages = transcriptData([]);
+      for (const [index, item] of frames.entries()) {
+        if (!transcriptFrameCanApply(pages, item)) break;
+        pages = applyTranscriptDelta(
+          pages,
+          { ...item, entries: entriesByFrame[index]! },
+          item.cursor
+        );
+      }
+      return pages;
+    };
+    const applied = applyBatch(kept);
+    expect(applied).toEqual(applyBatch(frames.map(item => item.entries)));
+    expect(flattenTranscriptEntries(applied)).toEqual([
+      entry(1, 1, "question"),
+      entry(2, 3, "longer draft"),
+    ]);
+
+    // An older revision replaces nothing, and an entry without a position has no copies.
+    const unpositioned = { ...entry(4, 5, "legacy"), start_sequence: NaN };
+    const mixed = [
+      frame(1, 5, [entry(3, 5, "newer"), entry(5, 5, "first"), unpositioned]),
+      frame(1, 5, [entry(3, 4, "stale"), entry(5, 5, "same revision"), unpositioned]),
+    ];
+    expect(withoutSupersededEntries(mixed)).toEqual([
+      [entry(3, 5, "newer"), unpositioned],
+      mixed[1]!.entries,
     ]);
   });
 
@@ -360,6 +418,63 @@ describe("transcript pages", () => {
       afterSequence: 1,
       epoch: 1,
       generation: 2,
+    });
+  });
+
+  // Invariant: the synthetic entry of a stop is last only while it states the end of the loaded
+  // history. A later daemon entry removes it on each path that writes the head. Owner: transcript
+  // pages; canonical suite: this file.
+  describe("synthetic entry of a stop", () => {
+    const ids = (entries: readonly TranscriptEntry<TestMessage>[]) =>
+      entries.map(item => item.message.id);
+    const history = () =>
+      transcriptData([entry(1, 1, "first").message, entry(2, 2, "failed turn").message]);
+    // The daemon sends no sequence with the stop.
+    const stop = (data: TranscriptPages<TestMessage>) => {
+      const stopped = appendSyntheticTranscriptMessage(data, message("stop", []), 0);
+      if (!stopped) throw new Error("expected a loaded transcript");
+      return stopped;
+    };
+    const prompt = entry(3, 3, "continue");
+    const page = (entries: TranscriptEntry<TestMessage>[]) => ({
+      ...history().pages[0]!,
+      cursor: 3,
+      entries,
+      max_sequence: 3,
+    });
+    const delta = (entries: TranscriptEntry<TestMessage>[]) => ({
+      cursor: 3,
+      entries,
+      epoch: 1,
+      generation: 1,
+      has_more: false,
+      max_sequence: 3,
+      session_id: "chat",
+    });
+
+    it("Should keep it last while the daemon writes nothing later", () => {
+      const stopped = stop(history());
+      expect(ids(flattenTranscriptEntries(stopped))).toEqual(["m1", "m2", "stop"]);
+
+      const repeated = applyTranscriptDelta(stopped, delta([entry(2, 2, "failed turn")]), 3);
+      expect(ids(flattenTranscriptEntries(repeated))).toEqual(["m1", "m2", "stop"]);
+
+      const input = { ...prompt, message: { ...prompt.message, role: "user" } };
+      const admitted = reconcileAdmittedPrompt(history(), page([input]), "m3");
+      expect(ids(flattenTranscriptEntries(stop(admitted!)))).toEqual(["m1", "m2", "m3", "stop"]);
+    });
+
+    it("Should remove it when the session continues", () => {
+      const continued = ["m1", "m2", "m3"];
+      const streamed = applyTranscriptDelta(stop(history()), delta([prompt]), 3);
+      expect(ids(flattenTranscriptEntries(streamed))).toEqual(continued);
+
+      const input = { ...prompt, message: { ...prompt.message, role: "user" } };
+      const admitted = reconcileAdmittedPrompt(stop(history()), page([input]), "m3");
+      expect(ids(flattenTranscriptEntries(admitted))).toEqual(continued);
+
+      const reread = reconcileRefetchedTranscriptHead(stop(history()), page([prompt]));
+      expect(ids(reread.entries)).toEqual(continued);
     });
   });
 });

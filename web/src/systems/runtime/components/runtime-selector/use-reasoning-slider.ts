@@ -2,6 +2,8 @@ import * as m from "@compozy/i18n/messages/web_core";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 import { type ReasoningEffort } from "@/lib/api-contract";
 
 import { reasoningEffortLabel, reasoningEffortPosition } from "./types";
@@ -126,7 +128,7 @@ export function useReasoningSlider({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (disabled || hasKeyModifier(event)) return;
     // From the unset state any directional key selects the first real level.
     const base = unset ? -1 : activeIndex;
     if (event.key === "ArrowRight" || event.key === "ArrowUp") {

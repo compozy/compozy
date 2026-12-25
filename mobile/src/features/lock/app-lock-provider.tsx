@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   AppState,
+  BackHandler,
   Keyboard,
   Modal,
   Platform,
@@ -94,6 +95,17 @@ export function AppLockProvider({ active, startLocked = true, children }: AppLoc
     return () => subscription.remove();
   }, [overlay, lock]);
 
+  // On Android, "Back" would move the screens below the overlay, so it leaves the app. The last
+  // listener comes first, so each new overlay registers above the listener of the router.
+  useEffect(() => {
+    if (overlay === "none") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      BackHandler.exitApp();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [overlay]);
+
   const { enabled, available } = state;
   const contentVisible = active && overlay === "none";
   const value = useMemo<AppLockContextValue>(
@@ -111,7 +123,7 @@ export function AppLockProvider({ active, startLocked = true, children }: AppLoc
 
   return (
     <AppLockContext value={value}>
-      {children}
+      <CoveredContent covered={overlay !== "none"}>{children}</CoveredContent>
       {overlay !== "none" && (
         <Overlay>
           {overlay === "lock" ? (
@@ -126,6 +138,24 @@ export function AppLockProvider({ active, startLocked = true, children }: AppLoc
         </Overlay>
       )}
     </AppLockContext>
+  );
+}
+
+/**
+ * The app below the overlay. On Android the overlay is a sibling, so a screen reader would read the
+ * sessions behind it. On iOS the window of the overlay is modal. Without `collapsable`, a change of
+ * the property makes Android remove the native view and attach all the screens again.
+ */
+function CoveredContent({ covered, children }: { covered: boolean; children: ReactNode }) {
+  if (Platform.OS === "ios") return children;
+  return (
+    <View
+      className="flex-1"
+      collapsable={false}
+      importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+    >
+      {children}
+    </View>
   );
 }
 

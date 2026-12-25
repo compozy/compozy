@@ -9,6 +9,8 @@ import { useState, type ReactElement, type ReactNode } from "react";
 
 import { Button, Icon, Pill, Popover, PopoverContent, PopoverTrigger } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import { useSessionTopbarClipped } from "../../hooks/use-session-topbar-clipped";
 import {
   isRolledUp,
@@ -227,7 +229,11 @@ export function SessionLinkedWorkNarrowEntry(list: SessionLinkedWorkListProps) {
       testId="session-links-narrow"
       trigger={
         <Button
-          aria-label={m.session_work_length_linked_to_this_session({ length }, { locale })}
+          aria-label={
+            isSingular(length, locale)
+              ? m.session_work_linked_to_this_session_one({ count: length }, { locale })
+              : m.session_work_linked_to_this_session_other({ count: length }, { locale })
+          }
           size="sm"
           type="button"
           variant="quiet"

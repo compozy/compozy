@@ -96,6 +96,7 @@ func (h *BaseHandlers) PutVaultSecret(c *gin.Context) {
 		return
 	}
 	replaceVaultSecretRedaction(req.Ref, redactionCleanup)
+	h.refreshProfileProviderModels(c.Request.Context(), req.Ref)
 
 	payload, err := VaultSecretPayloadFromMetadata(row)
 	if err != nil {
@@ -124,6 +125,7 @@ func (h *BaseHandlers) DeleteVaultSecret(c *gin.Context) {
 		return
 	}
 	unregisterVaultSecretRedaction(ref)
+	h.refreshProfileProviderModels(c.Request.Context(), ref)
 	c.Status(http.StatusNoContent)
 }
 

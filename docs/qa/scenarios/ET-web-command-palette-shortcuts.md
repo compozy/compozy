@@ -95,3 +95,26 @@ qa-impact: 2026-11-13 #1658 added four bindable, unbound window commands `window
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). Shortcuts moved from Settings › Layouts to
 their own Settings › Shortcuts page (shortcut table, aliases, conflicts and global hotkeys); walk the
 steps above there. An old `/settings/layouts?command=<id>` link opens Settings › Shortcuts on that row.
+
+## Current row
+
+1. Open the palette with ⌘K in dark and light themes. The current row has a clear plate on the root, in
+   the results of a search, in the Sessions view, in the action panel and in the list of an argument.
+   Its key caps keep their outline on the plate.
+2. Move with the arrow keys. The plate follows each press, and only one row has it.
+3. With a screen reader, the list has a name in the language of the app, and the lines between the
+   groups are not read.
+
+QA impact 2026-12-24: this section is new and is not walked.
+
+## Rows and footer
+
+1. Compare the rows of the root: commands, sessions, tabs, projects, groups and Ask agent. Each icon is in
+   the same column and each name starts at the same distance from the left. Repeat at 390px and with long
+   Portuguese names.
+2. Read an unavailable command. The row does not fade: its name and icon are quieter. Its reason is below the
+   name, in the column of the names.
+3. Type a text without a result. The footer has no actions. It has move and open only while a last row, such
+   as **Search all projects** or Ask agent, shows.
+
+QA impact 2026-12-25: this section is new and is not walked.

@@ -143,6 +143,10 @@ outside authored single quotes, double quotes, and backslash escapes because `sh
 the complete quoting context. Dynamic command templates also reject actions inside shell comments
 and `<<` constructs such as heredocs and here-strings.
 
+A `command` check gets the environment of the daemon without its credentials. CompozyOS removes
+each variable whose name looks like a key, token, password, or session. If a check needs a
+credential, let the command read it itself, for example from an env file of the project.
+
 The contract may react to terminal truth with `on_done`, `on_noop`, `on_blocked`, `on_failed`,
 `on_exhausted`, `on_stalled`, and `on_canceled`. Each list contains
 [effects](/docs/loops/failure-handling#effects-observe-committed-truth); terminal effects observe the
@@ -429,12 +433,21 @@ classification, and delivery guarantees.
 ### Durable wait control
 
 ```yaml
-- id: wait_for_completion
-  class: control
-  kind: wait
-  params:
-    event: { kind: loop.execution.completed }
-    ahead_arrival: consume_on_entry
+nodes:
+  - id: start_build
+    class: action
+    kind: run-loop
+    params: { loop: build, mode: detach }
+  - id: wait_for_build
+    class: control
+    kind: wait
+    params:
+      event:
+        kind: loop.terminal
+        filter: "event.loop_run_id == nodes.start_build.output.loop_run_id"
+      ahead_arrival: consume_on_entry
+edges:
+  - { from: start_build, to: wait_for_build }
 ```
 
 Event kinds must belong to the [hook event catalog](/docs/hooks/event-catalog). Run
@@ -444,6 +457,17 @@ Choose exactly one wait source: `for` (duration), `until` (timestamp), or `event
 `expect` is the JSON schema for a manual or event resume payload. `ahead_arrival` is
 `consume_on_entry` or `reject`. `expires.after` is optional; expiry may enqueue `escalate` effects
 and/or route to one authored node. Without `expires`, the wait remains parked indefinitely.
+
+An `event` wait reads the durable event ledger:
+
+- Each run of the project writes to the ledger. Add a `filter` that names the run or the execution,
+  as in the example. Without it, an event of another run can resume the wait.
+- `consume_on_entry` also accepts an event from before the wait, but only since this run started.
+  `reject` accepts only an event that comes after the wait starts.
+- The first event that satisfies the `filter` and `expect` resumes the wait. Other events do not end
+  the wait.
+- A missed event is not lost. The daemon reads the ledger again after a restart and at each
+  maintenance pass.
 
 ### Source nodes
 
@@ -552,6 +576,21 @@ written as `{ action: halt, terminal_status: <state> }`. The removed `branch` ac
 approval. `max_revisions` caps the loop before the gate fails.
 An `agent-judge.runtime` value overrides `runtime_defaults.judge` field by field for that criterion
 only. Task runtime rules never apply to judges.
+
+The node field `timeout` limits one evaluation of all the criteria together, for example
+`timeout: 10m`. At the limit, CompozyOS stops the command, the judge, or the extension tool that
+runs. That criterion gets the verdict `timeout`, and `on_result.timeout` selects the route. Without
+that route, the run halts as `failed` with the reason `gate_timeout`. A `human` criterion does not
+use this limit. A gate without `timeout` has no time limit.
+
+The daemon evaluates the gates of one Loop run at a time. During a long gate, nodes that already run
+continue, but other Loop runs wait before their next step. The daemon log records such a wait after
+one minute. Give each gate that can be slow a `timeout`.
+
+A `command` result keeps the last 1 MiB of stdout and of stderr. A longer output adds the warning
+`command_output_truncated` to the verdict. A `stdout_contains` check still reads the complete output.
+A criterion with a `metric` refuses a longer stdout with `metric_score_invalid`, because the stdout must
+be exactly one JSON object.
 
 ### Terminal status overrides
 

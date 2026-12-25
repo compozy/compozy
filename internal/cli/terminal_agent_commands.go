@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -150,7 +149,7 @@ func newTerminalRespondCommand(deps commandDeps) *cobra.Command {
 				}
 				return writeCommandOutput(cmd, terminalRejectedInputBundle(resolvedID))
 			}
-			input, err := readTerminalResponse(cmd.InOrStdin())
+			input, err := readTerminalResponse(cmd)
 			if err != nil {
 				return err
 			}
@@ -338,17 +337,19 @@ func selectTerminalRequestID(terminalID string, pending []terminalpkg.PendingInp
 	}
 }
 
-func readTerminalResponse(input io.Reader) ([]byte, error) {
-	line, err := bufio.NewReader(io.LimitReader(input, 64*1024+1)).ReadBytes('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, wrapCLIError("cli: read terminal response", err)
+func readTerminalResponse(cmd *cobra.Command) ([]byte, error) {
+	line, err := readPromptLine(
+		cmd.Context(), io.LimitReader(cmd.InOrStdin(), 64*1024+1), cmd.ErrOrStderr(), "cli: read terminal response",
+	)
+	if err != nil {
+		return nil, err
 	}
 	if len(line) > 64*1024 {
 		return nil, newTerminalTransportError(
 			terminalTransportCodeInvalidRequest, "terminal response exceeds 64 KiB", nil,
 		)
 	}
-	return []byte(strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")), nil
+	return []byte(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")), nil
 }
 
 func terminalYieldRangeError(message string, cause error) error {

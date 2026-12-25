@@ -18,6 +18,8 @@ import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { toast } from "@compozy/ui";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
+import { DAEMON_NETWORK_POLICY } from "@/integrations/tanstack-query/daemon-network-policy";
+
 import { OsShellContext, type OsShellHandle } from "../../../contexts/os-shell-context";
 import { WindowManagerRuntime } from "../../../runtime/window-manager-runtime";
 import { RoutingCoordinator, type OsRouterPort } from "../../../lib/routing-coordinator";
@@ -112,7 +114,12 @@ function renderPane({ systemReducedMotion = false } = {}) {
     manager,
     coordinator: new RoutingCoordinator(manager, port),
   };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: {
+      ...DAEMON_NETWORK_POLICY,
+      queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false },
+    },
+  });
   render(
     <QueryClientProvider client={client}>
       <OsShellContext.Provider value={shell}>

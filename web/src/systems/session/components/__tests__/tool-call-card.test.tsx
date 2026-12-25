@@ -22,6 +22,7 @@ import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import { terminalCatalogQuery, terminalScope, type TerminalInfo } from "@/systems/terminal/parts";
 
 import { sessionDetailOptions } from "../../lib/query-options";
+import { TranscriptDisclosuresProvider } from "../../contexts/transcript-disclosures-provider";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { stopTerminal } from "../../lib/session-terminal-stop";
 import type { SessionPayload, UIMessage } from "../../types";
@@ -257,7 +258,8 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     function renderStep(
       toolName: string,
       rawOutput: Record<string, unknown> = { structuredContent: page },
-      toolInput: Record<string, unknown> = {}
+      toolInput: Record<string, unknown> = {},
+      images?: NonNullable<UIMessage["toolResult"]>["images"]
     ) {
       const userOpen = vi.fn().mockResolvedValue("browser-window");
       const shell = {
@@ -268,7 +270,7 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
         role: "tool_result",
         toolName,
         toolInput,
-        toolResult: { rawOutput },
+        toolResult: { rawOutput, images },
       });
       render(<OsShellContext value={shell}>{artifactRow("ws-atlas", message)}</OsShellContext>);
       return { userOpen };
@@ -479,6 +481,74 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
       renderStep("compozy__browser_save_screenshot", screenshot);
       fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
       await waitFor(() => expect(thumbnail).toHaveBeenCalledTimes(3));
+    });
+
+    it("shows the image of the output only when the step has no stored page image", async () => {
+      mockLists([openTab]);
+      vi.spyOn(browserApi, "thumbnail").mockReturnValue(new Promise(() => undefined));
+      const images = [{ mime: "image/png", bytes: 2048, digest: "c".repeat(64) }];
+      const stored = { ...page, artifact_id: "bart_ABC234" };
+      renderStep("compozy__browser_save_screenshot", stored, {}, images);
+      expect(await screen.findByRole("status", { name: "Loading image" })).toBeVisible();
+      expect(screen.queryByRole("list", { name: "Images" })).toBeNull();
+
+      cleanup();
+      renderStep("compozy__browser_save_screenshot", page, {}, images);
+      expect(screen.getByRole("list", { name: "Images" })).toBeVisible();
+    });
+  });
+
+  describe("images of the output", () => {
+    const png = { mime: "image/png", bytes: 2048, digest: "a".repeat(64) };
+    const heic = { mime: "image/heic", bytes: 512, digest: "b".repeat(64) };
+    const imageMessage = makeToolMessage({
+      role: "tool_result",
+      toolName: "mcp__canvas__render",
+      toolInput: { frame: "hero" },
+      toolResult: {
+        images: [png, heic],
+        rawOutput: {
+          content: [
+            { type: "image", mimeType: png.mime },
+            { type: "image", mimeType: heic.mime },
+          ],
+        },
+      },
+    });
+
+    it("opens a lazy thumbnail of a fixed size in the image viewer", async () => {
+      const user = userEvent.setup();
+      const source = `/api/workspaces/ws-atlas/sessions/session-artifact-test/transcript/images/${png.digest}?tool_call_id=tc-1`;
+      render(artifactRow("ws-atlas", imageMessage));
+      expect(screen.getByRole("list", { name: "Images" }).children).toHaveLength(2);
+      const trigger = screen.getByRole("button", { name: "Open image 1" });
+      const thumbnail = trigger.querySelector("img");
+      expect(thumbnail).toHaveAttribute("src", source);
+      expect(thumbnail).toHaveAttribute("loading", "lazy");
+      expect(thumbnail).toHaveAttribute("width", "176");
+      expect(thumbnail).toHaveAttribute("height", "112");
+
+      await user.click(trigger);
+      expect(await screen.findByRole("img", { name: "Image 1" })).toHaveAttribute("src", source);
+    });
+
+    it("does not print the emptied image blocks as the result", () => {
+      render(artifactRow("ws-atlas", imageMessage));
+      expect(queryBody()).toHaveTextContent("hero");
+      expect(queryBody()).not.toHaveTextContent("mimeType");
+    });
+
+    it("names the file that cannot show and reads it again on request", () => {
+      render(artifactRow("ws-atlas", imageMessage));
+      const broken = screen.getByRole("button", { name: "Open image 2" }).querySelector("img");
+      if (!broken) throw new Error("the second thumbnail has no image");
+      fireEvent.error(broken);
+      expect(screen.getByText("Cannot show this image (image/heic, 512 B).")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Open image 2" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Open image 1" })).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(screen.getByRole("button", { name: "Open image 2" })).toBeVisible();
     });
   });
 
@@ -1221,6 +1291,39 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     );
   });
 
+  // Invariant: the reader opens one payload at a time, also when a parameter and a result field
+  // have the same name. The row comes back with exactly that one open.
+  it("Should come back with the one payload that the reader opened", () => {
+    const queryClient = new QueryClient();
+    const body = Array.from({ length: 300 }, (_, index) => `line ${index}`).join("\n");
+    const row = () => (
+      <QueryClientProvider client={queryClient}>
+        <TranscriptDisclosuresProvider sessionId="sess-payloads">
+          <SessionToolCallRow
+            message={makeToolMessage({
+              toolName: "mcp__notes__update",
+              toolInput: { body },
+              toolResult: { content: JSON.stringify({ body }) },
+            })}
+          />
+        </TranscriptDisclosuresProvider>
+      </QueryClientProvider>
+    );
+    const showAll = () => screen.getAllByTestId("detail-payload-show-all");
+
+    const first = render(row());
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(showAll()).toHaveLength(2);
+    fireEvent.click(showAll()[0]!);
+    first.unmount();
+
+    render(row());
+    expect(showAll().map(button => button.getAttribute("aria-expanded"))).toEqual([
+      "true",
+      "false",
+    ]);
+  });
+
   // Invariant: an opened row never hides a field its payload carries.
   it("Should keep a title-named shell tool's extra fields on the generic renderer", () => {
     render(
@@ -1301,6 +1404,36 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(payload.tool).toBe("Read");
     expect(payload.input.file_path).toBe("/src/main.ts");
     expect(payload.output.content).toBe("abc");
+  });
+
+  // Invariant: a row builds the text of its complete input and output only when the reader asks for
+  // it. Hundreds of closed rows mount while the reader scrolls.
+  it("Should serialize the payload only for Copy and for the open raw view", () => {
+    const serialize = vi.fn(() => ({ command: "ls" }));
+    const toolInput: Record<string, unknown> = { command: "ls" };
+    Object.defineProperty(toolInput, "toJSON", { value: serialize });
+    render(
+      <SessionToolCallRow
+        message={makeToolMessage({ toolName: "Bash", toolInput, toolResult: { stdout: "a.txt" } })}
+      />
+    );
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(screen.getByTestId("bash-command")).toBeInTheDocument();
+    expect(serialize).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(serialize).toHaveBeenCalled();
+    expect(screen.getByTestId("tool-call-inspector")).toHaveTextContent('"tool": "Bash"');
+  });
+
+  it("Should start a long raw payload with its head", () => {
+    const toolInput = { command: "ls", note: "z".repeat(300_000) };
+    render(<SessionToolCallRow message={makeToolMessage({ toolName: "Bash", toolInput })} />);
+    fireEvent.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    fireEvent.click(screen.getByTestId("tool-call-raw-toggle"));
+    expect(screen.getByTestId("detail-payload-note")).toHaveTextContent(
+      "Showing the first 64 KB of 293 KB"
+    );
   });
 
   it("Should append each artifact byte page once and decode UTF-8 only after concatenation", async () => {

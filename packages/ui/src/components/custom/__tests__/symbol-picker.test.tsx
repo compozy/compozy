@@ -295,6 +295,11 @@ describe("SymbolPicker", () => {
     expect(
       await screen.findByText('No emojis match "dragon". Try the Icons tab.')
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear search field" }));
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    await waitFor(() => expect(screen.queryByText(/No emojis match/)).not.toBeInTheDocument());
   });
 
   it("Should move the active option with the arrow keys and commit on Enter", async () => {

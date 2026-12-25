@@ -42,7 +42,7 @@ func (m *Manager) prepareEarlyStopAlarm(
 	}
 	if m.spawnWakeCovered(creator, info, event.Badge) {
 		m.setEarlyStopAlarmPending(info, creator, false)
-		m.logSpawnWakeSuppressed(ctx, creator, *event, "session_monitor_covers", nil)
+		m.logSpawnWakeSuppressed(ctx, creator, *event, spawnWakeMonitorCovers, nil)
 		return false
 	}
 	// A shutdown-stopped provenance parent can resume independently. Retain

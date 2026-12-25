@@ -1,16 +1,21 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 )
+
+// defaultTerminalExecYield is the yield of the daemon for a request without one.
+const defaultTerminalExecYield = 10 * time.Second
 
 type TerminalExecRequest struct {
 	Worktree string                  `json:"worktree,omitempty"`
@@ -74,8 +79,9 @@ func (c *daemonClient) ExecTerminal(
 	request TerminalExecRequest,
 ) (terminalpkg.ExecResult, error) {
 	var response contract.TerminalExecResponse
-	if err := c.doJSON(
-		ctx, http.MethodPost, terminalClientPath(workspace)+"/exec", nil,
+	yield := cmp.Or(time.Duration(request.YieldMs)*time.Millisecond, defaultTerminalExecYield)
+	if err := c.doJSONWithWait(
+		ctx, yield, http.MethodPost, terminalClientPath(workspace)+"/exec", nil,
 		terminalExecRequestContract(request), &response,
 	); err != nil {
 		return terminalpkg.ExecResult{}, err

@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import type { BootstrapEvent } from "../../bootstrap/bootstrap-event";
 import { bootstrapSnapshot } from "../bootstrap-state";
-import { DesktopBootError, desktopFailure } from "../desktop-failure";
+import {
+  bootstrapFailure,
+  DesktopBootError,
+  desktopFailure,
+  ProductLoadError,
+  startFailure,
+} from "../desktop-failure";
 
 function failed(message: string, phase: BootstrapEvent["phase"] = "ready"): BootstrapEvent {
   return { type: "bootstrap", phase, status: "failed", message };
@@ -43,6 +49,47 @@ describe("bootstrapSnapshot", () => {
       const english = desktopFailure("load_deadline_exceeded", "desktop.log", deadline);
       expect(english.boot).toBeUndefined();
       expect(english.error).toEqual(timedOut.error);
+    } finally {
+      setLocalePreference(previous);
+    }
+  });
+
+  // Invariant: the code and the log name the part that failed: the page or the runtime.
+  it.each([
+    [new ProductLoadError("timeout"), "load_deadline_exceeded", "desktop.log"],
+    [new ProductLoadError("load"), "boot_window_failed", "desktop.log"],
+    [new Error("the runtime stopped"), "boot_window_failed", "desktop-bootstrap.jsonl"],
+  ] as const)("Should report a bootstrap that ended with: %s", (error, code, logPath) => {
+    const logs = { desktopLog: "desktop.log", bootstrapLog: "desktop-bootstrap.jsonl" };
+    expect(bootstrapFailure(error, logs)).toMatchObject({
+      state: "error",
+      error: { code, safe_message: error.message, log_path: logPath },
+    });
+  });
+
+  // Go wraps an error from the outside in, so the cause is at the end of a long message.
+  it("Should keep the start and the cause of a long failure and redact both", () => {
+    const wrapped = `upgrade token=raw the runtime: ${"wrap: ".repeat(200)}`;
+    const cause = "duplicate column name password=raw";
+    const message = desktopFailure("boot_window_failed", "boot.log", new Error(wrapped + cause))
+      .error?.safe_message;
+    expect(message).toHaveLength(512);
+    expect(message).toMatch(/^upgrade token=\[redacted\] the runtime: wrap: /u);
+    expect(message).toMatch(/duplicate column name password=\[redacted\]$/u);
+  });
+
+  it("Should tell a person why the app could not start and where the log is", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("en");
+      expect(startFailure(new Error("the home belongs to another user"), "desktop.log")).toEqual({
+        title: "CompozyOS could not start",
+        content: "the home belongs to another user\n\nThe log has the details: desktop.log",
+      });
+      setLocalePreference("pt-BR");
+      expect(startFailure(undefined, "desktop.log").content).toBe(
+        "Não foi possível iniciar o CompozyOS.\n\nO log tem os detalhes: desktop.log"
+      );
     } finally {
       setLocalePreference(previous);
     }
@@ -211,6 +258,59 @@ describe("bootstrapSnapshot", () => {
     });
   });
 
+  it("Should report the session check after an upgrade as a runtime step with counts", () => {
+    expect(
+      bootstrapSnapshot({
+        type: "bootstrap",
+        phase: "provision",
+        status: "started",
+        message: "Checking CompozyOS sessions (25%).",
+        stage: "migrate",
+        pct: 25,
+        completed: 1,
+        total: 4,
+        migration: "session_recovery",
+      })
+    ).toEqual({
+      state: "provisioning",
+      stage: "migrate",
+      pct: 25,
+      completed: 1,
+      total: 4,
+      work: "sessions",
+      boot: { readiness: "starting", step: "bootSessionRepair" },
+    });
+  });
+
+  // Invariant: while a replacement stops one runtime and starts the next, the window says which one it
+  // waits for, and an upgrade that was already announced does not go back to the installation.
+  it("Should keep the current step while the new runtime replaces the previous one", () => {
+    const waiting = (phase: string) =>
+      ({
+        type: "bootstrap",
+        phase: "provision",
+        status: "started",
+        message: "Waiting",
+        readiness: { phase },
+      }) as const;
+    expect(bootstrapSnapshot(waiting("stopping"))).toEqual({
+      state: "provisioning",
+      stage: "install",
+      boot: { readiness: "stopping" },
+    });
+    const announced = bootstrapSnapshot({
+      type: "bootstrap",
+      phase: "upgrade",
+      status: "started",
+      message: "Upgrading CompozyOS data.",
+    });
+    expect(bootstrapSnapshot(waiting("starting"), "log", announced)).toEqual({
+      state: "provisioning",
+      stage: "migrate",
+      boot: { readiness: "starting" },
+    });
+  });
+
   it("Should keep the provisioned version transition until the boot ends", () => {
     const provisioning = bootstrapSnapshot({
       type: "bootstrap",
@@ -295,7 +395,8 @@ describe("bootstrapSnapshot", () => {
 
   it.each([
     ["provision", "permission denied", "provision_permission"],
-    ["provision", "network unavailable", "provision_network"],
+    ["provision", "no space left on device", "provision_disk_space"],
+    ["provision", "the replacement runtime did not answer", "runtime_start_failed"],
     ["attach", "unhealthy", "runtime_unhealthy"],
     ["ready", "unhealthy", "runtime_unhealthy"],
     ["start", "failed", "runtime_start_failed"],

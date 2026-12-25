@@ -16,6 +16,14 @@ function toResult(result: ImagePicker.ImagePickerResult): PickResult {
   };
 }
 
+/** The photos of a picker that was open when Android ended the app. Android gives them once. */
+export async function picksBeforeRestart(): Promise<PickedImage[]> {
+  const result = await ImagePicker.getPendingResultAsync();
+  if (!result || "code" in result) return [];
+  const picked = toResult(result);
+  return picked.kind === "picked" ? picked.images : [];
+}
+
 /** Opens the system photo picker. The app sees only the photos that the user picks. */
 export async function pickFromLibrary(limit: number): Promise<PickResult> {
   return toResult(

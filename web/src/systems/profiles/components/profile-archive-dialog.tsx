@@ -179,7 +179,7 @@ export function ProfileArchiveDialog({
       description={description}
       body={body}
       descriptionProps={blocked ? { "data-testid": "profile-archive-blocked" } : undefined}
-      tone="warning"
+      tone="neutral"
       confirmLabel={m.profiles_archive_2({}, { locale })}
       cancelLabel={blocked ? m.profiles_close({}, { locale }) : m.profiles_cancel({}, { locale })}
       isPending={isPending || planLoading}

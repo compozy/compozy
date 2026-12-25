@@ -400,26 +400,22 @@ export function useSessionsBoardLabelColumns({
       sourceColumnKey: activeRemoteCreate.sourceColumnKey,
       ownerKey,
     };
-    try {
-      await runRemoteCreateConfirmation({
-        activeRemoteCreate,
-        facet,
-        columns,
-        mutations,
-        isStillCurrent: () =>
-          ownerEpochRef.current === capturedEpoch && remoteCreateOpIdRef.current === opId,
-        isOwnerStillAccessible: (plan, workspaceId, sourceColumnKey) =>
-          latestAccessRef.current(plan, workspaceId, sourceColumnKey),
-        refetchComputer,
-        updateUi,
-        setRemoteCreate,
-        completeMoveSuccess,
-      });
-    } finally {
-      if (activeRemoteCreateOpRef.current?.id === opId) {
-        activeRemoteCreateOpRef.current = null;
-      }
-    }
+    await runRemoteCreateConfirmation({
+      activeRemoteCreate,
+      facet,
+      columns,
+      mutations,
+      isStillCurrent: () =>
+        ownerEpochRef.current === capturedEpoch && remoteCreateOpIdRef.current === opId,
+      isOwnerStillAccessible: (plan, workspaceId, sourceColumnKey) =>
+        latestAccessRef.current(plan, workspaceId, sourceColumnKey),
+      refetchComputer,
+      updateUi,
+      setRemoteCreate,
+      completeMoveSuccess,
+    }).finally(() => {
+      if (activeRemoteCreateOpRef.current?.id === opId) activeRemoteCreateOpRef.current = null;
+    });
   };
 
   /**

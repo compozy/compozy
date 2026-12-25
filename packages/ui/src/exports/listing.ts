@@ -86,6 +86,11 @@ export {
   type CommandSelectTriggerProps,
 } from "../components/custom/command-select";
 export {
+  MetaLine,
+  type MetaLineItemProps,
+  type MetaLineProps,
+} from "../components/custom/meta-line";
+export {
   MetadataList,
   MetadataListRoot,
   MetadataListRow,

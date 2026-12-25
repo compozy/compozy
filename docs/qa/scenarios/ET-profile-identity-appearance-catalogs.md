@@ -28,6 +28,8 @@ Walk:
 2. Edit the same profile from its switcher row using the row's edit button (without opening
    Settings), switch to the Emojis tab, search, change skin tone, pick an emoji, save, and confirm
    the glyph updates everywhere (topbar trigger, switcher menu, Settings list, command palette).
+   The search field looks the same on the Icons and Emojis tabs: a search icon, an outline, a ring on
+   focus and a clear button while it has text. Clear brings the full emoji grid back.
 3. With devtools network open, confirm emoji data loads from the local `/assets/emojibase` path and
    nothing is fetched from a third-party CDN.
 4. Open the spectrum toggle next to the hex field, confirm the saturation/hue picker opens in a
@@ -77,3 +79,5 @@ daemon, confirm readiness, and independently read `/api/profiles` to confirm the
 color and icon. Repeat with an emoji (and null icon). Renaming, archiving, and deleting `default`
 remain forbidden; presentation changes must never require resetting user state.
 Targeted evidence: `docs/qa/reports/2026-10-28-default-profile-startup.md`.
+
+QA impact 2026-12-24: the search field of the Emojis tab and its clear button are not walked.

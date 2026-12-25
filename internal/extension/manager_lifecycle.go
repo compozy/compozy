@@ -91,6 +91,15 @@ func (m *Manager) startLocked(ctx context.Context, targets []string, profileID s
 }
 
 func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []string, profileID string) error {
+	return m.startProfileRuntimes(ctx, targets, profileID, func(InstanceKey) bool { return true })
+}
+
+func (m *Manager) startProfileRuntimes(
+	ctx context.Context,
+	targets []string,
+	profileID string,
+	included func(InstanceKey) bool,
+) error {
 	if m.startupProfileRuntimes == nil {
 		return nil
 	}
@@ -105,6 +114,9 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		result = nil
 	}
 	for key, failure := range failures {
+		if !included(key) {
+			continue
+		}
 		failure = m.effectiveProfileDiscoveryFailure(ctx, key, failure)
 		if failure == nil {
 			continue
@@ -120,6 +132,9 @@ func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []stri
 		}
 	}
 	for _, key := range keys {
+		if !included(key) {
+			continue
+		}
 		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)
 		if err == nil && enabled {
 			_, err = m.ensureProfileRuntime(ctx, key)
@@ -333,7 +348,7 @@ func (m *Manager) Reload(ctx context.Context) error {
 	return m.ReloadForExtensions(ctx, nil)
 }
 
-// ReloadForExtensions retains unrelated activation failures in status without aborting the selected mutation.
+// ReloadForExtensions restarts only the instances of the named extensions. The other extensions keep their processes.
 func (m *Manager) ReloadForExtensions(ctx context.Context, names []string) error {
 	return m.reloadForExtensions(ctx, names, "", true)
 }
@@ -353,7 +368,20 @@ func (m *Manager) reloadForExtensions(ctx context.Context, names []string, profi
 
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
-	stopErr := m.stopLocked(ctx, names...)
-	startErr := m.startLocked(ctx, names, profileID, enabled)
+	// After the first stop the reload always completes, so a request that already ended must not start it.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	reloadCtx, cancel := m.reloadContext(ctx, names)
+	defer cancel()
+	if len(names) > 0 && m.acceptsPackageReload() {
+		var errs []error
+		for _, name := range names {
+			errs = append(errs, m.reloadPackageLocked(reloadCtx, GlobalInstanceKey(name).Name, profileID, enabled))
+		}
+		return errors.Join(errs...)
+	}
+	stopErr := m.stopLocked(reloadCtx, names...)
+	startErr := m.startLocked(reloadCtx, names, profileID, enabled)
 	return errors.Join(stopErr, startErr)
 }

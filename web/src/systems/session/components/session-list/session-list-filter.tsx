@@ -9,6 +9,8 @@ import { ListFilter, MessagesSquare } from "@compozy/ui/icons";
 
 import { Button, Empty, Filters, FiltersWithSearch, Icon, cn, type Filter } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import { useSessionListViewFilter } from "../../hooks/use-session-list-view-filter";
 import { activeLabelFilterCount, hasActiveLabelFilters } from "../../lib/session-labels-view-state";
 import {
@@ -61,7 +63,9 @@ export function SessionListFilterButton({
         <Button
           aria-label={
             count > 0
-              ? m.session_sidebar_filter_count_applied({ count }, { locale })
+              ? isSingular(count, locale)
+                ? m.session_sidebar_filters_applied_one({ count }, { locale })
+                : m.session_sidebar_filters_applied_other({ count }, { locale })
               : m.session_sidebar_filter({}, { locale })
           }
           className={cn(

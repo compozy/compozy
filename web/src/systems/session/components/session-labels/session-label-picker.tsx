@@ -5,6 +5,7 @@ import {
   Checkbox,
   CommandSelect,
   HelpTip,
+  isImeKey,
   Pill,
   PopoverContent,
   RadioGroup,
@@ -18,7 +19,7 @@ import { useLivePopoverAnchor } from "../../hooks/use-live-popover-anchor";
 import { useSessionLabelPicker } from "../../hooks/use-session-label-picker";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
 import { LABEL_OPTION_ROW_CLASS } from "../../lib/session-label-ui";
-import { UNGROUPED_LABEL_GROUP_ID } from "../../lib/session-labels-model";
+import { normalizeLabelDraftKey, UNGROUPED_LABEL_GROUP_ID } from "../../lib/session-labels-model";
 import type { SessionPayload } from "../../types";
 import { SessionLabelFields } from "./session-label-fields";
 import {
@@ -201,8 +202,13 @@ function SessionLabelPickerBody({
 }
 
 function handlePickerSearchEnter(event: React.KeyboardEvent, picker: SessionLabelPickerModel) {
-  if (event.key !== "Enter") return;
-  const top = picker.visibleLabels[0];
+  if (event.key !== "Enter" || isImeKey(event)) return;
+  // The search ignores accents, but `Revisão` and `Revisao` are two labels: the typed one wins.
+  const typed = normalizeLabelDraftKey(picker.query);
+  const top =
+    picker.visibleLabels.find(
+      label => !label.archived && normalizeLabelDraftKey(label.name) === typed
+    ) ?? picker.visibleLabels[0];
   if (top && (!top.archived || picker.allSelected(top.id))) {
     event.preventDefault();
     picker.handleToggle([{ label: top, add: !picker.allSelected(top.id) }]);

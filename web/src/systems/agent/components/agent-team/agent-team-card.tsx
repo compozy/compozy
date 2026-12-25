@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/agent";
 import { useLocale } from "@compozy/i18n/react";
-import { CatalogCard, Sparkline, cn } from "@compozy/ui";
+import { CatalogCard, Sparkline, cn, useRelativeTick } from "@compozy/ui";
 
 import { useIntentPreload } from "@/hooks/use-intent-preload";
 
@@ -106,6 +106,7 @@ function CardPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?:
 
 function CardBody({ member, actions }: { member: AgentTeamMember; actions: AgentTeamActions }) {
   const locale = useLocale();
+  const now = useRelativeTick(member.places.map(place => place.instance.last_wake_at).join());
 
   return (
     <div className="flex min-w-0 flex-col gap-3 p-4">
@@ -127,7 +128,7 @@ function CardBody({ member, actions }: { member: AgentTeamMember; actions: Agent
           {member.places.length > 0 ? (
             <AgentNowLine
               inCard
-              lastCheckIn={agentLastCheckIn(member.places, undefined, locale)}
+              lastCheckIn={agentLastCheckIn(member.places, now, locale)}
               member={member}
             />
           ) : null}
@@ -179,6 +180,7 @@ export function AgentOnDemandCard({
   actions: AgentTeamActions;
 }) {
   const locale = useLocale();
+  const now = useRelativeTick(member.lastActivityAt ?? "");
 
   return (
     <CatalogCard actionable className={CARD_CLASS} data-testid={`agent-card-${member.name}`}>
@@ -190,7 +192,7 @@ export function AgentOnDemandCard({
             member.active > 0 ? "text-success" : "text-fg-2"
           )}
         >
-          <bdi>{agentUsageLine(member, undefined, locale)}</bdi>
+          <bdi>{agentUsageLine(member, now, locale)}</bdi>
         </span>
         <AgentFleetNewSessionButton
           agentName={member.name}

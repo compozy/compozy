@@ -179,7 +179,7 @@ function Actions({ mode, release, choice, onPlatform, onArch }: HeroProps) {
       </PrimaryCta>
       <p className="m-0 font-mono text-[13px] text-muted-foreground">{facts.join(" · ")}</p>
       {windowsDesktopUnavailable ? (
-        <Small className="text-[14px]">{m.site_download_coming({}, { locale })}</Small>
+        <Small className="text-[14px]">{m.site_download_windows_missing({}, { locale })}</Small>
       ) : (
         <Alternate release={release} choice={choice} onArch={onArch} />
       )}

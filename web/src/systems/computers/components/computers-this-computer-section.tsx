@@ -40,6 +40,16 @@ export interface ComputersThisComputerSectionProps {
   onUpgrade?: () => void;
 }
 
+/** Shows why an enabled route does not work now. */
+function RouteWarning({ text }: { text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-warning">
+      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="wrap-anywhere">{text}</span>
+    </span>
+  );
+}
+
 function HostedRouteDescription({
   account,
   local,
@@ -88,13 +98,12 @@ function HostedRouteDescription({
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-warning">
-      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="wrap-anywhere">
-        {local.hostedRouteError ??
-          m.computers_hosted_route_is_temporarily_unreachable({}, { locale })}
-      </span>
-    </span>
+    <RouteWarning
+      text={
+        local.hostedRouteError ??
+        m.computers_hosted_route_is_temporarily_unreachable({}, { locale })
+      }
+    />
   );
 }
 
@@ -141,7 +150,6 @@ function HostedRouteSubRow({
             aria-label={m.computers_hosted_route({}, { locale })}
             checked={local.hostedRouteEnabled}
             onCheckedChange={onToggleHostedRoute}
-            size="sm"
           />
         ) : (
           <Pill size="xs" tone={local.hostedRouteEnabled ? "success" : "neutral"}>
@@ -205,7 +213,6 @@ export function ComputersThisComputerSection({
             checked={local.localRunAgents}
             disabled={runAgentsDisabled}
             onCheckedChange={onRequestToggleRunAgents}
-            size="sm"
           />
         }
         description={
@@ -228,13 +235,16 @@ export function ComputersThisComputerSection({
             checked={local.remoteEnabled}
             disabled={remoteToggleDisabled}
             onCheckedChange={onToggleRemoteEnabled}
-            size="sm"
           />
         }
         description={
-          local.remoteEnabled
-            ? m.computers_your_other_devices_can_connect_to_this_computer({}, { locale })
-            : m.computers_no_other_device_can_connect_to_this_computer({}, { locale })
+          !local.remoteEnabled ? (
+            m.computers_no_other_device_can_connect_to_this_computer({}, { locale })
+          ) : local.remoteError ? (
+            <RouteWarning text={local.remoteError} />
+          ) : (
+            m.computers_your_other_devices_can_connect_to_this_computer({}, { locale })
+          )
         }
         label={m.computers_remote_access({}, { locale })}
       />
@@ -259,7 +269,6 @@ export function ComputersThisComputerSection({
                 aria-label={m.computers_require_approval_for_new_devices({}, { locale })}
                 checked={local.requireDeviceApproval}
                 onCheckedChange={onToggleRequireApproval}
-                size="sm"
               />
             }
             description={m.computers_hold_the_first_connection_from_an_unknown_device(

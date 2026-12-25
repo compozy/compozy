@@ -16,6 +16,8 @@ Use a workspace ID or an absolute path registered on the target computer, and re
 
 CompozyOS uses your SSH aliases, keys, agent, and jump hosts. The controller reserves an account slot and verifies the release before contacting the target. Confirm its host-key fingerprint when prompted, or provide a fingerprint you verified separately with `--trust-host-fingerprint`. For password or one-time code prompts, use the app or run `compozy computer setup answer <setup_id>` from a terminal.
 
+A controller on macOS or Linux asks for the password one time in each setup. A controller on Windows can ask again for each command. CompozyOS does not store the password.
+
 The setup starts a user service through systemd or launchd. The remote prompt command returns when the host accepts the prompt. Sessions continue on the host after the controller disconnects. Use `compozy session history <session_id> --computer devbox` to read the reply. On Linux, when the status reports `linger_off`, run the `sudo loginctl enable-linger <user>` command shown in the diagnosis to keep the service running after logout.
 
 If step `service` reports `service_daemon_conflict`, a standalone daemon owns the home.
@@ -23,12 +25,21 @@ Quit the desktop app on the SSH host. If its daemon still runs, run `compozy dae
 Repeat the SSH add command on the controller. Reopen the desktop app after setup completes.
 The app attaches to the daemon that the user service runs.
 
+If step `install` reports `ssh_install_busy`, another install runs on the SSH host. Wait until it ends, then repeat the SSH add command. The next setup removes the lock of a stopped install after 15 minutes.
+
 ## Resume, cancel, or update
 
 - Repeat `compozy computer add ssh devbox` to resume an interrupted setup. On Free, the controller checks that the slot is available again before continuing.
 - Use `compozy computer setup status <setup_id> --json` to see the current step. Use `compozy computer setup cancel <setup_id>` to stop an unlinked setup and release its slot. Once linked, use `compozy computer remove devbox --unlink` to remove the link.
-- Run `compozy computer update devbox` to install the controller's verified release and restart the SSH computer's service. For a computer without an SSH route, run `compozy update` on that computer.
+- Run `compozy computer update devbox` to install the controller's verified release and restart the SSH computer's service. When the computer already runs that release, the command only connects again and the sessions there continue. For a computer without an SSH route, run `compozy update` on that computer.
 - Add `--uninstall` to the remove command to stop and remove the managed service and runtime on the host. Use `compozy service status` or `compozy service uninstall` locally on the host when the controller cannot reach it.
+
+## Reconnect a computer that needs a password
+
+The controller reconnects a computer without a prompt. After the connection ends, or after the controller restarts, SSH needs a key or an agent. Without them, the computer stays offline with the code `ssh_auth_failed`.
+
+- To reconnect without a password, install your SSH key on the computer, load the key in your SSH agent, and select **Retry now** in Settings → Computers.
+- To enter the password again, run `compozy computer update devbox` in a terminal.
 
 ## Use the setup API
 

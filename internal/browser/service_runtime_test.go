@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -298,6 +299,26 @@ type closingGuest struct {
 	failReply        bool
 }
 
+// framedGuest records the commands that attach and prepare the frames of its page.
+type framedGuest struct {
+	*runtimeTestPage
+	commands chan string
+}
+
+func (p *framedGuest) Call(ctx context.Context, sid string, epoch uint64, method string, params, out any) error {
+	if sid != "" || strings.HasPrefix(method, "Target.") {
+		args, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		p.commands <- sid + " " + method + " " + string(args)
+	}
+	if sid == "gone" {
+		return errors.New("desktop CDP call failed")
+	}
+	return p.runtimeTestPage.Call(ctx, sid, epoch, method, params, out)
+}
+
 func (p *closingGuest) Supports(name string) bool { return name == pageDialogsCapability }
 func (p *closingGuest) PageClosed() bool          { return p.closed != nil }
 func (p *closingGuest) CancelPageClose()          { p.closed = nil }
@@ -575,6 +596,79 @@ func TestServiceRuntime(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "cannot save the desktop browser checkpoint") {
 			t.Fatalf("The checkpoint without an export returned %v", err)
 		}
+	})
+	t.Run("Should attach the frames of a native page again after DevTools takes the debugger", func(t *testing.T) {
+		t.Parallel()
+		m, a, desktop, _ := runtimeService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		page := &framedGuest{
+			runtimeTestPage: &runtimeTestPage{events: make(chan CDPEvent, 8), runtime: RuntimeDesktop},
+			commands:        make(chan string, 32),
+		}
+		m.cfg.Runtime.Desktop = labDesktop{desktop, func(string) (PageDriver, error) { return page, nil }}
+		view, err := m.Open(ctx, a, OpenRequest{Runtime: RuntimeDesktop, Reveal: true})
+		requireOK(t, err)
+		tab, err := m.lookup(ctx, a, view.TabID)
+		requireOK(t, err)
+		// The app checks each request, so a frame must not wait for the daemon.
+		const attach = ` Target.setAutoAttach {"autoAttach":true,"filter":[{"type":"iframe"}],` +
+			`"flatten":true,"waitForDebuggerOnStart":false}`
+		prepared := func(sid string) []string {
+			return []string{sid + ` Page.enable null`, sid + ` Page.setInterceptFileChooserDialog {"enabled":true}`,
+				sid + attach}
+		}
+		attached := func(parent, sid, frame string) {
+			page.events <- CDPEvent{SessionID: parent, Method: targetAttached, Params: json.RawMessage(fmt.Sprintf(
+				`{"sessionId":%q,"waitingForDebugger":false,"targetInfo":{"type":"iframe","targetId":%q}}`, sid, frame,
+			))}
+		}
+		check := func(frames map[string]string, want ...string) {
+			t.Helper()
+			var got []string
+			for range want {
+				select {
+				case command := <-page.commands:
+					got = append(got, command)
+				case <-ctx.Done():
+					t.Fatalf("Frame commands = %q, want %q", got, want)
+				}
+			}
+			slices.Sort(got)
+			slices.Sort(want)
+			tab.mu.Lock()
+			defer tab.mu.Unlock()
+			if !slices.Equal(got, want) || !maps.Equal(tab.frames, frames) || len(tab.requests) != 0 {
+				t.Fatalf(
+					"Frame commands = %q, want %q. Frames = %v, requests = %v",
+					got,
+					want,
+					tab.frames,
+					tab.requests,
+				)
+			}
+		}
+		page.events <- CDPEvent{Method: cdpNetworkRequestWillBeSent, Params: json.RawMessage(
+			`{"requestId":"1","type":"Document","frameId":"pay","request":{"url":"https://pay.test/","method":"GET"}}`)}
+		attached("", "first", "pay")
+		attached("first", "nested", "bank")
+		attached("", "gone", "advert")
+		check(map[string]string{"": "", "first": "pay", "nested": "bank", "gone": "advert"},
+			slices.Concat([]string{attach, "gone" + attach}, prepared("first"), prepared("nested"))...)
+
+		requireOK(t, tab.notifyDesktop(ctx, "devtools", true, 0, ""))
+		check(map[string]string{"": ""})
+		requireOK(t, tab.notifyDesktop(ctx, "devtools", false, 0, ""))
+		attached("", "second", "pay")
+		check(map[string]string{"": "", "second": "pay"}, prepared("second")...)
+
+		// A frame that moves to another process gets a new session. The frames inside it end with it.
+		attached("second", "inner", "bank")
+		check(map[string]string{"": "", "second": "pay", "inner": "bank"}, prepared("inner")...)
+		attached("", "third", "pay")
+		check(map[string]string{"": "", "third": "pay"}, prepared("third")...)
+		_, err = m.Get(ctx, a, view.TabID)
+		requireOK(t, err)
 	})
 	t.Run("Should release a native page while DevTools owns the debugger", func(t *testing.T) {
 		t.Parallel()

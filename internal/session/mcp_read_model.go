@@ -32,6 +32,14 @@ type MCPServerApproval struct {
 	DefinitionDigest string `json:"definition_digest"`
 }
 
+// MCPServerLaunch shows the folder and the home that a stdio server gets after its approval.
+type MCPServerLaunch struct {
+	Folder      string `json:"folder,omitempty"`
+	FolderError string `json:"folder_error,omitempty"`
+	Home        string `json:"home"`
+	HomeFolder  string `json:"home_folder,omitempty"`
+}
+
 type MCPServerRow struct {
 	Scope         string             `json:"scope,omitempty"`
 	WorkspaceID   string             `json:"workspace_id,omitempty"`
@@ -40,6 +48,7 @@ type MCPServerRow struct {
 	Command       string             `json:"command,omitempty"`
 	Args          []string           `json:"args,omitempty"`
 	URL           string             `json:"url,omitempty"`
+	Launch        *MCPServerLaunch   `json:"launch,omitempty"`
 	Source        MCPServerSource    `json:"source"`
 	Approval      *MCPServerApproval `json:"approval,omitempty"`
 	Name          string             `json:"name"`

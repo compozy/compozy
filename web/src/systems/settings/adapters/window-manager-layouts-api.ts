@@ -10,7 +10,7 @@ import {
   type WindowManagerSettingsApply,
 } from "@/systems/os";
 
-import { apiBaseUrl, daemonFetch } from "@/lib/api-client";
+import { apiBaseUrl, apiErrorMessage, daemonFetch } from "@/lib/api-client";
 
 import {
   parseWindowManagerLayoutApply,
@@ -86,14 +86,6 @@ async function responseJson(response: Response): Promise<unknown> {
   }
 }
 
-function errorMessage(value: unknown, fallback: string): string {
-  if (value !== null && typeof value === "object") {
-    const candidate = Reflect.get(value, "error");
-    if (typeof candidate === "string" && candidate.trim() !== "") return candidate;
-  }
-  return fallback;
-}
-
 /** Window-manager answers carry `code` at the top; profile answers nest it under `error`. */
 function errorCode(value: unknown): string | null {
   if (value === null || typeof value !== "object") return null;
@@ -109,7 +101,7 @@ async function requireJson(response: Response, fallback: string): Promise<unknow
   const body = await responseJson(response);
   if (response.ok) return body;
   throw new WindowManagerLayoutsApiError(
-    errorMessage(body, `${fallback} (${response.status})`),
+    apiErrorMessage(body) ?? `${fallback} (${response.status})`,
     response.status,
     errorCode(body)
   );
@@ -178,13 +170,12 @@ export async function updateWindowManagerSettings(
   if (!response.ok) {
     const code = errorCode(body);
     const currentRevision = errorCurrentRevision(body);
-    const detail = errorMessage(
-      body,
+    const detail =
+      apiErrorMessage(body) ??
       m.settings_layout_unable_to_save_settings_status(
         { status: response.status },
         { locale: getLocale() }
-      )
-    );
+      );
     const message =
       code === "settings_stale"
         ? detail

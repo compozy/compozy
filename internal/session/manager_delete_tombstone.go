@@ -68,25 +68,56 @@ func parseSessionDeleteTombstoneParts(name string) (sessionDeleteTombstoneState,
 	return state, target, suffix, nil
 }
 
+// IsDeleteTombstoneName reports whether name in the sessions directory belongs to a deletion and not to
+// a session.
+func IsDeleteTombstoneName(name string) bool {
+	return strings.HasPrefix(name, sessionDeleteTombstonePrefix) || fileutil.IsBoundRemovalName(name)
+}
+
 func (m *Manager) cleanupDeleteTombstones() {
 	entries, err := os.ReadDir(m.homePaths.SessionsDir)
 	if err != nil {
 		m.logger.Warn("session: scan deletion tombstones", "error", err)
 		return
 	}
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), sessionDeleteTombstonePrefix) {
-			continue
-		}
-		path := filepath.Join(m.homePaths.SessionsDir, entry.Name())
-		if err := m.cleanupSessionDeleteTombstone(path, entry.Name()); err != nil {
-			m.logger.Warn("session: retain deletion tombstone for later retry", "path", path, "error", err)
-			_, _, _, parseErr := parseSessionDeleteTombstoneParts(entry.Name())
-			if parseErr == nil {
-				m.scheduleDeletedSessionWindowRetry(path)
-			}
+		if entry.IsDir() && IsDeleteTombstoneName(entry.Name()) {
+			names = append(names, entry.Name())
 		}
 	}
+	m.recoverInterruptedRemovals(m.homePaths.SessionsDir, names)
+	for _, name := range names {
+		if !fileutil.IsBoundRemovalName(name) {
+			m.recoverSessionDelete(filepath.Join(m.homePaths.SessionsDir, name), name)
+		}
+	}
+}
+
+// recoverSessionDelete continues one deletion of a previous daemon. A committed deletion goes to the
+// worker without a read of its folder. A staged folder is settled here, because the session list must
+// contain each session that it restores.
+func (m *Manager) recoverSessionDelete(path string, name string) {
+	state, target, _, err := parseSessionDeleteTombstoneParts(name)
+	if err == nil && m.deletedSessions != nil && state == sessionDeleteTombstoneCommitted {
+		m.deletedSessions.enqueue(&deletedSession{id: target, path: path, phase: deletedSessionSweep})
+		return
+	}
+	if err == nil {
+		err = m.cleanupSessionDeleteTombstone(path, name)
+		if err == nil {
+			return
+		}
+		if m.deletedSessions != nil {
+			phase := deletedSessionResolve
+			if errors.Is(err, errDeletedSessionWindowReconciliationPending) {
+				phase = deletedSessionSweep
+			}
+			m.deletedSessions.enqueue(&deletedSession{id: target, path: path, phase: phase})
+			return
+		}
+	}
+	m.logger.Warn("session: retain deletion tombstone for later retry", "path", path, "error", err)
 }
 
 func (m *Manager) acquireDeleteTombstoneLease(
@@ -100,158 +131,191 @@ func (m *Manager) acquireDeleteTombstoneLease(
 	return acquireLease(ctx, canonicalDBPath)
 }
 
-func (m *Manager) cleanupSessionDeleteTombstone(path string, name string) (retErr error) {
-	ctx, cancel := m.lifecycleCleanupContext()
-	defer cancel()
-	return m.cleanupSessionDeleteTombstoneWithContext(ctx, path, name)
+// openedSessionDelete holds the folder of one deletion and the lease of its session.
+type openedSessionDelete struct {
+	state           sessionDeleteTombstoneState
+	target          string
+	deletionID      string
+	path            string
+	canonicalDBPath string
+	lease           *sessiondb.FamilyLease
+	parent          *fileutil.Directory
+	directory       *fileutil.Directory
+	// hasMetadata is false when an interrupted removal already took the metadata.
+	hasMetadata bool
+	meta        store.SessionMeta
+	owner       store.SessionDBOwner
+	// database is nil when the metadata or the event store is already gone.
+	database *sessiondb.FamilyFile
 }
 
+func (m *Manager) openSessionDelete(ctx context.Context, path string, name string) (*openedSessionDelete, error) {
+	state, target, deletionID, err := parseSessionDeleteTombstoneParts(name)
+	if err != nil {
+		return nil, err
+	}
+	canonicalDBPath := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))
+	lease, err := m.acquireDeleteTombstoneLease(ctx, canonicalDBPath)
+	if err != nil {
+		return nil, err
+	}
+	opened := &openedSessionDelete{
+		state: state, target: target, deletionID: deletionID,
+		path: path, canonicalDBPath: canonicalDBPath, lease: lease,
+	}
+	if err := opened.bind(ctx, m.homePaths.SessionsDir, name); err != nil {
+		return nil, errors.Join(err, opened.Close())
+	}
+	return opened, nil
+}
+
+func (d *openedSessionDelete) bind(ctx context.Context, sessionsDir string, name string) error {
+	var err error
+	if d.parent, err = fileutil.OpenDirectoryForMutation(sessionsDir); err != nil {
+		return err
+	}
+	if d.directory, err = d.parent.OpenDirectoryForMove(name); err != nil {
+		return err
+	}
+	d.meta, d.owner, err = readSessionDeleteMetadata(ctx, d.directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("session: read deletion tombstone metadata: %w", err)
+	}
+	if strings.TrimSpace(d.meta.ID) != d.target {
+		return fmt.Errorf("session: deletion tombstone metadata id %q does not match %q", d.meta.ID, d.target)
+	}
+	d.hasMetadata = true
+	return d.bindDatabase(ctx)
+}
+
+func (d *openedSessionDelete) bindDatabase(ctx context.Context) error {
+	file, err := d.directory.OpenRegularFile(store.SessionDatabaseName)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if d.database, err = d.lease.BindOwnedFile(ctx, d.owner, store.SessionDBFile(d.path)); err != nil {
+		return err
+	}
+	return requireSessionDBInDirectory(d.database, d.directory)
+}
+
+// Close releases the folder before the lease.
+func (d *openedSessionDelete) Close() error {
+	err := errors.Join(d.database.Close(), d.directory.Close(), d.parent.Close())
+	d.lease.Release()
+	return err
+}
+
+func (m *Manager) cleanupSessionDeleteTombstone(path string, name string) error {
+	ctx, cancel := m.lifecycleCleanupContext()
+	defer cancel()
+	return m.cleanupSessionDeleteTombstoneWithContext(ctx, path, name, false)
+}
+
+// cleanupSessionDeleteTombstoneWithContext restores a staged folder of a session that still exists, or
+// removes the folder. The folder of a deleted session waits until its windows are clean, because its
+// name is the only durable record of the work.
 func (m *Manager) cleanupSessionDeleteTombstoneWithContext(
 	ctx context.Context,
 	path string,
 	name string,
+	windowsClean bool,
 ) (retErr error) {
-	state, target, deletionID, err := parseSessionDeleteTombstoneParts(name)
-	if err != nil {
-		return err
-	}
-
-	canonicalDBPath := store.SessionDBFile(filepath.Join(m.homePaths.SessionsDir, target))
-	lease, err := m.acquireDeleteTombstoneLease(ctx, canonicalDBPath)
-	if err != nil {
-		return err
-	}
-	defer lease.Release()
-
-	parent, err := fileutil.OpenDirectoryForMutation(m.homePaths.SessionsDir)
+	opened, err := m.openSessionDelete(ctx, path, name)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		retErr = joinDeleteCleanupFailure(retErr, parent.Close())
+		retErr = errors.Join(retErr, opened.Close())
 	}()
-	directory, err := parent.OpenDirectoryForMove(name)
-	if err != nil {
+	restored, err := m.settleSessionDelete(ctx, opened)
+	if err != nil || restored {
 		return err
 	}
-	defer func() {
-		retErr = joinDeleteCleanupFailure(retErr, directory.Close())
-	}()
-
-	meta, owner, err := readSessionDeleteMetadata(ctx, directory)
-	if err != nil {
-		return fmt.Errorf("session: read deletion tombstone metadata: %w", err)
+	if m.deletedSessions != nil && !windowsClean {
+		return fmt.Errorf("%w for %q", errDeletedSessionWindowReconciliationPending, opened.target)
 	}
-	if strings.TrimSpace(meta.ID) != target {
-		return fmt.Errorf("session: deletion tombstone metadata id %q does not match %q", meta.ID, target)
-	}
-	database, err := lease.BindOwnedFile(ctx, owner, store.SessionDBFile(path))
-	if err != nil {
+	if err := opened.database.Close(); err != nil {
 		return err
 	}
-	defer func() {
-		retErr = joinDeleteCleanupFailure(retErr, database.Close())
-	}()
-	if err := requireSessionDBInDirectory(database, directory); err != nil {
-		return err
-	}
-
-	_, restored, err := m.prepareSessionDeleteTombstoneCleanup(
-		ctx,
-		state,
-		target,
-		deletionID,
-		&meta,
-		owner,
-		canonicalDBPath,
-		path,
-		parent,
-		directory,
-		database,
-	)
-	if err != nil {
-		return err
-	}
-	if restored {
-		return nil
-	}
-	if err := database.Close(); err != nil {
-		return err
-	}
-	return m.removeBoundSessionDelete(directory, path)
+	return m.removeBoundSessionDelete(opened.directory, path)
 }
 
-func (m *Manager) reconcileCommittedSessionDelete(
-	ctx context.Context,
-	committed bool,
-	profileID string,
-	workspaceID string,
-	target string,
-) error {
-	if !committed || m.sessionWindowReconciler == nil {
-		return nil
+// eraseSessionDeleteTombstone removes the content of a deleted session whose windows still wait. The
+// empty folder stays, because its name is the durable record of the work.
+func (m *Manager) eraseSessionDeleteTombstone(ctx context.Context, path string, name string) (retErr error) {
+	opened, err := m.openSessionDelete(ctx, path, name)
+	if err != nil {
+		return err
 	}
-	if err := m.reconcileDeletedSessionWindows(ctx, profileID, workspaceID, target); err != nil {
-		return fmt.Errorf(
-			"%w: reconcile committed deletion windows for %q: %w",
-			errDeletedSessionWindowReconciliationPending,
-			target,
-			err,
-		)
+	defer func() {
+		retErr = errors.Join(retErr, opened.Close())
+	}()
+	restored, err := m.settleSessionDelete(ctx, opened)
+	if err != nil || restored {
+		return err
+	}
+	if err := opened.database.Close(); err != nil {
+		return err
+	}
+	// The held capability moves the folder, but it has no write access on Windows.
+	content, err := opened.directory.ReopenForMutation(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		retErr = errors.Join(retErr, content.Close())
+	}()
+	names, err := content.ReadDir()
+	if err != nil {
+		return err
+	}
+	for _, child := range names {
+		if err := content.RemoveAll(child); err != nil {
+			return fmt.Errorf("session: erase deletion tombstone %q: %w", path, err)
+		}
 	}
 	return nil
 }
 
-func (m *Manager) prepareSessionDeleteTombstoneCleanup(
-	ctx context.Context,
-	state sessionDeleteTombstoneState,
-	target string,
-	deletionID string,
-	meta *store.SessionMeta,
-	owner store.SessionDBOwner,
-	canonicalDBPath string,
-	path string,
-	parent *fileutil.Directory,
-	directory *fileutil.Directory,
-	database *sessiondb.FamilyFile,
-) (bool, bool, error) {
-	logicalDeletionCommitted := state == sessionDeleteTombstoneCommitted
-	if state == sessionDeleteTombstoneStaged {
-		restore, err := m.shouldRestoreStagedSessionDelete(ctx, target, owner)
-		if err != nil {
-			return false, false, err
+// settleSessionDelete restores a staged folder when the catalog still has the session. If not, the
+// deletion is final, and the attachments go first.
+func (m *Manager) settleSessionDelete(ctx context.Context, opened *openedSessionDelete) (bool, error) {
+	restore := false
+	if opened.state == sessionDeleteTombstoneStaged {
+		var err error
+		if restore, err = m.shouldRestoreStagedSessionDelete(ctx, opened.target, opened.owner); err != nil {
+			return false, err
 		}
-		if err := m.recoverSessionAttachmentDelete(meta.WorkspaceID, target, deletionID, restore); err != nil {
-			return false, false, fmt.Errorf("session: recover staged attachment deletion for %q: %w", target, err)
+	}
+	if restore && opened.database == nil {
+		return false, fmt.Errorf("session: staged deletion of %q has no event store to restore", opened.target)
+	}
+	if opened.hasMetadata {
+		if err := m.recoverSessionAttachmentDelete(
+			opened.meta.WorkspaceID, opened.target, opened.deletionID, restore,
+		); err != nil {
+			return false, fmt.Errorf("session: recover attachment deletion for %q: %w", opened.target, err)
 		}
-		if restore {
-			return false, true, m.restoreStagedSessionDelete(
-				ctx,
-				owner,
-				canonicalDBPath,
-				parent,
-				directory,
-				database,
-			)
-		}
-		logicalDeletionCommitted = true
-	} else if err := m.recoverSessionAttachmentDelete(meta.WorkspaceID, target, deletionID, false); err != nil {
-		return false, false, fmt.Errorf("session: finish committed attachment deletion for %q: %w", target, err)
 	}
-
-	if err := database.VerifyOwnerAt(ctx, owner, store.SessionDBFile(path)); err != nil {
-		return false, false, err
+	if restore {
+		return true, m.restoreStagedSessionDelete(
+			ctx, opened.owner, opened.canonicalDBPath, opened.parent, opened.directory, opened.database,
+		)
 	}
-	if err := m.reconcileCommittedSessionDelete(
-		ctx,
-		logicalDeletionCommitted,
-		meta.ProfileID,
-		meta.WorkspaceID,
-		target,
-	); err != nil {
-		return false, false, err
+	if opened.database == nil {
+		return false, nil
 	}
-	return logicalDeletionCommitted, false, nil
+	return false, opened.database.VerifyOwnerAt(ctx, opened.owner, store.SessionDBFile(opened.path))
 }
 
 func (m *Manager) restoreStagedSessionDelete(

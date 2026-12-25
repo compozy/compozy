@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button, IconWell, Text } from "@/components/ui";
+import { Button, IconWell, Text, useAnnouncement } from "@/components/ui";
 import { BrandMark } from "@/features/auth/brand";
 import { useThemeColor } from "@/theme/use-theme-color";
 
@@ -113,6 +113,8 @@ function StatusLayout({
 }) {
   const locale = useLocale();
   const insets = useSafeAreaInsets();
+  const spoken = [title, text].filter(Boolean).join(". ");
+  useAnnouncement(spoken);
   return (
     <ScrollView
       className="flex-1 bg-background"
@@ -137,7 +139,7 @@ function StatusLayout({
           className="flex-1 items-center justify-center gap-6 py-10"
           accessible
           accessibilityLiveRegion="polite"
-          accessibilityLabel={[title, text].filter(Boolean).join(". ")}
+          accessibilityLabel={spoken}
         >
           {mark}
           <View className="max-w-80 items-center gap-2">

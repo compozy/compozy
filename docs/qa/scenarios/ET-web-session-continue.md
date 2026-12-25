@@ -94,7 +94,11 @@ commands:
     - Open Continue in both scopes. Confirm the runtime selector uses the source profile's providers.
     - Refuse the remote project provider read. Confirm the dialog explains that it cannot load the profile's providers.
     - Open Continue from a local User session in another profile. Confirm the selector uses that profile's providers.
-    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer and dialog show the refused catalog read.
+    - Use a device with `sessions:operate` and without `settings:write`. Confirm the composer lists the on-demand agents and a switch starts the child.
+      Confirm the dialog lists the agents and the declared routes. Confirm an always-on main has no picker and no always-on panel.
+      Read `GET /c/{computer}/api/sessions/agent-choices`. Confirm it has no instructions, environment, MCP servers, commands, or permission data.
+      Confirm `GET /c/{computer}/api/agents` answers `403 remote_scope_denied`.
+    - Repeat with a remote daemon that has no agent choices read. Confirm the composer and dialog show the refused catalog read.
     - Check that an always-on main, an archived session, and a spawned session have no picker.
     - Repeat the switch on a remote daemon without source replacement support.
     - Confirm Continue opens the child in the same window and keeps the source in the list.
@@ -139,7 +143,8 @@ Automated evidence for replacement: `manager_derive_test.go`, `global_db_session
 `session-window-content.test.tsx`, `routing-coordinator.test.ts`, and `session-derive.spec.ts`.
 
 Automated evidence for the remote cases: `use-session-window-agent-switch.test.tsx`,
-`session-continue-dialog.test.tsx`, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,
+`session-continue-dialog.test.tsx`, `agent-api.test.ts`, `use-session-window-controller.test.tsx`,
+`TestSessionAgentChoices`, IT-032, `sessions-modal.test.tsx`, `use-attention-jump.test.tsx`,
 `use-os-palette-root.test.tsx`, and the workspace detail suite in `workspace_handlers_test.go`.
 
 Automated evidence at authoring time: `session-continue-dialog.test.tsx`, `use-session-derive.test.ts`,

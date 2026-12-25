@@ -367,7 +367,7 @@ func TestBrowserMediaChromium(t *testing.T) {
 	})
 	t.Run("Should copy only the focused frame selection without taking agent control", func(t *testing.T) {
 		t.Parallel()
-		m, agent, _ := chromiumServiceWithSiteIsolation(t, true)
+		m, agent, _ := chromiumService(t)
 		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if req.URL.Path == "/" {
 				fmt.Fprintf(w, `<!doctype html><iframe src="/local"></iframe><iframe src="http://%s/remote"></iframe>`,
@@ -1173,6 +1173,43 @@ func TestBrowserMediaChromium(t *testing.T) {
 		}
 	})
 
+	t.Run("Should save a file that Chromium cannot show and keep its page", func(t *testing.T) {
+		t.Parallel()
+		m, a, db := chromiumService(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body := `<!doctype html><title>Reports</title><a href="/orders.csv">Orders</a>`
+			if r.URL.Path == "/orders.csv" {
+				w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+				body = "item,quantity\napple,1\n"
+			}
+			if _, err := io.WriteString(w, body); err != nil {
+				t.Errorf("write response: %v", err)
+			}
+		}))
+		defer site.Close()
+		tab, err := m.Open(ctx, a, OpenRequest{URL: site.URL})
+		requireOK(t, err)
+		_, err = m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: `document.querySelector("a").click()`})
+		requireOK(t, err)
+		live, err := m.lookup(ctx, a, tab.TabID)
+		requireOK(t, err)
+		var saved string
+		requireOK(t, live.until(ctx, func() (bool, error) {
+			rows, err := db.ListBrowserArtifacts(ctx, a.ProfileID, 1)
+			for _, row := range rows {
+				saved = fmt.Sprintf("%s with %d bytes", row.Filename, row.Bytes)
+			}
+			return saved != "", err
+		}))
+		title, err := m.Evaluate(ctx, a, tab.TabID, EvaluateRequest{Expression: "document.title"})
+		requireOK(t, err)
+		if saved != "orders.csv with 22 bytes" || string(title.Value) != `"Reports"` {
+			t.Fatalf("Artifact = %s, page = %s", saved, title.Value)
+		}
+	})
+
 	t.Run("Should expose a PDF response and keep the tab ready for the next navigation", func(t *testing.T) {
 		t.Parallel()
 		m, a, _ := chromiumService(t)
@@ -1712,7 +1749,7 @@ func TestBrowserStreamReport(t *testing.T) {
 	}))
 	defer site.Close()
 	for _, density := range []int{2, 0} {
-		m, a, _ := chromiumServiceAtDensity(t, false, density)
+		m, a, _ := chromiumServiceAtDensity(t, density)
 		tab, err := m.Open(
 			ctx,
 			a,

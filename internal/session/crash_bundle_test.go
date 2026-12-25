@@ -2,7 +2,11 @@ package session
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -123,6 +128,141 @@ func TestPromptCrashBundleProcessEvidence(t *testing.T) {
 		}
 		if got, want := bundle.Process.Signal, "killed"; got != want {
 			t.Fatalf("crash bundle signal = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestPromptCrashBundleSelection(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	sess := createSession(t, h)
+	t.Cleanup(func() {
+		reportSessionStop(t, h, sess.ID)
+	})
+	refusal := acp.ProviderFailureDiagnostic{Kind: acp.ProviderFailureRateLimited}
+	for _, tc := range []struct {
+		name       string
+		summary    string
+		wantBundle bool
+	}{
+		{"Should not store a refusal of a live provider", refusal.Summary("usage limit reached"), false},
+		{"Should store a prompt failure without a known cause", "unexpected agent response", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event := h.manager.attachPromptFailureDiagnostics(t.Context(), sess, acp.AgentEvent{
+				Type:    acp.EventTypeError,
+				Error:   tc.summary,
+				Failure: &store.SessionFailure{Kind: store.FailurePrompt, Summary: tc.summary},
+			})
+			if event.Failure == nil || event.Failure.Summary != tc.summary || event.Error != tc.summary {
+				t.Fatalf("prompt failure event = %#v, want the summary %q", event, tc.summary)
+			}
+			if got := event.Failure.CrashBundlePath != ""; got != tc.wantBundle {
+				t.Fatalf("crash bundle path = %q, want a bundle %t", event.Failure.CrashBundlePath, tc.wantBundle)
+			}
+		})
+	}
+}
+
+func TestCrashBundleRetention(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	writeBundle := func(t *testing.T, logsDir, name, payload string, age time.Duration) string {
+		t.Helper()
+		path := filepath.Join(crashBundleDir(logsDir), name)
+		if err := os.MkdirAll(filepath.Dir(path), crashBundleDirMode); err != nil {
+			t.Fatalf("MkdirAll(%q) error = %v", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, []byte(payload), crashBundleFileMode); err != nil {
+			t.Fatalf("WriteFile(%q) error = %v", path, err)
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatalf("Chtimes(%q) error = %v", path, err)
+		}
+		return path
+	}
+	storedNames := func(t *testing.T, logsDir string) []string {
+		t.Helper()
+		files, err := os.ReadDir(crashBundleDir(logsDir))
+		if err != nil {
+			t.Fatalf("ReadDir() error = %v", err)
+		}
+		names := make([]string, 0, len(files))
+		for _, file := range files {
+			names = append(names, file.Name())
+		}
+		return names
+	}
+
+	t.Run("Should remove only the bundles that are past the age limit", func(t *testing.T) {
+		t.Parallel()
+
+		logsDir := t.TempDir()
+		writeBundle(t, logsDir, "expired.json", "{}", crashBundleMaxAge+time.Hour)
+		writeBundle(t, logsDir, "recent.json", "{}", crashBundleMaxAge-time.Hour)
+		writeBundle(t, logsDir, "operator-notes.txt", "notes", crashBundleMaxAge+time.Hour)
+		if err := SweepCrashBundles(t.Context(), logsDir, now); err != nil {
+			t.Fatalf("SweepCrashBundles() error = %v", err)
+		}
+		want := []string{"operator-notes.txt", "recent.json"}
+		if got := storedNames(t, logsDir); !slices.Equal(got, want) {
+			t.Fatalf("stored files = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("Should remove the oldest bundles above the count limit", func(t *testing.T) {
+		t.Parallel()
+
+		logsDir := t.TempDir()
+		for i := range crashBundleMaxCount {
+			writeBundle(t, logsDir, fmt.Sprintf("recent-%03d.json", i), "{}", time.Duration(i)*time.Minute)
+		}
+		oldest := writeBundle(t, logsDir, "a-oldest.json", "{}", 24*time.Hour)
+		if err := SweepCrashBundles(t.Context(), logsDir, now); err != nil {
+			t.Fatalf("SweepCrashBundles() error = %v", err)
+		}
+		if got := len(storedNames(t, logsDir)); got != crashBundleMaxCount {
+			t.Fatalf("stored bundles = %d, want %d", got, crashBundleMaxCount)
+		}
+		if _, err := os.Stat(oldest); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("Stat(oldest bundle) error = %v, want os.ErrNotExist", err)
+		}
+	})
+
+	t.Run("Should accept a home without crash bundles", func(t *testing.T) {
+		t.Parallel()
+
+		logsDir := t.TempDir()
+		if err := SweepCrashBundles(t.Context(), logsDir, now); err != nil {
+			t.Fatalf("SweepCrashBundles() error = %v", err)
+		}
+		if bundles, total, err := RecentCrashBundles(t.Context(), logsDir, 1); err != nil || total != 0 {
+			t.Fatalf("RecentCrashBundles() = %v, %d, %v; want no bundles", bundles, total, err)
+		}
+	})
+
+	t.Run("Should read the newest bundles without a damaged file or a stored argument secret", func(t *testing.T) {
+		t.Parallel()
+
+		logsDir := t.TempDir()
+		writeBundle(t, logsDir, "damaged.json", `{"schema":`, 0)
+		writeBundle(t, logsDir, "newest.json",
+			`{"session_id":"sess-newest","process":{"args":["--api-key","plain-value"]}}`, time.Minute)
+		writeBundle(t, logsDir, "older.json", `{"session_id":"sess-older"}`, time.Hour)
+		writeBundle(t, logsDir, "oldest.json", `{"session_id":"sess-oldest"}`, 2*time.Hour)
+
+		bundles, total, err := RecentCrashBundles(t.Context(), logsDir, 2)
+		if err != nil {
+			t.Fatalf("RecentCrashBundles() error = %v", err)
+		}
+		if total != 4 || len(bundles) != 2 || bundles[0].File != "newest.json" || bundles[1].File != "older.json" {
+			t.Fatalf("RecentCrashBundles() = %#v, total %d; want the two newest of four", bundles, total)
+		}
+		process := bundles[0].Bundle.Process
+		if process == nil || !slices.Equal(process.Args, []string{"--api-key", redact.Marker}) {
+			t.Fatalf("newest bundle process = %#v, want a redacted key argument", process)
 		}
 	})
 }

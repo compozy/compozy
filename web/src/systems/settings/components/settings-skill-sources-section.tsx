@@ -1,9 +1,10 @@
 import * as m from "@compozy/i18n/messages/settings_forms";
+import { ui_details } from "@compozy/i18n/messages/ui";
 import { useLocale } from "@compozy/i18n/react";
 import { FolderTree } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Button, Empty, MonoId, Pill, Section } from "@compozy/ui";
+import { Button, Disclosure, Empty, MonoId, Pill, Section } from "@compozy/ui";
 
 import type {
   SettingsSkillSourcesModel,
@@ -41,7 +42,8 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
         model.readOnly ? undefined : (
           <SettingsInlineSaveControls
             controlTestIdPrefix={TEST_ID}
-            error={model.saveError}
+            // The alert below the controls names the error, so the controls keep the state of the draft.
+            error={null}
             isConflict={model.isConflict}
             isDirty={model.isDirty}
             isSaving={model.isSaving}
@@ -64,20 +66,22 @@ export function SettingsSkillSourcesSection({ model }: SettingsSkillSourcesSecti
         </p>
       ) : null}
       {(model.saveError ?? model.inheritError) ? (
-        <p
-          className="flex flex-wrap items-center gap-1.5 text-small-body text-destructive"
+        <div
+          className="flex min-w-0 flex-col gap-1 text-small-body text-destructive"
           data-testid={`${TEST_ID}-save-error`}
           role="alert"
         >
-          <span>
+          <p className="wrap-anywhere">
             <b>{m.settings_forms_couldnt_save({}, { locale })}</b>{" "}
             {model.saveError ?? model.inheritError}
             {m.settings_forms_your_changes_are_still_here({}, { locale })}
-          </span>
+          </p>
           {model.saveErrorCode !== null ? (
-            <MonoId className="text-faint" preserveCase value={model.saveErrorCode} />
+            <Disclosure keepMounted label={ui_details({}, { locale })}>
+              <MonoId preserveCase value={model.saveErrorCode} />
+            </Disclosure>
           ) : null}
-        </p>
+        </div>
       ) : null}
       <SourceKeyGroup
         model={model}

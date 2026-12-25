@@ -4,6 +4,8 @@ import { ChevronDown, FileText } from "@compozy/ui/icons";
 
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Pill } from "@compozy/ui";
 
+import { isSingular } from "@/lib/plural";
+
 import type { LoopArtifactRow, LoopRunOutcomeModel } from "../../lib/loop-run-artifacts";
 
 interface LoopRunArtifactListProps {
@@ -26,6 +28,7 @@ export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
     );
   }
   if (outcome.artifacts.length === 0) return null;
+  const count = outcome.artifacts.length;
   const preview = outcome.artifacts.slice(0, PREVIEW_COUNT);
   const remaining = outcome.artifacts.slice(PREVIEW_COUNT);
   const partialCount = outcome.artifacts.filter(
@@ -38,19 +41,22 @@ export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
     <div className="mt-3 space-y-2" data-testid="loop-run-artifacts">
       <div className="flex flex-wrap items-center gap-2 text-small-body text-muted-foreground">
         <span>
-          {outcome.artifacts.length}{" "}
-          {outcome.artifacts.length === 1
-            ? m.loops_output_2({}, { locale })
-            : m.loops_outputs({}, { locale })}
+          {isSingular(count, locale)
+            ? m.loops_outputs_count_one({ count }, { locale })
+            : m.loops_outputs_count_other({ count }, { locale })}
         </span>
         {partialCount > 0 ? (
           <Pill tone="warning">
-            {partialCount} {m.loops_partial({}, { locale })}
+            {isSingular(partialCount, locale)
+              ? m.loops_partial_count_one({ count: partialCount }, { locale })
+              : m.loops_partial_count_other({ count: partialCount }, { locale })}
           </Pill>
         ) : null}
         {prunedCount > 0 ? (
           <span>
-            {prunedCount} {m.loops_no_longer_stored({}, { locale })}
+            {isSingular(prunedCount, locale)
+              ? m.loops_no_longer_stored_count_one({ count: prunedCount }, { locale })
+              : m.loops_no_longer_stored_count_other({ count: prunedCount }, { locale })}
           </span>
         ) : null}
       </div>
@@ -61,7 +67,9 @@ export function LoopRunArtifactList({ outcome }: LoopRunArtifactListProps) {
             className="group/artifacts"
             render={
               <Button size="sm" type="button" variant="ghost">
-                {remaining.length} {m.loops_more_outputs({}, { locale })}
+                {isSingular(remaining.length, locale)
+                  ? m.loops_more_outputs_count_one({ count: remaining.length }, { locale })
+                  : m.loops_more_outputs_count_other({ count: remaining.length }, { locale })}
                 <ChevronDown
                   aria-hidden="true"
                   className="group-data-panel-open/artifacts:rotate-180"

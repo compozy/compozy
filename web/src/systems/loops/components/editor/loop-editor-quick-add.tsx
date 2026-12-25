@@ -10,6 +10,9 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  foldSearchText,
+  searchTextIncludes,
+  isImeKey,
   Kbd,
   KindIcon,
   Pill,
@@ -64,7 +67,7 @@ function paletteGlyph(item: PaletteItem) {
 
 function matchesNode(option: LoopEditorQuickAddNodeOption, needle: string): boolean {
   if (needle === "") return true;
-  return `${option.id} ${option.kind} ${option.label}`.toLowerCase().includes(needle);
+  return searchTextIncludes(`${option.id} ${option.kind} ${option.label}`, needle);
 }
 
 function QuickAddPanel({
@@ -77,12 +80,13 @@ function QuickAddPanel({
   const locale = useLocale();
 
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
+  const typed = query.trim();
+  const needle = foldSearchText(typed);
   const items = readOnly ? [] : filterPaletteItems(loopPaletteItems(locale), query);
   const matchedNodes = nodes.filter(option => matchesNode(option, needle));
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || isImeKey(event)) return;
 
     event.preventDefault();
     onOpenChange(false);
@@ -104,8 +108,8 @@ function QuickAddPanel({
       <CommandList className="max-h-[46vh]">
         <CommandEmpty data-testid="loop-quick-add-empty">
           {readOnly
-            ? m.loops_no_nodes_match_needle({ needle }, { locale })
-            : m.loops_no_kinds_or_nodes_match_needle({ needle }, { locale })}
+            ? m.loops_no_nodes_match_needle({ needle: typed }, { locale })
+            : m.loops_no_kinds_or_nodes_match_needle({ needle: typed }, { locale })}
         </CommandEmpty>
         {items.length > 0 ? (
           <CommandGroup heading={m.loops_add_node({}, { locale })}>

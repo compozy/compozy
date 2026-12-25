@@ -51,7 +51,7 @@ QA re-walk 2026-09-06: Known-session cancellation remains nothing-in-flight when
 QA impact 2026-09-10: cancellation worker ordering now preserves the accepted provider signal when the stream drains before execution and reports nothing-in-flight for a subsequent request after the turn ends. The existing session cancellation suite owns the deterministic scheduling-gap regression. Current verification is recorded in `docs/qa/reports/2026-09-10-release-integration-repair.md`.
 
 2026-11-03 transport retest: abort a session/transcript read at the HTTP client. The access log
-must report `499` at WARN and omit `api: request failed` at ERROR. Cancel between a transcript
+must report `499` at DEBUG (WARN before 2026-12-24) and omit `api: request failed` at ERROR. Cancel between a transcript
 read and its commit as well. A live-context double commit, deadline and SQLite lock error must
 remain server failures. This read cancellation must not cancel the agent's execution.
 
@@ -75,3 +75,5 @@ Cancellation-marker query correction 2026-11-04: persisted cancellation markers 
 the payload. Restart recovery pages the matching turn markers and checks that kind, so it
 rejects canceled work while the asynchronous skip write is pending. Slow cancellation and
 restart tests retain their original assertions.
+
+QA impact 2026-12-24 (prompt intake): the daemon records the end of a canceled turn before the session accepts new work. It now tries this write three times. If each attempt fails, the session goes through the normal stop and ends `stopped`, and it no longer stays in `stopping`. Cancel a turn while the session database refuses writes, confirm the terminal state, then send a message and confirm that the session resumes. The `TestCancelTurn` suite owns the fault injection.

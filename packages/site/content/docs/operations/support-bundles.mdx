@@ -15,8 +15,8 @@ compozy app diagnose --bundle --yes -o json
 
 It works without a healthy daemon and reads the current app control socket or the latest persisted
 desktop report. The archive contains `manifest.json` with the redacted `DiagnosticReport`. It may
-also contain bounded, redacted tails from the current boot's
-`desktop.log` and `desktop-bootstrap.jsonl`; it never includes `compozy.log`, raw logs, databases,
+also contain bounded, redacted tails from `desktop.log` and `desktop-bootstrap.jsonl`, for the current
+boot and a boot that crashed before it; it never includes `compozy.log`, raw logs, databases,
 configuration, credentials, sessions, or transcripts. It does not create a support-bundle operation,
 upload anything, or delete data. Use `compozy support bundle` only when the daemon is running and
 you need the broader runtime archive.
@@ -30,8 +30,8 @@ compozy support bundle
 ```
 
 The command prompts for consent in human mode because the bundle contains operational metadata,
-redacted config, a log tail, recent event summaries, provider metadata, and home-tree paths. Use
-`--yes` for automation:
+redacted config, log tails, crash reports, the update history, recent event summaries, provider
+metadata, and home-tree paths. Use `--yes` for automation:
 
 ```bash
 compozy support bundle --yes
@@ -45,8 +45,9 @@ Structured output is intentionally write-gated:
 compozy support bundle --yes --json
 ```
 
-The daemon stores its archive under `$COMPOZY_HOME/support-bundles/`. Passing `--output` downloads the
-completed daemon archive to a specific file or directory.
+The daemon stores its archive under `$COMPOZY_HOME/support-bundles/`. Without `--output`, the command
+returns the path of that archive. Passing `--output` downloads the completed daemon archive to a
+specific file or directory.
 
 ## Operation API
 
@@ -76,32 +77,48 @@ metadata.
 | `doctor.json`               | Current doctor diagnostics.                                        |
 | `status.json`               | Runtime status snapshot unless omitted by request.                 |
 | `providers.json`            | Provider inventory and state.                                      |
-| `config-apply-records.json` | Recent config apply audit records.                                 |
-| `event-summaries.json`      | Recent global event summaries, redacted and capped.                |
-| `sessions.json`             | Session summary metadata without transcripts.                      |
+| `config-apply-records.json` | Recent config apply audit records, newest first.                   |
+| `event-summaries.json`      | Recent global event summaries, newest first.                       |
+| `sessions.json`             | Session summary metadata without transcripts, last updated first.  |
+| `crash-bundles.json`        | The 20 newest session crash bundles.                               |
 | `config-redacted.json`      | Effective config after diagnostics redaction.                      |
-| `logs-tail.txt`             | Recent `compozy.log` tail after diagnostics redaction.             |
+| `logs-tail.txt`             | Recent `compozy.log` text. Rotated copies fill the tail.           |
+| `daemon-stdio-tail.txt`     | Recent raw daemon output, with the trace of a daemon crash.        |
+| `update-history-tail.jsonl` | Recent update records.                                             |
 | `versions.json`             | CompozyOS version, build, OS, and architecture metadata.           |
 | `home-tree.json`            | Metadata-only CompozyOS home tree; no file contents.               |
+
+`config-apply-records.json`, `event-summaries.json`, `sessions.json`, and `crash-bundles.json` are
+lists. Each one records `total`, the number of rows that exist in the source, and `included`, the
+number of rows in the file. For event summaries and config apply records, the source is the recent
+window that the daemon reads. `home-tree.json` lists the top-level folders first and holds at most
+2,000 entries.
+
+A crash bundle and the daemon output can contain error text and paths. CompozyOS redacts them, but
+read the archive before you share it.
 
 The v1 contract excludes transcripts and per-session event databases. Support bundles are for
 operational triage, not prompt-content export.
 
 ## Caps And Redaction
 
-The daemon enforces a 25 MiB archive cap before compression. Most artifacts cap at 1 MiB, the log
-tail caps at 2 MiB, and event summaries cap at 5 MiB. When a source exceeds its cap, CompozyOS writes a
-truncated artifact and records that truncation in `manifest.json`.
+The daemon enforces a 25 MiB archive cap before compression. Most artifacts cap at 1 MiB, the
+`compozy.log` tail caps at 2 MiB, and event summaries cap at 5 MiB. When a source exceeds its cap,
+CompozyOS writes a truncated artifact and records that truncation in `manifest.json`. A list keeps its
+newest rows, and a log tail keeps its newest complete lines.
 
-Every JSON artifact flows through the diagnostics redaction layer. Log tails use bounded redaction,
-and the home tree records path metadata only. Operators still own transmission security for the
+Every JSON artifact and every log tail flows through the diagnostics redaction layer. The home tree
+records path metadata only. Operators still own transmission security for the
 downloaded file.
 
 ## Retention
 
-Operations are retained in the daemon's in-memory operation store for the current daemon lifetime
-and cleaned up after the support-bundle retention window. Archive files remain under
-`$COMPOZY_HOME/support-bundles/` until the operator removes them.
+An operation and its archive in `$COMPOZY_HOME/support-bundles/` expire 24 hours after the bundle
+completes. The daemon deletes both when you request the next bundle. Use `--output` or copy the
+archive to another folder to keep it.
+
+A daemon restart forgets the operations. An archive from an earlier daemon process stays in the folder
+until you delete it.
 
 ## Log Rotation
 
@@ -114,7 +131,7 @@ level = "info"
 max_size_mb = 10
 max_backups = 5
 max_age_days = 30
-compress_backups = false
+compress_backups = true
 ```
 
 These keys are `restart-required` in v1. Restart the daemon after changing log rotation settings.

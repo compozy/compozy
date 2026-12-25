@@ -37,7 +37,7 @@ type AmendInput struct {
 }
 
 func (in AmendInput) Validate() error {
-	if strings.TrimSpace(string(in.WorkspaceID)) == "" || strings.TrimSpace(string(in.RunID)) == "" ||
+	if strings.TrimSpace(string(in.RunID)) == "" ||
 		in.Generation < 1 || strings.TrimSpace(string(in.NodeID)) == "" || in.ItemIndex < 0 ||
 		!json.Valid(in.Payload) || in.RequestedAt.IsZero() {
 		return fmt.Errorf("%w: amendment identity or payload is invalid", ErrValidation)

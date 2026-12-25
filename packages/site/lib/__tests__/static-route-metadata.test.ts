@@ -21,6 +21,7 @@ describe("static public route metadata", () => {
       "Practical experiments, guides, and reusable tools for reviewing AI agent work, recovering interrupted tasks, and building automation you can inspect."
     );
     expect(metadata.alternates?.canonical).toBe("/blog/");
+    expect(metadata.alternates?.types).toEqual({ "application/rss+xml": "/blog/feed.xml" });
     expect(metadata.openGraph?.title).toBe(metadata.title);
     expect(metadata.openGraph?.description).toBe(metadata.description);
     expect(metadata.openGraph?.url).toBe("https://compozy.com/blog/");
@@ -58,7 +59,7 @@ describe("static public route metadata", () => {
   it("keeps root metadata aligned with site identity and design tokens", async () => {
     const metadata = await generateMetadata({ params: Promise.resolve({ locale: "en" }) });
     expect(siteConfig.description).toBe(
-      "The autonomous control plane for your agents. See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you."
+      "See and steer every Claude Code, Codex, and Cursor session. Always-on agents check in on their own, and you step in only when one needs you."
     );
     expect(metadata.metadataBase?.toString()).toBe("https://compozy.com/");
     expect(metadata.applicationName).toBe(siteConfig.name);
@@ -80,7 +81,7 @@ describe("static public route metadata", () => {
       card: "summary_large_image",
       title: siteConfig.name,
       description: siteConfig.description,
-      images: ["/opengraph-image"],
+      images: ["/opengraph-image/"],
     });
     expect(metadata.robots).toEqual({ index: true, follow: true });
     expect(metadata.manifest).toBe("/site.webmanifest");

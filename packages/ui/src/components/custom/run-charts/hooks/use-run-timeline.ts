@@ -1,6 +1,7 @@
 import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 
 import { useMeasure } from "../../../../hooks/use-measure";
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import {
   buildTimelineLayout,
   nextTimelineStop,
@@ -90,7 +91,7 @@ export function useRunTimeline({
       onBlur: () => setKeyed(null),
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
         const id = stopIdOf(event.target);
-        if (id === null) return;
+        if (id === null || hasKeyModifier(event)) return;
         if (event.key === "Escape" && keyed !== null) {
           event.stopPropagation();
           setKeyed(null);

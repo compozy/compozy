@@ -215,7 +215,7 @@ session_env:
     required: false
 ```
 
-Rotas alternativas aceitam o mesmo mapeamento de `session_env` junto a `command`. A resolução ocorre na inicialização e o runtime registra os valores resolvidos para ocultá-los como segredos. Referências ao Vault com escopo de perfil devem pertencer ao perfil que iniciou a sessão. As consultas de configuração e definição preservam apenas as referências e nunca os valores resolvidos. O comando `compozy provider inspect codex -o json` informa presença e origem. Configurações → Provedores → Detalhes técnicos mostra os mesmos dados, limitados às referências. O comando `compozy agent show <name> -o json` inclui metadados de presença e origem do ambiente efetivo. Salvar outras configurações do agente preserva as declarações de ambiente existentes, inclusive nas rotas alternativas. Salvar outras opções do provider preserva `session_env` quando o campo é omitido. Para remover as declarações do provider, envie uma tabela vazia explicitamente.
+Rotas alternativas aceitam o mesmo mapeamento de `session_env` junto a `command`. A resolução ocorre na inicialização e o runtime registra os valores resolvidos para ocultá-los como segredos. Referências ao Vault com escopo de perfil devem pertencer ao perfil que iniciou a sessão. As consultas de configuração e definição preservam apenas as referências e nunca os valores resolvidos. O comando `compozy provider inspect codex -o json` informa presença e origem. Configurações → Provedores → Detalhes técnicos mostra os mesmos dados, limitados às referências. O comando `compozy agent info <name> -o json` inclui metadados de presença e origem do ambiente efetivo. Salvar outras configurações do agente preserva as declarações de ambiente existentes, inclusive nas rotas alternativas. Salvar outras opções do provider preserva `session_env` quando o campo é omitido. Para remover as declarações do provider, envie uma tabela vazia explicitamente.
 
 Para comandos de agentes, o terminal integrado usa as declarações vinculadas ao agente que iniciou o processo. Para shells de usuários, usa as declarações do agente padrão do workspace. O sistema resolve as referências obrigatórias antes de iniciar o processo. Se uma declaração opcional estiver ausente, o sistema remove o destino herdado para evitar a reutilização de um valor antigo. Consumidores de pipes gerenciados pelo sistema mantêm a própria política de inicialização. Ferramentas de shell do provider podem aplicar outro filtro de ambiente após a inicialização do processo. O shell do Codex, por exemplo, pode remover nomes de tokens por conta própria. Quando o comando precisar do ambiente declarado, use as ferramentas nativas de terminal do CompozyOS. Elas resolvem as referências explicitamente na inicialização. Workers delegados herdam as declarações e o comando da conta de quem os criou, salvo quando a sessão filha declara o próprio comando ou ambiente.
 
@@ -282,6 +282,8 @@ Se você entrar diretamente pelo provider, execute `compozy provider auth status
 
 O daemon mantém o último resultado de login em tempo real de cada provider `native_cli`. O resultado pode vir dessa consulta, de **Verificar login** em Configurações → Provedores ou da verificação anterior ao início de cada sessão. Configurações → Provedores e `compozy provider list` mostram o resultado. A CLI mostra `Ready` com a indicação de que a verificação ocorreu há poucos minutos ou `Needs sign-in`. Na interface, esses estados correspondem a **Disponível** e **Requer login**. O horário fica disponível em `auth_status.last_probe_at`. Abrir as Configurações nunca executa um comando de status. O estado **Login não verificado** (`Sign-in unverified`) só aparece até a primeira verificação após o início do daemon ou uma alteração na configuração do provider. Se uma verificação informar `Needs sign-in` e você entrar fora do CompozyOS, a próxima coleta de uso bem-sucedida desse provider descartará o resultado antigo e verificará o login mais uma vez. Assim, o provider passa a `Ready` sem verificação manual nem reinicialização do daemon.
 
+Um comando de status pode renovar o login do provider durante a execução. Se você sair da página ou interromper a CLI durante uma verificação, o daemon deixa de esperar o resultado e permite que o comando termine. O comando tem um limite de 30 segundos.
+
 ### Recuperação após recusa do provider antes da aceitação
 
 Quando um agente declara `fallback_chain` (consulte [Definições de agentes](/docs/agents/definitions)), a sessão de trabalho tenta a próxima rota se o provider recusar a execução antes de o ACP aceitar a sessão. Isso pode ocorrer por falta da CLI, exigência de login ou limite de requisições da conta durante `session/new`. A regra vale para o primeiro prompt que vincula uma sessão lógica e para sessões iniciadas antecipadamente em seu nome, como as solicitadas por um agente. Funções em segundo plano usam a própria `roles.<role>.fallback_chain` no lugar da cadeia do agente. Assim, uma inicialização nunca executa duas cadeias.
@@ -300,7 +302,7 @@ Sessões registradas por versões anteriores podem conter o modo efetivo do prov
 
 ### Recuperação após um erro do provider durante um turno
 
-A cadeia de rotas alternativas não entra em ação após o início do turno. Se a sessão perder o login, o CompozyOS aguarda a recuperação da autenticação e repete o turno automaticamente em intervalos crescentes por até `session.auth_recovery.window` (10 minutos por padrão). Consulte [Quando o login do provider expira durante um prompt](/docs/sessions/lifecycle#when-the-provider-sign-in-goes-missing-during-a-prompt). A falha só encerra o turno afetado quando esse prazo termina ou quando o provider atinge o limite de requisições. A sessão permanece disponível. Após restaurar a autenticação ou aguardar a recuperação do provider, envie outro prompt na mesma sessão. O CompozyOS não repete automaticamente prompts recusados por limite de requisições.
+A cadeia de rotas alternativas não entra em ação após o início do turno. Se a sessão perder o login, o CompozyOS aguarda a recuperação da autenticação e repete o turno automaticamente em intervalos crescentes por até `session.auth_recovery.window` (10 minutos por padrão). Consulte [Quando o login do provider expira durante um prompt](/docs/sessions/lifecycle#when-the-provider-sign-in-goes-missing-during-a-prompt). A falha só encerra o turno afetado quando esse prazo termina ou quando o provider atinge o limite de requisições. A sessão permanece disponível. Após restaurar a autenticação ou aguardar a recuperação do provider, envie outro prompt na mesma sessão. O CompozyOS não repete automaticamente prompts recusados por limite de requisições. Consulte [Aguardar o fim do limite do provider](#wait-for-a-provider-limit-to-reset).
 
 Em uma sessão de usuário, uma falha por limite de requisições em `session/prompt` recomenda `handoff`. Falhas de autenticação da CLI nativa mantêm a orientação `login` e recuperam a mesma conversa após o login. Em uma transferência, o campo `provider_error.next_action` do evento de erro recebe `handoff` e a orientação indica o comando para continuar.
 
@@ -317,7 +319,22 @@ Em uma sessão de usuário, uma falha por limite de requisições em `session/pr
 
 `handoff` é uma sugestão. O CompozyOS nunca cria outra sessão por conta própria. Continue a sessão com outro agente ou outra rota declarada (consulte [Como continuar e bifurcar uma sessão](/docs/sessions/lifecycle#continuing-and-forking-a-session)). A sessão de origem permanece intacta. Sessões filhas, de coordenação e de sistema mantêm `retry` ou `login`. Falhas de inicialização ou vínculo usam as ações anteriores à aceitação descritas acima (`use_fallback`). Clientes que não reconhecem `handoff` tratam esse valor como `inspect`.
 
-Eventos de erro incluem `provider_error` com os campos `code` (`provider_auth_required` ou `provider_rate_limited`), `provider`, `next_action` e `guidance`. Erros de autenticação sugerem `login` para autenticação nativa por CLI, `bind_secret` para credenciais vinculadas ou `inspect` quando o provider declara que dispensa autenticação. Limites de requisições sugerem `retry`. Os campos `occurrence_count`, `first_seen_at` e `last_seen_at` agrupam ocorrências do mesmo código em um processo do provider. Eventos armazenados na transcrição preservam as contagens originais. Um processo substituto inicia uma nova contagem. Eventos antigos podem omitir esse objeto.
+Eventos de erro incluem `provider_error` com os campos `code` (`provider_auth_required` ou `provider_rate_limited`), `provider`, `next_action` e `guidance`. Erros de autenticação sugerem `login` para autenticação nativa por CLI, `bind_secret` para credenciais vinculadas ou `inspect` quando o provider declara que dispensa autenticação. Limites de requisições sugerem `retry` e incluem `retry_at` quando o provider informa a hora em que volta a aceitar solicitações. Os campos `occurrence_count`, `first_seen_at` e `last_seen_at` agrupam ocorrências do mesmo código em um processo do provider. Eventos armazenados na transcrição preservam as contagens originais. Um processo substituto inicia uma nova contagem. Eventos antigos podem omitir esse objeto.
+
+### Aguardar o fim do limite do provider
+
+Quando um provider recusa um turno por limite de uso ou de requisições, ele costuma informar a hora em que volta a aceitar solicitações. O erro na sessão mostra essa hora.
+
+Seus prompts, as mensagens de outras sessões, os comandos e os prompts de Goals e Loops sempre seguem para o provider. Assim, quem escreveu vê a recusa imediatamente. As ativações que o próprio CompozyOS escreve, como eventos de monitores e ativações de heartbeat, aguardam essa hora:
+
+- Uma ativação que o provider recusou antes de qualquer trabalho volta para a fila.
+- Uma ativação em espera mostra **Aguarda o provedor até** e a hora na caixa de mensagem. As consultas da fila informam `held_reason: "provider_limit"` e `held_until`.
+- As ativações são executadas depois dessa hora. Elas são executadas antes quando um turno posterior na mesma conta e no mesmo modelo é concluído ou quando você seleciona outro modelo ou provider para a sessão.
+- Se o provider recusar de novo depois da hora informada, a próxima espera dura no mínimo um minuto. Ela dobra a cada recusa, até uma hora.
+
+Quando o provider não informa a hora, nada aguarda. A espera não sobrevive à reinicialização do daemon. As ativações permanecem na fila, e a próxima recusa inicia a espera novamente.
+
+Uma automação com política de novas tentativas não inicia uma tentativa que ocorreria antes dessa hora. Ela também não inicia outra tentativa quando o provider exige um novo login. Nesses casos, a execução falha com o erro do provider.
 
 ## Como substituir configurações de um provider integrado
 
@@ -500,14 +517,14 @@ required = true
 
 O CompozyOS deixou de incluir os providers `hermes`, `openclaw`, `blackbox`, `cline`, `goose`, `junie`, `kiro`, `openhands`, `qoder`, `mistral`, `groq` e `minimax`. Também descontinuou os aliases `blackbox-ai`, `blackboxai`, `cline-cli`, `goose-cli`, `hermes-agent`, `junie-cli`, `open-hands`, `openhands-cli`, `openclaw-cli`, `qoder-cli`, `minimax-ai`, `minimax-cn`, `mistralai` e `mistral-ai`.
 
-Até a v0.5.0, referências a esses IDs ou aliases continuam usando a definição integrada anterior. Isso inclui `defaults.provider`, ajustes parciais em `[providers.<id>]`, o campo `provider:` de um agente, os padrões de runtime de Loops e automações e as sessões persistidas. O daemon registra um aviso `provider.retired_builtin` por ID com `removed_in=v0.5.0` e um campo `replacement` que contém a antiga entrada `[providers.<id>]`. O aviso nunca reproduz valores que você escreveu. O campo `action` orienta a adicionar a entrada ou, se `config.toml` já contiver tabelas `[providers.<id>]`, a combiná-la com essas tabelas. Adicione as chaves ou tabelas ausentes e preserve os valores que já definiu. Se a tabela já definir `auth_mode` ou seus próprios `credential_slots`, a substituição respeitará sua escolha e não adicionará credenciais. Os logs ocultam referências a segredos. Por isso, para `mistral`, `groq` e `minimax`, a entrada registrada omite cada linha de `credential_slots` referente a `secret_ref`. O campo `action` do aviso indica o valor a incluir em cada novo slot, por exemplo, `secret_ref = "env:MISTRAL_API_KEY"`, como no exemplo do Mistral acima.
+Referências a esses IDs ou aliases ainda usam a definição integrada anterior. Isso inclui `defaults.provider`, ajustes parciais em `[providers.<id>]`, o campo `provider:` de um agente, os padrões de runtime de Loops e automações e as sessões persistidas. O daemon registra um aviso `provider.retired_builtin` por ID com um campo `replacement` que contém a antiga entrada `[providers.<id>]`. O aviso nunca reproduz valores que você escreveu. O campo `action` orienta a adicionar a entrada ou, se `config.toml` já contiver tabelas `[providers.<id>]`, a combiná-la com essas tabelas. Adicione as chaves ou tabelas ausentes e preserve os valores que já definiu. Se a tabela já definir `auth_mode` ou seus próprios `credential_slots`, a substituição respeitará sua escolha e não adicionará credenciais. Os logs ocultam referências a segredos. Por isso, para `mistral`, `groq` e `minimax`, a entrada registrada omite cada linha de `credential_slots` referente a `secret_ref`. O campo `action` do aviso indica o valor a incluir em cada novo slot, por exemplo, `secret_ref = "env:MISTRAL_API_KEY"`, como no exemplo do Mistral acima.
 
 ```bash
 export COMPOZY_HOME="${COMPOZY_HOME:-$HOME/.compozy}"
 grep provider.retired_builtin "$COMPOZY_HOME/logs/compozy.log"
 ```
 
-Declarar `[providers.<id>]` com seu próprio `command` transforma o ID em um provider personalizado comum e elimina o aviso. Os IDs que usam o Pi (`mistral`, `groq`, `minimax`) também precisam de `harness = "pi_acp"`. A v0.5.0 remove a resolução alternativa. Uma referência sem declaração falha como qualquer provider desconhecido, com indicação de provider indisponível. Sessões e transcrições registradas com um provider descontinuado continuam acessíveis nos dois casos.
+Declarar `[providers.<id>]` com seu próprio `command` transforma o ID em um provider personalizado comum e elimina o aviso. Os IDs que usam o Pi (`mistral`, `groq`, `minimax`) também precisam de `harness = "pi_acp"`. Uma versão futura remove a resolução alternativa. A partir daí, uma referência sem declaração falha como qualquer provider desconhecido, com indicação de provider indisponível. Sessões e transcrições registradas com um provider descontinuado continuam acessíveis nos dois casos.
 
 As definições anteriores são as seguintes.
 
@@ -576,6 +593,13 @@ command = "reviewer-acp --profile $HOME"
 ```
 
 Use valores literais. O sistema mantém os tokens `NAME=value` no início do comando como variáveis privadas de ambiente do subprocesso. Esses valores também não passam por expansão.
+
+No Windows, uma barra invertida fora das aspas é um separador de caminho. Coloque entre aspas um caminho que contém um espaço, um caractere de shell como `(` ou um compartilhamento de rede. Uma string literal do TOML dispensa um segundo escape.
+
+```toml
+[providers.reviewer]
+command = '"C:\Program Files\Reviewer\reviewer-acp.exe" --profile team'
+```
 
 ## Modelos e autenticação
 

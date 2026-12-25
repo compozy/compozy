@@ -49,6 +49,7 @@ export function agentKeysFor(computerId: ComputerId = LOCAL_COMPUTER_ID) {
     instanceLists,
     instanceList: (view: string, profiles: readonly string[]) =>
       [...instanceLists(), view, profiles.join(",")] as const,
+    sessionMains: (profile: string) => [...instances(), "session-mains", profile] as const,
     instanceAway: (id: string) => [...instances(), id, "away"] as const,
     instanceCheckIns,
     instanceDayCheckIns: (id: string) => [...instanceCheckIns(id), "day"] as const,

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 
@@ -39,6 +40,7 @@ type message struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
+	cut bool
 }
 
 type request struct {
@@ -63,6 +65,7 @@ type request struct {
 
 type response struct {
 	result json.RawMessage
+	cut    bool
 	err    error
 }
 
@@ -76,6 +79,7 @@ type Client struct {
 	mu          sync.Mutex
 	pending     map[uint64]*request
 	dialogs     map[string]bool
+	crashed     map[string]bool
 	holders     map[*Session]struct{}
 	fences      map[*pendingFence]struct{}
 	subscribers map[chan Event]eventFilter
@@ -139,30 +143,10 @@ func (c *Client) Close() error {
 	return c.closeErr
 }
 
-func readFrame(reader *bufio.Reader, limit int) ([]byte, error) {
-	var frame []byte
-	for {
-		part, err := reader.ReadSlice(0)
-		if err == nil {
-			part = part[:len(part)-1]
-		}
-		if len(part) > limit-len(frame) {
-			return nil, ErrFrameTooLarge
-		}
-		frame = append(frame, part...)
-		if err == nil {
-			return frame, nil
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, err
-		}
-	}
-}
-
 func (c *Client) read() {
 	reader := bufio.NewReader(c.pipe)
 	for {
-		data, err := readFrame(reader, c.limit)
+		data, cut, err := readFrame(reader, c.limit)
 		if err != nil {
 			c.shutdown(errors.Join(ErrDisconnected, err))
 			return
@@ -171,6 +155,9 @@ func (c *Client) read() {
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.shutdown(errors.Join(ErrDisconnected, err))
 			return
+		}
+		if m.cut = cut; cut {
+			slog.Warn("Shortened a browser message above the size limit.", "method", m.Method, "reply", m.ID != 0)
 		}
 		if err := c.receive(m); err != nil {
 			c.shutdown(err)
@@ -193,7 +180,8 @@ func (c *Client) receive(m message) error {
 		return c.publishLocked(m.Event)
 	}
 	r := c.pending[m.ID]
-	if r == nil || r.session != m.SessionID {
+	// Chromium omits the session ID when it rejects a command for a session that already ended.
+	if r == nil || r.session != m.SessionID && (m.SessionID != "" || m.Error == nil) {
 		return nil
 	}
 	// A successful debugger reply can precede the first request. Keep
@@ -214,13 +202,9 @@ func (c *Client) receive(m message) error {
 	if m.Error != nil && r.inputRelease && r.scope.fence != nil {
 		r.scope.fence.cancel()
 	}
-	res := response{result: m.Result}
+	res := response{result: m.Result, cut: m.cut}
 	if m.Error != nil {
-		res.err = &CommandError{
-			method: r.method, code: m.Error.Code,
-			interceptionGone: m.Error.Code == invalidParams && m.Error.Message == "Invalid InterceptionId.",
-			inactivePage:     m.Error.Code == -32000 && m.Error.Message == "Not attached to an active page",
-		}
+		res.err = commandFailure(r, m.Error.Code, m.Error.Message)
 	}
 	if r.dialogPaused {
 		res.err = ErrDialogPending
@@ -250,6 +234,9 @@ func (c *Client) observeReleaseLocked(e Event) {
 			return
 		}
 		sid = detached.SessionID
+	case "Inspector.targetReloadedAfterCrash":
+		delete(c.crashed, sid)
+		return
 	case "Inspector.targetCrashed", "Inspector.detached":
 		release = false
 	case pausedEvent:
@@ -257,16 +244,19 @@ func (c *Client) observeReleaseLocked(e Event) {
 		return
 	}
 	if e.Method != pausedEvent {
-		c.retirePageLocked(sid, e.Method != "Inspector.targetCrashed")
+		c.endRendererLocked(sid, e.Method == "Inspector.targetCrashed")
 	}
-	if !release || sid == "" {
-		return
+	if release && sid != "" {
+		c.completeReleasesLocked(e, sid, e.Method == pausedEvent)
 	}
+}
+
+func (c *Client) completeReleasesLocked(e Event, sid string, pausedRequest bool) {
 	for _, r := range c.pending {
 		if r.session != sid || !r.releaseForClose || r.releaseObserved {
 			continue
 		}
-		if e.Method == pausedEvent {
+		if pausedRequest {
 			var paused struct{ RequestID string }
 			if json.Unmarshal(e.Params, &paused) != nil || paused.RequestID == "" {
 				continue
@@ -327,6 +317,9 @@ func (c *Client) admit(r *request) error {
 	if err := r.rejection(); err != nil {
 		return err
 	}
+	if err := c.admitRendererLocked(r); err != nil {
+		return err
+	}
 	if key := r.fenceRelease; key != nil {
 		p, held := r.scope.held[*key]
 		if !held {
@@ -375,7 +368,7 @@ func (s *Session) ReleaseForClose(ctx context.Context, session string) error {
 	r := &request{
 		ctx: ctx, scope: s, session: session, method: "Runtime.runIfWaitingForDebugger", releaseForClose: true,
 	}
-	if err := s.send(r, nil, nil); err != nil {
+	if err := s.send(r, nil, nil); err != nil && !errors.Is(err, ErrTargetDetached) {
 		return err
 	}
 	if r.pausedRequestID == "" {
@@ -454,6 +447,9 @@ func (s *Session) awaitReply(r *request, result any) error {
 	case reply := <-r.reply:
 		if reply.err != nil || result == nil {
 			return reply.err
+		}
+		if reply.cut {
+			return ErrFrameTooLarge
 		}
 		return json.Unmarshal(reply.result, result)
 	}

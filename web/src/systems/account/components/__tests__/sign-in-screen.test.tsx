@@ -429,6 +429,9 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
   });
 
   it("UT-138: GateGraceBannerView renders the offline retry without external status or dismiss actions", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "America/Sao_Paulo",
+    } as Intl.ResolvedDateTimeFormatOptions);
     const onTryAgain = vi.fn();
     render(
       <GateGraceBannerView
@@ -439,7 +442,7 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
 
     expect(
       screen.getByText(
-        /Can't reach CompozyOS to sign in\. CompozyOS keeps working until Dec 3, 14:00\./
+        /Can't reach CompozyOS to sign in\. CompozyOS keeps working until Dec 3, 11:00\./
       )
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Try again/i }));

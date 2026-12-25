@@ -45,7 +45,7 @@ func (h *BaseHandlers) BindIngress(c *gin.Context) {
 	})
 	if err != nil {
 		if errors.Is(err, ingress.ErrUnreachable) || errors.Is(err, ingress.ErrEndpointUnverified) {
-			c.JSON(http.StatusServiceUnavailable, contract.ErrorPayload{
+			c.JSON(FailureStatus(c, http.StatusServiceUnavailable, err), contract.ErrorPayload{
 				Error: "Webhook ingress is unavailable.", Code: ingress.ErrUnavailable.Error(), Retryable: true,
 			})
 			return

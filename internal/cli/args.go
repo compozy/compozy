@@ -7,7 +7,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const unknownCommandPattern = "unknown command %q for %q"
+const (
+	unknownCommandPattern = "unknown command %q for %q"
+	commandSuggestions    = "\n\nDid you mean this?\n"
+)
 
 func exactOneNonBlankArg() cobra.PositionalArgs { return exactNonBlankArgs(1) }
 
@@ -67,7 +70,6 @@ func commandValidationError(cmd *cobra.Command, err error) error {
 }
 
 func unknownCommandError(cmd *cobra.Command, err error) error {
-	const suggestions = "\n\nDid you mean this?\n"
 	var name, path string
 	n, scanErr := fmt.Sscanf(err.Error(), unknownCommandPattern, &name, &path)
 	if scanErr != nil || n != 2 || path != cmd.CommandPath() {
@@ -80,8 +82,8 @@ func unknownCommandError(cmd *cobra.Command, err error) error {
 	if rest == "" {
 		return commandValidationMessage(err, unknownCommandPattern, name, path)
 	}
-	if choices, ok := strings.CutPrefix(rest, suggestions); ok {
-		return commandValidationMessage(err, unknownCommandPattern+suggestions+"%s", name, path, choices)
+	if choices, ok := strings.CutPrefix(rest, commandSuggestions); ok {
+		return commandValidationMessage(err, unknownCommandPattern+commandSuggestions+"%s", name, path, choices)
 	}
 	return err
 }

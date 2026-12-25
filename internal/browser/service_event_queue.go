@@ -71,7 +71,7 @@ func (t *liveTab) queueEvents(ctx context.Context, source <-chan CDPEvent, out c
 				slog.WarnContext(ctx, "The browser event queue is full.", fieldTabID, t.id,
 					"method", e.Method, "queued_events", len(q.pending), "queued_bytes", q.bytes)
 				// The worker can still wait for Chromium. Stop it with the tab.
-				t.failEventWorker(ctx)
+				t.failEventWorker(ctx, eventQueueFull)
 				return
 			}
 		}

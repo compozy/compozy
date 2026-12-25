@@ -189,8 +189,8 @@ func (h *BaseHandlers) HandlePromoteSessionInput(c *gin.Context) {
 func SessionInputPayloadFromSession(input session.PendingInput) contract.SessionInputPayload {
 	payload := contract.SessionInputPayload{
 		HeldReason: input.HeldReason, HeldInstanceID: input.HeldInstanceID,
-		Held: input.Held,
-		ID:   input.ID, SessionID: input.SessionID, MessageID: input.MessageID,
+		Held: input.Held, HeldUntil: input.HeldUntil,
+		ID: input.ID, SessionID: input.SessionID, MessageID: input.MessageID,
 		Origin:         storedPromptOriginPayload(input.Origin),
 		SyntheticKind:  input.SyntheticKind,
 		IdempotencyKey: input.IdempotencyKey, TargetTurnID: input.TargetTurnID,

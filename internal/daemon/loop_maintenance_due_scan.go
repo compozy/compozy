@@ -110,11 +110,8 @@ func (s loopMaintenanceSource) enqueueDueLoopRetryWakes(
 		s.loopRetryDueScan.cursor,
 		defaultLoopRetryDueScanPageSize,
 	)
-	if err != nil {
-		return err
-	}
 	s.loopRetryDueScan.cursor = next
-	return nil
+	return err
 }
 
 func (s loopMaintenanceSource) resumeDueLoopWaits(ctx context.Context, now time.Time) error {
@@ -133,11 +130,8 @@ func (s loopMaintenanceSource) resumeDueLoopWaits(ctx context.Context, now time.
 		s.loopWaitDueScan.cursor,
 		defaultLoopRetryDueScanPageSize,
 	)
-	if err != nil {
-		return err
-	}
 	s.loopWaitDueScan.cursor = next
-	return nil
+	return err
 }
 
 func (s loopMaintenanceSource) escalateDueLoopWaits(ctx context.Context, now time.Time) error {
@@ -156,11 +150,8 @@ func (s loopMaintenanceSource) escalateDueLoopWaits(ctx context.Context, now tim
 		s.loopWaitEscalationScan.cursor,
 		defaultLoopRetryDueScanPageSize,
 	)
-	if err != nil {
-		return err
-	}
 	s.loopWaitEscalationScan.cursor = next
-	return nil
+	return err
 }
 
 func (s loopMaintenanceSource) sweepLoopAdmissionClaims(ctx context.Context, now time.Time) error {

@@ -20,6 +20,7 @@ func newWhoamiCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   "whoami",
 		Short: "Print the current CompozyOS agent identity from environment variables",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			identity := IdentityRecord{
 				SessionID: deps.getenv(envSessionID),

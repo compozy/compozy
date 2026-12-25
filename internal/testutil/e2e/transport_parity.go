@@ -80,8 +80,8 @@ func SummarizeRunProjection(run compozycontract.RunPayload) RunProjectionSummary
 }
 
 // ValidateWebhookRunProjection confirms that transport-specific reads agree
-// with the run returned by HTTP webhook ingress, while staying intentionally
-// narrow about which fields define parity.
+// with each other and with the run that HTTP webhook ingress accepted. Ingress
+// answers before the session starts, so its status and session are not final.
 func ValidateWebhookRunProjection(
 	delivery compozycontract.WebhookDeliveryPayload,
 	projections ...compozycontract.RunPayload,
@@ -93,11 +93,18 @@ func ValidateWebhookRunProjection(
 		return fmt.Errorf("webhook delivery returned %d runs, want 1", len(delivery.Runs))
 	}
 
-	expected := SummarizeRunProjection(delivery.Runs[0])
-	if expected.ID == "" {
+	accepted := SummarizeRunProjection(delivery.Runs[0])
+	if accepted.ID == "" {
 		return errors.New("webhook delivery run id is required")
 	}
+	if len(projections) == 0 {
+		return errors.New("webhook run projections are required")
+	}
 
+	expected := SummarizeRunProjection(projections[0])
+	if expected.ID != accepted.ID || expected.TriggerID != accepted.TriggerID {
+		return fmt.Errorf("run projection 0 = %#v, want accepted run %#v", expected, accepted)
+	}
 	for idx, projection := range projections {
 		got := SummarizeRunProjection(projection)
 		if got != expected {

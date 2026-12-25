@@ -58,7 +58,6 @@ export function StopTerminalAction({
   // An all-profiles view only reads.
   const readOnly = useProfileReadScopeParams().all_profiles;
   const stop = useMutation({
-    networkMode: "always",
     mutationFn: () => stopTerminal(scope, terminal),
     onError: error =>
       toast.error(

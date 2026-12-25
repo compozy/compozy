@@ -30,11 +30,12 @@ import (
 const (
 	plantedRedactionSecret = "sk-ant-api03-compozyredactionfixture1234567890"
 	loopRedactionSecret    = "compozy_claim_LOOP_REDACTION_SECRET_1234567890"
-	loopRedactionEnv       = "COMPOZY_E2E_LOOP_REDACTION_TOKEN"
-	loopRedactionWorker    = "loop-redaction-worker"
-	wantClaimTokenHash     = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	wantEnvelopeSessionID  = "550e8400-e29b-41d4-a716-446655440000"
-	wantEnvelopeRunID      = "62f82910-18ca-4f2e-aa4a-54dcde9fe761"
+	// A gate command does not receive a variable whose name marks a credential.
+	loopRedactionEnv      = "COMPOZY_E2E_LOOP_REDACTION_SAMPLE"
+	loopRedactionWorker   = "loop-redaction-worker"
+	wantClaimTokenHash    = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	wantEnvelopeSessionID = "550e8400-e29b-41d4-a716-446655440000"
+	wantEnvelopeRunID     = "62f82910-18ca-4f2e-aa4a-54dcde9fe761"
 )
 
 func TestDaemonE2ERedactsAgentOutputBeforeStreamingAndDurableAppend(t *testing.T) {

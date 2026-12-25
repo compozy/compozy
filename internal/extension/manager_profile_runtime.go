@@ -27,6 +27,11 @@ func (m *Manager) ensureProfileRuntime(ctx context.Context, key InstanceKey) (In
 	if err := key.Validate(); err != nil {
 		return InstanceKey{}, err
 	}
+	leave, err := m.enterPackage(key.Name)
+	if err != nil {
+		return InstanceKey{}, err
+	}
+	defer leave()
 	if !key.IsGlobal() {
 		workspaceCoordinator := m.coordinatorFor(InstanceKey{Name: key.Name, WorkspaceID: key.WorkspaceID})
 		workspaceCoordinator.Lock()

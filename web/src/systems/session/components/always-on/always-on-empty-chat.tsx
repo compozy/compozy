@@ -48,9 +48,6 @@ export interface AlwaysOnEmptyChatStarter {
   prompt: string;
 }
 
-const READ_PREVIEW_PROMPT =
-  "Run a read-only preview of my connected tools and show what you find before scheduling anything.";
-
 const CONNECTED_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[] => [
   {
     id: "read-preview",
@@ -60,7 +57,9 @@ const CONNECTED_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[]
     get subtitle() {
       return m.session_background_verify_what_this_agent_reads_before_scheduling_a({}, { locale });
     },
-    prompt: READ_PREVIEW_PROMPT,
+    get prompt() {
+      return m.session_background_read_preview_prompt({}, { locale });
+    },
   },
   {
     id: "watch-reply",
@@ -70,8 +69,9 @@ const CONNECTED_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[]
     get subtitle() {
       return m.session_background_preview_a_thread_first_then_alert_if_unanswered({}, { locale });
     },
-    prompt:
-      "Preview reading my latest open thread first, then watch for a reply and propose a follow-up if it goes quiet.",
+    get prompt() {
+      return m.session_background_watch_reply_prompt({}, { locale });
+    },
   },
   {
     id: "recurring-brief",
@@ -84,7 +84,9 @@ const CONNECTED_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[]
         { locale }
       );
     },
-    prompt: "Preview today's schedule first, then set up a weekday morning briefing at 08:00.",
+    get prompt() {
+      return m.session_background_recurring_brief_prompt({}, { locale });
+    },
   },
 ];
 
@@ -97,7 +99,9 @@ const NO_TOOLS_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[] 
     get subtitle() {
       return m.session_background_runs_on_your_schedule_with_no_apps_needed({}, { locale });
     },
-    prompt: "Remind me Friday at 10:00 to review my open follow-ups.",
+    get prompt() {
+      return m.session_background_personal_reminder_prompt({}, { locale });
+    },
   },
   {
     id: "weekly-wrapup",
@@ -107,7 +111,9 @@ const NO_TOOLS_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[] 
     get subtitle() {
       return m.session_background_collect_open_loose_ends_every_friday_at_16({}, { locale });
     },
-    prompt: "Every Friday at 16:30, send me a short wrap-up of unresolved items we discussed.",
+    get prompt() {
+      return m.session_background_weekly_wrap_up_prompt({}, { locale });
+    },
   },
   {
     id: "connect-app-watch",
@@ -118,7 +124,9 @@ const NO_TOOLS_STARTERS = (locale: Locale): readonly AlwaysOnEmptyChatStarter[] 
       return m.session_background_connect_an_app_to_verify_updates_read_only({}, { locale });
     },
     requiresApp: true,
-    prompt: "Preview reading my connected app before turning on a watch.",
+    get prompt() {
+      return m.session_background_connected_app_prompt({}, { locale });
+    },
   },
 ];
 
@@ -183,7 +191,7 @@ export function AlwaysOnEmptyChat({
     }
     setShowConnectPrompt(false);
     setSelectedId("read-preview");
-    onSelectPrompt(READ_PREVIEW_PROMPT);
+    onSelectPrompt(m.session_background_read_preview_prompt({}, { locale }));
   };
 
   return (

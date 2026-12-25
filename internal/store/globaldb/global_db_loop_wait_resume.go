@@ -100,6 +100,9 @@ func (g *LoopRepo) completeWaitResume(
 	run looppkg.Run,
 	wait looppkg.NodeWait,
 ) (looppkg.WaitResumeResult, error) {
+	if err := clearBlockedLoopWait(ctx, exec, mutation.RunID, mutation.NodeID, mutation.RequestedAt); err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
 	parkedFor := max(mutation.RequestedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
 	if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
 		return looppkg.WaitResumeResult{}, err

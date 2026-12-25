@@ -53,6 +53,15 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
     Check that the page keeps its text without a reload. Verify one release and no later agent input.
     Verify that the operator gets the full idle period after recovery. Repeat with 250 ms and with no delay.
 
+## Let an agent work in a hidden page of the desktop app
+
+1. Open a page with a button and a text field on **This computer**. Let an agent click the button one time.
+2. Select a different tab of Browser, so that the page is hidden. Have the agent click the button 10 times.
+   Verify that each click succeeds. Record the time of each click.
+3. Have the agent type a long text. Stop its turn during the input. Have a second agent take control immediately.
+   Verify that the second agent gets control in less than 3 seconds and that no error reports a failed release.
+4. Show the page again. Verify that it has no pressed key or button and that it accepts your input.
+
 ## Follow the agent pointer
 
 1. Open a streamed page. Have the agent hover, click, drag and scroll at specific points.
@@ -66,6 +75,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 1. Open a scrollable streamed page with `apple banana apple`. Select **More**, then **Find on page**.
 2. Enter `apple`. Check that the first match has a visible highlight at **1/2**.
 3. Press Enter. Verify that only the second match has a highlight at **2/2**.
+   Press Command+G, then Command+Shift+G (Control off macOS). Verify **1/2**, then **2/2**.
+   Verify that the browser that shows CompozyOS does not open its own find bar.
 4. Scroll, zoom and resize the pane. Verify that the highlight stays on the same word after each change.
 5. Change the query to `banana`. Verify that the previous highlight disappears immediately.
 6. Close Find. Check that the highlight disappears. Repeat the search and navigate to another document.
@@ -76,6 +87,8 @@ Browser UX · S8 · US-014 · US-015 · E2E-007
 1. Let an agent take control. Move the pointer over its name in the toolbar.
    Verify that the tooltip says **You can scroll, find, zoom and copy.**
 2. Make the window narrow. Verify that the name becomes shorter, then an icon. **Take control** keeps its label.
+   At 390 px, verify that the address takes the space of Back, Forward and Reload while the agent has control.
+   Take control and verify that Back and Reload come back and that Forward is in the **More** menu.
 3. Take control while a second agent waits. Verify that the toolbar shows the number of agents that wait.
 4. Connect a viewer with read access. Verify that it shows **You can view this page only** and no action.
 5. Start a sign-in request, then open DevTools. Verify that each one shows a strip above the page.

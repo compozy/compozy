@@ -34,3 +34,6 @@ QA impact 2026-08-20: Loops catalog ListingToolbar search height now uses `--hei
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+QA impact 2026-12-25: the budget policy select of the run form grows to the name of its option. In Português (Brasil),
+select both values at 360 px and at desktop width. The complete name shows and the select stays inside its row.

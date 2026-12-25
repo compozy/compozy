@@ -20,6 +20,7 @@ import type { AgentCreateNameIssue } from "../hooks/use-agent-create-view-state"
 import { agentCreateAppearance, type AgentCreateDialogDraft } from "../lib/agent-create-draft";
 import {
   AGENT_INSTRUCTION_TEMPLATES,
+  isStarterText,
   type AgentInstructionTemplate,
 } from "../lib/agent-instruction-templates";
 import { AgentAvatarChooser } from "./agent-avatar-chooser";
@@ -71,13 +72,14 @@ export function AgentCreateIdentity({
   const locale = useLocale();
 
   return (
-    <div className="flex items-center gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
+    <div className="flex items-start gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
       <AgentAvatarChooser
         appearance={agentCreateAppearance(draft)}
         name={draft.displayName}
         onChange={appearance => onChange({ appearance })}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      {/* The name message goes into the space below the fields, so nothing moves while you type. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-1 @sm/agent-create:-mb-3 @sm/agent-create:pt-4">
         <Input
           aria-invalid={issue ? true : undefined}
           aria-label={m.agent_name({}, { locale })}
@@ -131,7 +133,8 @@ export function AgentCreateIdentityRead({ draft }: { draft: AgentCreateDialogDra
 /** Words someone wrote stay: a starting point joins them instead of replacing them. */
 function withTemplate(current: string, body: string) {
   const own =
-    current.trim() !== "" && !AGENT_INSTRUCTION_TEMPLATES.some(item => item.body === current);
+    current.trim() !== "" &&
+    !AGENT_INSTRUCTION_TEMPLATES.some(item => isStarterText(item.body, current));
   return own ? `${current}\n\n${body}` : body;
 }
 
@@ -155,7 +158,7 @@ function TemplateGroup({
       <Eyebrow className="text-subtle">{heading}</Eyebrow>
       <div className="flex flex-wrap gap-1.5">
         {templates.map(template => {
-          const active = value === template.body;
+          const active = isStarterText(template.body, value);
           return (
             <Button
               aria-pressed={active}
@@ -194,9 +197,9 @@ export function AgentCreateInstructions({
   const locale = useLocale();
 
   const value = draft.prompt;
-  const activeTemplate = AGENT_INSTRUCTION_TEMPLATES.find(item => item.body === value);
+  const activeTemplate = AGENT_INSTRUCTION_TEMPLATES.find(item => isStarterText(item.body, value));
   const handleSelect = (template: AgentInstructionTemplate) => {
-    const nextPrompt = withTemplate(value, template.body);
+    const nextPrompt = withTemplate(value, template.body({}, { locale }));
     if (onSelectTemplate) onSelectTemplate(template, nextPrompt);
     else onChange(nextPrompt);
   };
@@ -218,7 +221,11 @@ export function AgentCreateInstructions({
       </div>
       <Field className="flex-[1_0_auto]" data-invalid={Boolean(error)}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <FieldLabel htmlFor="agent-create-prompt">
+          <FieldLabel
+            id="agent-create-prompt-label"
+            // A label names and focuses a form control only, and the editor is not one.
+            onClick={() => document.getElementById("agent-create-prompt")?.focus()}
+          >
             {m.agent_instructions({}, { locale })}
           </FieldLabel>
           <div className="flex flex-wrap items-center gap-2">
@@ -242,6 +249,9 @@ export function AgentCreateInstructions({
           </div>
         </div>
         <MarkdownEditor
+          aria-describedby={error ? "agent-create-prompt-error" : undefined}
+          aria-invalid={Boolean(error)}
+          aria-labelledby="agent-create-prompt-label"
           className="min-h-60 flex-1 [&>div:last-child]:max-h-none [&>div:last-child]:flex-1"
           contentClassName="min-h-48"
           data-testid="agent-create-prompt"
@@ -250,7 +260,7 @@ export function AgentCreateInstructions({
           placeholder={m.agent_write_it_the_way_youd_brief_a_new({}, { locale })}
           value={value}
         />
-        <FieldError>{error}</FieldError>
+        <FieldError id="agent-create-prompt-error">{error}</FieldError>
       </Field>
     </div>
   );

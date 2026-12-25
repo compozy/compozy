@@ -11,6 +11,7 @@ import (
 
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 	"github.com/compozy/compozy/internal/remoteproto"
 )
@@ -80,6 +81,7 @@ func (r *controlRoutes) billingError(w http.ResponseWriter, req *http.Request, e
 		WriteJSON(w, f.Status, ErrorResponse{Code: f.Code, Error: f.Message, Source: f.Source})
 		return
 	}
-	r.config.Logger.WarnContext(req.Context(), "Cloud billing request failed", "route", req.Pattern)
+	r.config.Logger.WarnContext(req.Context(), "Cloud billing request failed",
+		"route", req.Pattern, "cause", observe.ErrorClass(err))
 	writeUnavailable(w)
 }

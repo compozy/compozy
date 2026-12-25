@@ -27,6 +27,8 @@ export interface WorktreeAdoptDialogProps {
   discovered: DiscoveredWorktreePayload | null;
   /** Set when the daemon refused adoption; replaces the confirm entirely. */
   refusal: WorktreeRefusal | null;
+  /** A failure that is no refusal, such as a lost connection. The confirm stays for a new try. */
+  error?: string | null;
   isAdopting: boolean;
   onConfirm: () => void;
 }
@@ -41,6 +43,7 @@ export function WorktreeAdoptDialog({
   onOpenChange,
   discovered,
   refusal,
+  error,
   isAdopting,
   onConfirm,
 }: WorktreeAdoptDialogProps) {
@@ -130,6 +133,7 @@ export function WorktreeAdoptDialog({
       confirmLabel={m.workspace_adopt_worktree_9({}, { locale })}
       cancelLabel={m.workspace_cancel({}, { locale })}
       isPending={isAdopting}
+      error={error}
       onConfirm={onConfirm}
       confirmIcon={ShieldAlert}
       contentProps={{ "data-testid": "worktree-adopt-confirm" }}

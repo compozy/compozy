@@ -3,7 +3,7 @@ import * as m from "@compozy/i18n/messages/terminal";
 /**
  * Catching up after the daemon skipped output.
  *
- * A `GAP` frame, or an attach the daemon marks truncated, both mean the same
+ * A `GAP` frame, or a resumed attach the daemon marks truncated, both mean the same
  * thing: the screen in front of this viewer is no longer a continuation of what
  * ran. Continuing to paint would be a lie about what happened, so the screen is
  * rebuilt from the server's own snapshot and the live tail is reconciled
@@ -14,22 +14,11 @@ import * as m from "@compozy/i18n/messages/terminal";
  */
 
 import type { TerminalGapBuffer } from "./terminal-gap-buffer";
+import { terminalPreambleModes } from "./terminal-mode-preamble";
 
-// Only accept the daemon's canonical DEC mode list and application keypad.
-// A reset already runs inside the queue. Never replay a query or an OSC string.
-const SCREEN_MODE = /^(?:[=>]|\[\?(?:1|7|9|25|47|100[023456]|101[56]|104[79]|2004)[hl])$/;
-
-function screenContent(content: string, preamble = "") {
-  const text = content.replace(/\r?\n/g, "\r\n");
-  if (!preamble || preamble.length > 256) return text;
-  const modes = preamble.startsWith("\x1bc") ? preamble.slice(2) : preamble;
-  if (!modes.startsWith("\x1b")) return text;
-  return modes
-    .slice(1)
-    .split("\x1b")
-    .every(mode => SCREEN_MODE.test(mode))
-    ? modes + text
-    : text;
+/** A reset already runs inside the queue, so only the modes behind it are written. */
+function screenContent(content: string, preamble?: string) {
+  return (terminalPreambleModes(preamble) ?? "") + content.replace(/\r?\n/g, "\r\n");
 }
 
 export interface TerminalResyncPort {

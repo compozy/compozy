@@ -1,8 +1,9 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_status";
 // Why a session reads "Needs attention" (#760). The daemon raises the badge for
-// a stop it could not verify (`attention`), for a child whose turn ended without
-// delivering (`attention: "ended_early"`, #1065), or for supervision evidence it could
+// a stop it could not verify (`attention`), for a turn that failed (`attention:
+// "turn_failed"`), for a child whose turn ended without delivering (`attention:
+// "ended_early"`, #1065), or for supervision evidence it could
 // not trust (`internal/session/work_signal_registry.go`): a source that reported
 // an explicit blocker (`attention`), went stale (`stale`), or could not be read
 // (`unknown`). Both causes already ride on the session payload, so the reason
@@ -62,8 +63,34 @@ const getStopReason = m.session_status_stop_not_confirmed;
 /** The daemon's attention code for a child turn that ended without delivering. */
 export const ENDED_EARLY_ATTENTION = "ended_early";
 
-const getEndedEarlyReason = m.session_status_stopped_before_delivering;
-const getEndedEarlyDetail = m.session_status_stopped_before_delivering_no_pull_request_and_nothing;
+/** The daemon's attention code for a session whose last turn failed. */
+export const TURN_FAILED_ATTENTION = "turn_failed";
+
+/** How the last turn ended, when the daemon names it as the cause. */
+function turnEndReason(
+  attention: string | undefined,
+  locale: Locale
+): SessionAttentionReason | null {
+  if (attention === ENDED_EARLY_ATTENTION) {
+    return {
+      summary: m.session_status_stopped_before_delivering({}, { locale }),
+      detail: m.session_status_stopped_before_delivering_no_pull_request_and_nothing(
+        {},
+        { locale }
+      ),
+    };
+  }
+  if (attention === TURN_FAILED_ATTENTION) {
+    const failed = m.session_status_turn_failed({}, { locale });
+    return { summary: failed, detail: failed };
+  }
+  return null;
+}
+
+/** Whether the attention names how the last turn ended, so Mark as seen can clear it. */
+export function namesTurnEnd(attention: string | undefined): boolean {
+  return attention === ENDED_EARLY_ATTENTION || attention === TURN_FAILED_ATTENTION;
+}
 
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -97,19 +124,20 @@ function sourceDetail(source: SourceState, locale: Locale): string {
 const SOURCE_RANK: Record<string, number> = { attention: 0, stale: 1, unknown: 2 };
 
 /**
- * Why a session needs you, including both causes when a Later return and an
- * early stop overlap. Returns `null` when the payload names no cause.
+ * Why a session needs you, including both causes when a Later return and the
+ * end of a turn overlap. Returns `null` when the payload names no cause.
  */
 export function sessionAttentionReason(
   session: AttentionSource,
   badge: string,
   locale: Locale = getLocale()
 ): SessionAttentionReason | null {
+  const turnEnd = badge === "needs-attention" ? turnEndReason(session.attention, locale) : null;
   if (session.returned_from_later_at) {
-    if (badge === "needs-attention" && session.attention === ENDED_EARLY_ATTENTION) {
+    if (turnEnd) {
       return {
         summary: `${getBackFromLaterReason({}, { locale })} (+1)`,
-        detail: `${getBackFromLaterReason({}, { locale })}\n${getEndedEarlyDetail({}, { locale })}`,
+        detail: `${getBackFromLaterReason({}, { locale })}\n${turnEnd.detail}`,
       };
     }
     return {
@@ -123,9 +151,9 @@ export function sessionAttentionReason(
   if (sessionStopAttention(session)) {
     lines.push(getStopReason({}, { locale }));
     summaries.push(getStopReason({}, { locale }));
-  } else if (session.attention === ENDED_EARLY_ATTENTION) {
-    lines.push(getEndedEarlyDetail({}, { locale }));
-    summaries.push(getEndedEarlyReason({}, { locale }));
+  } else if (turnEnd) {
+    lines.push(turnEnd.detail);
+    summaries.push(turnEnd.summary);
   }
   const sources = (session.supervision?.sources ?? [])
     .filter(source => source.state in SOURCE_RANK)

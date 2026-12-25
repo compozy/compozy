@@ -13,11 +13,10 @@ import (
 	acpsdk "github.com/coder/acp-go-sdk"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
-	shellquote "github.com/kballard/go-shellquote"
 )
 
 func parseCommandString(command string) (string, []string, error) {
-	parts, err := shellquote.Split(command)
+	parts, err := compozyconfig.SplitCommand(command)
 	if err != nil {
 		return "", nil, fmt.Errorf("acp: parse command %s: %w", compozyconfig.CommandFingerprint(command), err)
 	}

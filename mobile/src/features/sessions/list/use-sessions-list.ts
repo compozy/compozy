@@ -1,3 +1,4 @@
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { useDataSource } from "@/data/data-source-context";
@@ -6,7 +7,16 @@ import { useComputers } from "../../computers/use-computers";
 import { useSessionView } from "./session-view-store";
 import { sessionsListStoreFor } from "./sessions-list-store";
 
-/** Loads the sessions of every computer and keeps them fresh while the screen shows. */
+/**
+ * Keeps the sessions of every computer fresh while this screen has the focus. Without such a screen,
+ * for example under an open session, the list keeps its last rows and reads nothing.
+ */
+export function useFreshSessionsList(): void {
+  const { sessions } = useDataSource();
+  useFocusEffect(sessionsListStoreFor(sessions).show);
+}
+
+/** Loads the sessions of every computer. `useFreshSessionsList` keeps them fresh. */
 export function useSessionsList() {
   const data = useDataSource();
   const { state: computers, refresh: refreshComputers } = useComputers();

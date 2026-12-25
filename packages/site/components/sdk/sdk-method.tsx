@@ -7,6 +7,7 @@ import { CodeBlock, cn } from "@compozy/ui";
 
 import { BELOW_HEADER, LINE } from "@/components/docs/docs-classes";
 import { CodeFrame } from "@/components/docs/docs-prose";
+import { ScrollRegion } from "@/components/docs/scroll-region";
 import { SDK_METHOD_ANCHOR } from "@/components/sdk/sdk-classes";
 import { SdkFieldRow, SdkFields } from "@/components/sdk/sdk-symbol";
 import {
@@ -59,9 +60,10 @@ function CallShape({
   const signature = signatureOf(resource, method, lang);
   const returns = returnsOf(method, lang);
   return (
-    <p
+    <ScrollRegion
+      content="code"
       className={cn(
-        "mt-6 mb-0 overflow-x-auto rounded-[12px] border bg-[#0d0d0d] px-4 py-3 font-mono text-[13.5px]/[1.6] whitespace-pre text-fg",
+        "mt-6 mb-0 rounded-[12px] border bg-[#0d0d0d] px-4 py-3 font-mono text-[13.5px]/[1.6] whitespace-pre text-fg",
         LINE
       )}
     >
@@ -73,7 +75,7 @@ function CallShape({
           {returns ? <span className="text-subtle">{`  →  ${returns}`}</span> : null}
         </>
       )}
-    </p>
+    </ScrollRegion>
   );
 }
 
@@ -139,7 +141,12 @@ export function SdkMethodEntry({
             <span className={METHOD_TONE[method.method] ?? "text-fg"}>{method.method}</span>{" "}
             {method.path}
           </span>
-          <span className={TAG}>{method.app ? "app tokens allowed" : "app tokens denied"}</span>
+          <span className={TAG}>
+            {m.docs_reference_tokens({}, { locale })}{" "}
+            {method.app
+              ? m.docs_reference_allowed({}, { locale })
+              : m.docs_reference_denied({}, { locale })}
+          </span>
         </p>
       </div>
       <div className={cn("min-w-0 xl:sticky xl:self-start xl:pt-16", BELOW_HEADER)}>

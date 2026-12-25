@@ -24,6 +24,7 @@ export const policy = {
 type Request = {
   webContentsId?: number;
   webContents?: Pick<WebContents, "session" | "getType">;
+  initiatorOrigin?: string;
   url: string;
   resourceType: string;
 };
@@ -33,6 +34,8 @@ type PermissionDetails = {
   requestingUrl: string;
   embeddingOrigin?: string;
   securityOrigin?: string;
+  mediaType?: string;
+  mediaTypes?: string[];
 };
 type Check = (
   wc: WebContents | null,
@@ -88,6 +91,7 @@ export function electronFixture() {
     mainFrame: {
       origin: site,
       frames: [],
+      framesInSubtree: [{ origin: site }],
       executeJavaScript: vi.fn(async (_code: string) => {}),
     },
     hostWebContents: product,
@@ -198,10 +202,10 @@ export function electronFixture() {
   };
 }
 
-/** The certificate that Electron gives with a certificate error. */
-export function certificateOf(data: string) {
+/** The certificate that Electron gives with an event. */
+export function certificateOf(data: string, subjectName = "a.invalid") {
   const validExpiry = Date.UTC(2027, 0) / 1000;
-  return { data, subjectName: "a.invalid", issuerName: "Orchard CA", validExpiry };
+  return { data, subjectName, issuerName: "Orchard CA", validExpiry };
 }
 
 // Writes are daemon-bound frames. Inject replies independently so a request never echoes to the relay.

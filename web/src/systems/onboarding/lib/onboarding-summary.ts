@@ -16,8 +16,10 @@ export interface OnboardingSummary {
 
 export interface OnboardingSummaryInput {
   step: number;
-  /** Configuration or commit error; takes over the footer when present. */
-  error: string | null;
+  /** A save that failed; reported before anything the step still needs. */
+  commitError: string | null;
+  /** An answer the step still needs; takes over the footer when present. */
+  configurationError: string | null;
   runtime: {
     providerName: string;
     modelName: string;
@@ -82,21 +84,24 @@ function workspacesSummary(
   };
 }
 
+function errorSummary(label: string, message: string | null): OnboardingSummary | null {
+  if (message === null || message.trim().length === 0) return null;
+  return { label, value: message, tone: "destructive" };
+}
+
 /**
  * The footer answers one question — "what happens when I press Continue?" — so
- * an unanswered requirement replaces the summary rather than sitting beside it.
+ * a failed save or an unanswered requirement replaces the summary rather than
+ * sitting beside it.
  */
 export function onboardingSummary(
   input: OnboardingSummaryInput,
   locale: Locale = getLocale()
 ): OnboardingSummary {
-  if (input.error !== null && input.error.trim().length > 0) {
-    return {
-      label: m.onboarding_needs_an_answer({}, { locale }),
-      value: input.error,
-      tone: "destructive",
-    };
-  }
+  const error =
+    errorSummary(m.onboarding_couldnt_save({}, { locale }), input.commitError) ??
+    errorSummary(m.onboarding_needs_an_answer({}, { locale }), input.configurationError);
+  if (error) return error;
   return input.step === 1
     ? runtimeSummary(input.runtime, locale)
     : workspacesSummary(input.workspaces, locale);

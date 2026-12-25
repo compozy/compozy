@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestHostedDomainIsolation(t *testing.T) {
@@ -79,4 +80,48 @@ func TestHostedDomainIsolation(t *testing.T) {
 			)
 		}
 	})
+}
+
+func TestHostedRateLimit(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, header string
+		wait         time.Duration
+	}{
+		{"Should wait for the time that Cloudflare names", "120", 2 * time.Minute},
+		{"Should wait one minute without a named time", "", time.Minute},
+		{"Should wait at most five minutes", "86400", 5 * time.Minute},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				if test.header != "" {
+					w.Header().Set("Retry-After", test.header)
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			t.Cleanup(server.Close)
+			client, err := New(Config{Domain: StagingDomain, AccountID: "test", ZoneID: "test",
+				Token: "test-fixture", BaseURL: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+			client.now = func() time.Time { return now }
+			remove := func(want int32) {
+				t.Helper()
+				err := client.Delete(t.Context(), "dev-7f3k."+StagingDomain, 3, "")
+				if !RateLimited(err) || !Temporary(err) || requests.Load() != want {
+					t.Fatalf("delete = %v after %d requests, want %d", err, requests.Load(), want)
+				}
+			}
+			remove(1)
+			now = now.Add(test.wait - time.Second)
+			remove(1)
+			now = now.Add(time.Second)
+			remove(2)
+		})
+	}
 }

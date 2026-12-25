@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -20,23 +21,43 @@ func (h *Host) disableListeners(ctx context.Context, cfg config.RemoteConfig) er
 				return err
 			}
 		}
-		if err := h.cloud.UpdateRemoteAccess(ctx, h.identity.ComputerID, run.control.key, false, nil); err != nil {
+		if err := h.updateRemoteAccess(ctx, run, false, nil); err != nil {
 			if turnOffHosted {
 				h.restartHostedRoute(run)
 			}
 			return err
 		}
 		h.stopLocked()
-	} else if turnOffHosted {
-		keys, err := loadHostKeys(h.account, h.identity, h.opts.Now())
-		if err != nil {
+	} else if turnOffHosted || h.fault != nil {
+		if err := h.withdrawStopped(ctx, turnOffHosted); err != nil {
 			return err
 		}
+	}
+	if err := h.clearIngress(ctx); err != nil {
+		return err
+	}
+	h.fault = nil
+	return nil
+}
+
+// withdrawStopped tells the cloud that remote access or its hosted route is off while nothing runs here. Without its
+// keys the computer cannot call the cloud, so the change is local. "Remove computer" of the account clears the rest.
+func (h *Host) withdrawStopped(ctx context.Context, hosted bool) error {
+	keys, err := loadHostKeys(h.account, h.identity, h.opts.Now())
+	if err != nil {
+		h.opts.Logger.WarnContext(ctx, "Turned off remote access on this computer only",
+			"computer_id", h.identity.ComputerID, "error", err)
+		return nil
+	}
+	if hosted {
 		if err := h.deleteHostedTunnel(ctx, keys.signing); err != nil {
 			return err
 		}
 	}
-	return h.clearIngress(ctx)
+	if h.fault == nil {
+		return nil
+	}
+	return h.cloud.UpdateRemoteAccess(ctx, h.identity.ComputerID, keys.signing, false, nil)
 }
 
 func (h *Host) reconfigure(ctx context.Context, cfg config.RemoteConfig) error {
@@ -79,13 +100,7 @@ func (h *Host) reconfigureListeners(
 	publish := func(endpoints []string, bound string) error {
 		hosted = bound
 		if previous.Direct.Enabled || cfg.Direct.Enabled {
-			if err := h.cloud.UpdateRemoteAccess(
-				ctx,
-				h.identity.ComputerID,
-				run.control.key,
-				true,
-				endpoints,
-			); err != nil {
+			if err := h.updateRemoteAccess(ctx, run, true, endpoints); err != nil {
 				return err
 			}
 		}
@@ -96,12 +111,24 @@ func (h *Host) reconfigureListeners(
 		}
 		return nil
 	}
-	if err := run.listeners.apply(run.ctx, cfg, run.handler, publish); err != nil {
+	desired, err := h.listenerAddresses(cfg)
+	if err == nil {
+		// An address that already failed must not refuse this change. The minute sweep opens it later.
+		required := slices.DeleteFunc(slices.Clone(desired), func(address listenAddress) bool {
+			_, failed := run.listenFaults[address]
+			return failed
+		})
+		err = run.listeners.apply(run.ctx, h.opts.Logger, required, run.handler, publish)
+	}
+	if err != nil {
 		if off {
 			h.restartHostedRoute(run)
 		}
-		return err
+		return explainStart(err)
 	}
+	maps.DeleteFunc(run.listenFaults, func(address listenAddress, _ RemoteDiagnosis) bool {
+		return !slices.Contains(desired, address)
+	})
 	if previous.HostedListener != cfg.HostedListener || previous.CloudRoute != cfg.CloudRoute {
 		h.replaceHostedRoute(run, hosted, initial)
 	}

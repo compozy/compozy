@@ -20,6 +20,18 @@ describe("marketplace UI helpers", () => {
 
   it.each([
     [{ tier: "official", trust: { checksum_verified: true } }, "Official · checked by CompozyOS"],
+    [
+      { tier: "official", trust: { checksum_verified: false, decision: "verified" } },
+      "Official · checked by CompozyOS",
+    ],
+    [
+      { tier: "community", trust: { checksum_verified: false, decision: "allowed_unverified" } },
+      "Community · not verified",
+    ],
+    [
+      { tier: "community", trust: { checksum_verified: false, decision: "blocked" } },
+      "Community · not verified",
+    ],
     [{ tier: "community", trust: { checksum_verified: false } }, "Community · not verified"],
     [{ tier: undefined, trust: null }, "Community · not verified"],
   ])("Should summarize trust in one plain sentence", (entry, expected) => {

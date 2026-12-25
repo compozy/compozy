@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/compozy/compozy/internal/cloud/cloudflare"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/cloud/store"
 )
 
@@ -73,7 +75,8 @@ func (s *Service) finishHostedDelete(ctx context.Context, ref store.TunnelRef) {
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), hostedWorkTimeout)
 	defer cancel()
 	if err := s.DeleteHostedGeneration(work, ref); err != nil {
-		s.config.Logger.WarnContext(ctx, "Hosted tunnel deletion will be retried", "computer_id", ref.ComputerID)
+		s.config.Logger.WarnContext(ctx, "Hosted tunnel deletion will be retried",
+			"computer_id", ref.ComputerID, "cause", observe.ErrorClass(err))
 	}
 }
 
@@ -86,7 +89,40 @@ func (s *Service) DeleteHostedGeneration(ctx context.Context, ref store.TunnelRe
 	if err != nil {
 		return err
 	}
-	return s.db.Transaction(ctx, func(q *store.Queries) error {
+	tunnel, err := s.leaseHostedDeletion(ctx, ref)
+	if err != nil || tunnel.ComputerID == "" {
+		return err
+	}
+	call, cancel := context.WithTimeout(ctx, hostedWorkTimeout)
+	defer cancel()
+	callErr := s.config.HostedTunnels.Delete(call, tunnel.Hostname, tunnel.Generation, tunnel.CloudflareID)
+	if callErr != nil {
+		s.hostedProviderFailed(ctx, tunnel, callErr)
+	}
+	// The result must reach the database after the provider used the time of the request.
+	save, stop := context.WithTimeout(context.WithoutCancel(ctx), hostedSaveTimeout)
+	defer stop()
+	return errors.Join(callErr, s.db.Transaction(save, func(q *store.Queries) error {
+		current, err := lockLeasedTunnel(save, q, tunnel)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if callErr == nil {
+			current.State, current.CloudflareID, current.Origin = tunnelDeleted, "", ""
+		}
+		if _, err := q.UpdateHostedTunnel(save, current); err != nil || callErr != nil {
+			return err
+		}
+		return s.hostedAudit(save, q, computer, current, "hosted_tunnel_deleted")
+	}))
+}
+
+// leaseHostedDeletion returns no tunnel when that generation has nothing to delete.
+func (s *Service) leaseHostedDeletion(ctx context.Context, ref store.TunnelRef) (leased store.HostedTunnel, err error) {
+	err = s.db.Transaction(ctx, func(q *store.Queries) error {
 		tunnel, err := q.LockHostedTunnel(ctx, ref.ComputerID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil
@@ -97,20 +133,10 @@ func (s *Service) DeleteHostedGeneration(ctx context.Context, ref store.TunnelRe
 		if tunnel.Generation != ref.Generation || (tunnel.State != tunnelDeleting && tunnel.State != tunnelFailed) {
 			return nil
 		}
-		if err := s.config.HostedTunnels.Delete(
-			ctx,
-			tunnel.Hostname,
-			tunnel.Generation,
-			tunnel.CloudflareID,
-		); err != nil {
-			return err
-		}
-		tunnel.State, tunnel.CloudflareID, tunnel.Origin = tunnelDeleted, "", ""
-		if _, err := q.UpdateHostedTunnel(ctx, tunnel); err != nil {
-			return err
-		}
-		return s.hostedAudit(ctx, q, computer, tunnel, "hosted_tunnel_deleted")
+		leased, err = leaseHostedTunnel(ctx, q, tunnel, s.config.Now())
+		return err
 	})
+	return leased, err
 }
 
 func (s *Service) markSweepCandidate(ctx context.Context, computer store.ControlComputer, ref store.TunnelRef) error {
@@ -151,8 +177,16 @@ func (s *Service) SweepHostedTunnels(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.Join(append(failures, ctx.Err())...)
 		}
-		if err := s.sweepHostedGeneration(ctx, ref); err != nil {
+		err := s.sweepHostedGeneration(ctx, ref)
+		if errors.Is(err, errHostedLeased) {
+			// The next run deletes the route when the other request ends.
+			continue
+		}
+		if err != nil {
 			failures = append(failures, err)
+		}
+		if cloudflare.RateLimited(err) {
+			break
 		}
 	}
 	return errors.Join(failures...)

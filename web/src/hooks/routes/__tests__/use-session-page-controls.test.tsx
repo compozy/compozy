@@ -102,6 +102,7 @@ vi.mock("@/systems/session", async () => {
 
 import { SessionApiError, type SessionPayload } from "@/systems/session";
 import { useSessionPageControls } from "../use-session-page-controls";
+import { resetSessionPromptRecovery } from "@/systems/session/lib/session-prompt-recovery";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
 const WORKSPACE_ID = "ws_alpha";
@@ -185,6 +186,7 @@ describe("useSessionPageControls", () => {
   });
 
   beforeEach(() => {
+    resetSessionPromptRecovery();
     routeHookMocks.auiState.thread.isRunning = false;
     routeHookMocks.auiState.thread.messages = [];
     routeHookMocks.transcriptMessages = [];
@@ -353,7 +355,10 @@ describe("useSessionPageControls", () => {
     act(() => result.current.handleCancelPrompt());
     expect(result.current.isStopping).toBe(true);
     await waitFor(() => expect(result.current.isStopping).toBe(false));
-    expect(routeHookMocks.toastError).toHaveBeenCalledWith("Failed to stop the current prompt.");
+    expect(routeHookMocks.toastError).toHaveBeenCalledWith(
+      "Failed to stop the current prompt.",
+      expect.anything()
+    );
 
     routeHookMocks.cancelSessionPrompt.mockResolvedValue(undefined);
     await act(async () => {
@@ -455,7 +460,10 @@ describe("useSessionPageControls", () => {
       result.current.handleStop();
     });
     expect(result.current.isStopRetrying).toBe(false);
-    expect(routeHookMocks.toastError).toHaveBeenCalledWith("daemon disconnected");
+    expect(routeHookMocks.toastError).toHaveBeenCalledWith(
+      "daemon disconnected",
+      expect.anything()
+    );
     expect(result.current.stopAttention).toBe("stop_verification_failed");
     expect(result.current.isStopping).toBe(true);
 
@@ -1030,7 +1038,7 @@ describe("useSessionPageControls", () => {
         options.onError(new SessionApiError("internal detail", 409, "sess-1", { code }))
       );
 
-      expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(message, expect.anything());
       expect(routeHookMocks.promoteInputMutation.mutate).toHaveBeenCalledOnce();
       expect(routeHookMocks.sendPromptMutation.mutateAsync).not.toHaveBeenCalled();
       expect(result.current.queuedPrompts[0]?.id).toBe("inq-1");
@@ -1130,7 +1138,8 @@ describe("useSessionPageControls", () => {
     const [, options] = routeHookMocks.cancelInputMutation.mutate.mock.calls[0] ?? [];
     void act(() => options.onError(new SessionApiError("queue entry not found", 404)));
     expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(
-      "This queue item is no longer available."
+      "This queue item is no longer available.",
+      expect.anything()
     );
   });
 
@@ -1147,7 +1156,10 @@ describe("useSessionPageControls", () => {
     expect(result.current.queuedPrompts).toEqual([
       { id: "inq-1", mode: "queue", owner: null, position: 1, status: "queued", text: "Keep me" },
     ]);
-    expect(routeHookMocks.toastError).toHaveBeenCalledWith("Couldn't remove queued prompt.");
+    expect(routeHookMocks.toastError).toHaveBeenCalledWith(
+      "Couldn't remove queued prompt.",
+      expect.anything()
+    );
     expect(consoleError).toHaveBeenCalledWith("Failed to remove a queued prompt");
     expect(consoleError.mock.calls.flat()).not.toContainEqual(expect.any(Error));
     consoleError.mockRestore();
@@ -1217,6 +1229,33 @@ describe("useSessionPageControls", () => {
     });
     expect(outcome).toMatchObject({ disposition: "queued", replayed: true });
     await waitFor(() => expect(result.current.unconfirmedSends).toEqual([]));
+  });
+
+  // Invariant: an unconfirmed send is the only copy of its text, so it outlives its page.
+  it("Should give an unconfirmed send to the next page of its session when this page closes", async () => {
+    routeHookMocks.auiState.thread.isRunning = true;
+    routeHookMocks.sendPromptMutation.mutateAsync.mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    );
+    const session = makeSession("active", "turn-live");
+    const first = renderControls(session);
+    await act(async () => {
+      await expect(
+        first.result.current.handleQueuePrompt({ message: "wait for me", attachments: [] })
+      ).rejects.toThrow("Failed to fetch");
+    });
+    await waitFor(() => expect(first.result.current.unconfirmedSends).toHaveLength(1));
+    const [waiting] = first.result.current.unconfirmedSends;
+    first.unmount();
+
+    const second = renderControls(session);
+    await waitFor(() => expect(second.result.current.unconfirmedSends).toEqual([waiting]));
+
+    // A discarded send stays discarded on the page after it.
+    act(() => second.result.current.handleDiscardUnconfirmedSend(waiting!.id));
+    await waitFor(() => expect(second.result.current.unconfirmedSends).toEqual([]));
+    second.unmount();
+    expect(renderControls(session).result.current.unconfirmedSends).toEqual([]);
   });
 
   it("Should discard a waiting unconfirmed send locally and clear the queue explicitly", async () => {

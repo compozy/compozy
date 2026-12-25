@@ -11,7 +11,7 @@ import type { PillTone, StateGlyphState } from "@compozy/ui";
 import { annotatedGroupSummary } from "./session-annotated-fold";
 import { pullRequestPill, pullRequestShape, type PullRequestShape } from "./pull-request-signal";
 import type { SessionBoardColumnId, SessionBoardPayload } from "./session-board-contract";
-import { ENDED_EARLY_ATTENTION } from "./session-attention-reason";
+import { ENDED_EARLY_ATTENTION, TURN_FAILED_ATTENTION } from "./session-attention-reason";
 import { sessionBadgeSignal } from "./session-badge";
 import { type SessionOriginKind, sessionOriginView } from "./session-origin";
 import { getBackFromLaterReason } from "./session-attention-reason";
@@ -77,6 +77,8 @@ function needsYouReason(
         return { label: getBackFromLaterReason({}, { locale }), tone: "attn" };
       if (session.attention === ENDED_EARLY_ATTENTION)
         return { label: m.session_list_stopped_early({}, { locale }), tone: "attn" };
+      if (session.attention === TURN_FAILED_ATTENTION)
+        return { label: m.session_list_turn_failed({}, { locale }), tone: "attn" };
       return {
         label: sessionBadgeSignal(session.badge, undefined, locale).displayLabel,
         tone: "attn",

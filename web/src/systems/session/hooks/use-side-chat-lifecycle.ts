@@ -87,7 +87,8 @@ export function useSideChatLifecycle({
       await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });
       const { sides } = await queryClient.fetchQuery({ ...options, staleTime: 0 });
       const side = sides.find(item => item.id === sideId);
-      return side ? { kind: "changed", side } : { kind: "gone" };
+      if (!side) return { kind: "gone" };
+      return { kind: "changed", side };
     } catch {
       return { kind: "changed", side: null };
     }

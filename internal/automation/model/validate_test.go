@@ -80,6 +80,48 @@ func TestValidateTriggerFilter(t *testing.T) {
 	}
 }
 
+// The web editor and the schedule picker have the same two lists in schedule-picker.test.tsx.
+func TestScheduleSpecCronGrammar(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		valid bool
+		exprs []string
+	}{
+		{
+			name:  "Should accept",
+			valid: true,
+			exprs: []string{
+				"0 8 * * MON-FRI", "0 8 1 JAN,jul ?", "0 8 ? * 1-5", "5/15 * * * *",
+				"*/15 9-17 * * *", "0 8 1,,15 * *", "0 8 * * 0-6",
+			},
+		},
+		{
+			name: "Should refuse",
+			exprs: []string{
+				"0 8 * * 7", "0 8 * * 1-7", "0 8 * * FRI-MON", "0 8 * * MONDAY", "60 8 * * *",
+				"0 24 * * *", "0 8 0 * *", "0 8 * 13 *", "*/0 * * * *", "1-2-3 * * * *",
+				"1.5 * * * *", "0 8 * *", "@daily",
+			},
+		},
+	} {
+		for _, expr := range tt.exprs {
+			t.Run(tt.name+" "+expr, func(t *testing.T) {
+				t.Parallel()
+
+				err := ScheduleSpec{Mode: ScheduleModeCron, Expr: expr}.Validate("schedule")
+				if tt.valid && err != nil {
+					t.Fatalf("Validate(%q) error = %v", expr, err)
+				}
+				if !tt.valid && err == nil {
+					t.Fatalf("Validate(%q) error = nil, want non-nil", expr)
+				}
+			})
+		}
+	}
+}
+
 func TestSchedulerStateValidate(t *testing.T) {
 	t.Parallel()
 

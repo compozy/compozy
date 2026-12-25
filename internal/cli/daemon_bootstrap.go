@@ -140,6 +140,8 @@ func runDaemonBootstrap(cmd *cobra.Command, deps commandDeps, options bootstrapO
 		return writeBootstrapFailure(cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
 	}
 	defer finishAttempt()
+	// The desktop app keeps stderr as a log, so each output format has these lines.
+	deps.progress = stderrProgress(cmd)
 	homePaths, err := deps.resolveHome()
 	if err != nil {
 		return writeBootstrapFailure(cmd, bootstrapPhaseResolve, bootstrapProbeUnavailable, err)
@@ -178,6 +180,8 @@ type bootstrapExecution struct {
 	runtimeVersion string
 	// bundleRequired forces provisioning after a newer desktop runtime rejected this app.
 	bundleRequired bool
+	// servingReplacement is the daemon of a coordinated restart that ended before it was ready.
+	servingReplacement *DaemonStatus
 }
 
 // resolveAndStart attaches to a compatible daemon or provisions and starts the selected runtime.

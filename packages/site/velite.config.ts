@@ -28,7 +28,7 @@ export default defineConfig({
         .object({
           slug: s.path(),
           title: s.string().max(120),
-          description: s.string().max(280),
+          description: s.string().max(165),
           date: s.isodate(),
           updated: s.isodate().optional(),
           category: s.enum(blogCategories),

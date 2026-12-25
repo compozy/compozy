@@ -1,6 +1,7 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
 import type { HomeOverview } from "../types";
+import { localDayKey } from "./home-summaries";
 
 export type ActivityFilter = "all" | "unattended";
 export type ActivityResult = "allowed" | "declined" | "expired";
@@ -206,18 +207,14 @@ export function activityRow(
   };
 }
 
+/** The local days of the reader up to `until`. The rollups count in the same days. */
 function dailySeries(rollups: readonly PermissionRollupRow[], until: Date, locale: Locale) {
   const days: (ActivityDay & { key: string })[] = [];
   for (let back = ACTIVITY_WINDOW_DAYS - 1; back >= 0; back -= 1) {
-    const day = new Date(until);
-    day.setUTCDate(until.getUTCDate() - back);
+    const day = new Date(until.getFullYear(), until.getMonth(), until.getDate() - back);
     days.push({
-      key: day.toISOString().slice(0, 10),
-      date: day.toLocaleDateString(locale, {
-        month: "short",
-        day: "numeric",
-        timeZone: "UTC",
-      }),
+      key: localDayKey(day),
+      date: day.toLocaleDateString(locale, { month: "short", day: "numeric" }),
       allowed: 0,
       declined: 0,
       expired: 0,

@@ -1,5 +1,6 @@
 import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { nextFlowNode, type FlowLayout } from "../token-flow-layout";
 import type { FlowGraph } from "../token-flow-model";
 
@@ -40,6 +41,7 @@ export function useTokenFlow(graph: FlowGraph, layout: FlowLayout | null) {
         if (!event.currentTarget.contains(event.relatedTarget)) setPinned(null);
       },
       onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+        if (hasKeyModifier(event)) return;
         if (event.key === "Escape" && pinnedKey !== null) {
           event.stopPropagation();
           setPinned(null);

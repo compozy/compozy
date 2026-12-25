@@ -158,6 +158,7 @@ type AuthoredContextObservationPatch struct {
 }
 
 type AuthoredContextProvenance struct {
+	ProfileID        string `json:"profile_id,omitempty"`
 	WorkspaceID      string `json:"workspace_id,omitempty"`
 	AgentName        string `json:"agent_name,omitempty"`
 	SourcePath       string `json:"source_path,omitempty"`
@@ -204,6 +205,7 @@ type AutomationJobCreateParams struct {
 	Enabled             *bool              `json:"enabled,omitempty"`
 	Retry               *RetryConfig       `json:"retry,omitempty"`
 	FireLimit           *FireLimitConfig   `json:"fire_limit,omitempty"`
+	FailureLimit        *int               `json:"failure_limit,omitempty"`
 }
 
 type AutomationJobPostFirePayload struct {

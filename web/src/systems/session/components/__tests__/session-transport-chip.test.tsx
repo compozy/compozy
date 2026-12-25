@@ -100,7 +100,7 @@ describe("SessionTransportChip", () => {
     );
     const notice = screen.getByTestId("session-transport-failure");
     expect(notice).toHaveAttribute("role", "alert");
-    expect(notice).toHaveTextContent("couldn't reconnect after 6 tries");
+    expect(notice).toHaveTextContent("Couldn't reconnect after 6 tries.");
     screen.getByTestId("session-transport-failure-retry").click();
     expect(retry).toHaveBeenCalledOnce();
   });

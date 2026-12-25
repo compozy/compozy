@@ -2,8 +2,9 @@
 // its state (picked, auto-accepted, tool calls) reads from the instance's projected reports.
 // A pending pick settles against the computer where it started.
 import type { SessionReportData } from "@compozy/client-core";
+import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -552,6 +553,31 @@ describe("SessionReportPart", () => {
       await waitFor(() => expect(container).toHaveTextContent("Bash execute"));
     });
 
+    it("Should ask for another try in the language of the interface", async () => {
+      const send = vi.fn();
+      const previous = getLocalePreference();
+      setLocalePreference("pt-BR");
+      try {
+        render(
+          <SessionReportPart
+            data={{
+              ...PROPOSAL,
+              kind: "approval_expired",
+              payload: { tool: "Bash", resource: "make migrate", expired_by: "timeout" },
+            }}
+          />,
+          { wrapper: harness(send) }
+        );
+        await userEvent.click(await screen.findByRole("button", { name: "Pedir outra tentativa" }));
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+          "Tente de novo: make migrate. Agora estou aqui."
+        );
+      } finally {
+        cleanup();
+        setLocalePreference(previous);
+      }
+    });
+
     it("Should show the expired command with the draft reason", async () => {
       const { container } = render(
         <SessionReportPart
@@ -821,9 +847,11 @@ describe("SessionReportPart skill review", () => {
     skillReviews.fetch.mockResolvedValue(skillReview());
     skillReviews.decide.mockRejectedValueOnce(
       new AgentSkillReviewApiError(
-        "skill_install_conflict: triage-sync changed while it was being replaced (op sop_01JCA2W8NQ); run `compozy agent skill install-conflict resolve sop_01JCA2W8NQ --keep current|previous`",
+        "This skill changed.",
         409,
-        "skill_install_conflict"
+        "skill_install_conflict",
+        "",
+        "skill_install_conflict: triage-sync changed while it was being replaced (op sop_01JCA2W8NQ); run `compozy agent skill install-conflict resolve sop_01JCA2W8NQ --keep current|previous`"
       )
     );
     render(<SessionReportPart data={SKILL_REPORT} />, { wrapper: harness(vi.fn()) });

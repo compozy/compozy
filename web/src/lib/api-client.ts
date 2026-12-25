@@ -12,6 +12,13 @@ import {
   onAccountScopeEvicted,
 } from "./computer-scope";
 import {
+  daemonErrorMessage,
+  errorText,
+  hasProviderError,
+  loadDaemonErrors,
+  localizedDaemonError,
+} from "./daemon-error-message";
+import {
   buildBrowserDPoP,
   isHostedBrowserMode,
   reportHostedBrowserResponse,
@@ -110,10 +117,6 @@ const fetchDaemonResponse: typeof globalThis.fetch = (input, init) => {
   return globalThis.fetch(input, { ...init, headers });
 };
 
-type DaemonCatalog = typeof import("@compozy/i18n/messages/daemon_errors");
-let daemon: DaemonCatalog | undefined;
-let pendingCatalog: Promise<DaemonCatalog> | undefined;
-
 /**
  * The web client's only `fetch` for daemon requests: `apiClient`, adapters that call the daemon
  * directly, prompt streaming, and raw `Request`s. It applies the traceparent rule, attaches a
@@ -123,16 +126,7 @@ let pendingCatalog: Promise<DaemonCatalog> | undefined;
  */
 export const daemonFetch: typeof globalThis.fetch = async (input, init) => {
   const response = await fetchDaemonResponse(input, init);
-  if (response.ok || daemon || getLocale() === "en") return response;
-
-  // The adapters read error messages synchronously as soon as fetch resolves.
-  try {
-    pendingCatalog ??= import("@compozy/i18n/messages/daemon_errors");
-    daemon = await pendingCatalog;
-  } catch {
-    // Preserve the original response if the chunk is unavailable. Retry on the next error.
-    pendingCatalog = undefined;
-  }
+  if (!response.ok) await loadDaemonErrors(response);
   return response;
 };
 
@@ -192,107 +186,17 @@ export function clearRemoteApiClients(): void {
 
 onAccountScopeEvicted(clearRemoteApiClients);
 
-function isDaemonMessage(catalog: DaemonCatalog, key: string): key is keyof DaemonCatalog {
-  return Object.hasOwn(catalog, key);
-}
-
-// These validation codes each cover several distinct recovery instructions.
-const detailVariants: Partial<Record<keyof DaemonCatalog, readonly string[]>> = {
-  daemon_errors_invalid_input: [
-    "after",
-    "limit",
-    "page",
-    "read_size",
-    "result_size",
-    "host",
-    "revision",
-    "key",
-    "scope",
-    "badge",
-  ],
-  daemon_errors_invalid_request: [
-    "checkpoint_limit",
-    "rewind_preview",
-    "file_limit",
-    "rewind",
-    "fences",
-    "recovery",
-  ],
-  daemon_errors_invalid_loop_execution_query: [
-    "range",
-    "offset",
-    "bytes",
-    "reader",
-    "group",
-    "timestamp",
-    "workspace",
-    "ids",
-    "kind",
-    "status",
-    "limit",
-    "cursor",
-    "filters",
-  ],
-};
-
-function localizedDaemonMessage(
-  payload: object,
-  code: string | undefined,
-  detail: string | undefined
-) {
-  const locale = getLocale();
-  if (!daemon || !code || locale === "en") return undefined;
-  const providerError = Reflect.get(payload, "provider_error");
-  if (providerError != null && providerError !== "") return undefined;
-  const key = "daemon_errors_" + code;
-  if (!isDaemonMessage(daemon, key)) return undefined;
-  const summary = daemon[key]({}, { locale });
-  if (!detail || detail === code || detail === daemon[key]({}, { locale: "en" })) return summary;
-  for (const suffix of detailVariants[key] ?? []) {
-    const variant = key + "_detail_" + suffix;
-    if (isDaemonMessage(daemon, variant) && detail === daemon[variant]({}, { locale: "en" })) {
-      return daemon[variant]({}, { locale });
-    }
-  }
-  // Marketplace errors wrap a sentinel with a source name or an upstream cause.
-  if (
-    (code === "marketplace_source_not_found" || code === "source_unreachable") &&
-    detail.startsWith(code + ": ")
-  ) {
-    return `${summary} ${detail.slice(code.length + 2)}`;
-  }
-  return `${summary} ${detail}`;
-}
-
+/**
+ * The sentence that the user reads for a failed daemon body, in the language of the user. Every
+ * adapter uses this decoder, so each body shape and each known code has the same text.
+ */
 export function apiErrorMessage(error: unknown): string | undefined {
   if (typeof error === "string") {
     const normalized = error.trim();
     return normalized === "" ? undefined : normalized;
   }
-
-  if (error == null || typeof error !== "object") {
-    return undefined;
-  }
-
-  // Profiles, session panels and skill sources use { error: { code, message, ... } }.
-  const nested = Reflect.get(error, "error");
-  if (nested !== null && typeof nested === "object") {
-    const providerError = Reflect.get(nested, "provider_error");
-    if (providerError != null && providerError !== "") return undefined;
-    const code = apiErrorCode(nested);
-    if (
-      code === "profile_invalid" ||
-      code === "workspace_scope_field_forbidden" ||
-      code === "extension_unavailable" ||
-      code === "invalid_input" ||
-      code === "panel_failed"
-    ) {
-      return localizedDaemonMessage(error, code, apiErrorStringField(nested, "message"));
-    }
-    return undefined;
-  }
-  const detail = apiErrorStringField(error, "error");
-  return localizedDaemonMessage(error, apiErrorCode(error), detail) ?? detail;
+  if (error == null || typeof error !== "object") return undefined;
+  return daemonErrorMessage(error);
 }
 
 export function defaultApiErrorMessage(
@@ -323,26 +227,14 @@ export function requireResponseData<T>(
   return data;
 }
 
-function apiErrorStringField(error: unknown, key: string): string | undefined {
-  if (error == null || typeof error !== "object") {
-    return undefined;
-  }
-  const candidate = Reflect.get(error, key);
-  if (typeof candidate !== "string") {
-    return undefined;
-  }
-  const normalized = candidate.trim();
-  return normalized === "" ? undefined : normalized;
-}
-
 /** The daemon's deterministic error code (`ErrorPayload.code`), when the body carries one. */
 export function apiErrorCode(error: unknown): string | undefined {
-  return apiErrorStringField(error, "code");
+  return errorText(error, "code");
 }
 
 /** The turn the daemon reports as active on a fence refusal (`ErrorPayload.current_turn_id`). */
 export function apiErrorCurrentTurnId(error: unknown): string | undefined {
-  return apiErrorStringField(error, "current_turn_id");
+  return errorText(error, "current_turn_id");
 }
 
 /**
@@ -374,10 +266,10 @@ export function apiErrorDiagnosticMessage(error: unknown): string | undefined {
     return undefined;
   }
   const diagnostic = Reflect.get(error, "diagnostic");
-  const title = apiErrorStringField(diagnostic, "title");
-  const message = apiErrorStringField(diagnostic, "message");
+  const title = errorText(diagnostic, "title");
+  const message = errorText(diagnostic, "message");
   const detail =
     title && message && message !== title ? `${title}: ${message}` : (title ?? message);
   const code = apiErrorCode(diagnostic) ?? apiErrorCode(error);
-  return localizedDaemonMessage(error, code, detail) ?? detail;
+  return localizedDaemonError(code, detail, hasProviderError(error));
 }

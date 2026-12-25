@@ -21,7 +21,8 @@ var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
 			toolspkg.ToolIDListLogs,
 			"logs",
 			"Logs",
-			"Read redacted runtime logs through the logs query surface.",
+			"Read redacted runtime logs through the logs query surface. "+
+				"The result is one page. When truncated is true, more rows match: send the returned cursor.",
 			listLogsInputSchema,
 			toolspkg.RiskRead,
 			true,
@@ -49,7 +50,8 @@ var observeTools = sync.OnceValue(func() []toolspkg.Descriptor {
 			toolspkg.ToolIDObserveSearch,
 			"observe_search",
 			"Observe Search",
-			"Search redacted observability events using current observe filters.",
+			"Search redacted observability events using current observe filters. One call reads up to 50,000 rows. "+
+				"When truncated is true, more rows remain, also after a result without matches: send the returned cursor.",
 			observeSearchInputSchema,
 			toolspkg.RiskRead,
 			true,
@@ -80,9 +82,10 @@ const listLogsInputSchema = `{
 		"outcome":{"type":"string"},
 		"component":{"type":"string"},
 		"error_only":{"type":"boolean"},
-		"after_seq":{"type":"integer"},
+		"after_seq":{"type":"integer","description":"The first rows after this sequence. Continue with next_after_seq."},
+		"before_seq":{"type":"integer","description":"The newest rows before this sequence. Continue with next_before_seq."},
 		"since":{"type":"string"},
-		"limit":{"type":"integer"}
+		"limit":{"type":"integer","description":"Rows in one page. Omitted or zero uses 200. The maximum is 1000."}
 	},
 	"additionalProperties":false
 }`
@@ -103,9 +106,10 @@ const observeSearchInputSchema = `{
 		"outcome":{"type":"string"},
 		"component":{"type":"string"},
 		"error_only":{"type":"boolean"},
-		"after_seq":{"type":"integer"},
+		"after_seq":{"type":"integer","description":"Search forward from this sequence. Continue with next_after_seq."},
+		"before_seq":{"type":"integer","description":"Search back from this sequence. Continue with next_before_seq."},
 		"since":{"type":"string"},
-		"limit":{"type":"integer"}
+		"limit":{"type":"integer","description":"Matches in one result. Omitted or zero uses 200. The maximum is 1000."}
 	},
 	"additionalProperties":false
 }`

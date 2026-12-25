@@ -381,9 +381,7 @@ func (o heartbeatOverlay) Apply(dst *HeartbeatConfig) {
 	if o.MaxWakesPerCycle != nil {
 		dst.MaxWakesPerCycle = *o.MaxWakesPerCycle
 	}
-	if o.ActiveSessionOnly != nil {
-		dst.ActiveSessionOnly = *o.ActiveSessionOnly
-	}
+	applyInertKey(&dst.ActiveSessionOnly, o.ActiveSessionOnly, true, activeSessionOnlyKey)
 	if o.AllowActiveHoursPreferences != nil {
 		dst.AllowActiveHoursPreferences = *o.AllowActiveHoursPreferences
 	}

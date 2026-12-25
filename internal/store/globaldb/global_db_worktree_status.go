@@ -66,6 +66,55 @@ func (g *WorktreeRepo) GetStatus(
 	if err != nil {
 		return nil, fmt.Errorf("store: get worktree status: %w", err)
 	}
+	return worktreeStatusFromSQLC(row)
+}
+
+// ListStatuses reads the cached statuses of the worktrees that List or ListUnremoved returns.
+func (g *WorktreeRepo) ListStatuses(
+	ctx context.Context,
+	workspaceID string,
+	includeRemoved bool,
+) (map[string]worktree.Status, error) {
+	if err := g.checkReady(ctx, "list worktree statuses"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListWorktreeStatuses(ctx, sqlcgen.ListWorktreeStatusesParams{
+		WorkspaceID: strings.TrimSpace(workspaceID), IncludeRemoved: includeRemoved,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list worktree statuses: %w", err)
+	}
+	return worktreeStatusesFromSQLC(rows)
+}
+
+// ListAggregateStatuses reads the cached statuses of the worktrees that ListAggregate returns.
+func (g *WorktreeRepo) ListAggregateStatuses(
+	ctx context.Context,
+	includeRemoved bool,
+) (map[string]worktree.Status, error) {
+	if err := g.checkReady(ctx, "list aggregate worktree statuses"); err != nil {
+		return nil, err
+	}
+	rows, err := g.readQueries.ListWorktreeStatusesAggregate(ctx, includeRemoved)
+	if err != nil {
+		return nil, fmt.Errorf("store: aggregate worktree statuses: %w", err)
+	}
+	return worktreeStatusesFromSQLC(rows)
+}
+
+func worktreeStatusesFromSQLC(rows []sqlcgen.WorktreeStatus) (map[string]worktree.Status, error) {
+	statuses := make(map[string]worktree.Status, len(rows))
+	for _, row := range rows {
+		status, err := worktreeStatusFromSQLC(row)
+		if err != nil {
+			return nil, err
+		}
+		statuses[row.WorktreeID] = *status
+	}
+	return statuses, nil
+}
+
+func worktreeStatusFromSQLC(row sqlcgen.WorktreeStatus) (*worktree.Status, error) {
 	refreshedAt, err := pointerTime(row.RefreshedAt)
 	if err != nil {
 		return nil, err

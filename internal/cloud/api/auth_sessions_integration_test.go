@@ -367,6 +367,10 @@ func TestCloudDeviceSessions(t *testing.T) {
 		if err := f.replica.App.Accounts.SweepAccountEmail(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		// The background worker of the replica can have the claim when the test runs its own sweep.
+		testutil.Eventually(t, "first enrollment notice", 3*time.Second, func() bool {
+			return len(resend.Messages()) > 0
+		})
 		messages := resend.Messages()
 		if len(messages) != 1 || messages[0].Subject != "New sign-in to CompozyOS on MacBook Pro (Lisbon, PT)" {
 			t.Fatal("the first enrollment did not send the expected security notice")
@@ -528,6 +532,7 @@ func TestCloudDeviceSessions(t *testing.T) {
 			auth := map[string]string{"Authorization": "Bearer " + metricsToken}
 			read := callAuth(t, f.replica, http.MethodGet, "/metrics", nil, nil, auth)
 			read.expect(t, http.StatusOK, `cloud_accounts_total{provider="google"} 2`)
+			read.expect(t, http.StatusOK, `cloud_accounts_total{provider="apple"} 0`)
 			read.expect(t, http.StatusOK, `cloud_accounts_active{window="1d"} 1`)
 			for _, source := range []string{"session", "link", "token"} {
 				read.expect(t, http.StatusOK, `cloud_installations_active{window="1d",source="`+source+`"} 1`)

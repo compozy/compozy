@@ -3047,11 +3047,17 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
             },
             "type": "object"
+          },
+          "home_policy": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -3090,6 +3096,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tool_timeout": {
+            "type": "string"
           },
           "transport": {
             "type": "string"
@@ -3130,11 +3139,17 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
             },
             "type": "object"
+          },
+          "home_policy": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -3159,6 +3174,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tool_timeout": {
+            "type": "string"
           },
           "transport": {
             "type": "string"
@@ -5231,6 +5249,9 @@
           "detail": {
             "type": "string"
           },
+          "failure_streak": {
+            "type": "integer"
+          },
           "finished": {
             "type": "boolean"
           },
@@ -5271,6 +5292,9 @@
           "occurred_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "paused_job": {
+            "type": "boolean"
           },
           "redacted": {
             "type": "boolean"
@@ -5466,8 +5490,14 @@
             "nullable": true,
             "type": "string"
           },
+          "failure_streak": {
+            "type": "integer"
+          },
           "id": {
             "type": "string"
+          },
+          "paused_job": {
+            "type": "boolean"
           },
           "skip_reason": {
             "type": "string"
@@ -12805,6 +12835,10 @@
             "nullable": true,
             "type": "string"
           },
+          "failure_limit": {
+            "nullable": true,
+            "type": "integer"
+          },
           "fire_limit": {
             "oneOf": [
               {
@@ -12946,6 +12980,9 @@
             "type": "string"
           },
           "folder_id": {
+            "type": "string"
+          },
+          "idempotency_key": {
             "type": "string"
           },
           "lineage_kind": {
@@ -14568,6 +14605,19 @@
       },
       "EvaluateResult": {
         "properties": {
+          "load_error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TabLoadError"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tab_id": {
             "type": "string"
           },
@@ -20762,6 +20812,9 @@
           "diagnosis": {
             "type": "string"
           },
+          "diagnosis_code": {
+            "type": "string"
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -21129,6 +21182,9 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "failure_limit": {
+            "type": "integer"
           },
           "fire_limit": {
             "$ref": "#/components/schemas/FireLimitConfig"
@@ -22380,10 +22436,22 @@
               "$ref": "#/components/schemas/LogEventPayload"
             },
             "type": "array"
+          },
+          "next_after_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "next_before_seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
-          "events"
+          "events",
+          "truncated"
         ],
         "type": "object"
       },
@@ -26673,6 +26741,26 @@
         ],
         "type": "object"
       },
+      "MCPServerLaunch": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "folder_error": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string"
+          },
+          "home_folder": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "home"
+        ],
+        "type": "object"
+      },
       "MCPServerRow": {
         "properties": {
           "approval": {
@@ -26702,6 +26790,19 @@
           },
           "failure_class": {
             "type": "string"
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MCPServerLaunch"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "name": {
             "type": "string"
@@ -29302,6 +29403,12 @@
           "persistence": {
             "$ref": "#/components/schemas/ObservePersistenceHealthPayload"
           },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ObserveHealthReasonPayload"
+            },
+            "type": "array"
+          },
           "retention": {
             "$ref": "#/components/schemas/ObserveRetentionHealthPayload"
           },
@@ -29331,6 +29438,34 @@
           "status",
           "uptime_seconds",
           "version"
+        ],
+        "type": "object"
+      },
+      "ObserveHealthReasonPayload": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "last_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "count",
+          "message",
+          "severity"
         ],
         "type": "object"
       },
@@ -34031,6 +34166,11 @@
           },
           "provider": {
             "type": "string"
+          },
+          "retry_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           }
         },
         "required": [
@@ -34377,11 +34517,17 @@
           "display_name": {
             "type": "string"
           },
+          "enabled": {
+            "type": "boolean"
+          },
           "env_policy": {
             "type": "string"
           },
           "home_policy": {
             "type": "string"
+          },
+          "in_use": {
+            "type": "boolean"
           },
           "last_probe_at": {
             "format": "date-time",
@@ -34405,13 +34551,19 @@
           },
           "status_command": {
             "type": "string"
+          },
+          "unverified": {
+            "type": "boolean"
           }
         },
         "required": [
           "default",
+          "enabled",
+          "in_use",
           "login",
           "name",
-          "state"
+          "state",
+          "unverified"
         ],
         "type": "object"
       },
@@ -36045,6 +36197,21 @@
         ],
         "type": "object"
       },
+      "RemoteDiagnosis": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "RemoteLinkRequest": {
         "properties": {
           "link_token": {
@@ -36144,6 +36311,19 @@
           },
           "control_link": {
             "type": "string"
+          },
+          "diagnosis": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RemoteDiagnosis"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "direct": {
             "$ref": "#/components/schemas/DirectStatus"
@@ -39069,6 +39249,117 @@
         ],
         "type": "object"
       },
+      "SessionAgentChoice": {
+        "properties": {
+          "appearance": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "fallback_chain": {
+            "items": {
+              "$ref": "#/components/schemas/SessionAgentRoute"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "appearance",
+          "label",
+          "name",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "SessionAgentChoicesResponse": {
+        "properties": {
+          "agents": {
+            "items": {
+              "$ref": "#/components/schemas/SessionAgentChoice"
+            },
+            "type": "array"
+          },
+          "instances": {
+            "items": {
+              "$ref": "#/components/schemas/SessionAgentInstanceChoice"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "agents",
+          "instances"
+        ],
+        "type": "object"
+      },
+      "SessionAgentInstanceChoice": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "main_session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_name",
+          "id",
+          "main_session_id"
+        ],
+        "type": "object"
+      },
+      "SessionAgentRoute": {
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "type": "string"
+          },
+          "speed": {
+            "enum": [
+              "normal",
+              "fast"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "provider"
+        ],
+        "type": "object"
+      },
       "SessionAggregatePayload": {
         "properties": {
           "active": {
@@ -39565,6 +39856,9 @@
       },
       "SessionCatalogEventPayload": {
         "properties": {
+          "activity_only": {
+            "type": "boolean"
+          },
           "execution_location_changed": {
             "type": "boolean"
           },
@@ -42445,6 +42739,11 @@
             "type": "string"
           },
           "held_reason": {
+            "type": "string"
+          },
+          "held_until": {
+            "format": "date-time",
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -45930,6 +46229,24 @@
             ],
             "type": "string"
           },
+          "computer_move": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ComputerMovePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "derivation": {
             "oneOf": [
               {
@@ -45955,6 +46272,19 @@
           "escalated": {
             "nullable": true,
             "type": "boolean"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionFailurePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "health": {
             "enum": [
@@ -46025,6 +46355,19 @@
             },
             "type": "array"
           },
+          "runtime": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionRuntimePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "session_id": {
             "type": "string"
           },
@@ -46036,6 +46379,39 @@
               "detached"
             ],
             "type": "string"
+          },
+          "stop_detail": {
+            "type": "string"
+          },
+          "stop_reason": {
+            "enum": [
+              "completed",
+              "owner_released",
+              "user_canceled",
+              "max_iterations",
+              "loop_detected",
+              "timeout",
+              "budget_exceeded",
+              "error",
+              "agent_crashed",
+              "hook_stopped",
+              "shutdown",
+              "session_move"
+            ],
+            "type": "string"
+          },
+          "supervision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SupervisionState"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "updated_at": {
             "format": "date-time",
@@ -47626,7 +48002,7 @@
           },
           "session_timeout": {
             "deprecated": true,
-            "description": "Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.5.0.",
+            "description": "Deprecated: mirrors session.limits.timeout, which no session enforces. Use idle_release_after. Removed in v0.10.0.",
             "type": "string"
           },
           "terminal": {
@@ -48595,6 +48971,26 @@
         },
         "type": "object"
       },
+      "SettingsMCPLaunchPayload": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "folder_error": {
+            "type": "string"
+          },
+          "home": {
+            "type": "string"
+          },
+          "home_folder": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "home"
+        ],
+        "type": "object"
+      },
       "SettingsMCPSecretPreservationPayload": {
         "properties": {
           "oauth_client_secret": {
@@ -48684,6 +49080,9 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "definition_source": {
             "type": "string"
           },
@@ -48698,6 +49097,22 @@
           },
           "headers_configured": {
             "type": "boolean"
+          },
+          "home_policy": {
+            "type": "string"
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsMCPLaunchPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           },
           "name": {
             "type": "string"
@@ -48761,6 +49176,9 @@
           "source_metadata": {
             "$ref": "#/components/schemas/SettingsSourceMetadataPayload"
           },
+          "tool_timeout": {
+            "type": "string"
+          },
           "transport": {
             "type": "string"
           },
@@ -48805,6 +49223,9 @@
           "command": {
             "type": "string"
           },
+          "cwd": {
+            "type": "string"
+          },
           "env": {
             "additionalProperties": {
               "type": "string"
@@ -48816,6 +49237,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "home_policy": {
+            "type": "string"
           },
           "name": {
             "type": "string"
@@ -48831,6 +49255,9 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "tool_timeout": {
+            "type": "string"
           },
           "transport": {
             "type": "string"
@@ -49020,6 +49447,7 @@
             "type": "boolean"
           },
           "max_global_bytes": {
+            "description": "Warning level for the size of the saved data. CompozyOS does not enforce it.",
             "format": "int64",
             "type": "integer"
           },
@@ -49135,15 +49563,20 @@
         "type": "object"
       },
       "SettingsObservabilityTranscriptPayload": {
+        "deprecated": true,
+        "description": "Deprecated: these fields have no effect, because CompozyOS always saves complete conversations. Removed in v0.10.0.",
         "properties": {
           "enabled": {
+            "deprecated": true,
             "type": "boolean"
           },
           "max_bytes_per_session": {
+            "deprecated": true,
             "format": "int64",
             "type": "integer"
           },
           "segment_bytes": {
+            "deprecated": true,
             "type": "integer"
           }
         },
@@ -54599,7 +55032,7 @@
             ]
           },
           "code": {
-            "description": "Both browser runtimes report the same network codes. Other failures use load_failed.",
+            "description": "Both browser runtimes report the same network codes. A headless page whose renderer stopped reports renderer_crashed. Reload it. Other failures use load_failed.",
             "enum": [
               "net::ERR_NAME_NOT_RESOLVED",
               "net::ERR_CONNECTION_REFUSED",
@@ -54614,7 +55047,8 @@
               "net::ERR_TOO_MANY_REDIRECTS",
               "net::ERR_BLOCKED_BY_CLIENT",
               "net::ERR_ABORTED",
-              "load_failed"
+              "load_failed",
+              "renderer_crashed"
             ],
             "type": "string"
           },
@@ -56935,6 +57369,7 @@
             "enum": [
               "agent_instance_not_found",
               "agent_instance_starting",
+              "agent_not_found",
               "approval_rejected",
               "attention_requires_action",
               "compaction_unsupported",
@@ -57341,6 +57776,7 @@
             "enum": [
               "agent_instance_not_found",
               "agent_instance_starting",
+              "agent_not_found",
               "approval_rejected",
               "attention_requires_action",
               "compaction_unsupported",
@@ -58959,6 +59395,10 @@
             "format": "date-time",
             "nullable": true,
             "type": "string"
+          },
+          "failure_limit": {
+            "nullable": true,
+            "type": "integer"
           },
           "fire_limit": {
             "oneOf": [
@@ -64408,6 +64848,12 @@
           "dirty": {
             "nullable": true,
             "type": "boolean"
+          },
+          "empty_submodules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "type": "string"
@@ -86532,6 +86978,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Unknown probe id or category"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -86796,7 +87252,7 @@
                 }
               }
             },
-            "description": "Extension trust decision or package validation failure"
+            "description": "Extension trust decision, package validation failure, or an extension that did not start"
           },
           "500": {
             "content": {
@@ -87439,7 +87895,7 @@
                 }
               }
             },
-            "description": "Extension trust or input configuration is required"
+            "description": "Extension trust or input configuration is required, or the new version did not start"
           },
           "500": {
             "content": {
@@ -87797,7 +88253,7 @@
                 }
               }
             },
-            "description": "Extension trust or input configuration is required"
+            "description": "Extension trust or input configuration is required, or the new version did not start"
           },
           "500": {
             "content": {
@@ -87997,7 +88453,7 @@
                 }
               }
             },
-            "description": "Extension inputs are required, or experimental: its dependencies are unmet"
+            "description": "Extension inputs are required, the extension did not start, or experimental: its dependencies are unmet"
           },
           "503": {
             "content": {
@@ -89848,7 +90304,16 @@
             }
           },
           {
-            "description": "Maximum number of records to return",
+            "description": "Return the newest rows before this event summary sequence",
+            "in": "query",
+            "name": "before_seq",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Maximum number of records in one page. Default 200, maximum 1000",
             "in": "query",
             "name": "limit",
             "schema": {
@@ -93754,9 +94219,17 @@
         "operationId": "listPermissionEntries",
         "parameters": [
           {
-            "description": "UTC calendar days including today, 1 through 90 (default 30)",
+            "description": "Calendar days including today, 1 through 90 (default 30)",
             "in": "query",
             "name": "days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC",
+            "in": "query",
+            "name": "tz",
             "schema": {
               "type": "string"
             }
@@ -93862,9 +94335,17 @@
         "operationId": "getPermissionRollup",
         "parameters": [
           {
-            "description": "UTC calendar days including today, 1 through 90 (default 30)",
+            "description": "Calendar days including today, 1 through 90 (default 30)",
             "in": "query",
             "name": "days",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "IANA time zone name of the calendar days (for example, America/New_York); defaults to UTC",
+            "in": "query",
+            "name": "tz",
             "schema": {
               "type": "string"
             }
@@ -94049,7 +94530,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -94146,7 +94627,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -94500,17 +94981,8 @@
             "name": "scope",
             "schema": {
               "enum": [
-                "global",
-                "workspace"
+                "global"
               ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "Workspace selection lens",
-            "in": "query",
-            "name": "workspace_id",
-            "schema": {
               "type": "string"
             }
           }
@@ -102173,6 +102645,14 @@
             }
           },
           {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
@@ -102881,6 +103361,100 @@
           "sessions"
         ],
         "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/sessions/agent-choices": {
+      "get": {
+        "operationId": "listSessionAgentChoices",
+        "parameters": [
+          {
+            "description": "Workspace id, name, or path used to resolve workspace-local agents",
+            "in": "query",
+            "name": "workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAgentChoicesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid profile selection"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent identity is denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Workspace not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Agent instances are unavailable"
+          }
+        },
+        "summary": "List the agents a session can continue with and the main sessions of always-on agents",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"
@@ -104253,6 +104827,14 @@
             "name": "agent",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -106527,6 +107109,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106811,6 +107406,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -106890,6 +107498,132 @@
         ]
       }
     },
+    "/api/sessions/{session_id}/transcript/images/{digest}": {
+      "get": {
+        "operationId": "readGlobalSessionTranscriptImage",
+        "parameters": [
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Digest of the image reference; hexadecimal SHA-256 of the image bytes",
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "toolCallId of the transcript part that holds the reference",
+            "in": "query",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image bytes"
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image byte range"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid digest or tool call id"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or image not found"
+          },
+          "416": {
+            "description": "Requested range not satisfiable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one image of a tool output that a transcript page references for a Global session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/transcript/inherited": {
       "get": {
         "operationId": "getGlobalSessionInheritedTranscript",
@@ -106919,6 +107653,19 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
             }
           },
           {
@@ -113991,11 +114738,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Profile not found"
+            "description": "Agent or profile not found"
           },
           "409": {
             "content": {
@@ -114341,11 +115095,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Profile not found"
+            "description": "Agent or profile not found"
           },
           "409": {
             "content": {
@@ -114917,11 +115678,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProfileErrorPayload"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProfileErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Profile not found"
+            "description": "Agent or profile not found"
           },
           "409": {
             "content": {
@@ -133491,6 +134259,14 @@
             }
           },
           {
+            "description": "Include the slash commands, the provider capabilities and the permission policy of each session. The default is true. With false, these fields are empty and a page is small; the read of one session always has them.",
+            "in": "query",
+            "name": "include_capabilities",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
@@ -134966,7 +135742,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session not found, or the attachment is not stored (attachment_not_found)"
           },
           "409": {
             "content": {
@@ -135070,6 +135846,9 @@
             },
             "description": "Attachment bytes"
           },
+          "304": {
+            "description": "ETag matched; response body is empty"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -135088,7 +135867,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session not found, or the attachment is not stored (attachment_not_found)"
           },
           "500": {
             "content": {
@@ -141822,7 +142601,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -141937,7 +142716,7 @@
                 }
               }
             },
-            "description": "Session not found"
+            "description": "Session or workspace not found"
           },
           "500": {
             "content": {
@@ -144501,6 +145280,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -145043,6 +145835,23 @@
             },
             "description": "OK"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Session or agent not found"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -145138,6 +145947,23 @@
               }
             },
             "description": "Malformed search request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorPayload"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Session or agent not found"
           },
           "500": {
             "content": {
@@ -145361,6 +146187,19 @@
             }
           },
           {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -145440,6 +146279,141 @@
         ]
       }
     },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/images/{digest}": {
+      "get": {
+        "operationId": "readSessionTranscriptImage",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Digest of the image reference; hexadecimal SHA-256 of the image bytes",
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "toolCallId of the transcript part that holds the reference",
+            "in": "query",
+            "name": "tool_call_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read one profile's rows by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read the owner-labeled all-profiles aggregate",
+            "in": "query",
+            "name": "all_profiles",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image bytes"
+          },
+          "206": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Image byte range"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid digest or tool call id"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session or image not found"
+          },
+          "416": {
+            "description": "Requested range not satisfiable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Transcript projection is incompatible"
+          }
+        },
+        "summary": "Read one image of a tool output that a transcript page references",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/inherited": {
       "get": {
         "operationId": "getSessionInheritedTranscript",
@@ -145478,6 +146452,19 @@
             "schema": {
               "format": "int64",
               "type": "integer"
+            }
+          },
+          {
+            "description": "inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames",
+            "in": "query",
+            "name": "tool_images",
+            "schema": {
+              "default": "inline",
+              "enum": [
+                "inline",
+                "reference"
+              ],
+              "type": "string"
             }
           },
           {

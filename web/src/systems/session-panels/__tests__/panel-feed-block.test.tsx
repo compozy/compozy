@@ -7,6 +7,8 @@
 // Boundary IN: FeedBlock through the registry, its view hook, the collection apply of the tree.
 // Boundary OUT: transport (panel session suite), VirtualList internals (its own suite).
 
+import type { Locale } from "@compozy/i18n";
+import { LocaleProvider } from "@compozy/i18n/react";
 import { UIProvider } from "@compozy/ui";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,15 +84,17 @@ function blockHost(sendEvent: PanelBlockHost["sendEvent"]): PanelBlockHost {
   };
 }
 
-function renderFeed(block: PanelBlock) {
+function renderFeed(block: PanelBlock, locale: Locale = "en") {
   const sendEvent = vi.fn();
   const host = blockHost(sendEvent);
   const view = (next: PanelBlock) => (
-    <UIProvider>
-      <PanelBlockHostContext value={host}>
-        <PanelBlockList blocks={[next]} />
-      </PanelBlockHostContext>
-    </UIProvider>
+    <LocaleProvider locale={locale}>
+      <UIProvider>
+        <PanelBlockHostContext value={host}>
+          <PanelBlockList blocks={[next]} />
+        </PanelBlockHostContext>
+      </UIProvider>
+    </LocaleProvider>
   );
   const result = render(view(block));
   return {
@@ -217,6 +221,24 @@ describe("feed block [UT-046]", () => {
     expect(viewport.scrollTop).toBeGreaterThan(0);
     expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
     expect(feed.sendEvent).toHaveBeenCalledWith("focus", [{ block: "messages", read_through: 23 }]);
+  });
+
+  it.each([
+    ["en", 1, "Go to newest, 1 new", "1 new"],
+    ["en", 2, "Go to newest, 2 new", "2 new"],
+    ["pt-BR", 1, "Ir para a mais recente, 1 nova", "1 nova"],
+    ["pt-BR", 2, "Ir para a mais recente, 2 novas", "2 novas"],
+  ] as const)("Should count in %s %d items below the reader", (locale, count, name, text) => {
+    const feed = renderFeed(messagesFeed(feedItems(1, 21)), locale);
+    const viewport = feed.viewport();
+    fireEvent.wheel(viewport);
+    viewport.scrollTop = 0;
+    fireEvent.scroll(viewport);
+    feed.rerender(messagesFeed(feedItems(1, 21 + count)));
+
+    const newest = screen.getByTestId("panel-feed-go-newest");
+    expect(newest).toHaveAccessibleName(name);
+    expect(newest).toHaveTextContent(text);
   });
 
   it("Should combine a member and a matching kind independently, even during search", () => {

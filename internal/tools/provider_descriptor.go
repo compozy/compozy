@@ -116,6 +116,8 @@ type MCPToolCallRequest struct {
 	ToolID      ToolID          `json:"tool_id"`
 	RawToolName string          `json:"raw_tool_name"`
 	Input       json.RawMessage `json:"input"`
+	// SessionID names the CompozyOS session whose calls share one MCP session on a remote server.
+	SessionID string `json:"session_id,omitempty"`
 }
 
 // MCPToolCallResponse is the daemon-owned MCP adapter call response.

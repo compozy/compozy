@@ -39,37 +39,19 @@ func (r *Resolver) AgentConfigRevision() uint64 {
 }
 
 // WatchAgentConfigs retains dependencies for cached consumers that may not resolve policy again.
+// It skips a scope that does not load, so the other scopes stay observed.
 func (r *Resolver) WatchAgentConfigs(ctx context.Context, scopes []AgentConfigScope) error {
 	snapshots := make(map[string]map[string]filesnap.Snapshot, len(scopes))
 	for _, scope := range scopes {
-		profile := strings.TrimSpace(scope.ProfileName)
-		if profile != "" {
-			var err error
-			profile, _, err = r.resolveProfileIdentity(ctx, profile)
-			if err != nil {
-				return err
+		if err := r.collectAgentConfigDependencies(ctx, scope, snapshots); err != nil {
+			if ctxErr := checkContext(ctx); ctxErr != nil {
+				return errors.Join(ctxErr, err)
 			}
+			r.logger.DebugContext(
+				ctx, "workspace.agent_config.watch_skipped",
+				"workspace_id", scope.WorkspaceRef, "profile", scope.ProfileName, "error", err,
+			)
 		}
-		var ws Workspace
-		if ParseRef(scope.WorkspaceRef).Kind != RefUser {
-			var err error
-			ws, _, err = r.resolveRegistration(ctx, scope.WorkspaceRef)
-			if errors.Is(err, ErrWorkspaceNotFound) || IsRootUnavailable(err) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-		}
-		key := workspaceProfileCacheKey(ws.ID, profile)
-		if _, found := snapshots[key]; found {
-			continue
-		}
-		scan, err := r.scanAgentConfig(ctx, ws, profile)
-		if err != nil {
-			return err
-		}
-		snapshots[key] = scan.snapshots
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -78,6 +60,42 @@ func (r *Resolver) WatchAgentConfigs(ctx context.Context, scopes []AgentConfigSc
 		r.touchAgentConfigObservationLocked(key, paths, r.now())
 		r.agentConfigWatched[key] = struct{}{}
 	}
+	return nil
+}
+
+func (r *Resolver) collectAgentConfigDependencies(
+	ctx context.Context,
+	scope AgentConfigScope,
+	snapshots map[string]map[string]filesnap.Snapshot,
+) error {
+	profile := strings.TrimSpace(scope.ProfileName)
+	if profile != "" {
+		var err error
+		profile, _, err = r.resolveProfileIdentity(ctx, profile)
+		if err != nil {
+			return err
+		}
+	}
+	var ws Workspace
+	if ParseRef(scope.WorkspaceRef).Kind != RefUser {
+		var err error
+		ws, _, err = r.resolveRegistration(ctx, scope.WorkspaceRef)
+		if errors.Is(err, ErrWorkspaceNotFound) || IsRootUnavailable(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	key := workspaceProfileCacheKey(ws.ID, profile)
+	if _, found := snapshots[key]; found {
+		return nil
+	}
+	scan, err := r.scanAgentConfig(ctx, ws, profile)
+	if err != nil {
+		return err
+	}
+	snapshots[key] = scan.snapshots
 	return nil
 }
 

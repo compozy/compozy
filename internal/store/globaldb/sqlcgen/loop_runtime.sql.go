@@ -896,6 +896,10 @@ SELECT lr.id, lr.generation
 FROM loop_runs lr
 WHERE lr.status = 'running'
   AND lr.historical = 0
+  AND EXISTS (SELECT 1 FROM profiles owner WHERE owner.id = lr.profile_id AND owner.state = 'active')
+  AND NOT EXISTS (
+    SELECT 1 FROM profile_lifecycle_ops op WHERE op.profile_id = lr.profile_id AND op.status <> 'done'
+  )
   AND NOT EXISTS (
     SELECT 1 FROM loop_executions tr
     WHERE tr.loop_run_id = lr.id AND tr.kind = 'coordinator'
@@ -909,6 +913,7 @@ type ListLoopRunsMissingActiveCoordinatorRow struct {
 	Generation int64  `json:"generation"`
 }
 
+// The runs of an archived profile stay frozen, because the database refuses new executions for them.
 func (q *Queries) ListLoopRunsMissingActiveCoordinator(ctx context.Context) ([]ListLoopRunsMissingActiveCoordinatorRow, error) {
 	rows, err := q.db.QueryContext(ctx, listLoopRunsMissingActiveCoordinator)
 	if err != nil {
@@ -937,6 +942,10 @@ SELECT q.id, q.workspace_id, q.loop_name, q.generation
 FROM loop_runs q
 WHERE q.status = 'queued'
   AND q.historical = 0
+  AND EXISTS (SELECT 1 FROM profiles owner WHERE owner.id = q.profile_id AND owner.state = 'active')
+  AND NOT EXISTS (
+    SELECT 1 FROM profile_lifecycle_ops op WHERE op.profile_id = q.profile_id AND op.status <> 'done'
+  )
   AND NOT EXISTS (
     SELECT 1 FROM loop_runs active
     WHERE active.workspace_id = q.workspace_id AND active.profile_id = q.profile_id AND active.loop_name = q.loop_name

@@ -9,6 +9,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/worktree"
 	"github.com/gin-gonic/gin"
 )
 
@@ -62,7 +63,8 @@ func (h *BaseHandlers) withSessionMCPSummary(ctx context.Context, payload *contr
 			return ctxErr
 		}
 		// The summary decorates the session; a read-model failure must not hide the session itself.
-		if h.Logger != nil {
+		// A session whose worktree is gone has no servers to count, and that state is not a failure.
+		if h.Logger != nil && !errors.Is(err, worktree.ErrMissing) {
 			h.Logger.Warn("api: session MCP summary unavailable", "session_id", payload.ID, "error", err)
 		}
 		return nil

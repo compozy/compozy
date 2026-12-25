@@ -82,7 +82,7 @@ func newNegotiationError(
 		Cause:          cause,
 	}
 	evidence := map[string]any{
-		"stage":     negotiationErr.Stage,
+		stageLogKey: negotiationErr.Stage,
 		"requested": negotiationErr.Requested,
 	}
 	if negotiationErr.ConfigOptionID != "" {

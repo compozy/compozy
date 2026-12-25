@@ -12,14 +12,15 @@ RETURNING *;
 -- name: ReserveHostedTunnel :one
 UPDATE tunnels
 SET state = 'reserved', generation = generation + 1, created_at = sqlc.arg(created_at),
-    cf_tunnel_id = NULL, hosted_origin = NULL, delete_after = NULL
+    cf_tunnel_id = NULL, hosted_origin = NULL, delete_after = NULL, provider_lease_until = NULL
 WHERE computer_id = sqlc.arg(computer_id) AND generation = sqlc.arg(generation)
   AND state = 'deleted' AND admin_takedown_at IS NULL
 RETURNING *;
 
 -- name: UpdateHostedTunnel :one
 UPDATE tunnels
-SET state = sqlc.arg(state), cf_tunnel_id = sqlc.narg(cf_tunnel_id), hosted_origin = sqlc.narg(hosted_origin)
+SET state = sqlc.arg(state), cf_tunnel_id = sqlc.narg(cf_tunnel_id), hosted_origin = sqlc.narg(hosted_origin),
+    provider_lease_until = sqlc.narg(provider_lease_until)
 WHERE computer_id = sqlc.arg(computer_id) AND generation = sqlc.arg(generation)
 RETURNING *;
 

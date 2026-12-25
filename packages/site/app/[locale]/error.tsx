@@ -17,7 +17,9 @@ export default function Error({
   retry: () => void;
 }) {
   const locale = useSiteLocale();
-  const detail = error.digest ? `Digest ${error.digest}` : m.site_error_runtime({}, { locale });
+  const detail = error.digest
+    ? m.site_error_digest({ digest: error.digest }, { locale })
+    : m.site_error_runtime({}, { locale });
 
   return (
     <SiteShell>

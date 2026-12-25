@@ -1,6 +1,15 @@
 // Suite: OS interaction hooks
 // Invariant: OS hooks translate keyboard, pointer, and viewport changes into current shell actions and geometry.
 // Owning layer: the browser-to-OS-hook interaction boundary.
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  OverlayContainerContext,
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import {
@@ -12,8 +21,10 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
+import { useReducedMotionConfig } from "motion/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { OsShellProvider } from "../../components/os-shell-provider";
 import { OsShellContext, type OsShellHandle } from "../../contexts/os-shell-context";
 import { RoutingCoordinator } from "../../lib/routing-coordinator";
 import type {
@@ -310,6 +321,7 @@ function createShell({ live = true, authoritative = true, withPeer = true } = {}
   return {
     controller,
     coordinator,
+    handle: shell,
     history,
     get state() {
       return currentState;
@@ -390,6 +402,20 @@ describe("document reduced motion", () => {
     unmount();
     expect(document.documentElement).toHaveAttribute("data-reduce-motion", "false");
     document.documentElement.removeAttribute("data-reduce-motion");
+  });
+
+  it("Should give React motion the app preference live", () => {
+    const shell = createShell();
+    const { result } = renderHook(useReducedMotionConfig, {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <OsShellProvider shell={shell.handle}>{children}</OsShellProvider>
+      ),
+    });
+    expect(result.current).not.toBe(true);
+    act(() => shell.setRuntimeState({ reduceMotion: true }));
+    expect(result.current).toBe(true);
+    act(() => shell.setRuntimeState({ reduceMotion: false }));
+    expect(result.current).not.toBe(true);
   });
 });
 
@@ -1405,6 +1431,81 @@ describe("useOsShortcuts", () => {
     fireEvent.keyDown(search, { key: "k", code: "KeyK", metaKey: true });
     expect(run).toHaveBeenCalledExactlyOnceWith("palette.open");
     dialog.remove();
+  });
+
+  it.each([
+    {
+      surface: "dialog",
+      node: (
+        <Dialog open>
+          {/* Some dialogs replace the slot of the kit. */}
+          <DialogContent data-slot="worktree-commit-dialog">
+            <DialogTitle>Commit</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      ),
+    },
+    {
+      surface: "sheet",
+      node: (
+        <Sheet open>
+          <SheetContent>
+            <SheetTitle>Details</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      ),
+    },
+  ])("Should not change the layout behind a $surface that covers the shell", ({ node }) => {
+    const run = vi.fn();
+    renderHook(() =>
+      useOsShortcuts(shortcutRegistry(), run, {
+        overlayCommandIds: ["workspace.picker"],
+        onEscape: vi.fn(),
+      })
+    );
+    const view = render(node);
+
+    // The focus can be outside the dialog. The browser does not get the chord either.
+    expect(fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: "n", code: "KeyN", metaKey: true })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document.body, { key: "k", code: "KeyK", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "o", code: "KeyO", metaKey: true, shiftKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["palette.open", "workspace.picker"]);
+
+    view.unmount();
+    fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true });
+    expect(run).toHaveBeenLastCalledWith("window.close");
+  });
+
+  it("Should keep every chord for a dialog of one window and for Desktops Overview", () => {
+    const run = vi.fn();
+    renderHook(() => useOsShortcuts(shortcutRegistry(), run, { onEscape: vi.fn() }));
+    const pane = document.createElement("div");
+    pane.dataset.windowId = "window:a";
+    document.body.append(pane);
+    onTestFinished(() => pane.remove());
+    render(
+      <>
+        <OverlayContainerContext value={pane}>
+          <Dialog open>
+            <DialogContent>
+              <DialogTitle>Rename</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </OverlayContainerContext>
+        <Dialog open>
+          <DialogContent data-slot="desktops-overview">
+            <DialogTitle>Desktops</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+
+    fireEvent.keyDown(document.body, { key: "w", code: "KeyW", metaKey: true });
+    fireEvent.keyDown(document.body, { key: "n", code: "KeyN", metaKey: true });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["window.close", "session.new"]);
   });
 
   it("Should run terminal chords by the platform's shell ownership", () => {

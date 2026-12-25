@@ -16,6 +16,7 @@ import {
   StateGlyph,
 } from "@compozy/ui";
 
+import { openRetryChangedLabel, repeatLeftLabel } from "../../../lib/loop-quarantine-copy";
 import type { BulkQuarantineReport, BulkResultRow } from "../../../lib/loop-quarantine-recovery";
 
 interface LoopQuarantineResultsSheetProps {
@@ -76,13 +77,6 @@ function reportTitle(report: BulkQuarantineReport, locale = getLocale()): string
       );
 }
 
-function repeatLabel(report: BulkQuarantineReport, locale = getLocale()): string {
-  const count = report.failed;
-  if (report.action === "requeue") return m.loops_retry_the_count_left({ count }, { locale });
-  if (report.action === "cancel") return m.loops_cancel_the_count_left({ count }, { locale });
-  return m.loops_change_the_count_left({ count }, { locale });
-}
-
 function resolveRetryAfterLabel(
   report: BulkQuarantineReport,
   remainingUnchanged: number,
@@ -90,7 +84,7 @@ function resolveRetryAfterLabel(
 ): string | null {
   if (report.action !== "amend" || report.succeeded <= 0) return null;
   return remainingUnchanged > 0 || report.failed > 0
-    ? m.loops_retry_the_succeeded_changed({ succeeded: report.succeeded }, { locale })
+    ? openRetryChangedLabel(report.succeeded, locale)
     : m.loops_retry_all({}, { locale });
 }
 
@@ -207,7 +201,7 @@ function QuarantineResultsBody({
             type="button"
             variant="primary"
           >
-            {repeatLabel(report, locale)}
+            {repeatLeftLabel(report.action, report.failed, locale)}
           </Button>
         ) : null}
       </SheetFooter>

@@ -48,6 +48,15 @@ Walk (Business Rule 18c):
 12. Repeat steps 1, 5, and 9 with VoiceOver and with TalkBack through the actions of the row.
 13. Set the phone app to Portuguese and repeat steps 4, 6, 7, and 9. The verbs, the swipe buttons, the
     questions, the return date, and the notices are in Portuguese. No action clips.
+14. Delay the network of the phone. Rename a session, select **Save**, and swipe the sheet down before
+    the computer answers. Open another session at once. The other session stays open, and the list
+    shows the new name. Repeat with **Move to Later…** and with the model sheet of a session.
+15. In **Move to Later…**, pick a date in the next calendar year. The sheet, the row, and the details
+    show the year. A date in this year has no year.
+16. Add a label "Produção" on the desktop. In **Labels**, type "producao": the label shows.
+
+QA impact 2026-12-25: steps 14 to 16 added for a closed sheet, the year of a date, and a label with
+accents. Not walked.
 
 QA impact 2026-12-21: authored by the UI parity round of the CompozyOS Mobile App spec. Not walked.
 It has the same build needs as [List sessions from all computers on the

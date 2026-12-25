@@ -62,7 +62,7 @@ const RESULT = (locale: Locale): Record<ActivityResult, { label: string; tone: P
     get label() {
       return m.dashboard_declined({}, { locale });
     },
-    tone: "warning",
+    tone: "neutral",
   },
   expired: {
     get label() {
@@ -72,6 +72,7 @@ const RESULT = (locale: Locale): Record<ActivityResult, { label: string; tone: P
   },
 });
 
+// The chart paints an outcome in the color its figure and its rows use: amber is `No answer` alone.
 const SERIES = (locale: Locale) =>
   [
     {
@@ -83,14 +84,14 @@ const SERIES = (locale: Locale) =>
     },
     {
       key: "declined",
-      fill: "var(--color-warning)",
+      fill: "var(--color-muted-foreground)",
       get label() {
         return m.dashboard_declined({}, { locale });
       },
     },
     {
       key: "expired",
-      fill: "var(--color-destructive)",
+      fill: "var(--color-warning)",
       get label() {
         return m.dashboard_no_answer({}, { locale });
       },

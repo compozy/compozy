@@ -110,6 +110,8 @@ export function removeDialogDescription(
           )
         : m.workspace_this_deletes_work_that_was_never_pushed_anywhere({}, { locale });
     default:
+      // A detached worktree has no branch to keep or to delete.
+      if (branch === "") return m.workspace_the_worktree_directory_is_deleted({}, { locale });
       return deleteBranch
         ? m.workspace_the_worktree_directory_is_deleted_then_the_local({ branch }, { locale })
         : m.workspace_the_worktree_directory_is_deleted_the_branch_branch({ branch }, { locale });

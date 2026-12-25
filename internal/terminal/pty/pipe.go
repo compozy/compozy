@@ -101,6 +101,10 @@ func startPipe(parent context.Context, spec ProcSpec) (Proc, error) {
 		if _, ok := runErr.(interp.ExitStatus); ok {
 			runErr = nil
 		}
+		// Close cancels the runner. The recorded exit already describes that stop.
+		if exit.Cause != exitCauseUnknown && errors.Is(runErr, context.Canceled) {
+			runErr = nil
+		}
 		return waitResult{exit: exit, err: errors.Join(runErr, closeErr)}
 	})
 	<-proc.ready
@@ -135,6 +139,13 @@ func (p *pipeProc) execHandler(
 		command.Stdout = handler.Stdout
 		command.Stderr = handler.Stderr
 		configurePipeCommand(command)
+		// The group stop is the only owner of a cancel. The default cancel kills the leader at once,
+		// so the command would never see TERM. Wait returns after Cancel, so the read below is safe.
+		var cancellationErr error
+		command.Cancel = func() error {
+			cancellationErr = forcePipeCommand(command)
+			return cancellationErr
+		}
 		if err := subprocess.StartWithLaunchNiceness(logger, niceness, command, command.Start); err != nil {
 			return fmt.Errorf("terminal pipe: start %q: %w", args[0], err)
 		}
@@ -159,17 +170,13 @@ func (p *pipeProc) execHandler(
 		}
 		p.recordCommand(command, startedAt)
 		p.signalReady(nil)
-		cancellationDone := make(chan struct{})
-		var cancellationErr error
-		stopCancellation := context.AfterFunc(ctx, func() {
-			defer close(cancellationDone)
-			cancellationErr = forcePipeCommand(command)
-		})
 		waitErr := command.Wait()
-		commandExit := classifyExit(waitErr, command)
-		if !stopCancellation() {
-			<-cancellationDone
+		canceled := ctx.Err() != nil
+		if canceled {
+			// A cancel hides the success of the leader behind the context error. The process state is exact.
+			waitErr = nil
 		}
+		commandExit := classifyExit(waitErr, command)
 		descendantErr := escalatePipeCommand(command, nil)
 		p.mu.Lock()
 		if p.command == command {
@@ -177,26 +184,34 @@ func (p *pipeProc) execHandler(
 		}
 		p.exit = &commandExit
 		p.mu.Unlock()
-		if exitErr, ok := waitErr.(*exec.ExitError); ok {
-			if ctx.Err() != nil {
-				return errors.Join(ctx.Err(), cancellationErr, descendantErr)
+		if canceled {
+			// The owner ordered this stop, so only a group that survived it is a failure.
+			if err := errors.Join(cancellationErr, descendantErr); err != nil {
+				return err
 			}
-			if descendantErr != nil {
-				return descendantErr
-			}
-			exitCode := exitErr.ExitCode()
-			if exitCode < 0 || exitCode > math.MaxUint8 {
-				exitCode = 1
-			}
-			return interp.ExitStatus(exitCode)
+			return ctx.Err()
 		}
-		if waitErr != nil {
-			return errors.Join(
-				fmt.Errorf("terminal pipe: wait %q: %w", args[0], waitErr), cancellationErr, descendantErr,
-			)
-		}
-		return errors.Join(cancellationErr, descendantErr)
+		return pipeCommandError(args[0], waitErr, descendantErr)
 	}
+}
+
+// pipeCommandError reports the end of a command that nobody canceled.
+func pipeCommandError(name string, waitErr, descendantErr error) error {
+	if waitErr == nil {
+		return descendantErr
+	}
+	exitErr, ok := waitErr.(*exec.ExitError)
+	if !ok {
+		return errors.Join(fmt.Errorf("terminal pipe: wait %q: %w", name, waitErr), descendantErr)
+	}
+	if descendantErr != nil {
+		return descendantErr
+	}
+	exitCode := exitErr.ExitCode()
+	if exitCode < 0 || exitCode > math.MaxUint8 {
+		exitCode = 1
+	}
+	return interp.ExitStatus(exitCode)
 }
 
 func (p *pipeProc) recordCommand(command *exec.Cmd, startedAt time.Time) {

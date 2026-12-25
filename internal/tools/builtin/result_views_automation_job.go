@@ -69,6 +69,7 @@ const automationJobCompactRecordSchema = `{
    "additionalProperties":false
   },
   "enabled":{"type":"boolean"},
+  "failure_limit":{"type":"integer"},
   "source":{"type":"string"},
   "next_run":{"type":"string"},
   "last_run":` + automationCompactLastRunSchema + `,
@@ -104,7 +105,9 @@ const automationCompactLastRunSchema = `{
   "status":{"type":"string"},
   "started_at":{"type":"string"},
   "ended_at":{"type":"string"},
-  "skip_reason":{"type":"string"}
+  "skip_reason":{"type":"string"},
+  "failure_streak":{"type":"integer"},
+  "paused_job":{"type":"boolean"}
  },
  "additionalProperties":false
 }`

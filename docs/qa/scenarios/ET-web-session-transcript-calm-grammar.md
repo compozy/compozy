@@ -71,6 +71,24 @@ and the expanded list in step 3. The live provider and Find walk remains unverif
    extension, and synthetic messages (fewer than two operator messages): the trail stays
    hidden.
 
+## Images of a tool output
+
+1. Ask an agent to read a PNG file and to call an MCP tool that returns two images. In the network
+   panel, open the transcript page and the stream. Neither has base64 image data. Each tool output
+   has `tool_images` with a type, a size and a digest.
+2. Each tool row shows thumbnails of one size below the closed row. The page does not move while
+   they load. A thumbnail outside the viewport makes no request until you scroll near it.
+3. Open a thumbnail with the mouse and with Enter. The image viewer shows the full image. Escape
+   closes it and returns focus to the thumbnail.
+4. Reload the page. The browser reads the images from its cache.
+5. Return a file that the browser cannot decode, such as HEIC. The row shows a notice with the type,
+   the size and Retry, and the other images stay visible. Expand the row. It does not print the
+   image blocks as JSON.
+6. Save a browser screenshot. The row shows the stored page image only once.
+7. Repeat steps 2 and 3 in a User session, in inherited conversation, and in a session on a second
+   computer. Read an image address with a session of another profile. The daemon refuses it.
+8. Read `GET …/transcript` without `tool_images`. The output still has the image bytes.
+
 ## Messaging tool transitions
 
 Watch a send whose target becomes available during streaming. The fallback tool row gives way
@@ -83,6 +101,9 @@ turns with identical prose after reload.
 2026-08-20 retry: skipped by explicit user instruction. No real-provider transcript was created or inspected.
 
 story: As a person supervising agent work I read a calm, text-first transcript where settled work collapses to semantic summaries and only failures and the live tail demand attention.
+
+QA impact 2026-12-24: the images of a tool output now show below its row, and transcript pages carry
+references in place of their bytes. The section "Images of a tool output" is not walked yet.
 
 QA pass 2026-10-18 (issue #791, targeted): a real isolated Claude Goal reproduced
 one-row-per-call rendering. Goal-attributed hidden receipts and usage now preserve
@@ -296,6 +317,10 @@ remain visible without spinning or bouncing.
 
 In a 320px session, expand a tool group with a long read path, a mixed command result and a large payload. Check the filename, count and payload size, then focus the output, scroll with the keyboard and toggle Show all and Show less. Download must remain reachable. Inspect a failed artifact and a long activity detail. With reduced motion on, confirm the live label remains readable without spinning or pulsing.
 
+Use the mock agent, because a provider can shorten a long output itself. Let a command print one line of 5,000,000 characters and open its tool row. The window stays responsive. The row shows a part of the line with "Showing the first 64 KB of 4.8 MB". Show more adds text and states the new size, and Download saves the complete output. Repeat with a command that also writes to stderr, with a read of a terminal, and with a tool that takes one very long parameter.
+
+Copy the details of a closed tool row. The text contains the complete original input and output. Open the raw payload of the same row. A long payload shows its first part. Show all adds text, and Download saves the complete payload.
+
 Render one short and one wide Markdown table. Tab past the short table into the wide one and scroll with the arrow keys. Widen the pane until both fit and check that neither adds a tab stop or a generic Table landmark. Narrow the pane again and check that a long composed tool name is readable before expansion, including on touch. In a right-to-left view, inspect a wrapped turn label and the copy button on code with and without a caption. Check both loading blocks and text lines with reduced motion. They must reserve space immediately, stay transparent through the loading delay and then appear without a fade or shimmer.
 
 In a right-to-left pane, inspect the same source wrapped and horizontally scrollable. Confirm that the closing tag and semicolon remain in source order. Copy stays on the left, clear of the first character. Expand changed files and check a path containing an Arabic filename. Review opens the original path. Both totals and individual rows show the addition first, with each sign before its count.
@@ -314,3 +339,17 @@ When an agent run spans multiple persisted assistant messages — across differi
 4. **Active running tail:** while the thread or active turn is running, the final agent-side message directly above `Working for ...` uses inline bottom spacing (`7px`) without extra top padding on the status rail; a completed steer-receipt-only message at the tail retains its `18px` turn gap.
 
 Verification 2026-12-20, Storybook + component suite only: verified via `SessionThread` Storybook captures (`QuietTimelineLiveRow` in dark and light themes and `FoldedTurns` in dark theme at `1440×900`, showing uniform inline spacing and clean turn boundaries) and `web/src/components/assistant-ui/__tests__/session-thread.test.tsx` regression coverage for dock-only pending interactions, split `turn_id` receipts, folded away-digest reports, active running tails, and steer-receipt/wake/operator boundaries. Live-runtime walk remains pending; frontmatter `qa_status` stays unchanged.
+
+## Markdown in an answer
+
+1. Ask for a checklist with done and open tasks, with one long task that wraps and one nested task. A
+   done task has a filled mark with a check and an open task has an empty mark. The mark takes the place
+   of the bullet, and the lines of a wrapped task align. A task in a numbered list keeps its number. In a
+   narrow window, a task that starts with a long file path keeps the path on the line of its mark.
+2. A screen reader reads each mark as "Done" or "Not done" in the language of the app. A click does not
+   change a mark. Reload and check that the state of each task is the same.
+3. Ask for a one-line code block with a language and a longer one without a language. The space above and
+   below the code is about the same, and a long line does not go under the copy button.
+4. Repeat in light and dark themes, in a reasoning panel and in a Markdown file in Files.
+
+QA impact 2026-12-24: this section is new and is not walked.

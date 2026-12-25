@@ -108,11 +108,11 @@ export function settingsRestartPresentation(
     const count = state.activeSessionCount;
     const action = state.isTriggerPending
       ? m.settings_forms_starting({}, { locale })
-      : m.settings_forms_restart_daemon({}, { locale });
+      : m.settings_forms_restart_compozyos_9({}, { locale });
     return {
       phase: "required",
       tone: "warning",
-      title: m.settings_forms_daemon_restart_needed({}, { locale }),
+      title: m.settings_forms_restart_needed({}, { locale }),
       body: runtimeRestartDescription(runtime, locale),
       role: "status",
       sessionLabel:

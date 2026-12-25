@@ -18,6 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  TopbarAction,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -95,18 +96,18 @@ function TerminalLeadAction({
       </Button>
     );
   }
-  // Stopping the recording is ghost text; danger stays on the rec dot.
+  // Stopping the recording is ghost text; danger stays on the rec dot. The glyph replaces the text
+  // in a narrow head only.
   if (onStopRecording) {
     return (
-      <Button
+      <TopbarAction
         data-testid="terminal-stop-recording"
+        icon={<CircleStop aria-hidden="true" className="hidden @max-md/topbar:block" />}
+        label={m.terminal_stop_recording({}, { locale })}
         onClick={onStopRecording}
-        size="sm"
         type="button"
         variant="ghost"
-      >
-        {m.terminal_stop_recording({}, { locale })}
-      </Button>
+      />
     );
   }
   if (!onStop) return null;

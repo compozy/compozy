@@ -100,12 +100,19 @@ export interface UseOsPaletteRootOptions {
   setPinned(command: ResolvedPaletteCommand, pinned: boolean): void;
 }
 
+/**
+ * The way to an agent when nothing matches. It waits for the first answer of each search: before
+ * that nobody knows that nothing matches, and Enter on a fast text would start a session.
+ */
 function visiblePaletteFallback(
   fallback: PaletteAgentFallback | null,
   sectionCount: number,
   entities: OsPaletteEntities,
   domainSections: readonly OsPaletteDomainSection[]
 ): PaletteAgentFallback | null {
+  if (entities.sessionSearch?.pending || domainSections.some(section => section.loading)) {
+    return null;
+  }
   const hasDirectResult =
     sectionCount > 0 ||
     entities.sessions.length > 0 ||

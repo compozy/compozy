@@ -1,7 +1,7 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/swarm_conversation";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, SearchInput } from "@compozy/ui";
+import { Button, isImeKey, SearchInput } from "@compozy/ui";
 import { Search, X } from "@compozy/ui/icons";
 
 import { useDebouncedInput } from "@/hooks/use-debounced-input";
@@ -47,7 +47,7 @@ function SearchField({ query, total, store }: SearchFieldProps) {
         maxLength={SEARCH_LENGTH}
         onChange={setDraftValue}
         onKeyDown={event => {
-          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          if (event.key !== "Escape" || isImeKey(event)) return;
           event.preventDefault();
           event.stopPropagation();
           store.trigger.searchClosed();

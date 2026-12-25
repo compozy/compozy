@@ -252,9 +252,17 @@ function workEntriesEqual(a: readonly SessionWorkEntry[], b: readonly SessionWor
       tool.status === other.status &&
       tool.state === other.state &&
       tool.isError === other.isError &&
+      (!tool.isError || failureText(tool.result) === failureText(other.result)) &&
       tool.timestamp === other.timestamp
     );
   });
+}
+
+// The client words a failure that came without a text, so the text changes with the language.
+function failureText(result: unknown): unknown {
+  return typeof result === "object" && result !== null && "error" in result
+    ? result.error
+    : undefined;
 }
 
 function rowsEqual(a: readonly SessionRow[], b: readonly SessionRow[]): boolean {

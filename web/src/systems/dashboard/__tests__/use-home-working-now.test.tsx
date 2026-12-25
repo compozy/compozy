@@ -119,6 +119,7 @@ describe("useHomeWorkingNow", () => {
       subtitle: "Waiting on you · 2 of 6 steps",
       loopStatus: "waiting",
     });
+    expect(model).toMatchObject({ sessionsKnown: true, loopsKnown: true });
     expect(model.status).toBe("ready");
     expect(model.errorMessage).toBeNull();
   });
@@ -183,13 +184,16 @@ describe("useHomeWorkingNow", () => {
     expect(focused.current.cards.every(card => card.project === undefined)).toBe(true);
   });
 
-  it("Should surface an error when one source fails and no cards loaded", () => {
+  it("Should surface an error when one source fails and no cards loaded, and retry both reads", () => {
+    const refetchSessions = vi.fn();
+    const refetchLoopRuns = vi.fn();
     useSessions.mockReturnValue({
       data: undefined,
       total: 0,
       isLoading: false,
       isError: true,
       error: new Error("sessions endpoint unreachable"),
+      refetch: refetchSessions,
     });
     useLoopRunsList.mockReturnValue({
       data: {
@@ -199,6 +203,7 @@ describe("useHomeWorkingNow", () => {
       isLoading: false,
       isError: false,
       error: null,
+      refetch: refetchLoopRuns,
     });
 
     const { result } = renderHook(() => useHomeWorkingNow(allProjectsScope, true), {
@@ -208,6 +213,11 @@ describe("useHomeWorkingNow", () => {
     expect(result.current.cards).toHaveLength(0);
     expect(result.current.status).toBe("error");
     expect(result.current.errorMessage).toBe("sessions endpoint unreachable");
+    expect(result.current).toMatchObject({ sessionsKnown: false, loopsKnown: true });
+
+    result.current.retry();
+    expect(refetchSessions).toHaveBeenCalledTimes(1);
+    expect(refetchLoopRuns).toHaveBeenCalledTimes(1);
   });
 
   it("Should stay partial when Loops fail while live sessions loaded", () => {
@@ -239,6 +249,7 @@ describe("useHomeWorkingNow", () => {
 
     expect(result.current.cards.map(card => card.key)).toEqual(["session:sess-1"]);
     expect(result.current.loopCount).toBe(0);
+    expect(result.current).toMatchObject({ sessionsKnown: true, loopsKnown: false });
     expect(result.current.status).toBe("partial");
     expect(result.current.errorMessage).toBe("loop runs unavailable");
   });

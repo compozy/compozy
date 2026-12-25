@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"reflect"
 	"slices"
@@ -250,6 +251,40 @@ func TestBindHostedMCPRetriesOnlyWhileTheDaemonCannotBeDialed(t *testing.T) {
 			_, err := bindHostedMCPWithDialRetry(t.Context(), client, request)
 			if !errors.Is(err, ErrHostedNonceInvalid) || client.bindCalls != 1 {
 				t.Fatalf("bind error = %v after %d calls; want the refusal on the first call", err, client.bindCalls)
+			}
+		})
+	})
+	t.Run("Should wait for a connected daemon longer than the dial window", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			client := newHostedProxyClientStub(HostedBindResponse{BindID: "bind-1"})
+			client.beforeBind = func(ctx context.Context) error {
+				httptrace.ContextClientTrace(ctx).GotConn(httptrace.GotConnInfo{})
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(2 * hostedBindDialRetryWindow):
+					return nil
+				}
+			}
+			bind, err := bindHostedMCPWithDialRetry(t.Context(), client, request)
+			if err != nil || bind.BindID != "bind-1" || client.bindCalls != 1 {
+				t.Fatalf("bind = %#v, %v after %d calls; want the slow answer", bind, err, client.bindCalls)
+			}
+		})
+	})
+	t.Run("Should stop a dial that hangs until the window ends", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			client := newHostedProxyClientStub(HostedBindResponse{BindID: "bind-1"})
+			client.beforeBind = func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			started := time.Now()
+			_, err := bindHostedMCPWithDialRetry(t.Context(), client, request)
+			if !errors.Is(err, context.Canceled) || time.Since(started) != hostedBindDialRetryWindow {
+				t.Fatalf("bind error = %v after %s; want the end of the window", err, time.Since(started))
 			}
 		})
 	})
@@ -1234,6 +1269,7 @@ type hostedProxyClientStub struct {
 	bind         HostedBindResponse
 	bindErrors   []error
 	bindCalls    int
+	beforeBind   func(context.Context) error
 	callResult   HostedCallResponse
 	block        func(HostedCallRequest) (HostedCallResponse, error)
 	calls        []HostedCallRequest
@@ -1254,10 +1290,15 @@ func newHostedProxyClientStub(bind HostedBindResponse) *hostedProxyClientStub {
 	}
 }
 
-func (c *hostedProxyClientStub) BindHostedMCP(context.Context, HostedBindRequest) (HostedBindResponse, error) {
+func (c *hostedProxyClientStub) BindHostedMCP(ctx context.Context, _ HostedBindRequest) (HostedBindResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.bindCalls++
+	if c.beforeBind != nil {
+		if err := c.beforeBind(ctx); err != nil {
+			return HostedBindResponse{}, err
+		}
+	}
 	if len(c.bindErrors) > 0 {
 		err := c.bindErrors[0]
 		c.bindErrors = c.bindErrors[1:]

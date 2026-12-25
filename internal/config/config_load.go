@@ -167,7 +167,7 @@ func loadWithHomeCached(
 		skipDotEnv:                options.skipDotEnv,
 		warningSink:               warning != nil,
 	}
-	if cached, ok := defaultConfigLoadCache.get(cacheKey); ok {
+	if cached, ok := defaultConfigLoadCache.get(&cacheKey); ok {
 		cached.WindowManager.retiredKeyWarning = windowManagerWarningOnce(warning)
 		return cached, nil
 	}
@@ -221,7 +221,7 @@ func loadWithHomeCached(
 		return Config{}, err
 	}
 	if cacheable && recorder != nil && allCachedFilesMatch(files) {
-		defaultConfigLoadCache.put(cacheKey, files, recorder.snapshot(), &cfg)
+		defaultConfigLoadCache.put(&cacheKey, files, recorder.snapshot(), &cfg)
 	}
 	return cfg, nil
 }

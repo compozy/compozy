@@ -143,7 +143,11 @@ describe("UpgradeSheet & AccountUpgradeSheetProvider (S12 / U9)", () => {
     await waitFor(() => {
       expect(sheet).toHaveAttribute("data-phase", "done");
     });
-    expect(screen.getAllByText("You're on Pro").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "You're on Pro" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("You're on Pro");
+    expect(
+      screen.getByText(/phone access, and hosted webhooks are active now/)
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onUpgraded).toHaveBeenCalledTimes(1);

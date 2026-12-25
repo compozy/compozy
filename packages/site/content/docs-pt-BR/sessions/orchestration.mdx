@@ -18,6 +18,8 @@ compozy session wait sess_1234 \
 
 Se você omitir `--until`, os estados de destino serão `waiting-for-input`, `waiting-for-auth`, `idle`, `stopped` e `failed`. O estado `done` satisfaz a condição `idle`. Você também pode especificar `done`, `running`, `hung`, `unhealthy` e `needs-attention`. Inclua `needs-attention` para reativar quem fez a chamada quando uma parada sem confirmação exigir nova tentativa.
 
+Um turno que termina com erro deixa a sessão em `needs-attention` com `attention: "turn_failed"`. Essa sessão não avança sem um novo prompt. Por isso, o turno também encerra uma espera por `idle` ou `failed`. O resultado informa `needs-attention`. Uma espera só por `done` continua, porque o turno não tem resultado.
+
 O prazo padrão é de 5 minutos. Com `--unbounded`, a CLI continua aguardando por meio de requisições consecutivas com prazo limitado. O daemon nunca mantém uma requisição HTTP/UDS aberta por tempo indeterminado. Os resultados estruturados são `state-reached`, `timeout`, `session-gone`, `canceled` e `overflow`.
 
 | Resultado ou erro   | Código de saída da CLI |
@@ -59,15 +61,19 @@ O número de saltos mede a profundidade do encaminhamento. Ao encaminhar uma men
 
 Cada par de remetente e destino tem um limite de `session.messaging.rate_limit_messages` mensagens por `session.messaging.rate_limit_window` (30 a cada 10 minutos por padrão). A contagem usa os registros persistentes de aceitação. Ao exceder esse limite, o envio retorna `message_rate_limited` (HTTP 429) com os detalhes `limit`, `window` e `retry_after_seconds`. Apenas esse envio é recusado. As duas sessões continuam em execução. Agrupe as atualizações em menos mensagens antes de tentar novamente. Defina `rate_limit_messages = -1` para desativar o limite.
 
-Mensagens de outras sessões nunca cancelam o trabalho do destinatário. O CompozyOS entrega a mensagem de um agente com `mode: "interrupt"` como `steer`, inclusive os anexos, e informa o modo usado no resultado. Se o runtime não puder inserir a mensagem no turno ativo, ela aguarda o fim do turno. Até 8 mensagens consecutivas de outras sessões e avisos de resposta na fila podem compartilhar um turno. Cada mensagem mantém seu próprio registro na transcrição e seu acompanhamento de resposta. As entradas do operador sempre vêm primeiro e nunca são agrupadas. Envie `supersede: true` para substituir sua mensagem anterior ainda na fila do mesmo destino. Quando o turno da sessão de destino ultrapassa `session.messaging.queue_promote_after` (2 minutos por padrão) e o provider aceita redirecionamento, o CompozyOS insere as mensagens de agentes em espera e os avisos agrupados de monitores no turno ativo.
+Mensagens de outras sessões nunca cancelam o trabalho do destinatário. O CompozyOS entrega a mensagem de um agente com `mode: "interrupt"` como `steer`, inclusive os anexos, e informa o modo usado no resultado. Se o runtime não puder inserir a mensagem no turno ativo, ela aguarda o fim do turno. Até 8 mensagens consecutivas de outras sessões e avisos de resposta na fila podem compartilhar um turno. Cada mensagem mantém seu próprio registro na transcrição e seu acompanhamento de resposta. As entradas do operador sempre vêm primeiro e nunca são agrupadas. Envie `supersede: true` para substituir sua mensagem anterior ainda na fila do mesmo destino. Quando o turno da sessão de destino ultrapassa `session.messaging.queue_promote_after` (2 minutos por padrão) e o provider aceita redirecionamento, o CompozyOS insere as mensagens de agentes em espera, os avisos agrupados de monitores e os resultados de sessões filhas no turno ativo.
 
-Usar a própria sessão como destino na ferramenta nativa retorna `invalid_request`. Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão. Essa exceção de compatibilidade já está em vigor. O sistema ainda reproduz os comprovantes de aceitação existentes da v4 sem origem e sem um novo acompanhamento de resposta. A remoção da camada de compatibilidade na interface está prevista para a v0.5.0.
+Usar a própria sessão como destino na ferramenta nativa retorna `invalid_request`. Para continuar o trabalho na mesma sessão, encerre o turno. Para agendar trabalho, use um subagente ou envie `compozy__session_prompt` a outra sessão. Essa exceção de compatibilidade já está em vigor. O sistema ainda reproduz os comprovantes de aceitação existentes da v4 sem origem e sem um novo acompanhamento de resposta. A remoção da camada de compatibilidade na interface está prevista para a v0.10.0.
 
 A ferramenta de mensagens mantém o acesso entre workspaces. A origem inclui o workspace do remetente para que o destinatário identifique a sessão correta.
 
 ## Avisos de sessões filhas com limites e permissões
 
-`compozy spawn` cria uma sessão filha com TTL obrigatório, linhagem, limites de capacidade e permissões que não podem exceder as da sessão mãe. Por padrão, o CompozyOS coloca na fila da sessão mãe um turno sintético com dados filtrados quando a filha conclui um turno, para, falha ou precisa de intervenção. Um turno cancelado da sessão filha não envia aviso de conclusão. O aviso nunca interrompe um prompt ativo da sessão mãe.
+`compozy spawn` cria uma sessão filha com TTL obrigatório, linhagem, limites de capacidade e permissões que não podem exceder as da sessão pai. Por padrão, o CompozyOS coloca na fila da sessão pai um turno sintético com dados filtrados quando a filha conclui um turno, para, falha ou precisa de intervenção. Um turno cancelado da sessão filha não envia aviso de conclusão. O aviso nunca interrompe um prompt ativo da sessão pai.
+
+Quando um turno da sessão filha termina com erro, o aviso informa `failed` com o erro. Ele nunca informa esse turno como concluído. A sessão filha requer atenção com `attention: "turn_failed"` até o próximo prompt ou até você abrir a sessão.
+
+Os resultados de várias sessões filhas que esperam uma sessão pai ocupada formam uma única entrada na fila, com até 64 resultados. Essa entrada não ocupa vaga na fila. Por isso, uma fila cheia não recusa um resultado. Uma sessão filha que espera uma resposta ou uma aprovação mantém a própria entrada. Se a fila recusar essa entrada, o CompozyOS tenta de novo até a sessão pai aceitar ou a sessão filha continuar. Uma reinicialização do daemon encerra essas tentativas, e a sessão filha continua a mostrar o estado de atenção.
 
 Para delegar uma tarefa a outro agente, provider ou modelo durante o turno e receber a resposta sem gerenciar uma sessão filha, use [subagentes](/docs/sessions/subagents).
 
@@ -78,7 +84,7 @@ compozy spawn --agent researcher --ttl-seconds 3600 \
   --provider codex --model gpt-5.6-sol --reasoning-effort high --speed fast
 ```
 
-O valor padrão de `notify_creator` é verdadeiro em HTTP, UDS e `compozy__session_spawn`. Defina o valor como falso para dispensar os avisos de uma sessão filha específica. Nenhuma chave em `config.toml` controla esse padrão. Quando há acompanhamento de resposta ativo para o turno ou um monitor de sessão que cobre a conclusão, esse mecanismo envia o aviso. Se houver entradas na fila, o monitor de conclusão aguarda a fila esvaziar. O aviso de conclusão solicitado ainda pode informar que o turno terminou.
+O valor padrão de `notify_creator` é verdadeiro em HTTP, UDS e `compozy__session_spawn`. Defina o valor como falso para dispensar os avisos de uma sessão filha específica. Nenhuma chave em `config.toml` controla esse padrão. Quando há acompanhamento de resposta ativo para o turno ou um monitor de sessão que cobre a conclusão, esse mecanismo envia o aviso, também quando o turno falha. Se houver entradas na fila, o monitor de conclusão aguarda a fila esvaziar. O aviso de conclusão solicitado ainda pode informar que o turno terminou.
 
 Você pode substituir o provider, o modelo, o esforço de raciocínio e a velocidade do runtime da sessão filha pela CLI, pela requisição HTTP/UDS ou pela ferramenta nativa. Omita essas opções para usar os padrões do agente indicado e do workspace.
 
@@ -131,7 +137,7 @@ Arquivar ou excluir a sessão remetente abandona os acompanhamentos pendentes. C
 
 ## O que aparece na interface Web
 
-Uma mensagem recebida que responde a outra exibe o indicador **Em resposta**. Clique nele para abrir a mensagem original. Mensagens consecutivas do mesmo remetente aparecem em um grupo com o rótulo “`{title} · N messages`”. O grupo mostra a mensagem mais recente. Expanda-o para ver todas. Um acompanhamento expirado aparece como **Sem resposta** no cartão do remetente. Na lista de sessões, uma sessão com **Requer atenção** mostra o motivo, como “Interrupção não confirmada” ou “Execução do Loop desatualizada”. Passe o cursor sobre o indicador para ver todas as causas.
+Uma mensagem recebida que responde a outra exibe o indicador **Em resposta**. Clique nele para abrir a mensagem original. Mensagens consecutivas do mesmo remetente aparecem em um grupo com o rótulo “`{title} · N messages`”. O grupo mostra a mensagem mais recente. Expanda-o para ver todas. Um acompanhamento expirado aparece como **Sem resposta** no cartão do remetente. Na lista de sessões, uma sessão com **Requer atenção** mostra o motivo, como “Parada não confirmada” ou “Sem atualização de execução de Loop”. Passe o cursor sobre o indicador para ver todas as causas.
 
 ### Como redirecionar o turno com uma captura de tela
 

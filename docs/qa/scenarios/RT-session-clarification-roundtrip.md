@@ -46,6 +46,21 @@ while pending as the experiential and edge-state sweep.
 6. Send a batch through UDS and cancel from the CLI. Verify that an ACP or extension caller
    treats cancellation separately from timeout and never applies a suggested choice.
 
+## An answer that comes second
+
+1. Type a written answer in the card and do not send it. Answer the same question from the CLI.
+   Send the card at once. Verify that the card stays, reads **Not sent**, names the recorded answer,
+   and keeps your text readable and selectable. No control can send it.
+2. Open the question in the side panel. The same text and reason are there. Select **Dismiss** and
+   check that the card and the panel close.
+3. Repeat with a finite timeout that expires before you send. The card says that the question
+   closed and keeps your text.
+4. Repeat with a text typed in the main composer. The notice starts with "Not sent" and names the
+   recorded answer. The text stays in the composer. Send it again: it goes to the agent as an
+   ordinary message.
+5. Cut the connection after you send and restore it, then send the same answer again. The recorded
+   answer is yours, so the card or the composer clears without a notice.
+
 QA impact 2026-07-15: new native and extension clarification flow, Web question card, CLI/HTTP/UDS
 answer surfaces, restart-required timeout config, and durable session evidence. Planning flag only;
 no QA session ran in this implementation slice.
@@ -425,3 +440,20 @@ cross-scope 404s) and `internal/tools/clarify_test.go` (event validation accepts
 30. Finish decoding during process exit. Confirm that retired commands persist and the old text stays out of the transcript.
 31. Send 1,500 user echoes before the original prompt returns. Check the resumed text, tool ownership and next prompt.
 32. Block replay after activity for the two-minute attachment budget. Expect a timeout and verify the next prompt works.
+33. Move through the offered answers with Tab and with the arrow keys. Each answer in focus shows the
+    2px focus ring on its full outline, in the card and in the panel, in both themes.
+
+## Forms of MCP servers
+
+QA impact 2026-12-24. The questions of Claude and Codex show the description of each option. The
+form of an MCP server shows its message, asks for an approval when it has no fields, and renders
+boolean and plain enum fields. A form that no operator answered returns `cancel` to the server, not
+`decline`. Automated evidence: `internal/acp/elicitation_test.go`. Not walked with a real provider.
+
+1. Ask Claude for a choice between three options with a description each. Check that each choice shows its description.
+2. Connect an MCP server that sends a form without fields. Check that the question is the message, with "Accept" and "Decline".
+3. Accept once and decline once. The server must receive `accept` and then `decline`.
+4. Send a form with a boolean field, an enum field and a message. Check that the message is above the first question.
+5. Check that the server receives a JSON boolean and the enum value, not the label.
+6. Send a form with a required number field. No question appears, the server receives `cancel`, and the daemon log has one `elicitation.declined` warning with the field names.
+7. Let a form reach the clarification timeout. The server must receive `cancel` with the reason `timeout`.

@@ -46,6 +46,10 @@ export function sessionMessageWake(metadata: unknown, locale: Locale) {
   if (kind === "subagent_wake" && reason === "subagent_settled") {
     return { kind: "subagent" } as const;
   }
+  // The daemon merges the results of several children into one wake, so no single child owns the row.
+  if (kind === "session_child" && reason === "children_coalesced") {
+    return { kind: "children" } as const;
+  }
   const sessionId = stringField(synthetic, "child_session_id")?.trim();
   const outcome = childOutcome(kind, reason, locale);
   if (!sessionId || !outcome) return null;

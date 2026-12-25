@@ -1,6 +1,6 @@
 ---
 title: Instalação de extensões
-description: Instale extensões do catálogo, do GitHub, do Git ou de fontes locais. Entenda confiança e consentimento, gerencie atualizações e ativação, remova extensões e consulte a procedência.
+description: "Instale, atualize, ative e remova extensões do catálogo, do GitHub, do Git ou de fontes locais. Entenda a confiança, o consentimento e a procedência."
 ---
 
 Extensões são pacotes instaláveis que adicionam recursos estáticos ou comportamentos ao runtime do CompozyOS. Uma extensão pode incluir skills, definições de agentes com arquivos auxiliares de contexto, automações, layouts, hooks, Loops, servidores MCP, fontes de modelos e ferramentas em subprocessos.
@@ -259,12 +259,16 @@ Uma atualização em lote para na primeira falha **sem descartar o progresso ant
 
 A ativação do runtime confirma a atualização. Se a nova versão estiver ativa, mas o CompozyOS não conseguir excluir um diretório temporário ou um backup, o resultado continuará sendo `status: "updated"`. O aviso `extension_update_cleanup_failed` indica o caminho que permaneceu no disco.
 
+### Pastas sem dono
+
+A cada início, o CompozyOS compara as pastas em `$COMPOZY_HOME/extensions` com as extensões instaladas. Uma pasta sem extensão instalada, ou um backup que não corresponde a nenhuma versão instalada, é movida para `.compozy-orphan-<name>-<time>` no mesmo diretório. O CompozyOS a exclui após 30 dias, e `compozy doctor` a mostra até lá. Se você editou os arquivos de uma extensão instalada, a pasta dela permanece. Essas pastas nunca impedem o início do daemon.
+
 ## Inspecione o kit
 
 Use o inventário para comparar cada recurso da extensão instalada com os recursos da instância ativa selecionada.
 
 ```bash
-compozy extension inventory hello --workspace <workspace-id> --profile default -o json
+compozy extension inventory hello --profile default -o json
 ```
 
 O inventário portátil preserva o `format` detectado e os diagnósticos de importação mesmo quando o CompozyOS ignora todos os componentes MCP. Assim, você pode distinguir uma instância sem recursos ativos de uma extensão nativa vazia.
@@ -405,7 +409,7 @@ Se uma entrada chegar apenas ao subprocesso, o manifesto deverá definir `min_co
 
 A instalação retorna `422 extension_inputs_required` enquanto faltar uma entrada obrigatória do subprocesso. As entradas do subprocesso e dos servidores MCP aparecem juntas em `inputs` e `input_definitions`. O Vault armazena os valores informados por `--input`, `--input-file`, uma atualização ou `compozy extension secrets set <extension> --env <NAME>` como vínculos de ambiente da instância. Isso inclui valores não confidenciais. Na inicialização, o subprocesso recebe cada valor vinculado sob o nome da variável de ambiente correspondente. Sem vínculo, recebe o padrão da entrada. Se um servidor também referenciar a entrada, ele receberá o valor.
 
-O CompozyOS nunca copia o ambiente do daemon para o processo da extensão. Uma entrada usada apenas pelo subprocesso exige um valor armazenado ou um padrão. Uma variável de ambiente do daemon não basta. Se um servidor também consumir a entrada, um valor fornecido apenas pelo ambiente do daemon continua a atender ao servidor, como antes. O processo da extensão só recebe o valor depois de salvá-lo para a instância.
+O processo da extensão recebe do daemon apenas as variáveis básicas do sistema e as [variáveis de proxy e de certificados](/docs/operations/networks). Uma entrada usada apenas pelo subprocesso exige um valor armazenado ou um padrão. Uma variável de ambiente do daemon não basta. Se um servidor também consumir a entrada, um valor fornecido apenas pelo ambiente do daemon continua a atender ao servidor, como antes. O processo da extensão só recebe o valor depois de salvá-lo para a instância.
 
 A cada leitura, o CompozyOS verifica se o valor armazenado corresponde ao tipo da entrada. Se uma atualização mudar o tipo e o valor antigo se tornar incompatível, a leitura indicará uma entrada inválida. Uma entrada obrigatória inválida impede a ativação da mesma forma que uma entrada ausente. O processo e seus servidores MCP não recebem entradas opcionais inválidas. Para corrigir o problema, informe um novo valor.
 
@@ -507,16 +511,17 @@ Para consultar os registros de estado desejado que pertencem à extensão, use `
 
 ## Solução de problemas
 
-| Sintoma                                          | Causa                                                                                                    | Correção                                                                      |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `extension_unverified_policy_blocked`            | A política em vigor está desativada.                                                                     | Revise a origem, defina `extensions.trust.allow_unverified` e recarregue.     |
-| `extension_checksum_unverified`                  | Falta consentimento na solicitação.                                                                      | Adicione `--allow-unverified` e, para saída estruturada, `--yes`.             |
-| `extension_archive_digest_mismatch`              | O arquivo do catálogo difere dos bytes fixados.                                                          | Pare. Atualize o catálogo ou aguarde a correção da entrada.                   |
-| `extension_git_unavailable`                      | O host do daemon não tem o binário `git`.                                                                | Instale `git` ou escolha outra origem.                                        |
-| `extension_git_version_unsupported`              | A versão do Git no host do daemon é anterior à 2.37.                                                     | Instale o Git 2.37 ou posterior e tente novamente.                            |
-| `extension_agent_plugin_schema_unsupported`      | O pacote declara um schema incompatível do Agent Plugins.                                                | Publique um pacote com o schema `1.0.0`.                                      |
-| A extensão está `enabled`, mas não está `active` | O daemon está offline, a extensão está desativada ou a ativação falhou.                                  | Consulte `compozy extension status <name>` e `compozy extension logs <name>`. |
-| Um comando do marketplace exige o daemon         | O daemon gerencia a busca, a instalação, a atualização, a remoção, a ativação, o status e a procedência. | Inicie o daemon e tente novamente.                                            |
+| Sintoma                                          | Causa                                                                                                                                     | Correção                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `extension_unverified_policy_blocked`            | A política em vigor está desativada.                                                                                                      | Revise a origem, defina `extensions.trust.allow_unverified` e recarregue.     |
+| `extension_checksum_unverified`                  | Falta consentimento na solicitação.                                                                                                       | Adicione `--allow-unverified` e, para saída estruturada, `--yes`.             |
+| `extension_archive_digest_mismatch`              | O arquivo do catálogo difere dos bytes fixados.                                                                                           | Pare. Atualize o catálogo ou aguarde a correção da entrada.                   |
+| `extension_git_unavailable`                      | O host do daemon não tem o binário `git`.                                                                                                 | Instale `git` ou escolha outra origem.                                        |
+| `extension_git_version_unsupported`              | A versão do Git no host do daemon é anterior à 2.37.                                                                                      | Instale o Git 2.37 ou posterior e tente novamente.                            |
+| `extension_agent_plugin_schema_unsupported`      | O pacote declara um schema incompatível do Agent Plugins.                                                                                 | Publique um pacote com o schema `1.0.0`.                                      |
+| `extension_activation_failed`                    | O processo da extensão não iniciou. A mensagem mostra a causa, como um interpretador ausente ou um programa compilado para outro sistema. | Corrija a causa e execute `compozy extension enable <name>`.                  |
+| A extensão está `enabled`, mas não está `active` | O daemon está offline, a extensão está desativada ou a ativação falhou.                                                                   | Consulte `compozy extension status <name>` e `compozy extension logs <name>`. |
+| Um comando do marketplace exige o daemon         | O daemon gerencia a busca, a instalação, a atualização, a remoção, a ativação, o status e a procedência.                                  | Inicie o daemon e tente novamente.                                            |
 
 Consulte também os guias e as referências a seguir.
 

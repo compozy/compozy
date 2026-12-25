@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -156,7 +157,9 @@ func (h *BaseHandlers) logTranscriptAssembly(
 	}
 	if err != nil {
 		attrs = append(attrs, "error", err)
-		h.sessionStreamLogger().WarnContext(ctx, "api: session transcript assembly failed", attrs...)
+		h.sessionStreamLogger().Log(
+			ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn), "api: session transcript assembly failed", attrs...,
+		)
 		return
 	}
 	h.sessionStreamLogger().DebugContext(ctx, "api: session transcript assembled", attrs...)

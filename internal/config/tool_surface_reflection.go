@@ -49,14 +49,9 @@ func indirectConfigValue(value reflect.Value) (reflect.Value, bool) {
 
 func configStructNode(value reflect.Value) (any, bool) {
 	result := make(map[string]any)
-	valueType := value.Type()
-	for i := range value.NumField() {
-		field := valueType.Field(i)
-		if field.PkgPath != "" {
-			continue
-		}
-		fieldValue := value.Field(i)
-		if field.Anonymous && field.Tag.Get("toml") == "" {
+	for _, field := range configTOMLFields(value.Type()) {
+		fieldValue := value.Field(field.index)
+		if field.name == "" {
 			node, hasValue := configNodeFromValue(fieldValue, "")
 			if !hasValue {
 				continue
@@ -72,16 +67,12 @@ func configStructNode(value reflect.Value) (any, bool) {
 			}
 			continue
 		}
-		name, omitEmpty, ok := tomlFieldName(field)
-		if !ok {
+		if field.omitEmpty && fieldValue.IsZero() {
 			continue
 		}
-		if omitEmpty && fieldValue.IsZero() {
-			continue
-		}
-		node, hasValue := configNodeFromValue(fieldValue, name)
+		node, hasValue := configNodeFromValue(fieldValue, field.name)
 		if hasValue {
-			result[name] = node
+			result[field.name] = node
 		}
 	}
 	// Inactive environment endpoints bypass validation but must never expose embedded credentials.
@@ -147,6 +138,36 @@ func configScalarNode(value reflect.Value) (any, bool) {
 		}
 		return nil, false
 	}
+}
+
+// configTOMLField is one struct field that the config file can hold.
+type configTOMLField struct {
+	index int
+	// name is empty for an embedded struct, because its keys belong to the parent table.
+	name      string
+	omitEmpty bool
+}
+
+// configTOMLFields returns no field for a type that is not a config table.
+func configTOMLFields(valueType reflect.Type) []configTOMLField {
+	if valueType.Kind() != reflect.Struct {
+		return nil
+	}
+	fields := make([]configTOMLField, 0, valueType.NumField())
+	for i := range valueType.NumField() {
+		field := valueType.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		if field.Anonymous && field.Tag.Get("toml") == "" {
+			fields = append(fields, configTOMLField{index: i})
+			continue
+		}
+		if name, omitEmpty, ok := tomlFieldName(field); ok {
+			fields = append(fields, configTOMLField{index: i, name: name, omitEmpty: omitEmpty})
+		}
+	}
+	return fields
 }
 
 func tomlFieldName(field reflect.StructField) (string, bool, bool) {

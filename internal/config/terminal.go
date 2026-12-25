@@ -13,8 +13,8 @@ const (
 	DefaultTerminalExitRetention          = 15 * time.Minute
 	DefaultTerminalAgentIdleTTL           = 10 * time.Minute
 	DefaultTerminalRecordingRetentionDays = 30
-	DefaultTerminalMaxPerWorkspace        = 8
-	DefaultTerminalMaxPerDaemon           = 32
+	DefaultTerminalMaxPerWorkspace        = 32
+	DefaultTerminalMaxPerDaemon           = 128
 	DefaultTerminalMaxSubscribers         = 16
 	positiveValueMessage                  = "must be greater than zero"
 )

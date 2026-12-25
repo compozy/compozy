@@ -481,7 +481,7 @@ describe("useAgentCreateDialog", () => {
     });
 
     await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith("router unavailable");
+      expect(mockToastError).toHaveBeenCalledWith("router unavailable", expect.anything());
       expect(result.current.open).toBe(false);
     });
     expect(mockCreateAgent).toHaveBeenCalledOnce();
@@ -541,7 +541,10 @@ describe("useAgentCreateDialog", () => {
     await waitFor(() => {
       expect(result.current.open).toBe(true);
       expect(result.current.submitError).toBe("agent definition already exists");
-      expect(mockToastError).toHaveBeenCalledWith("agent definition already exists");
+      expect(mockToastError).toHaveBeenCalledWith(
+        "agent definition already exists",
+        expect.anything()
+      );
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

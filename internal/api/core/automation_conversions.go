@@ -72,6 +72,7 @@ func JobPayloadFromJob(
 		Enabled:             job.Enabled,
 		Retry:               job.Retry,
 		FireLimit:           job.FireLimit,
+		FailureLimit:        job.FailureLimit,
 		Source:              job.Source,
 		CreatedAt:           job.CreatedAt,
 		UpdatedAt:           job.UpdatedAt,
@@ -193,6 +194,10 @@ func AutomationLastRunPayloadFromRun(run automationpkg.Run) *contract.Automation
 		if reason, ok := run.Metadata[automationpkg.SchedulerSkipReasonMetadataKey].(string); ok {
 			payload.SkipReason = automationpkg.SchedulerSkipReason(reason)
 		}
+	}
+	if streak, ok := run.Metadata[automationpkg.RunFailureStreakMetadataKey].(float64); ok {
+		payload.FailureStreak = int(streak)
+		payload.PausedJob = run.Metadata[automationpkg.RunPausedJobMetadataKey] == true
 	}
 	return payload
 }

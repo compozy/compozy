@@ -113,8 +113,10 @@ Use `--enable` to explicitly attempt activation in the same operation. The comma
 when turning on fails after a successful install: the JSON response carries `enable_error` with
 its `code`, and the human output names the retry command (`compozy extension enable <name>`).
 Over HTTP and UDS, send `"enable": true` in the `POST /api/extensions` body; an enable failure
-returns `201` with `extension.enabled: false` and `enable_error`. Install failures, including
-`extension_inputs_required` for a missing required value, keep their existing responses.
+returns `201` with `extension.enabled: false` and `enable_error`. When the extension process does not
+start, the code is `extension_activation_failed` and the message gives the cause without secrets.
+Install failures, including `extension_inputs_required` for a missing required value, keep their
+existing responses.
 
 For curated entries, the daemon downloads the exact HTTPS `artifact_url`, verifies `digest_sha256`
 before extraction, and records provenance. A mismatch returns `extension_archive_digest_mismatch`

@@ -14,13 +14,16 @@ import { composeMCPRowStatus } from "../lib/mcp-status-view-model";
 import type { SettingsMCPServerEntry } from "../types";
 
 import { MCPApprovalCell } from "./mcp-approval-cell";
+import { MCPGroupHeadingSkeleton } from "./mcp-group-heading";
 import {
   mcpOwnerExtensionName,
   mcpServerProvenanceLine,
   mcpServerRowTestId,
 } from "./mcp-server-labels";
 
-// Share the column tracks between the header and rows. Stack actions in the smallest panes.
+// Share the column tracks between the header and rows. In a narrow pane each server is a card: its
+// status and its actions share the second line. The reason under a status counts as 144px there, so
+// it wraps beside the actions, and the status takes a line of its own only when that does not fit.
 const ROW_GRID = "@2xl/mcp:grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_13rem]";
 const TABLE_CLASS =
   "overflow-hidden rounded-lg bg-card shadow-card @max-2xl/mcp:bg-transparent @max-2xl/mcp:shadow-none";
@@ -28,14 +31,20 @@ const HEADER_CLASS = cn(
   "hidden min-h-9 items-center gap-x-3.5 border-b border-line px-3.5 @2xl/mcp:grid",
   ROW_GRID
 );
+const LIST_CLASS = "@max-2xl/mcp:flex @max-2xl/mcp:flex-col @max-2xl/mcp:gap-2";
+/** One server: its row and, below it, the detail of the selected one. */
+const ITEM_CLASS =
+  "border-t border-line-soft @max-2xl/mcp:overflow-hidden @max-2xl/mcp:rounded-lg @max-2xl/mcp:bg-card @max-2xl/mcp:shadow-card";
 const ROW_CLASS = cn(
-  "grid grid-cols-1 gap-x-3.5 @sm/mcp:grid-cols-2 gap-y-3 border-t border-line-soft p-3.5 transition-colors motion-reduce:transition-none",
+  "flex flex-wrap items-center gap-x-3.5 gap-y-3 p-3.5 transition-colors motion-reduce:transition-none @2xl/mcp:grid",
   ROW_GRID,
-  "@2xl/mcp:min-h-setting-row @2xl/mcp:items-center @2xl/mcp:gap-y-0",
-  "@max-2xl/mcp:rounded-lg @max-2xl/mcp:bg-card @max-2xl/mcp:shadow-card"
+  "@2xl/mcp:min-h-setting-row @2xl/mcp:gap-y-0"
 );
-const SERVER_CELL_CLASS =
-  "@sm/mcp:col-span-2 flex min-w-0 items-center gap-2.5 @2xl/mcp:col-span-1";
+const SERVER_CELL_CLASS = "flex min-w-0 basis-full items-center gap-2.5";
+const STATUS_CELL_CLASS = "min-w-0 grow";
+const ACTIONS_CELL_CLASS = "ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5";
+/** The detail starts at the name: 14px of row padding, the 32px icon and its 10px gap. */
+const DETAIL_CLASS = "p-3.5 @2xl/mcp:ps-14";
 const SKELETON_ROWS = ["first", "second", "third", "fourth"] as const;
 
 export interface MCPServersTableProps {
@@ -43,6 +52,8 @@ export interface MCPServersTableProps {
   /** Full definition identity (`mcpDefinitionKey`), never a bare name: names repeat across owners. */
   selectedServer?: string;
   onSelect: (entry: SettingsMCPServerEntry) => void;
+  /** The detail of the selected server, shown under its row. The name opens and closes it. */
+  renderDetail?: (entry: SettingsMCPServerEntry) => ReactNode;
   onEdit: (entry: SettingsMCPServerEntry) => void;
   /** Sign in / Reauthorize; `trigger` is the button the sign-in panel opens beside. */
   onAuthorize: (entry: SettingsMCPServerEntry, trigger: HTMLElement) => void;
@@ -66,6 +77,7 @@ export function MCPServersTable({
   servers,
   selectedServer,
   onSelect,
+  renderDetail,
   onEdit,
   onAuthorize,
   onAllow,
@@ -88,24 +100,33 @@ export function MCPServersTable({
       <div className={TABLE_CLASS}>
         {heading}
         <MCPServersTableHeader />
-        <div className="@max-2xl/mcp:flex @max-2xl/mcp:flex-col @max-2xl/mcp:gap-2">
-          {servers.map(server => (
-            <MCPServerRow
-              key={mcpDefinitionKey(server)}
-              server={server}
-              selected={mcpDefinitionKey(server) === selectedServer}
-              highlighted={mcpDefinitionKey(server) === highlightedServer}
-              onSelect={onSelect}
-              onEdit={onEdit}
-              onAuthorize={onAuthorize}
-              onAllow={onAllow}
-              onCheck={onCheck}
-              onSetEnabled={onSetEnabled}
-              changingEnablement={changingEnablement}
-              allowing={mcpDefinitionKey(server) === allowingServer}
-              approvalNote={approvalNotes?.[mcpDefinitionKey(server)]}
-            />
-          ))}
+        <div className={LIST_CLASS}>
+          {servers.map(server => {
+            const key = mcpDefinitionKey(server);
+            const selected = key === selectedServer;
+            return (
+              <div className={ITEM_CLASS} key={key}>
+                <MCPServerRow
+                  server={server}
+                  selected={selected}
+                  expandable={renderDetail !== undefined}
+                  highlighted={key === highlightedServer}
+                  onSelect={onSelect}
+                  onEdit={onEdit}
+                  onAuthorize={onAuthorize}
+                  onAllow={onAllow}
+                  onCheck={onCheck}
+                  onSetEnabled={onSetEnabled}
+                  changingEnablement={changingEnablement}
+                  allowing={key === allowingServer}
+                  approvalNote={approvalNotes?.[key]}
+                />
+                {selected && renderDetail ? (
+                  <div className={DETAIL_CLASS}>{renderDetail(server)}</div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -137,28 +158,29 @@ function MCPServersTableHeader() {
 }
 
 /**
- * The table in skeleton form: the real header columns over placeholder rows with the same grid,
- * icon well, name and source lines, status and action slots.
+ * The table in skeleton form: the group heading and the real header columns over placeholder rows
+ * with the same grid, icon well, name and source lines, status and action slots.
  */
 export function MCPServersTableSkeleton() {
   return (
     <section aria-hidden="true" className="@container/mcp">
       <div className={TABLE_CLASS}>
+        <MCPGroupHeadingSkeleton layout="table" />
         <MCPServersTableHeader />
-        <div className="@max-2xl/mcp:flex @max-2xl/mcp:flex-col @max-2xl/mcp:gap-2">
+        <div className={LIST_CLASS}>
           {SKELETON_ROWS.map(row => (
-            <div className={ROW_CLASS} key={row}>
+            <div className={cn(ITEM_CLASS, ROW_CLASS)} key={row}>
               <div className={SERVER_CELL_CLASS}>
                 <Skeleton className="size-8 shrink-0 rounded-md" />
                 <div className="min-w-0">
                   <SkeletonText className="w-40 text-small-body font-medium" />
-                  <SkeletonText className="mt-0.5 w-56 text-eyebrow" />
+                  <SkeletonText className="mt-0.5 w-56 text-form-hint" />
                 </div>
               </div>
-              <div className="min-w-0">
+              <div className={STATUS_CELL_CLASS}>
                 <Skeleton className="h-4 w-20 rounded-pill" />
               </div>
-              <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 @sm/mcp:justify-end">
+              <div className={ACTIONS_CELL_CLASS}>
                 <Skeleton className="size-button-icon-sm rounded-pill" />
               </div>
             </div>
@@ -177,6 +199,7 @@ export function MCPServersTableSkeleton() {
 function MCPServerRow({
   server,
   selected,
+  expandable,
   highlighted,
   onSelect,
   onEdit,
@@ -190,6 +213,8 @@ function MCPServerRow({
 }: {
   server: SettingsMCPServerEntry;
   selected: boolean;
+  /** Set when the name opens a detail under the row. */
+  expandable: boolean;
   highlighted: boolean;
   onSelect: (entry: SettingsMCPServerEntry) => void;
   onEdit: (entry: SettingsMCPServerEntry) => void;
@@ -234,7 +259,7 @@ function MCPServerRow({
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <button
               type="button"
-              aria-current={selected ? "true" : undefined}
+              aria-expanded={expandable ? selected : undefined}
               aria-label={m.settings_mcp_select_accessible_name(
                 { accessible_name: accessibleName },
                 { locale }
@@ -263,7 +288,7 @@ function MCPServerRow({
           </div>
         </div>
       </div>
-      <div className="min-w-0" data-testid={`${rowTestId}-status`}>
+      <div className={STATUS_CELL_CLASS} data-testid={`${rowTestId}-status`}>
         <MCPServerRowStatus
           server={server}
           status={status}
@@ -333,7 +358,7 @@ function MCPServerRowStatus({
     <div className="min-w-0">
       {pill}
       <div
-        className="mt-0.5 text-form-hint wrap-anywhere text-subtle"
+        className="mt-0.5 w-36 min-w-full text-form-hint wrap-anywhere text-subtle"
         data-testid={`${mcpServerRowTestId(server)}-status-reason`}
         title={status.summary.code}
       >
@@ -371,7 +396,7 @@ function MCPServerRowActions({
   const locale = useLocale();
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 @sm/mcp:justify-end">
+    <div className={ACTIONS_CELL_CLASS}>
       {waiting ? (
         <Button
           type="button"

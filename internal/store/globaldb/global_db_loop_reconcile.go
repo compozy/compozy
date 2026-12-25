@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -53,8 +54,12 @@ func (g *LoopRepo) ReconcileLoopCoordinatorsOnBoot(
 	}
 	watchEventsExecs, err := g.EnqueueWatchEventsGapWakes(ctx, normalizedOrigin, now)
 	enqueued = append(enqueued, watchEventsExecs...)
-	if err != nil {
+	if err != nil && ctx.Err() != nil {
 		return enqueued, err
+	}
+	if err != nil {
+		// The Loop maintenance repeats this scan, so one broken subscription must not stop the daemon start.
+		slog.WarnContext(ctx, "globaldb: watch-events gap scan failed on boot", "error", err)
 	}
 	return enqueued, nil
 }
@@ -115,8 +120,14 @@ func (g *LoopRepo) enqueueLoopCoordinatorWakeWithID(
 				created, err = getLoopExecutionByIDWithExecutor(ctx, exec, openID)
 				return err
 			}
+			wakeKey := key
+			if current.Status == looppkg.StatusWatching {
+				if wakeKey, err = parkedLoopWakeKey(ctx, exec, trimmedLoopRunID, key); err != nil {
+					return err
+				}
+			}
 			created, added, err = g.reserveLoopCoordinatorExecutionWithExecutor(
-				ctx, exec, current, normalizedOrigin, now, executionID, key,
+				ctx, exec, current, normalizedOrigin, now, executionID, wakeKey,
 			)
 			return err
 		},
@@ -124,6 +135,25 @@ func (g *LoopRepo) enqueueLoopCoordinatorWakeWithID(
 		return execution.Execution{}, false, err
 	}
 	return created, added, nil
+}
+
+// parkedLoopWakeKey names one wake of a parked watch. The reservation of a key outlives its execution,
+// so a key that names only the run and the node would refuse each later event of the same watch.
+func parkedLoopWakeKey(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	loopRunID string,
+	key string,
+) (string, error) {
+	var coordinators int64
+	if err := exec.QueryRowContext(
+		ctx,
+		"SELECT COUNT(*) FROM loop_executions WHERE loop_run_id = ? AND kind = 'coordinator'",
+		loopRunID,
+	).Scan(&coordinators); err != nil {
+		return "", fmt.Errorf("store: count coordinator executions of loop run %q: %w", loopRunID, err)
+	}
+	return fmt.Sprintf("%s.%d", key, coordinators), nil
 }
 
 // PromoteOldestQueuedLoopRun promotes the FIFO queued run for one workspace/profile loop when no run is live.

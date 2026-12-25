@@ -1,12 +1,17 @@
 // Suite: attachment-url
 // Invariant: only `compozy://session-attachments/<id>` resolves to the
-// workspace-scoped bytes route; `data:` and http(s) URLs stay null.
+// workspace-scoped bytes route; `data:` and http(s) URLs stay null. A tool image
+// resolves to the bytes route of its session, tool call and computer.
 // Owning layer: unit (systems/session/lib)
 // No existing suite owned this helper.
 
 import { describe, expect, it } from "vitest";
 
-import { sessionAttachmentBytesURL, sessionAttachmentIdFromURI } from "../attachment-url";
+import {
+  sessionAttachmentBytesURL,
+  sessionAttachmentIdFromURI,
+  sessionToolImageURL,
+} from "../attachment-url";
 
 describe("sessionAttachmentIdFromURI", () => {
   it("Should extract the attachment id from a session-attachment URI", () => {
@@ -44,5 +49,27 @@ describe("sessionAttachmentBytesURL", () => {
     expect(
       sessionAttachmentBytesURL("ws", "", "compozy://session-attachments/att-image")
     ).toBeNull();
+  });
+});
+
+describe("sessionToolImageURL", () => {
+  const digest = "a".repeat(64);
+
+  it("Should name the session, the image and the tool call, each encoded", () => {
+    expect(sessionToolImageURL("ws/a", "sess b", "call&c", digest)).toBe(
+      `/api/workspaces/ws%2Fa/sessions/sess%20b/transcript/images/${digest}?tool_call_id=call%26c`
+    );
+  });
+
+  it("Should read a session without a workspace from the Global route", () => {
+    expect(sessionToolImageURL("", "sess", "call", digest)).toBe(
+      `/api/sessions/sess/transcript/images/${digest}?tool_call_id=call&all_profiles=true`
+    );
+  });
+
+  it("Should read the image from the computer that holds the session", () => {
+    expect(sessionToolImageURL("ws", "sess", "call", digest, "studio")).toBe(
+      `/c/studio/api/workspaces/ws/sessions/sess/transcript/images/${digest}?tool_call_id=call`
+    );
   });
 });

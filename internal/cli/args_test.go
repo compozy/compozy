@@ -187,19 +187,29 @@ func TestCobraArgumentLanguage(t *testing.T) {
 }
 
 func TestMachineExecutionErrorLanguage(t *testing.T) {
-	for _, flags := range [][]string{{"--json"}, {"-o", "json"}, {"-o", "jsonl"}, {"-o", "toon"}} {
-		t.Run("Should keep English argument errors with "+strings.Join(flags, " "), func(t *testing.T) {
+	const envelope = `{"error":"accepts 1 arg(s), received 0","code":"command_failed"}`
+	for _, tc := range []struct{ flags, want string }{
+		{"--json", envelope},
+		{"--json=true", envelope},
+		{"--output=json", envelope},
+		{"-o json", envelope},
+		{"-ojson", envelope},
+		{"-o=json", envelope},
+		{"-o jsonl", `{"type":"error","error":` + envelope + `}`},
+		{"-o toon", "error: accepts 1 arg(s), received 0"},
+	} {
+		t.Run("Should keep English argument errors with "+tc.flags, func(t *testing.T) {
 			t.Setenv("COMPOZY_LANG", cliPortuguese)
-			args := append([]string{"session", "status"}, flags...)
+			args := append([]string{"session", "status"}, strings.Fields(tc.flags)...)
 			var stderr bytes.Buffer
 			code := executeContextWithDeps(t.Context(), newTestDeps(t, &stubClient{}), args, io.Discard, &stderr)
-			if code == 0 || stderr.String() != "error: accepts 1 arg(s), received 0\n" {
+			if code != 1 || stderr.String() != tc.want+"\n" {
 				t.Fatalf("args = %v, error = %q, exit = %d", args, stderr.String(), code)
 			}
 		})
 	}
 
-	t.Run("Should keep both the tool JSON envelope and its English error line", func(t *testing.T) {
+	t.Run("Should keep both the tool JSON envelope and its English error envelope", func(t *testing.T) {
 		args := []string{"tool", "artifact", "read", "invalid", "-o", "json"}
 		deps := newTestDeps(t, &stubClient{})
 		var stdout, stderr bytes.Buffer
@@ -207,7 +217,7 @@ func TestMachineExecutionErrorLanguage(t *testing.T) {
 		code := executeContextWithDeps(t.Context(), deps, args, &stdout, &stderr)
 		wantOut, wantErr := stdout.String(), stderr.String()
 		if code == 0 || !json.Valid(stdout.Bytes()) ||
-			wantErr != "error: artifact URI is invalid: invalid tool artifact URI\n" {
+			wantErr != `{"error":"artifact URI is invalid: invalid tool artifact URI","code":"tool_invalid_input"}`+"\n" {
 			t.Fatalf("tool output = %q, error = %q, exit = %d", wantOut, wantErr, code)
 		}
 		t.Setenv("COMPOZY_LANG", cliPortuguese)

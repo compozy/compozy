@@ -152,7 +152,7 @@ export function SessionRenameDialog({
     >
       <DialogContent
         showCloseButton={!isRenaming}
-        className="max-w-md"
+        className="sm:max-w-md"
         data-testid="session-rename-dialog"
       >
         <SessionRenameForm

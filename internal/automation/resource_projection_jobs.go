@@ -79,7 +79,10 @@ func (m *Manager) updateJobResource(ctx context.Context, job Job) (Job, error) {
 	if err := ValidateImmutableJobTarget(current.Spec, next); err != nil {
 		return Job{}, err
 	}
-	if err := m.validateJobDefinition(ctx, next); err != nil {
+	if err := m.validateJobUpdate(ctx, current.Spec, next); err != nil {
+		return Job{}, err
+	}
+	if err := validateOneTimeSchedule(current.Spec.Schedule, next.Schedule, m.now()); err != nil {
 		return Job{}, err
 	}
 	updated, err := m.jobResources.Put(ctx, currentResourceActor(current.Source, m.resourceActor), resources.Draft[Job]{

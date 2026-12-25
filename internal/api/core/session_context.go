@@ -3,8 +3,10 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/contextusage"
 	"github.com/compozy/compozy/internal/store"
@@ -34,8 +36,10 @@ func (h *BaseHandlers) sessionContextInput(
 	if h.ContextWindowResolver != nil && info != nil {
 		window, err := h.ContextWindowResolver.ContextWindow(ctx, info.Provider, info.Model)
 		if err != nil {
-			h.sessionStreamLogger().
-				WarnContext(ctx, "api: session catalog context window unavailable", "session_id", id, "error", err)
+			h.sessionStreamLogger().Log(
+				ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn),
+				"api: session catalog context window unavailable", "session_id", id, "error", err,
+			)
 		} else {
 			input.CatalogWindow = window
 		}

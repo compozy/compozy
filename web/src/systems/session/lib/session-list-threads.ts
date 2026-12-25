@@ -1,5 +1,6 @@
 import type { SessionAgentLabelOf } from "@compozy/client-core";
 import { type Locale, getLocale } from "@compozy/i18n";
+import { searchTextIncludes } from "@compozy/ui";
 import type { SessionPayload } from "../types";
 import { getSessionDisplayTitle } from "./session-display-title";
 import {
@@ -35,7 +36,7 @@ export interface SessionThreadModel {
   childrenInNeedsYou?: boolean;
 }
 
-/** A session matches a normalized (trimmed, lowercased) filter by its shown title or agent name. */
+/** A session matches a trimmed and folded filter by its shown title or agent name. */
 function sessionMatchesFilter(
   session: SessionPayload,
   normalizedFilter: string,
@@ -43,11 +44,8 @@ function sessionMatchesFilter(
   locale: Locale
 ): boolean {
   if (normalizedFilter === "") return true;
-  return (
-    getSessionDisplayTitle(session, agentLabelOf, locale)
-      .toLocaleLowerCase()
-      .includes(normalizedFilter) ||
-    session.agent_name.toLocaleLowerCase().includes(normalizedFilter)
+  return [getSessionDisplayTitle(session, agentLabelOf, locale), session.agent_name].some(text =>
+    searchTextIncludes(text, normalizedFilter)
   );
 }
 

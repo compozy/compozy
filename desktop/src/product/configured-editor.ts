@@ -36,16 +36,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class ConfiguredEditor {
   readonly #deps: ConfiguredEditorDeps;
   readonly #locator: Pick<OpenTargetLocator, "env">;
+  /** The last command read from an origin. A failed read of the same origin uses it. */
+  #last: { origin: string; command: string } | null = null;
 
   constructor(deps: ConfiguredEditorDeps, locator: Pick<OpenTargetLocator, "env">) {
     this.#deps = deps;
     this.#locator = locator;
   }
 
-  /** Reads `config.desktop.editor_command`; an absent `desktop` (older daemon) means unset. */
+  /**
+   * The current command. A daemon that is too busy to answer in time does not take the editor
+   * away: the last command read from the same origin stays in use until a read succeeds.
+   */
   async command(): Promise<string> {
     const origin = this.#deps.origin();
     if (!origin) throw failure("editor_unavailable");
+    try {
+      const command = await this.#read(origin);
+      this.#last = { origin, command };
+      return command;
+    } catch (error) {
+      if (this.#last?.origin === origin) return this.#last.command;
+      throw error;
+    }
+  }
+
+  /** Reads `config.desktop.editor_command`; an absent `desktop` (older daemon) means unset. */
+  async #read(origin: string): Promise<string> {
     let body: unknown;
     try {
       const response = await this.#deps.fetch(new URL("/api/settings/general", origin).toString(), {

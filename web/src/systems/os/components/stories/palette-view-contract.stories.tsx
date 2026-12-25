@@ -58,8 +58,13 @@ function ContractFrame({ content }: { content: PaletteViewContent }) {
   );
 }
 
-function body(kind: "detail" | "form" | "grid", node: React.ReactNode): PaletteViewContent {
+function body(
+  kind: "detail" | "form" | "grid",
+  node: React.ReactNode,
+  state?: Pick<PaletteViewContent, "awaitingRows" | "hasTiles">
+): PaletteViewContent {
   return {
+    ...state,
     kind,
     rows: [],
     body: node,
@@ -73,7 +78,9 @@ function body(kind: "detail" | "form" | "grid", node: React.ReactNode): PaletteV
 }
 
 function listContent(options?: {
+  awaitingRows?: boolean;
   empty?: React.ReactNode;
+  hasFilters?: boolean;
   header?: React.ReactNode;
   detail?: React.ReactNode;
   rows?: readonly { id: string; title: string; subtitle: string; tone: string }[];
@@ -84,6 +91,8 @@ function listContent(options?: {
   ];
   return {
     kind: "list",
+    awaitingRows: options?.awaitingRows,
+    hasFilters: options?.hasFilters,
     rows: rows.map(row => ({
       value: row.id,
       testId: `contract-row-${row.id}`,
@@ -125,6 +134,7 @@ type Story = StoryObj<typeof meta>;
 export const List: Story = {
   args: {
     content: listContent({
+      hasFilters: true,
       header: (
         <OsPaletteDomainChips
           active="all"
@@ -144,6 +154,7 @@ export const LoopsZeroMatch: Story = {
   args: {
     content: listContent({
       rows: [],
+      hasFilters: true,
       header: (
         <OsPaletteDomainChips
           active="failed"
@@ -168,6 +179,7 @@ export const ColdLoading: Story = {
   args: {
     content: listContent({
       rows: [],
+      awaitingRows: true,
       empty: <OsPaletteRowsSkeleton count={5} label="Loading loops" />,
     }),
   },
@@ -178,6 +190,7 @@ export const SessionsLoading: Story = {
   args: {
     content: listContent({
       rows: [],
+      awaitingRows: true,
       empty: <OsPaletteSessionRowsSkeleton label="Loading sessions" />,
     }),
   },
@@ -308,12 +321,20 @@ const grid = {
 };
 
 export const Grid: Story = {
-  args: { content: body("grid", <PaletteGridView grid={grid} onAction={fn()} />) },
+  args: {
+    content: body("grid", <PaletteGridView grid={grid} label="Fixture" onAction={fn()} />, {
+      hasTiles: true,
+    }),
+  },
 };
 
 export const GridLoading: Story = {
   args: {
-    content: body("grid", <PaletteGridView loading grid={{ sections: [] }} onAction={fn()} />),
+    content: body(
+      "grid",
+      <PaletteGridView loading grid={{ sections: [] }} label="Fixture" onAction={fn()} />,
+      { awaitingRows: true }
+    ),
   },
 };
 
@@ -324,6 +345,7 @@ export const GridEmpty: Story = {
       <PaletteGridView
         empty={{ title: "No extensions", hint: "Try another source." }}
         grid={{ sections: [] }}
+        label="Fixture"
         onAction={fn()}
       />
     ),
@@ -384,7 +406,12 @@ export const ProgramCircuitBroken: Story = {
     content: {
       ...listContent({ rows: [] }),
       empty: (
-        <OsPaletteProgramFailure error={null} phase="circuit-open" source="Fixture (ext.fixture)" />
+        <OsPaletteProgramFailure
+          error={null}
+          phase="circuit-open"
+          source="Fixture (ext.fixture)"
+          onRetry={fn()}
+        />
       ),
     },
   },
@@ -399,6 +426,7 @@ export const ProgramCrashed: Story = {
           error="The extension process stopped responding."
           phase="unavailable"
           source="Fixture (ext.fixture)"
+          onRetry={fn()}
         />
       ),
     },

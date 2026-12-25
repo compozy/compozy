@@ -7,6 +7,57 @@ import (
 	"time"
 )
 
+// MoveManifest is a daemon API value.
+type MoveManifest struct {
+	Protocol           string               `json:"protocol"`
+	MoveID             string               `json:"move_id"`
+	AccountID          string               `json:"account_id"`
+	Attempt            int64                `json:"attempt"`
+	Generation         int64                `json:"generation"`
+	ChainRoot          MoveIdentity         `json:"chain_root"`
+	Source             MoveIdentity         `json:"source"`
+	Target             MoveTarget           `json:"target"`
+	SourceSigningKID   string               `json:"source_signing_kid"`
+	Session            MoveSessionSummary   `json:"session"`
+	RepositoryKey      string               `json:"repository_key"`
+	OriginURL          string               `json:"origin_url"`
+	Git                MoveGit              `json:"git"`
+	Parts              []MovePart           `json:"parts"`
+	Monitors           []MoveMonitor        `json:"monitors"`
+	ContinuationPrompt string               `json:"continuation_prompt"`
+	StoppedWriters     []MoveWriter         `json:"stopped_writers"`
+	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
+	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
+	PolicyDigest       string               `json:"policy_digest"`
+}
+
+// MoveMonitor is a daemon API value.
+type MoveMonitor struct {
+	Branch      string `json:"branch,omitempty"`
+	Undelivered bool   `json:"undelivered,omitempty"`
+	ID          string `json:"id,omitempty"`
+	Kind        string `json:"kind"`
+	Repository  string `json:"repository,omitempty"`
+	Number      int    `json:"number,omitempty"`
+	Summary     string `json:"summary,omitempty"`
+}
+
+// MovePart is a daemon API value.
+type MovePart struct {
+	Name         string `json:"name"`
+	Bytes        int64  `json:"bytes"`
+	SHA256       string `json:"sha256"`
+	Items        int    `json:"items,omitzero"`
+	OmittedCount int    `json:"omitted_count,omitzero"`
+	FileName     string `json:"file_name,omitempty"`
+}
+
+// MovePermissionWarning is a daemon API value.
+type MovePermissionWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path"`
+}
+
 // MovePreparedReceipt is a daemon API value.
 type MovePreparedReceipt struct {
 	MoveID           string `json:"move_id"`
@@ -247,6 +298,7 @@ type ObserveFailureHealthPayload struct {
 // ObserveHealthPayload is a daemon API value.
 type ObserveHealthPayload struct {
 	Status             string                          `json:"status"`
+	Reasons            []ObserveHealthReasonPayload    `json:"reasons,omitempty"`
 	UptimeSeconds      int64                           `json:"uptime_seconds"`
 	ActiveSessions     int                             `json:"active_sessions"`
 	ActiveAgents       int                             `json:"active_agents"`
@@ -258,6 +310,15 @@ type ObserveHealthPayload struct {
 	AgentProbes        []AgentProbeHealthPayload       `json:"agent_probes,omitempty"`
 	Activities         []SessionActivityHealthPayload  `json:"activities,omitempty"`
 	Version            string                          `json:"version"`
+}
+
+// ObserveHealthReasonPayload is a daemon API value.
+type ObserveHealthReasonPayload struct {
+	Code     string     `json:"code"`
+	Severity string     `json:"severity"`
+	Count    int        `json:"count"`
+	LastAt   *time.Time `json:"last_at,omitempty"`
+	Message  string     `json:"message"`
 }
 
 // ObserveOverviewPayload is a daemon API value.
@@ -384,64 +445,4 @@ type OpenSessionSideRequest struct {
 	Attachments    []string                  `json:"attachments,omitempty"`
 	Name           string                    `json:"name,omitempty"`
 	IdempotencyKey string                    `json:"idempotency_key"`
-}
-
-// OpenURLEffect is a daemon API value.
-type OpenURLEffect struct {
-	URL string `json:"url"`
-}
-
-// OperationResult is a daemon API value.
-type OperationResult string
-
-// OperatorNotificationEventPayload is a daemon API value.
-type OperatorNotificationEventPayload struct {
-	Kind           string    `json:"kind,omitempty"`
-	Action         string    `json:"action,omitempty"`
-	Resource       string    `json:"resource,omitempty"`
-	NotificationID string    `json:"notification_id"`
-	SessionID      string    `json:"session_id"`
-	ProfileID      string    `json:"profile_id"`
-	ProfileName    string    `json:"profile_name"`
-	WorkspaceID    string    `json:"workspace_id"`
-	Title          string    `json:"title"`
-	Body           string    `json:"body"`
-	At             time.Time `json:"at"`
-}
-
-// OptionalStringList is a daemon API value.
-// OptionalStringList preserves its custom JSON wire representation.
-type OptionalStringList = json.RawMessage
-
-// Origin is a daemon API value.
-type Origin string
-
-const (
-	OriginTool    Origin = "tool"
-	OriginAgent   Origin = "agent"
-	OriginPreview Origin = "preview"
-)
-
-// OutlineEntry is a daemon API value.
-type OutlineEntry struct {
-	Origin       *OutlineOrigin `json:"origin,omitempty"`
-	Sequence     int64          `json:"sequence"`
-	TurnID       string         `json:"turn_id"`
-	Preview      string         `json:"preview"`
-	ReplyPreview string         `json:"reply_preview"`
-	At           time.Time      `json:"at"`
-}
-
-// OutlineOrigin is a daemon API value.
-type OutlineOrigin struct {
-	Kind        string `json:"kind"`
-	SessionID   string `json:"session_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	TitleAtSend string `json:"title_at_send,omitempty"`
-	Provenance  string `json:"provenance,omitempty"`
-}
-
-// OutlineResult is a daemon API value.
-type OutlineResult struct {
-	Entries []OutlineEntry `json:"entries"`
 }

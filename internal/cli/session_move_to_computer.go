@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"bufio"
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -265,14 +263,18 @@ func confirmComputerMove(cmd *cobra.Command, result contract.ComputerMovePreflig
 		action = commandLabel(cmd, "Add project and move")
 	}
 	fmt.Fprintf(out, commandLabel(cmd, "%s %q to %s? [y/N] "), action, result.Title, target.ComputerName)
-	return readMoveConfirmation(bufio.NewReader(cmd.InOrStdin()), commandLabel(cmd, "move canceled"))
+	return readMoveConfirmation(cmd, cmd.InOrStdin(), commandLabel(cmd, "move canceled"))
 }
 
-func readMoveConfirmation(input *bufio.Reader, canceled string) error {
-	answer, err := input.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return wrapCLIError("read move confirmation", err)
+func readMoveConfirmation(cmd *cobra.Command, input io.Reader, canceled string) error {
+	answer, err := readPromptLine(cmd.Context(), input, cmd.ErrOrStderr(), "read move confirmation")
+	if err != nil {
+		return err
 	}
+	return moveConfirmation(answer, canceled)
+}
+
+func moveConfirmation(answer, canceled string) error {
 	if promptYes(strings.ToLower(strings.TrimSpace(answer))) {
 		return nil
 	}

@@ -61,8 +61,7 @@ describe("SessionEnvironmentField", () => {
       />
     );
 
-    const trigger = screen.getByRole("button", { name: "Environment" });
-    expect(trigger).toHaveTextContent("checkout");
+    const trigger = screen.getByRole("button", { name: "Environment checkout" });
     expect(trigger.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(1);
   });
 

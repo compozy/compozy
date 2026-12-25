@@ -19,7 +19,7 @@ import { SettingsSkillSourceDiagnostics } from "./settings-skill-source-diagnost
 
 const SOURCE_ROW_CLASS = "flex min-w-0 flex-col border-b border-line last:border-b-0";
 const SOURCE_SUMMARY_CLASS =
-  "flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1";
+  "flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1";
 
 interface SettingsSkillSourceRowProps {
   source: SkillSourceView;
@@ -123,7 +123,7 @@ export function SettingsSkillSourceRow({
         </div>
       </div>
       <CollapsibleContent>
-        <div className="flex flex-col gap-0.5 px-3 pb-2">
+        <div className="flex flex-col gap-0.5 px-4 pb-2">
           {source.roots.map(root => (
             <SkillSourceRootLine key={root.rootId} root={root} testId={testId} />
           ))}

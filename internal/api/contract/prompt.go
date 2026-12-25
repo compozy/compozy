@@ -144,6 +144,8 @@ type SessionInputPayload struct {
 	Attachments        []PromptAttachmentRef           `json:"attachments,omitempty"`
 	// CoalescedWakes counts the daemon wakes merged into this entry.
 	CoalescedWakes int `json:"coalesced_wakes,omitempty"`
+	// HeldUntil is the time at which the provider accepts work again. It is present only for provider_limit.
+	HeldUntil *time.Time `json:"held_until,omitempty"`
 }
 
 // SessionInputMentionPayload is one verified @-mention on queued input. Target is

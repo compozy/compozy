@@ -22,7 +22,10 @@ func newRemoteCommand(deps commandDeps) *cobra.Command {
 		remoteVerb(deps, "status", "Show remote access status", cobra.NoArgs, runRemoteStatus),
 		remoteVerb(deps, "enable", "Turn on remote access", cobra.NoArgs, changeRemoteEnabled(true)),
 		remoteVerb(deps, "disable", "Turn off remote access", cobra.NoArgs, changeRemoteEnabled(false)),
-		remoteVerb(deps, "unlink", "Unlink this computer from the account", cobra.NoArgs, runRemoteUnlink),
+		confirmedRemoteVerb(deps, "unlink", "Unlink this computer from the account", cobra.NoArgs,
+			func([]string) string {
+				return humanLabel("Your other devices lose access to this computer. Unlink it from the account?")
+			}, runRemoteUnlink),
 		newRemoteDevicesCommand(deps),
 		newRemoteCloudRouteCommand(deps),
 		newRemotePushCommand(deps),
@@ -49,6 +52,23 @@ func remoteVerb(deps commandDeps, use, short string, arguments cobra.PositionalA
 		return nil
 	}}
 	cmd.SetFlagErrorFunc(commandFlagUsageError)
+	return cmd
+}
+
+// confirmedRemoteVerb is remoteVerb for a command that asks before it takes access away.
+func confirmedRemoteVerb(deps commandDeps, use, short string, arguments cobra.PositionalArgs,
+	question func(args []string) string,
+	run func(*cobra.Command, remoteCommandClient, []string) error,
+) *cobra.Command {
+	var yes bool
+	cmd := remoteVerb(deps, use, short, arguments,
+		func(cmd *cobra.Command, client remoteCommandClient, args []string) error {
+			if err := confirmDestructive(cmd, deps, question(args), yes); err != nil {
+				return err
+			}
+			return run(cmd, client, args)
+		})
+	bindConfirmFlag(cmd, &yes)
 	return cmd
 }
 
@@ -80,7 +100,7 @@ func newRemoteLinkCommand(deps commandDeps) *cobra.Command {
 
 func linkRemoteWithToken(cmd *cobra.Command, client remoteCommandClient) (contract.RemoteLinkResponse, error) {
 	const maxToken = 4 << 10
-	raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxToken+1))
+	raw, err := readCommandInput(cmd.Context(), io.LimitReader(cmd.InOrStdin(), maxToken+1), "cli: read stdin")
 	if err != nil {
 		return contract.RemoteLinkResponse{}, err
 	}
@@ -153,6 +173,13 @@ func runRemoteStatus(cmd *cobra.Command, client remoteCommandClient, _ []string)
 		}
 		if !status.Enabled {
 			return fmt.Sprintf(humanLabel("Remote access is off. Linked as %s."), status.ComputerID), nil
+		}
+		if status.Diagnosis != nil {
+			return fmt.Sprintf(
+				humanLabel("Remote access is on, but it did not start. Linked as %s.\n%s"),
+				status.ComputerID,
+				humanLabel(status.Diagnosis.Message),
+			), nil
 		}
 		return fmt.Sprintf(
 			humanLabel("Remote access is on. Linked as %s.\nListener   %s\nControl    %s"),

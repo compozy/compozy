@@ -30,7 +30,7 @@ export function AgentFleetSkeleton({ view }: { view: ListingViewMode }) {
         </div>
       ) : (
         <div className={FLEET_ROWS_CLASS}>
-          <ListingRowSkeleton count={FLEET_SKELETON_ROWS} trail="pill" />
+          <ListingRowSkeleton actions={1} count={FLEET_SKELETON_ROWS} trail="pill" />
         </div>
       )}
     </SkeletonRegion>

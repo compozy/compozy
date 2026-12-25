@@ -8,6 +8,8 @@ import type {
   SessionLabels,
 } from "@/data/session-actions";
 
+import { normalized } from "./session-list-filter";
+
 export interface LabelSection {
   id: string;
   /** Null for the labels outside every group, when there is no group to tell them from. */
@@ -27,11 +29,11 @@ export function labelSections(
   search: string,
   locale: Locale
 ): LabelSection[] {
-  const words = search.trim().toLowerCase();
+  const words = normalized(search.trim());
   const shown = labels
     // An archived label cannot go on a session, but it can come off one.
     .filter(label => !label.archived || assigned.has(label.id))
-    .filter(label => label.name.toLowerCase().includes(words))
+    .filter(label => normalized(label.name).includes(words))
     .sort((left, right) => left.position - right.position);
   const known = new Set(groups.map(group => group.id));
   const sections: LabelSection[] = [

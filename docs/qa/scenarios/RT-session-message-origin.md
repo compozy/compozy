@@ -163,7 +163,8 @@ while terminal monitors fire. With injection support, every reply and only the c
 attention revision reaches the live turn. Otherwise they dispatch at the next boundary.
 A waiting operator input retains precedence. Add a covering session monitor and confirm
 its child's queued attention wake is discarded. Inspect `session.input_queue.synthetic_age`
-for `oldest_queued_synthetic_age_ms` and the session correlation fields.
+for `oldest_queued_synthetic_age_ms` and the session correlation fields. The record is INFO from an age
+of 60 s and DEBUG before that.
 
 Verification: covered by the owning session queue/promotion and spawn-wake regressions;
 execution is pending CI. Local tests and scenario labs are prohibited for this dispatch.

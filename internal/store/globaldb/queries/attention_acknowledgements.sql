@@ -8,7 +8,9 @@ WHERE profile_id = sqlc.arg(profile_id)
 -- name: ListUnreadAutomationFailures :many
 SELECT CAST('automation-failure:' || run.id AS TEXT) AS occurrence_id,
        run.id AS run_id, run.job_id, run.trigger_id, run.workspace_id,
-       CAST(COALESCE(run.ended_at, run.started_at) AS TEXT) AS occurred_at
+       CAST(COALESCE(run.ended_at, run.started_at) AS TEXT) AS occurred_at,
+       CAST(COALESCE(json_extract(run.metadata_json, '$.failure_streak'), 0) AS INTEGER) AS failure_streak,
+       CAST(COALESCE(json_extract(run.metadata_json, '$.paused_job'), 0) AS INTEGER) AS paused_job
 FROM automation_runs AS run
 WHERE run.status = 'failed'
   AND run.id IS NOT NULL

@@ -219,6 +219,63 @@ func TestRuntimeRegistryCachesAndInvalidation(t *testing.T) {
 	}
 }
 
+// Invariant: an entry over the limit evicts the least recently used entry and keeps the others.
+// Owner: registry projection caches; canonical suite: registry caches and invalidation.
+func TestRegistryCachesEvictOneEntry(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the scopes in use in a full index cache", func(t *testing.T) {
+		t.Parallel()
+		var cache registryIndexCache
+		scope := func(i int) indexCacheScopeKey {
+			return indexCacheScopeKey{workspaceID: fmt.Sprintf("ws-%d", i)}
+		}
+		for i := range indexCacheCapacity {
+			cache.store(scope(i), nil, nil, new(registryIndex))
+		}
+		if cache.lookup(scope(0), nil) == nil {
+			t.Fatal("the index cache dropped an entry before its limit")
+		}
+		cache.store(scope(indexCacheCapacity), nil, nil, new(registryIndex))
+		for i := range indexCacheCapacity + 1 {
+			if found := cache.lookup(scope(i), nil) != nil; found != (i != 1) {
+				t.Errorf("index %d found = %t, want only the least recently used entry evicted", i, found)
+			}
+		}
+	})
+
+	t.Run("Should keep the plans in use in a full hosted cache", func(t *testing.T) {
+		t.Parallel()
+		var cache registryHostedCache
+		key := func(i int) hostedPolicyKey { return hostedPolicyKey{indexVersion: uint64(i)} }
+		for i := range hostedCachePlanCapacity {
+			cache.storePlan(key(i), new(hostedPolicyPlan))
+		}
+		if cache.lookupPlan(key(0)) == nil {
+			t.Fatal("the hosted cache dropped a plan before its limit")
+		}
+		cache.storePlan(key(hostedCachePlanCapacity), new(hostedPolicyPlan))
+		for i := range hostedCachePlanCapacity + 1 {
+			if found := cache.lookupPlan(key(i)) != nil; found != (i != 1) {
+				t.Errorf("plan %d found = %t, want only the least recently used plan evicted", i, found)
+			}
+		}
+	})
+
+	t.Run("Should drop the first availability variant of a full plan", func(t *testing.T) {
+		t.Parallel()
+		var plan hostedPolicyPlan
+		for i := range hostedCacheVariantsPerPlan + 1 {
+			plan.storeVariant([sha256.Size]byte{byte(i)}, new(hostedCacheEntry))
+		}
+		for i := range hostedCacheVariantsPerPlan + 1 {
+			if found := plan.lookupVariant([sha256.Size]byte{byte(i)}) != nil; found != (i != 0) {
+				t.Errorf("variant %d found = %t, want only the first variant dropped", i, found)
+			}
+		}
+	})
+}
+
 func BenchmarkPolicyProjectionWarm(b *testing.B) {
 	registry, scope, inputs := benchmarkLargeRegistry(b, 300, 1200)
 	ctx := WithCachedMCPProjection(b.Context())

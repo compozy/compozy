@@ -7,6 +7,7 @@ import { useRef, useState, type ReactNode } from "react";
 
 import { XIcon } from "../../icons";
 import { defaultDialogInitialFocus } from "../../lib/dialog-initial-focus";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { Button } from "../button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../sheet";
 import { useContainerInlineLayout, useInlineLayout } from "./hooks/use-inline-layout";
@@ -105,6 +106,12 @@ export function ResizableDrawer({
               ref={popup}
               finalFocus={finalFocus}
               initialFocus={initialFocus ?? (() => defaultDialogInitialFocus(popup.current))}
+              // The dialog stops every arrow key. A chord still belongs to the shortcuts of the host.
+              onKeyDown={event => {
+                if (event.key.startsWith("Arrow") && hasKeyModifier(event)) {
+                  event.preventBaseUIHandler();
+                }
+              }}
               className="relative flex min-h-0 min-w-0 shrink-0 flex-col border-l border-line bg-canvas outline-none"
               style={{ width: Math.max(minWidth, Math.min(maxWidth, width)), maxWidth: "70%" }}
             >
@@ -117,7 +124,8 @@ export function ResizableDrawer({
                 aria-valuemax={maxWidth}
                 aria-valuenow={Math.round(width)}
                 tabIndex={0}
-                className="absolute inset-y-0 -left-0.5 z-10 w-1 cursor-col-resize touch-none after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-0.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-line-strong hover:bg-line-strong focus-visible:bg-line-strong focus-visible:outline-none"
+                // The target grows into the drawer only: a scrollbar can end at the other side.
+                className="absolute inset-y-0 -left-0.5 z-10 w-1 cursor-col-resize touch-none before:absolute before:inset-y-0 before:left-0 before:-right-1.5 after:absolute after:top-1/2 after:left-1/2 after:h-8 after:w-0.5 after:-translate-x-1/2 after:-translate-y-1/2 after:rounded-full after:bg-line-strong hover:bg-line-strong focus-visible:bg-line-focus focus-visible:outline-none"
                 onPointerDown={event => {
                   if (event.button !== 0) return;
                   event.preventDefault();
@@ -140,6 +148,7 @@ export function ResizableDrawer({
                   drag.current = null;
                 }}
                 onKeyDown={event => {
+                  if (hasKeyModifier(event)) return;
                   const next =
                     event.key === "ArrowLeft"
                       ? width + 16
@@ -163,7 +172,7 @@ export function ResizableDrawer({
                 </>
               ) : (
                 <header className="flex shrink-0 items-start gap-2 border-b border-line p-4">
-                  <DialogPrimitive.Title className="min-w-0 flex-1 text-item-title font-medium text-fg-strong">
+                  <DialogPrimitive.Title className="flex min-h-button-sm min-w-0 flex-1 items-center text-item-title font-medium text-fg-strong">
                     {title}
                   </DialogPrimitive.Title>
                   {actions}

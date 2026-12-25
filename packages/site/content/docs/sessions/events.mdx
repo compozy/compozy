@@ -89,6 +89,15 @@ is indeterminate. For an indeterminate dispatch, do not blindly resend with eith
 identities. Inspect the session and decide with the operator whether the original work happened;
 only then submit a deliberate new command with new identities if that is the chosen action.
 
+A `409` with one of these codes is different. CompozyOS refused the message before the agent received
+it, so the same message can be sent again with the same identities:
+
+| Code                        | What to do                                                                                                                              |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `provider_start_failed`     | The provider did not start. Read `provider_error`, then retry or select another provider.                                               |
+| `session_mcp_reload_failed` | No runtime started with the current MCP servers. Correct the server, then retry.                                                        |
+| `command_unavailable`       | The message uses a command or a skill that the session does not have now. Restore it and retry, or send a changed message as a new one. |
+
 ## Outer persisted event envelope
 
 Every stored event row is returned as `SessionEventPayload`:
@@ -289,6 +298,33 @@ These fields are optional. CompozyOS preserves existing fields, part types, stor
 For an audit, use `GET …/stream?frames=raw&limit=200`. This stream includes metadata present at recording time.
 It adds no later tool information and still omits private recovery data from `origin`.
 
+### Images in tool output
+
+By default, a transcript entry has the base64 bytes of every image that a tool returned. Add
+`tool_images=reference` to `GET …/transcript`, `GET …/transcript/inherited` or
+`GET …/stream?frames=transcript` to get references instead. The image blocks stay in `output`
+without their bytes, and `output.tool_images` lists each different image:
+
+```json
+{
+  "tool_images": [
+    {
+      "mime": "image/png",
+      "digest": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "bytes": 48213
+    }
+  ]
+}
+```
+
+Read the bytes with `GET …/transcript/images/{digest}?tool_call_id=<toolCallId>`. This route uses the
+access rules of the transcript read. `digest` is the SHA-256 of the image bytes, so the content of one
+address never changes and the response permits a private cache for one year. The route returns `404`
+when the transcript no longer has the image, for example after a rewind.
+
+`tool_images=inline` is the default. Raw frames (`frames=raw`) keep the stored events and refuse
+`tool_images=reference`.
+
 ### Permission decisions
 
 Read `decision` for the answer and `resolved_by` for its source.
@@ -484,6 +520,10 @@ compozy session events sess-1234 --follow
 `compozy session events --follow` requests `frames=raw`, because the CLI command is an operational
 event reader.
 
+The command continues when the daemon restarts. It connects again after the last event for about two
+minutes. If the daemon does not come back, the command exits with code 69. `compozy logs --follow` and
+`compozy extension logs --follow` work the same way.
+
 Open the default transcript SSE stream directly:
 
 ```bash
@@ -557,8 +597,11 @@ plus `limit` reads the **next** matching events in ascending sequence order, rat
 selecting the most recent events. Cursor replay drains the retained gap in bounded pages.
 
 Transcript wakes coalesce at a durable sequence watermark, with a short flush window during
-bursts. `stream.consumer_degraded` is a delivery-only SSE frame with `after_sequence`,
-`through_sequence`, and `refresh: true`; it has no `id` and cannot advance the replay cursor.
+bursts. Each `transcript_delta` carries the complete running turn, so the window grows with the size
+and the write time of the last frame: from 25 ms to 250 ms. The end of a turn, a session stop, a
+permission request, and a question do not wait for this window. `stream.consumer_degraded` is a
+delivery-only SSE frame with `after_sequence`, `through_sequence`, and `refresh: true`; it has no
+`id` and cannot advance the replay cursor.
 Catch up through that watermark before considering the view live. Goal and command side
 signals also leave the transcript cursor unchanged. A reconnect already at the current
 watermark receives an empty `transcript_delta` with `has_more: false`, confirming catch-up
@@ -572,6 +615,12 @@ connection state, and exhausted retries offer **Try again** without discarding t
 
 Log streaming uses a monotonic `event_summaries.seq` cursor. Upgrades preserve existing numeric
 log cursors, and retention, VACUUM and reopen never reuse a retired sequence.
+
+The log joins the streamed fragments of an agent message or a thought into rows of up to 240
+characters. Each row enters the log at most one second after its first fragment. Token usage of a
+running turn enters the log at most once every ten seconds and at the end of the turn. A tool call
+gets a new row only when its status or its title changes. These limits do not apply to the stored
+events of the session.
 
 If the session is already stopped and no new stored rows arrive, CompozyOS emits a terminal synthetic
 `session_stopped` SSE event and closes the stream. When the stopped session has failure
@@ -600,6 +649,13 @@ than 32 unresolved paths existed.
 The marker is a verification prompt, not proof that the filesystem is wrong. A later successful
 mutation for the same path suppresses it; failed reads, commands, and non-file tools do not create
 it.
+
+### Unavailable tools marker
+
+`transcript_marker.tools_unavailable` tells you that a running agent did not get the CompozyOS tools.
+The agent continues without them. Your next message loads the tools again and keeps the history.
+Claude and Codex with their default command do not start without the tools. For them, CompozyOS
+refuses the message with `409 session_mcp_reload_failed`, and you can send it again.
 
 Example terminal failure payload:
 

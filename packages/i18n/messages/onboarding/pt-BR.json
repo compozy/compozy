@@ -62,5 +62,6 @@
     "onboarding_saves_as_your_default": "Salvar como padrão",
     "onboarding_nothing_selected_yet_pick_a_provider_and_model": "Nada selecionado. Escolha um provedor e um modelo.",
     "onboarding_projects": "Projetos",
-    "onboarding_needs_an_answer": "É preciso responder"
+    "onboarding_needs_an_answer": "É preciso responder",
+    "onboarding_couldnt_save": "Não foi possível salvar"
 }

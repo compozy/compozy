@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 )
@@ -33,13 +32,7 @@ func (c *Client) requireSupportedGit(ctx context.Context, executable string) err
 }
 
 func probeGitVersion(ctx context.Context, executable string) (string, error) {
-	command := exec.CommandContext(ctx, executable, "--version")
-	command.Env = isolatedGitEnvironment()
-	output, err := command.Output()
-	if err != nil {
-		return "", fmt.Errorf("run git --version: %w", err)
-	}
-	return string(output), nil
+	return runGitOutput(ctx, executable, "--version")
 }
 
 func parseGitVersion(output string) (gitVersion, error) {
@@ -105,6 +98,8 @@ func isolatedGitEnvironment() []string {
 		"GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_TERMINAL_PROMPT=0",
 		"GCM_INTERACTIVE=never",
+		// newGitFailure reads the untranslated messages.
+		"LC_ALL=C",
 	)
 }
 

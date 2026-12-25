@@ -170,6 +170,9 @@ const paletteMocks = vi.hoisted(() => {
     searchTruncated: false,
     /** The search does not take the text. */
     searchRefused: false,
+    /** The search did not get an answer. */
+    searchFailed: false,
+    retrySearch: vi.fn(),
     /** The match that the preview is on, with one more after it. `null`: no preview. */
     previewSequence: null as number | null,
     nextMatch: vi.fn(),
@@ -324,7 +327,8 @@ vi.mock("@/systems/session", async importOriginal => ({
         ? paletteMocks.workspaceGroups.flatMap(group => group.sessions)
         : paletteMocks.sessions;
     const refused = paletteMocks.searchRefused && text !== "";
-    const searched = words !== "" && local !== null && !refused;
+    const failed = refused || (paletteMocks.searchFailed && text !== "");
+    const searched = words !== "" && local !== null && !failed;
     return {
       sessions: scoped
         .filter(
@@ -361,9 +365,10 @@ vi.mock("@/systems/session", async importOriginal => ({
       truncated: paletteMocks.searchTruncated,
       pending: false,
       stale: false,
-      settled: !refused,
-      failed: refused,
+      settled: !failed,
+      failed,
       refused,
+      retry: paletteMocks.retrySearch,
     };
   },
   useSessionSearchPreview: ({
@@ -915,6 +920,8 @@ function resetPaletteHarness() {
   paletteMocks.messages = [];
   paletteMocks.searchTruncated = false;
   paletteMocks.searchRefused = false;
+  paletteMocks.searchFailed = false;
+  paletteMocks.retrySearch.mockClear();
   paletteMocks.previewSequence = null;
   paletteMocks.nextMatch.mockClear();
   paletteMocks.previousMatch.mockClear();
@@ -1301,6 +1308,49 @@ describe("useOsPaletteRoot", () => {
     expect(screen.getByRole("option")).toHaveTextContent("Search all projects");
   });
 
+  it("Should name a failed group next to the empty state, never as an option", async () => {
+    const user = userEvent.setup();
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.domainSections = [
+      { title: "Loops", rows: [], total: 0, loading: false, error: "Couldn’t load loops." },
+    ];
+    renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "gibberish-with-no-match"
+    );
+
+    expect(await screen.findByText("No sessions match “gibberish-with-no-match”")).toBeVisible();
+    expect(screen.getByTestId("os-palette-domain-error-loops")).toHaveRole("status");
+    expect(screen.getByRole("option")).toHaveTextContent("Search all projects");
+  });
+
+  it("Should offer an agent only when no group still searches", async () => {
+    const user = userEvent.setup();
+    const loops = { title: "Loops", rows: [], total: 0, error: null };
+    paletteMocks.rankSignals = TEST_RANK_SIGNALS;
+    paletteMocks.fallbackAgentEnabled = true;
+    paletteMocks.domainSections = [{ ...loops, loading: true }];
+    const rendered = renderPalette();
+
+    await user.type(
+      screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
+      "gibberish-with-no-match"
+    );
+    // The sessions answered, so only the group that still searches holds the offer back.
+    expect(await screen.findByText("Search all projects")).toBeVisible();
+    expect(screen.queryByTestId("os-palette-agent-fallback")).not.toBeInTheDocument();
+
+    paletteMocks.domainSections = [{ ...loops, loading: false }];
+    rendered.rerender(
+      <PaletteHarness>
+        <OsCommandPalette open dispatch={paletteDispatch} onOpenChange={vi.fn()} />
+      </PaletteHarness>
+    );
+    expect(screen.getByTestId("os-palette-agent-fallback")).toBeInTheDocument();
+  });
+
   it("Should identify root session results by owner under the aggregate profile lens", async () => {
     const user = userEvent.setup();
     paletteMocks.profileAggregate = true;
@@ -1337,7 +1387,7 @@ describe("useOsPaletteRoot", () => {
       screen.getByPlaceholderText("Search apps, sessions, messages, and actions…"),
       "gibberish-with-no-match"
     );
-    expect(screen.getByTestId("os-palette-agent-fallback")).toHaveTextContent(
+    expect(await screen.findByTestId("os-palette-agent-fallback")).toHaveTextContent(
       "Ask agent: 'gibberish-with-no-match'"
     );
 
@@ -2671,6 +2721,7 @@ describe("palette nested views", () => {
     expect(
       screen.queryByTestId("os-palette-command-palette.view.sessions")
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("os-palette-footer")).toHaveTextContent("move");
 
     paletteMocks.sessions = [];
     rendered.rerender(
@@ -2680,6 +2731,24 @@ describe("palette nested views", () => {
     );
     expect(screen.getByText("No sessions in this project yet.")).toBeInTheDocument();
     expect(screen.getByTestId("os-palette-back")).toBeInTheDocument();
+    // The footer names only the keys that do something here.
+    expect(screen.getByTestId("os-palette-footer")).not.toHaveTextContent(/move|open/);
+    expect(screen.getByTestId("os-palette-footer")).toHaveTextContent("back");
+  });
+
+  it("Should say that the search failed and send the same text again from the field", async () => {
+    const user = userEvent.setup();
+    paletteMocks.searchFailed = true;
+    renderPalette();
+    const field = await pushSessionsView(user);
+    await user.type(field, "webhook");
+
+    expect(await screen.findByRole("heading", { name: "Couldn’t load sessions" })).toBeVisible();
+    await user.click(screen.getByTestId("os-palette-session-search-retry"));
+
+    expect(paletteMocks.retrySearch).toHaveBeenCalledOnce();
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("webhook");
   });
 
   it("Should name each session owner under the aggregate profile lens", async () => {
@@ -3452,6 +3521,10 @@ describe("palette execution surfaces", () => {
     requestPaletteArgs(CAPTURE_COMMAND);
     renderExecutionPalette();
 
+    const footer = screen.getByTestId("os-palette-footer");
+    expect(footer).toHaveTextContent("run");
+    expect(footer).toHaveTextContent("back");
+    expect(footer).not.toHaveTextContent("close");
     await user.click(screen.getByTestId("os-palette-arg-title"));
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("os-palette-arg-error-title")).toHaveTextContent("required");

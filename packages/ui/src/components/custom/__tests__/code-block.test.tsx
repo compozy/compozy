@@ -1,6 +1,5 @@
 import html from "@shikijs/langs/html";
 import typescript from "@shikijs/langs/typescript";
-import vitesseDark from "@shikijs/themes/vitesse-dark";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
@@ -12,6 +11,7 @@ import {
   type CodeHighlightStream,
   type HighlightedCodeLine,
 } from "../../../lib/shiki-highlighter";
+import { codeThemes } from "../../../lib/code-themes";
 import { CodeBlock, CopyIconButton } from "../code-block";
 
 const toastMocks = vi.hoisted(() => ({
@@ -197,7 +197,10 @@ describe("CodeBlock", () => {
     fireEvent.click(button);
     await waitFor(() => {
       expect(button).toHaveAttribute("data-copy-state", "failed");
-      expect(toastMocks.error).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't copy to clipboard",
+        expect.anything()
+      );
     });
     expect(button.getAttribute("aria-label")).toBe("Copy failed");
     expect(button.querySelector('[data-slot="copy-failed-icon"]')).not.toBeNull();
@@ -215,7 +218,10 @@ describe("CodeBlock", () => {
 
     await waitFor(() => {
       expect(button).toHaveAttribute("data-copy-state", "failed");
-      expect(toastMocks.error).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't copy to clipboard",
+        expect.anything()
+      );
     });
     expect(button).toHaveAttribute("aria-label", "Copy failed");
   });
@@ -290,7 +296,10 @@ describe("CodeBlock", () => {
 
     await waitFor(() => {
       expect(button).toHaveAttribute("data-copy-state", "failed");
-      expect(toastMocks.error).toHaveBeenCalledWith("Couldn't copy to clipboard");
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "Couldn't copy to clipboard",
+        expect.anything()
+      );
     });
 
     await act(async () => {
@@ -475,6 +484,16 @@ describe("CodeBlock", () => {
       expect(clipboard.writeText).toHaveBeenCalledWith("copy me");
     });
   });
+
+  it("Should build an on-demand value only when the reader copies it", async () => {
+    const build = vi.fn(() => "large payload");
+    const { container } = render(<CopyIconButton value={build} />);
+    expect(build).not.toHaveBeenCalled();
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-slot="code-block-copy"]')!);
+    await waitFor(() => {
+      expect(clipboard.writeText).toHaveBeenCalledWith("large payload");
+    });
+  });
 });
 
 // Invariant: a growing block gets the same tokens as a full pass at every length, and its completed
@@ -518,7 +537,7 @@ describe("incremental highlighting", () => {
   const oracle = createHighlighterCore({
     engine: createJavaScriptRegexEngine(),
     langs: [html, typescript],
-    themes: [vitesseDark],
+    themes: [codeThemes.dark],
     warnings: false,
   });
   const expectShikiColors = async (

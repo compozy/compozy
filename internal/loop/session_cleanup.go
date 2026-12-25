@@ -43,8 +43,8 @@ type SessionCleanupObligation struct {
 
 // Validate enforces the complete run-owned cleanup identity.
 func (o SessionCleanupObligation) Validate() error {
-	if strings.TrimSpace(o.CleanupID) == "" || strings.TrimSpace(string(o.WorkspaceID)) == "" ||
-		strings.TrimSpace(string(o.LoopRunID)) == "" || strings.TrimSpace(o.SourceID) == "" ||
+	if strings.TrimSpace(o.CleanupID) == "" || strings.TrimSpace(string(o.LoopRunID)) == "" ||
+		strings.TrimSpace(o.SourceID) == "" ||
 		strings.TrimSpace(o.SessionID) == "" || !o.SourceKind.Valid() || !o.Cause.Valid() || o.CreatedAt.IsZero() {
 		return fmt.Errorf("%w: Loop session cleanup identity is incomplete", ErrValidation)
 	}

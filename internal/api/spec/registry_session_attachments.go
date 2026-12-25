@@ -6,6 +6,8 @@ const (
 	specSessionAttachmentsPath     = specWorkspaceSessionPath + "/attachments"
 	specSessionAttachmentBytesPath = specSessionAttachmentsPath + "/{attachment_id}/bytes"
 	specSessionAttachmentPath      = specSessionAttachmentsPath + "/{attachment_id}"
+
+	specSessionOrAttachmentNotFound = "Session not found, or the attachment is not stored (attachment_not_found)"
 )
 
 func sessionAttachmentParameters(includeAttachmentID bool) []ParameterSpec {
@@ -64,8 +66,9 @@ func readSessionAttachmentBytesOperationSpec() OperationSpec {
 				Body:        binaryResponse{},
 				ContentType: specBinaryContentType,
 			},
+			{Status: 304, Description: "ETag matched; response body is empty"},
 			{Status: 400, Description: "Invalid attachment id", Body: contract.ErrorPayload{}},
-			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionOrAttachmentNotFound, Body: contract.ErrorPayload{}},
 			{
 				Status:      503,
 				Description: specServiceUnavailableDependentServiceMissingDescription,
@@ -89,7 +92,7 @@ func deleteSessionAttachmentOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 204, Description: specNoContentDescription},
 			{Status: 400, Description: "Invalid attachment id", Body: contract.ErrorPayload{}},
-			{Status: 404, Description: specSessionNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 404, Description: specSessionOrAttachmentNotFound, Body: contract.ErrorPayload{}},
 			{
 				Status:      409,
 				Description: "The current conversation uses this session's attachments",

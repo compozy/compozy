@@ -125,10 +125,11 @@ export function useWorkspaceLayout(options: {
       folders,
       placements,
       createFolder: async name => {
+        const created = targetComputer
+          ? createWorkspaceFolder(requestProfile, name, undefined, targetComputer)
+          : createWorkspaceFolder(requestProfile, name);
         try {
-          const folder = targetComputer
-            ? await createWorkspaceFolder(requestProfile, name, undefined, targetComputer)
-            : await createWorkspaceFolder(requestProfile, name);
+          const folder = await created;
           queryClient.setQueryData<WorkspaceLayoutResponse>(key, current =>
             current ? { ...current, folders: [folder, ...current.folders] } : current
           );

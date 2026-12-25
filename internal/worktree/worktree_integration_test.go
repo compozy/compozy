@@ -306,6 +306,45 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should name the submodules in use that a new worktree leaves empty", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		module := newRealGitFixture(t)
+		root := f.workspace.Root
+		for _, folder := range []string{"libs/shared", "libs/unused"} {
+			f.git(root, "-c", "protocol.file.allow=always", "submodule", "add", module.workspace.Root, folder)
+		}
+		f.git(root, "commit", "-am", "add submodules")
+		f.git(root, "submodule", "deinit", "--force", "libs/unused")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Submodule notice",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEmptySubmodules := func(want ...string) {
+			t.Helper()
+			inspection, err := f.service.Inspect(t.Context(), f.workspace.ID, item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			listing, err := f.service.ListDetails(t.Context(), f.workspace.ID, false, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(listing.Worktrees) != 1 {
+				t.Fatalf("listed worktrees = %d, want 1", len(listing.Worktrees))
+			}
+			if listed := listing.Worktrees[0].EmptySubmodules; !slices.Equal(inspection.EmptySubmodules, want) ||
+				!slices.Equal(listed, want) {
+				t.Fatalf("empty submodules = %q, listed %q, want %q", inspection.EmptySubmodules, listed, want)
+			}
+		}
+		assertEmptySubmodules("libs/shared")
+		f.git(item.Path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+		assertEmptySubmodules()
+	})
+
 	t.Run("Should preserve Git refusal for populated submodules before forced synchronous removal", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -621,6 +660,41 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		if files := f.git(item.Path, "ls-tree", "--name-only", "HEAD"); strings.Contains(files, "README.md") {
 			t.Fatalf("deleted path remained in commit=%q", files)
+		}
+	})
+
+	t.Run("Should copy each file of a copy list that is larger than the Git output cap", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		folder := filepath.Join("vendor", strings.Repeat("a", 240), strings.Repeat("b", 240))
+		files := maxGitOutputBytes/len(folder) + 1
+		if err := os.WriteFile(
+			filepath.Join(f.workspace.Root, ".git", "info", "exclude"), []byte("vendor/\n"), 0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(f.workspace.Root, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for index := range files {
+			path := filepath.Join(f.workspace.Root, folder, fmt.Sprintf("%06d", index))
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.settings.CopyList = []string{"vendor"}
+		f.service.Reconfigure(f.settings, f.worktreesRoot)
+		item, err := f.service.Create(
+			t.Context(),
+			f.workspace.ID,
+			CreateOptions{ProfileID: testWorktreeProfileID, Name: "Large Copy List"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		copied, err := os.ReadDir(filepath.Join(item.Path, folder))
+		if err != nil || len(copied) != files {
+			t.Fatalf("copied files = %d, %v, want %d", len(copied), err, files)
 		}
 	})
 
@@ -1399,6 +1473,151 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep new files when the Git configuration hides them", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		f.git(f.workspace.Root, "config", "status.showUntrackedFiles", "no")
+		item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+			ProfileID: testWorktreeProfileID, Name: "Hidden Work",
+		})
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		work := filepath.Join(item.Path, "new.txt")
+		if err := os.WriteFile(work, []byte("only copy\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refusalResult, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, false)
+		if !errors.Is(err, ErrDirtyRequiresForce) || refusalResult == nil || refusalResult.Risk.ChangedFiles != 1 {
+			t.Fatalf("Remove(hidden file) = (%#v, %v), want a dirty refusal", refusalResult, err)
+		}
+		// A file can appear after the last check of the service, so the check of Git must see it too.
+		commonDir, err := f.service.commonDir(t.Context(), f.workspace.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := f.service.runFencedRemoval(
+			t.Context(), f.workspace.Root, *item, commonDir, false,
+		); !errors.Is(err, ErrRemovalFailed) {
+			t.Fatalf("runFencedRemoval(hidden file) error = %v, want the refusal of Git", err)
+		}
+		if _, err := os.Stat(work); err != nil {
+			t.Fatalf("Stat(new file) error = %v, want it kept", err)
+		}
+	})
+
+	t.Run("Should publish a worktree and target a branch whatever the start point is", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		bare := filepath.Join(t.TempDir(), "base-origin.git")
+		if err := os.MkdirAll(bare, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.git(bare, "init", "--bare")
+		f.git(f.workspace.Root, "remote", "add", "origin", bare)
+		f.git(f.workspace.Root, "push", "-u", "origin", "main")
+		head := f.git(f.workspace.Root, "rev-parse", "HEAD")
+		for _, testCase := range []struct{ name, baseRef, recorded string }{
+			{name: "From Branch", baseRef: "main", recorded: "main"},
+			{name: "From Remote", baseRef: "origin/main", recorded: "main"},
+			{name: "From Commit", baseRef: head},
+		} {
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: testCase.name, BaseRef: testCase.baseRef,
+			})
+			if err != nil {
+				t.Fatalf("Create(%s) error = %v", testCase.name, err)
+			}
+			if item.BaseRef != testCase.baseRef {
+				t.Fatalf("%s BaseRef = %q, want the requested start point", testCase.name, item.BaseRef)
+			}
+			recorded := f.git(item.Path, "config", "--default", "", "--get", "branch."+item.Branch+".gh-merge-base")
+			if recorded != testCase.recorded {
+				t.Fatalf("%s gh-merge-base = %q, want %q", testCase.name, recorded, testCase.recorded)
+			}
+			if err := os.WriteFile(filepath.Join(item.Path, "work.txt"), []byte("work\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.git(item.Path, "add", "work.txt")
+			f.git(item.Path, "commit", "-m", testCase.name)
+			step, err := f.service.runExitPush(t.Context(), ExitOperation{}, ExitActionPush, *item)
+			if err != nil || step.Upstream != "origin/"+item.Branch {
+				t.Fatalf("%s push = %#v, %v, want the published branch", testCase.name, step, err)
+			}
+			plan, err := f.service.ExitPlan(t.Context(), f.workspace.ID, item.ID)
+			if err != nil || plan.Base != "main" {
+				t.Fatalf("%s exit plan = %#v, %v, want base main", testCase.name, plan, err)
+			}
+		}
+	})
+
+	t.Run("Should start from the newest default branch and never move the local one", func(t *testing.T) {
+		t.Parallel()
+		for _, testCase := range []struct {
+			name, remote string
+			prepare      func(f *realGitFixture, root string)
+			wantBase     string
+		}{
+			{
+				name: "Behind", remote: "origin", wantBase: "origin/trunk",
+				prepare: func(f *realGitFixture, root string) { f.git(root, "branch", "trunk") },
+			},
+			{
+				name: "Missing", remote: "upstream", wantBase: "upstream/trunk",
+				prepare: func(*realGitFixture, string) {},
+			},
+			{
+				name: "Own Commits", remote: "origin", wantBase: "trunk",
+				prepare: func(f *realGitFixture, root string) {
+					f.git(root, "branch", "trunk", f.emptyCommit("HEAD", "local work"))
+				},
+			},
+		} {
+			f := newRealGitFixture(t)
+			root := f.workspace.Root
+			testCase.prepare(f, root)
+			f.trackDefaultBranch(testCase.remote, "trunk", f.emptyCommit("HEAD", "remote work"))
+			before := f.git(root, "for-each-ref", "refs/heads")
+			item, err := f.service.Create(
+				t.Context(), f.workspace.ID, CreateOptions{ProfileID: testWorktreeProfileID, Name: testCase.name},
+			)
+			if err != nil {
+				t.Fatalf("Create(%s) error = %v", testCase.name, err)
+			}
+			want := f.git(root, "rev-parse", testCase.wantBase)
+			if item.BaseRef != testCase.wantBase || item.CreatedHead != want ||
+				f.git(item.Path, "rev-parse", "HEAD") != want {
+				t.Fatalf("Create(%s) = %#v, want base %s at %s", testCase.name, item, testCase.wantBase, want)
+			}
+			if target := f.git(root, "config", "branch."+item.Branch+".gh-merge-base"); target != "trunk" {
+				t.Fatalf("Create(%s) gh-merge-base = %q, want trunk", testCase.name, target)
+			}
+			f.git(root, "update-ref", "-d", "refs/heads/"+item.Branch)
+			if after := f.git(root, "for-each-ref", "refs/heads"); after != before {
+				t.Fatalf("Create(%s) moved a local branch: before=%s after=%s", testCase.name, before, after)
+			}
+		}
+	})
+
+	t.Run("Should not count commits of the default branch as commits of the worktree", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		item, err := f.service.Create(
+			t.Context(), f.workspace.ID,
+			CreateOptions{ProfileID: testWorktreeProfileID, Name: "Merged Default", BaseRef: "main"},
+		)
+		if err != nil {
+			t.Fatalf("Create() error = %v", err)
+		}
+		f.trackDefaultBranch("origin", "main", f.emptyCommit(f.emptyCommit("HEAD", "first"), "second"))
+		f.git(item.Path, "commit", "--allow-empty", "-m", "own work")
+		f.git(item.Path, "merge", "--no-edit", "origin/main")
+		status, err := f.service.Status(t.Context(), f.workspace.ID, item.ID, true)
+		if err != nil || status.AheadOfBase == nil || *status.AheadOfBase != 2 {
+			t.Fatalf("Status() = (%#v, %v), want the own commit and the merge ahead of base", status, err)
+		}
+	})
+
 	t.Run("Should apply the normal removal policy after the base branch is deleted", func(t *testing.T) {
 		t.Parallel()
 		f := newRealGitFixture(t)
@@ -1628,9 +1847,11 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 				if err != nil || plan.Cleanup.Safe || plan.Cleanup.Source != cleanupLocalSource {
 					t.Fatalf("exit plan = (%#v, %v), want conservative local evidence", plan, err)
 				}
-				if provider, ok := f.service.forge.(*recordingExitForge); ok &&
-					(provider.capabilityCalls != 0 || provider.statusCalls != 0) {
-					t.Fatalf("plan invoked forge: %#v", provider)
+				if forge, ok := f.service.forge.(aliasForge); ok {
+					provider, ok := forge.ForgeProvider.(*recordingExitForge)
+					if !ok || provider.capabilityCalls != 0 || provider.statusCalls != 0 {
+						t.Fatalf("plan invoked forge: %#v", forge.ForgeProvider)
+					}
 				}
 				for _, action := range plan.Actions {
 					if scenario == "dirty" && action.Action == ExitActionCommit && !action.Enabled {
@@ -1995,10 +2216,23 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if _, err := os.Stat(lostPath); err != nil {
 			t.Fatalf("refused removal touched the checkout: %v", err)
 		}
+		var gated []HookPreRemovePayload
+		previousHooks := f.service.hooks
+		f.service.hooks = removalHookDispatcher{dispatch: func(request HookRequest) (HookVerdict, error) {
+			if payload, ok := request.Payload.(HookPreRemovePayload); ok {
+				gated = append(gated, payload)
+			}
+			return HookVerdict{}, nil
+		}}
 		if refusalResult, err = f.service.RemoveDiscovered(
-			t.Context(), f.workspace.ID, liveListed, RemoveDiscoveredOptions{Force: true},
+			t.Context(), f.workspace.ID, liveListed,
+			RemoveDiscoveredOptions{ProfileID: testWorktreeProfileID, Force: true},
 		); err != nil || refusalResult != nil {
 			t.Fatalf("RemoveDiscovered(force) = (%#v, %v), want success", refusalResult, err)
+		}
+		f.service.hooks = previousHooks
+		if len(gated) != 1 || !gated[0].Discovered || gated[0].Worktree.ProfileID != testWorktreeProfileID {
+			t.Fatalf("pre-remove payloads = %#v, want one discovered checkout of the requesting profile", gated)
 		}
 		if _, err := os.Stat(livePath); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("Stat(live after force) error = %v, want not-exist", err)
@@ -2559,6 +2793,46 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		if outcome := deleteBranch(trunk, true); outcome.Deleted || outcome.Reason != BranchKeptDefaultBranch ||
 			!branchExists("trunk") {
 			t.Fatalf("default branch outcome = %#v, want kept default_branch", outcome)
+		}
+
+		fixture.git(root, "remote", "remove", "origin")
+		fixture.trackDefaultBranch("upstream", "trunk", "HEAD")
+		if outcome := deleteBranch(trunk, true); outcome.Deleted || outcome.Reason != BranchKeptDefaultBranch ||
+			!branchExists("trunk") {
+			t.Fatalf("default branch of another remote = %#v, want kept default_branch", outcome)
+		}
+	})
+
+	t.Run("Should delete a branch that its remote base contains when the root checkout is older", func(t *testing.T) {
+		t.Parallel()
+		f := newRealGitFixture(t)
+		f.trackDefaultBranch("origin", "main", f.emptyCommit("HEAD", "remote work"))
+		for _, testCase := range []struct {
+			name    string
+			commit  bool
+			deleted bool
+			reason  string
+		}{
+			{name: "Unused", deleted: true},
+			{name: "Own Work", commit: true, reason: BranchKeptNotFullyMerged},
+		} {
+			item, err := f.service.Create(t.Context(), f.workspace.ID, CreateOptions{
+				ProfileID: testWorktreeProfileID, Name: testCase.name, BaseRef: "origin/main",
+			})
+			if err != nil {
+				t.Fatalf("Create(%s) error = %v", testCase.name, err)
+			}
+			if testCase.commit {
+				f.git(item.Path, "commit", "--allow-empty", "-m", "own work")
+			}
+			if _, err := f.service.Remove(t.Context(), f.workspace.ID, item.ID, testCase.commit); err != nil {
+				t.Fatalf("Remove(%s) error = %v", testCase.name, err)
+			}
+			outcome, err := f.service.DeleteLocalBranch(t.Context(), f.workspace.ID, item.ID, false)
+			if err != nil || outcome.Deleted != testCase.deleted || outcome.Reason != testCase.reason {
+				t.Fatalf("DeleteLocalBranch(%s) = %#v, %v, want deleted %t and reason %q",
+					testCase.name, outcome, err, testCase.deleted, testCase.reason)
+			}
 		}
 	})
 
@@ -3300,6 +3574,21 @@ func (f *realGitFixture) git(dir string, args ...string) string {
 	return strings.TrimSpace(string(stdout))
 }
 
+// emptyCommit adds a commit on top of parent that no branch has.
+func (f *realGitFixture) emptyCommit(parent, message string) string {
+	f.t.Helper()
+	return f.git(f.workspace.Root, "commit-tree", parent+"^{tree}", "-p", parent, "-m", message)
+}
+
+// trackDefaultBranch records commit as the default branch that a fetch of remote read.
+func (f *realGitFixture) trackDefaultBranch(remote, branch, commit string) {
+	f.t.Helper()
+	root, tracking := f.workspace.Root, "refs/remotes/"+remote+"/"
+	f.git(root, "remote", "add", remote, "https://example.invalid/repo.git")
+	f.git(root, "update-ref", tracking+branch, commit)
+	f.git(root, "symbolic-ref", tracking+"HEAD", tracking+branch)
+}
+
 func (f *realGitFixture) item(ref string) Worktree {
 	f.t.Helper()
 	item, err := f.store.Get(f.t.Context(), f.workspace.ID, ref)
@@ -3356,7 +3645,8 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 	})
 	for _, phase := range []string{
 		"submit", "active-recovery", "head-race", "restaged", "restaged-recovery", "staged-recovery", "staged-restaged", "legacy-staged",
-		"ambiguous", "prepared", "committing", "pushing", "pr", "completed", "canceled"} {
+		"ambiguous", "unreachable", "lost-push", "declined-by-remote", "declined-by-hook",
+		"prepared", "committing", "pushing", "pr", "completed", "canceled"} {
 		t.Run("Should reconcile managed delivery phase "+phase, func(t *testing.T) {
 			t.Parallel()
 			f := newRealGitFixture(t)
@@ -3457,9 +3747,42 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 					},
 				}
 			}
+			// Invariant: a lost connection keeps the reviewed intent, and a refused push ends it.
+			// Owner: worktree delivery; canonical real Git managed Submit/replay suite.
+			networkFailure, declined := phase == "unreachable" || phase == "lost-push", false
+			switch phase {
+			case "unreachable", "lost-push":
+				var failed atomic.Bool
+				f.service.runner = &interceptingGitRunner{
+					inner: f.runner,
+					intercept: func(_ string, args []string) ([]byte, []byte, error, bool) {
+						command, stdout, status := "ls-remote", "", gitExitCodeError(128)
+						if phase == "lost-push" {
+							// Git writes this result when an HTTPS connection ends during the push.
+							command, stdout, status = "push", "Done\n", gitExitCodeError(1)
+						}
+						if args[0] != command || failed.Swap(true) {
+							return nil, nil, nil, false
+						}
+						return []byte(stdout), []byte("fatal: the remote end hung up unexpectedly\n"), status, true
+					},
+				}
+			case "declined-by-remote", "declined-by-hook":
+				declined = true
+				hook := filepath.Join(remote, "hooks", "pre-receive")
+				if phase == "declined-by-hook" {
+					hook = filepath.Join(f.workspace.Root, ".git", "hooks", "pre-push")
+				}
+				if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var opID string
 			if phase == "submit" || phase == "active-recovery" || phase == "head-race" ||
-				phase == "restaged" || phase == "ambiguous" {
+				phase == "restaged" || phase == "ambiguous" || networkFailure || declined {
 				if phase == "ambiguous" {
 					forge.failNext.Store(true)
 				}
@@ -3616,7 +3939,7 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 				}
 				opID = current.OperationID
 			}
-			if phase == "ambiguous" {
+			if phase == "ambiguous" || networkFailure {
 				waitForExitOperation(t, f.store, opID, "failed", 30*time.Second)
 				f.service.exitMu.Lock()
 				control := f.service.exits[opID]
@@ -3628,11 +3951,21 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 						t.Fatal("failed delivery did not release its fence")
 					}
 				}
-				if err := f.service.RecoverManagedDeliveries(t.Context()); err != nil {
-					t.Fatal(err)
-				}
 				path, err := f.service.deliveryJournalPath(f.workspace.ID, item.ID, request.DeliveryID)
 				if err != nil {
+					t.Fatal(err)
+				}
+				if networkFailure {
+					stopped, err := readDeliveryJournal(path)
+					if err != nil || stopped.Phase != deliveryPhasePushing {
+						t.Fatalf("network failure journal=%#v error=%v, want a resumable push", stopped, err)
+					}
+					if _, err := f.service.SubmitManagedDelivery(
+						t.Context(), f.workspace.ID, item.ID, caller.sessionID, request,
+					); err != nil {
+						t.Fatalf("SubmitManagedDelivery(same delivery ID) error = %v", err)
+					}
+				} else if err := f.service.RecoverManagedDeliveries(t.Context()); err != nil {
 					t.Fatal(err)
 				}
 				current, err := readDeliveryJournal(path)
@@ -3643,7 +3976,7 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 			}
 			terminal := "completed"
 			if phase == "head-race" || phase == "restaged" || phase == "restaged-recovery" ||
-				phase == "legacy-staged" || phase == "staged-restaged" {
+				phase == "legacy-staged" || phase == "staged-restaged" || declined {
 				terminal = "failed"
 			}
 			if phase == "canceled" {
@@ -3651,7 +3984,7 @@ func TestWorktreeManagedDeliveryIntegration(t *testing.T) {
 			}
 			waitForExitOperation(t, f.store, opID, terminal, 30*time.Second)
 			if terminal == "failed" {
-				if phase != "head-race" && f.git(item.Path, "rev-parse", "HEAD") != original {
+				if phase != "head-race" && !declined && f.git(item.Path, "rev-parse", "HEAD") != original {
 					t.Fatal("changed selected index was committed")
 				}
 				if phase == "restaged" || phase == "staged-restaged" {
@@ -3772,6 +4105,12 @@ func (c *integrationDeliveryCaller) HasActiveSession(context.Context, string, st
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.active, nil
+}
+
+func (c *integrationDeliveryCaller) ActiveSessionWorktrees(context.Context) (map[string]bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return map[string]bool{c.worktreeID: c.active}, nil
 }
 
 func (c *integrationDeliveryCaller) AcquireDeliveryFence(

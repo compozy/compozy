@@ -4,6 +4,7 @@ import { Play } from "@compozy/ui/icons";
 
 import {
   Button,
+  hasKeyModifier,
   OwnerAvatar,
   Pill,
   TableCell,
@@ -11,6 +12,7 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  formatAbsoluteTime,
 } from "@compozy/ui";
 
 import { AgentMark } from "@/systems/agent/components/agent-mark";
@@ -24,6 +26,8 @@ import { TerminalJournalConfidence } from "./terminal-journal-confidence";
 
 export interface TerminalJournalRowProps {
   entry: TerminalJournalEntry;
+  /** The zone of the reader, for the clock column. */
+  timeZone: string;
   selected: boolean;
   /** The table is one composite: exactly one row is the Tab stop. */
   focusStop: boolean;
@@ -74,6 +78,7 @@ function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] 
 
 export function TerminalJournalRow({
   entry,
+  timeZone,
   selected,
   focusStop,
   showOwner = false,
@@ -82,6 +87,7 @@ export function TerminalJournalRow({
   onReplay,
 }: TerminalJournalRowProps) {
   const locale = useLocale();
+  const startedAt = formatAbsoluteTime(entry.started_at, locale);
 
   const outcome = terminalExitCopy(
     {
@@ -103,7 +109,7 @@ export function TerminalJournalRow({
       // reachable by Tab, chosen by Enter or Space. A click-only row hides the
       // journal from anyone not using a mouse.
       onKeyDown={event => {
-        if (event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget || hasKeyModifier(event)) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const sibling =
@@ -121,9 +127,13 @@ export function TerminalJournalRow({
       tabIndex={focusStop ? 0 : -1}
     >
       <TableCell>
-        <span className="font-mono tabular-nums whitespace-nowrap text-fg text-transcript-meta">
-          {formatTerminalJournalClock(entry.started_at)}
-        </span>
+        <time
+          className="font-mono tabular-nums whitespace-nowrap text-fg text-transcript-meta"
+          dateTime={entry.started_at}
+          title={startedAt}
+        >
+          {formatTerminalJournalClock(entry.started_at, { timeZone })}
+        </time>
       </TableCell>
       <TableCell>
         <span className="flex min-w-0 flex-wrap items-center gap-1.5">

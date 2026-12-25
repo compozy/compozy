@@ -51,13 +51,15 @@ func (s *selectionStore) Get(
 	return selection, true, nil
 }
 
+// List leaves out the per-workspace rows that older releases stored.
 func (s *selectionStore) List(ctx context.Context) (selections []Selection, err error) {
 	if ctx == nil {
 		return nil, errors.New("profile: list selections context is required")
 	}
 	rows, err := s.manager.store.ReadDB().QueryContext(
 		ctx,
-		`SELECT lens, workspace_id, profile_id FROM profile_selections ORDER BY lens, workspace_id`,
+		`SELECT lens, workspace_id, profile_id FROM profile_selections WHERE lens = ?`,
+		string(SelectionLensGlobal),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("profile: list selections: %w", err)
@@ -113,7 +115,7 @@ func (s *selectionStore) Put(ctx context.Context, selection Selection) error {
 		if err != nil {
 			return fmt.Errorf("profile: put selection: %w", err)
 		}
-		return supersedeWorkspaceSelections(ctx, exec, validated.Lens)
+		return nil
 	})
 	if err != nil {
 		return err
@@ -148,19 +150,4 @@ func normalizeSelectionLens(lens SelectionLens, workspaceID string) (Selection, 
 		return Selection{}, err
 	}
 	return Selection{Lens: l.Kind, WorkspaceID: l.WorkspaceID}, nil
-}
-
-// supersedeWorkspaceSelections clears the per-workspace slots when the Global choice is written.
-// Profile selection is one choice shared by every workspace (#792), so an explicit new choice
-// replaces the slots the CLI still honors as a deprecation shim until v0.5.0.
-func supersedeWorkspaceSelections(ctx context.Context, exec globaldb.ProfileWriteExecutor, lens SelectionLens) error {
-	if lens != SelectionLensGlobal {
-		return nil
-	}
-	if _, err := exec.ExecContext(
-		ctx, `DELETE FROM profile_selections WHERE lens = ?`, string(SelectionLensWorkspace),
-	); err != nil {
-		return fmt.Errorf("profile: supersede workspace selections: %w", err)
-	}
-	return nil
 }

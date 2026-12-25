@@ -2,6 +2,7 @@ import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
 import {
+  isImeKey,
   Pill,
   Button,
   cn,
@@ -27,8 +28,8 @@ import {
 
 import { useRef, type ReactNode } from "react";
 
+import { observeEdgeFade } from "@/lib/edge-fade";
 import type { PanelFeed } from "../../hooks/use-panel-feed";
-import { observeEdgeFade } from "../../lib/edge-fade";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const shortcuts = [
@@ -108,7 +109,7 @@ function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) 
         data-testid="panel-feed-search"
         onChange={filters.setQuery}
         onKeyDown={event => {
-          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          if (event.key !== "Escape" || isImeKey(event)) return;
           event.preventDefault();
           event.stopPropagation();
           onClose();

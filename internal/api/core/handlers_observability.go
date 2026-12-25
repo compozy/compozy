@@ -9,6 +9,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/store"
 
 	"github.com/gin-gonic/gin"
 )
@@ -108,7 +109,7 @@ func (h *BaseHandlers) HookEvents(c *gin.Context) {
 	c.JSON(http.StatusOK, contract.HookEventsResponse{Events: HookEventPayloadsFromDescriptors(events)})
 }
 
-// ListLogs returns the filtered runtime log list.
+// ListLogs returns one bounded page of the filtered runtime logs.
 func (h *BaseHandlers) ListLogs(c *gin.Context) {
 	if h.Observer == nil {
 		h.respondError(c, http.StatusServiceUnavailable, errors.New("api: observer is required"))
@@ -119,25 +120,19 @@ func (h *BaseHandlers) ListLogs(c *gin.Context) {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
-	query, err := ParseLogsQuery(c)
+	query, err := parseLogsPageQuery(c, readScope)
 	if err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
-	query.ReadScope = readScope
 
-	events, err := h.Observer.QueryEvents(c.Request.Context(), query)
+	page, err := store.ReadEventSummaryPage(c.Request.Context(), query, h.Observer.QueryEvents)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
 
-	payload := make([]contract.LogEventPayload, 0, len(events))
-	for _, event := range events {
-		payload = append(payload, LogEventPayloadFromSummary(event))
-	}
-
-	c.JSON(http.StatusOK, contract.LogsListResponse{Events: payload})
+	c.JSON(http.StatusOK, logsListResponseFromPage(page))
 }
 
 func (h *BaseHandlers) daemonUserHomeDir() string {

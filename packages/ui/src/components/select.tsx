@@ -6,6 +6,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { MENU_POPUP_MOTION } from "./dropdown-menu-motion";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 
 const Select = SelectPrimitive.Root;
 
@@ -85,7 +86,7 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
-        className="isolate z-50"
+        className={cn("isolate z-50", HIDE_WITH_TRIGGER)}
       >
         <SelectPrimitive.Popup
           data-slot="select-content"
@@ -110,7 +111,7 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
   return (
     <SelectPrimitive.GroupLabel
       data-slot="select-label"
-      className={cn("eyebrow px-1.5 py-1 text-muted-foreground", className)}
+      className={cn("eyebrow-caps px-2.5 pt-1.5 pb-1 text-subtle", className)}
       {...props}
     />
   );

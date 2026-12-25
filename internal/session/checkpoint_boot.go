@@ -14,8 +14,10 @@ import (
 type CheckpointResumeFilter struct {
 	roots       map[string]bool
 	sessions    map[string]bool
+	moved       map[string]bool // Sealed copies. They continue on another computer, never here.
 	lookup      func(context.Context, string) (string, error)
-	unrecovered *sync.Map // Session IDs shared by the resume workers and the boot owner.
+	settled     func(string) bool // Nil examines every session for an interruption.
+	unrecovered *sync.Map         // Session IDs shared by the resume workers and the boot owner.
 }
 
 // NewCheckpointResumeFilter blocks the specified sessions while their recovery is pending.
@@ -43,6 +45,35 @@ func (f CheckpointResumeFilter) markUnrecovered(id string) {
 	if f.unrecovered != nil {
 		f.unrecovered.Store(id, true)
 	}
+}
+
+// WithSettledRestarts skips the interruption reads of each session that settled proves to hold no
+// interrupted turn that waits for recovery.
+func (f CheckpointResumeFilter) WithSettledRestarts(settled func(sessionID string) bool) CheckpointResumeFilter {
+	f.settled = settled
+	return f
+}
+
+// restartSettled reports proof that the session has no interrupted turn to continue.
+func (f CheckpointResumeFilter) restartSettled(id string) bool {
+	return f.settled != nil && f.settled(id)
+}
+
+// withholdMove blocks only the session when a move refused the visit. The move journal owns that
+// state, so it says nothing about the recovery of other sessions in the same checkout.
+func (f *CheckpointResumeFilter) withholdMove(id string, err error) bool {
+	_, moved := errors.AsType[*ErrSessionMoved](err)
+	if !moved && !errors.Is(err, ErrSessionMoveInProgress) {
+		return false
+	}
+	f.sessions[id] = true
+	if moved {
+		if f.moved == nil {
+			f.moved = make(map[string]bool)
+		}
+		f.moved[id] = true
+	}
+	return true
 }
 
 // WithContext applies the same boot admission decision to delegated recovery and parent wakes.

@@ -5,6 +5,7 @@
  */
 import { useLocale } from "@compozy/i18n/react";
 import { useId, useState, type KeyboardEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 import { runtimeModelKey } from "./model-key";
 import { activeRowIndex, type RailFilter, type RuntimeGroupModel } from "./runtime-list-model";
@@ -101,7 +102,7 @@ export function useRuntimeModelFilter({
     /** Arrows move the row, Enter toggles it. */
     handleSearchKey: (event: KeyboardEvent<HTMLInputElement>) => {
       const count = list.flatRows.length;
-      if (count === 0) return;
+      if (count === 0 || isImeKey(event)) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setHighlight(steppedRow(highlight, event.key === "ArrowDown" ? 1 : -1, count));

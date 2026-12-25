@@ -154,7 +154,7 @@ export function SourcesNodeView({ items, overflow }: SourcesNode["props"]) {
                     className={cn(
                       "inline-flex h-7 max-w-[200px] cursor-pointer items-center gap-1.5 rounded-sm px-2 text-meta transition-colors duration-100 focus-visible:shadow-focus-ring focus-visible:outline-none",
                       open
-                        ? "bg-surface-3 text-fg-strong shadow-inset-strong"
+                        ? "bg-selected text-fg-strong shadow-inset-strong"
                         : "bg-surface-2/60 text-muted-foreground shadow-hairline-inset hover:bg-surface-2 hover:text-fg"
                     )}
                     data-slot="source-chip"

@@ -17,6 +17,7 @@ import (
 
 const (
 	defaultTimeout          = 30 * time.Second
+	defaultHeaderTimeout    = 15 * time.Second
 	defaultResponseBodySize = int64(1 << 20)
 	defaultMaxRedirects     = 5
 )
@@ -46,6 +47,7 @@ type Option func(*options)
 type options struct {
 	allowLoopback   bool
 	timeout         time.Duration
+	callerDeadline  bool
 	maxResponseSize int64
 	maxRedirects    int
 }
@@ -64,6 +66,14 @@ func WithTimeout(timeout time.Duration) Option {
 		if timeout > 0 {
 			options.timeout = timeout
 		}
+	}
+}
+
+// WithCallerDeadline removes the limits on the request and on its response headers. The caller must set
+// a limit in the request context. The limits on the connection and on the TLS handshake stay.
+func WithCallerDeadline() Option {
+	return func(options *options) {
+		options.callerDeadline = true
 	}
 }
 
@@ -133,6 +143,10 @@ func ValidateURL(raw string) error {
 func newClient(configured options, resolver ipResolver, dialer networkDialer) *Client {
 	clientPolicy := policy{allowLoopback: configured.allowLoopback}
 	safeDialer := secureDialer{policy: clientPolicy, resolver: resolver, dialer: dialer}
+	requestTimeout, headerTimeout := configured.timeout, defaultHeaderTimeout
+	if configured.callerDeadline {
+		requestTimeout, headerTimeout = 0, 0
+	}
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           safeDialer.DialContext,
@@ -141,7 +155,7 @@ func newClient(configured options, resolver ipResolver, dialer networkDialer) *C
 		MaxIdleConnsPerHost:   2,
 		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
+		ResponseHeaderTimeout: headerTimeout,
 		ExpectContinueTimeout: time.Second,
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 	}
@@ -153,7 +167,7 @@ func newClient(configured options, resolver ipResolver, dialer networkDialer) *C
 	result := &Client{policy: clientPolicy}
 	result.httpClient = &http.Client{
 		Transport:     securedTransport,
-		Timeout:       configured.timeout,
+		Timeout:       requestTimeout,
 		CheckRedirect: result.checkRedirect(configured.maxRedirects),
 	}
 	return result

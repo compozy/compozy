@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -51,6 +52,7 @@ import (
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 	"github.com/compozy/compozy/internal/heartbeat"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	compozylogger "github.com/compozy/compozy/internal/logger"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	loopdsl "github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
@@ -71,6 +73,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/version"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gofrs/flock"
@@ -119,7 +122,9 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 			slog.Default(),
 			func(options *runtimeMemoryMonitorOptions) {
 				options.now = func() time.Time { return now }
-				options.residentMemory = func() (uint64, string, error) { return 8192, "current", nil }
+				options.residentMemory = func() (residentMemory, error) {
+					return residentMemory{bytes: 8192, peakBytes: 16384, kind: runtimeMemoryResidentKindCurrent}, nil
+				}
 				options.newTicker = func(time.Duration) runtimeMemoryTicker { return ticker }
 				options.report = func(snapshot doctor.RuntimeMemorySnapshot) { reports <- snapshot }
 			},
@@ -130,6 +135,9 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 		baseline := receiveRuntimeMemorySnapshot(t, reports)
 		if baseline.Phase != runtimeMemoryPhaseBaseline || !baseline.Active || baseline.ResidentMemoryBytes != 8192 {
 			t.Fatalf("baseline snapshot = %#v, want active populated baseline", baseline)
+		}
+		if baseline.ResidentMemoryPeakBytes != 16384 {
+			t.Fatalf("baseline peak = %d, want 16384 apart from the current value", baseline.ResidentMemoryPeakBytes)
 		}
 
 		now = startedAt.Add(time.Minute)
@@ -159,6 +167,35 @@ func TestRuntimeMemoryMonitor(t *testing.T) {
 		}
 		if got := runtime.NumGoroutine(); got > baselineGoroutines {
 			t.Fatalf("goroutines after shutdown = %d, want at most baseline %d", got, baselineGoroutines)
+		}
+	})
+
+	t.Run("Should log the current memory of the process apart from its peak", func(t *testing.T) {
+		t.Parallel()
+
+		var output bytes.Buffer
+		monitor := newRuntimeMemoryMonitor(
+			time.Minute, time.Now(), slog.New(slog.NewJSONHandler(&output, nil)),
+		)
+		monitor.capture(runtimeMemoryPhaseBaseline, true)
+
+		var record struct {
+			Kind         string `json:"resident_memory_kind"`
+			Resident     uint64 `json:"resident_memory_bytes"`
+			Peak         uint64 `json:"resident_memory_peak_bytes"`
+			HeapInUse    uint64 `json:"heap_in_use_bytes"`
+			HeapIdle     uint64 `json:"heap_idle_bytes"`
+			HeapReleased uint64 `json:"heap_released_bytes"`
+			RuntimeSys   uint64 `json:"runtime_sys_bytes"`
+		}
+		if err := json.Unmarshal(output.Bytes(), &record); err != nil {
+			t.Fatalf("json.Unmarshal(%q) error = %v", output.String(), err)
+		}
+		if record.Kind != runtimeMemoryResidentKindCurrent || record.Resident == 0 || record.Peak < record.Resident {
+			t.Fatalf("memory record = %+v, want a current value and a peak that is not lower", record)
+		}
+		if record.HeapReleased > record.HeapIdle || record.RuntimeSys < record.HeapInUse+record.HeapIdle {
+			t.Fatalf("memory record = %+v, want the idle, released and total memory of the Go runtime", record)
 		}
 	})
 
@@ -1564,6 +1601,49 @@ func TestBootDoesNotRegisterOperatorHomeAsWorkspace(t *testing.T) {
 	})
 }
 
+// Invariant: a project, a personal agent and a Loop that do not load never stop the start.
+func TestBootHoldsBrokenSources(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should serve beside a broken project, personal agent and Loop and name each one", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := testHomePaths(t)
+		cfg := testConfig(t, homePaths)
+		d := newTestDaemon(t, homePaths, &cfg)
+		db, err := openDaemonTestGlobalDBAtPath(t.Context(), homePaths.DatabaseFile)
+		if err != nil {
+			t.Fatalf("openDaemonTestGlobalDBAtPath() error = %v", err)
+		}
+		projectRoot := t.TempDir()
+		now := time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+		insertErr := db.InsertWorkspace(t.Context(), workspacepkg.Workspace{
+			ID: "ws-broken", Name: "broken", RootDir: projectRoot, CreatedAt: now, UpdatedAt: now,
+		})
+		if err := errors.Join(insertErr, db.Close(t.Context())); err != nil {
+			t.Fatalf("register the broken project: %v", err)
+		}
+		agentFile := filepath.Join(homePaths.AgentsDir, "reviewer", "AGENT.md")
+		loopFile := filepath.Join(homePaths.LoopsDir, "nightly", looppkg.DefinitionFileName)
+		writeDaemonFile(t, filepath.Join(projectRoot, compozyconfig.DirName, compozyconfig.ConfigName), "[skills\n")
+		writeDaemonFile(t, agentFile, "no front matter\n")
+		writeDaemonFile(t, loopFile, "meta: [\n")
+
+		deps := bootDaemonWithWindowManager(t, d)
+
+		held := make([]string, 0, 3)
+		for _, item := range deps.HeldSources() {
+			held = append(held, item.Path)
+		}
+		want := []string{projectRoot, agentFile, loopFile}
+		slices.Sort(held)
+		slices.Sort(want)
+		if !slices.Equal(held, want) {
+			t.Fatalf("held sources = %q, want %q", held, want)
+		}
+	})
+}
+
 func TestBootRejectsSessionManagersMissingWorkspaceRemovalPreparation(t *testing.T) {
 	homePaths := testHomePaths(t)
 	cfg := testConfig(t, homePaths)
@@ -1600,6 +1680,18 @@ func TestBootRemovesStaleSocketAndCleansOrphans(t *testing.T) {
 		}
 
 		d := newTestDaemon(t, homePaths, &cfg)
+		logger, closeLogger, err := compozylogger.New(
+			compozylogger.WithFile(homePaths.LogFile), compozylogger.WithMirrorToStderr(false),
+		)
+		if err != nil {
+			t.Fatalf("logger.New() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := closeLogger(); err != nil {
+				t.Errorf("closeLogger() error = %v", err)
+			}
+		})
+		d.logger = logger
 		d.pid = func() int { return 777 }
 		d.processStartedAt = func(int) (time.Time, error) {
 			return time.Date(2026, 8, 11, 12, 0, 0, 0, time.UTC), nil
@@ -1673,6 +1765,18 @@ func TestBootRemovesStaleSocketAndCleansOrphans(t *testing.T) {
 		}
 		if got := d.DaemonReadiness(); got == nil || got.Phase != contract.DaemonReadinessReady || got.Step != "" {
 			t.Fatalf("DaemonReadiness() = %#v, want the ready phase without a step", got)
+		}
+		// Invariant: the log shows an unclean end of the previous daemon and the build that booted.
+		records := readLogRecords(t, homePaths.LogFile)
+		unclean := findLogRecord(t, records, "daemon: the previous daemon did not stop cleanly")
+		if unclean["level"] != "WARN" || unclean["previous_pid"] != float64(444) {
+			t.Fatalf("unclean stop record = %#v, want a warning with the previous PID", unclean)
+		}
+		for _, message := range []string{"daemon: starting", "daemon: boot complete"} {
+			record := findLogRecord(t, records, message)
+			if record["version"] != version.Current().Version || record["pid"] != float64(777) {
+				t.Fatalf("%s record = %#v, want the version and PID of this daemon", message, record)
+			}
 		}
 	})
 }
@@ -4178,6 +4282,7 @@ func TestBootAutomationBuildsManagerDepsAndAttachesHookBoundary(t *testing.T) {
 		workspaceResolver:  resolver,
 		lifecycleObservers: newSessionLifecycleFanout(baseLifecycle),
 		hookTelemetrySinks: newHookTelemetryFanout(baseTelemetry),
+		hookRunObservers:   newHookTelemetryFanout(),
 	}
 	cleanup := &bootCleanup{}
 
@@ -4236,6 +4341,16 @@ func TestBootAutomationBuildsManagerDepsAndAttachesHookBoundary(t *testing.T) {
 	}
 	if got, want := baseTelemetry.count(), 1; got != want {
 		t.Fatalf("base telemetry count = %d, want %d", got, want)
+	}
+	if got, want := managerTelemetry.count(), 0; got != want {
+		t.Fatalf("manager telemetry count after persistence = %d, want %d", got, want)
+	}
+	if err := state.hookRunObservers.WriteHookRecord(
+		testutil.Context(t),
+		"sess-automation",
+		hookspkg.HookRunRecord{HookName: "post-stop"},
+	); err != nil {
+		t.Fatalf("hook run observer WriteHookRecord() error = %v", err)
 	}
 	if got, want := managerTelemetry.count(), 1; got != want {
 		t.Fatalf("manager telemetry count = %d, want %d", got, want)
@@ -5129,9 +5244,9 @@ func TestChainDeclarationProvidersWrapsProviderErrors(t *testing.T) {
 
 	wantErr := errors.New("provider boom")
 	provider := chainDeclarationProviders(
-		func(context.Context) ([]hookspkg.HookDecl, error) {
+		completeHookDeclarations(func(context.Context) ([]hookspkg.HookDecl, error) {
 			return nil, wantErr
-		},
+		}),
 	)
 
 	_, err := provider(testutil.Context(t))
@@ -5671,6 +5786,41 @@ func TestShutdownRuntimeSessionsQuiescesReplyWatchesFirst(t *testing.T) {
 	}
 }
 
+type eventSummaryStopperFunc func(context.Context) error
+
+func (f eventSummaryStopperFunc) ShutdownEventSummaries(ctx context.Context) error {
+	return f(ctx)
+}
+
+// Invariant: the text that the observer holds for a live stream is stored after the last session stops, and a
+// failure of that write is reported. Owner: daemon shutdown suite.
+func TestShutdownRuntimeSessionsStoresHeldEventSummaries(t *testing.T) {
+	t.Run("Should store the held event summaries after the sessions stop", func(t *testing.T) {
+		d, err := New(WithLogger(discardLogger()))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		manager := &fakeSessionManager{infos: []*session.Info{{ID: "sess-a"}}}
+		stopsBeforeStore := 0
+		storeErr := errors.New("event summary store is busy")
+		targets := &shutdownTargets{
+			sessions: manager,
+			eventSummaries: eventSummaryStopperFunc(func(context.Context) error {
+				stopsBeforeStore = len(manager.stopWithCauseCalls)
+				return storeErr
+			}),
+		}
+		var errs []error
+		d.shutdownRuntimeSessions(testutil.Context(t), targets, &errs)
+		if stopsBeforeStore != 1 {
+			t.Fatalf("stopped sessions before the store = %d, want 1", stopsBeforeStore)
+		}
+		if err := errors.Join(errs...); !errors.Is(err, storeErr) {
+			t.Fatalf("shutdownRuntimeSessions() errors = %v, want %v", err, storeErr)
+		}
+	})
+}
+
 type preparedShutdownSessionManager struct {
 	*fakeSessionManager
 }
@@ -5940,6 +6090,83 @@ func TestBootConfigEnsuresManagedAgents(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Invariant: the daemon process has one log. Packages without an injected logger reach it too, also
+// after the daemon closed its logger.
+// not parallel: the daemon replaces the process-wide default loggers.
+func TestBootConfigOwnsProcessLogging(t *testing.T) {
+	t.Run("Should send package-level lines to the daemon log", func(t *testing.T) {
+		t.Setenv("COMPOZY_INTERNAL_LOG_MIRROR_STDERR", "0")
+		previousLogger, previousWriter, previousFlags := slog.Default(), log.Writer(), log.Flags()
+		previousLevel := slog.SetLogLoggerLevel(slog.LevelInfo)
+		t.Cleanup(func() {
+			slog.SetDefault(previousLogger)
+			slog.SetLogLoggerLevel(previousLevel)
+			log.SetOutput(previousWriter)
+			log.SetFlags(previousFlags)
+		})
+
+		homePaths := testHomePaths(t)
+		cfg := testConfig(t, homePaths)
+		d, err := New(WithHomePaths(homePaths), WithConfig(&cfg), WithProcessLogger())
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		state := &bootState{}
+		if err := d.bootConfig(state, &bootCleanup{}); err != nil {
+			t.Fatalf("bootConfig() error = %v", err)
+		}
+		slog.Warn("package event")
+		log.Print("server event")
+		if err := state.closeLogger(); err != nil {
+			t.Fatalf("closeLogger() error = %v", err)
+		}
+		slog.Warn("event after close")
+		if err := state.closeLogger(); err != nil {
+			t.Fatalf("closeLogger(second) error = %v", err)
+		}
+
+		records := readLogRecords(t, homePaths.LogFile)
+		for _, message := range []string{"package event", "server event", "event after close"} {
+			if record := findLogRecord(t, records, message); record["level"] != "WARN" {
+				t.Fatalf("record = %#v, want one structured warning", record)
+			}
+		}
+	})
+}
+
+func readLogRecords(t *testing.T, path string) []map[string]any {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("os.ReadFile(%q) error = %v", path, err)
+	}
+	var records []map[string]any
+	for line := range strings.Lines(string(data)) {
+		if !strings.HasSuffix(line, "\n") {
+			break // A running daemon may still write its last line.
+		}
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("log line %q error = %v", line, err)
+		}
+		records = append(records, record)
+	}
+	return records
+}
+
+func findLogRecord(t *testing.T, records []map[string]any, message string) map[string]any {
+	t.Helper()
+
+	for _, record := range records {
+		if record["msg"] == message {
+			return record
+		}
+	}
+	t.Fatalf("log message %q not found in %d records", message, len(records))
+	return nil
 }
 
 // Invariant: a global config that still carries [agents.stays_on] boots with its values applied
@@ -7041,6 +7268,7 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		})
 	})
 
+	// Invariant: a personal profile root inside a project is refused, and the refusal stays in that project.
 	t.Run("Should reject personal profile roots inside a workspace before watching skills", func(t *testing.T) {
 		t.Parallel()
 		home := testHomePaths(t)
@@ -7055,21 +7283,79 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		if err := os.Symlink(root, profileRoot); err != nil {
 			t.Fatal(err)
 		}
+		healthyRoot := t.TempDir()
 		registry := &recordingRegistry{workspaces: map[string]workspacepkg.Workspace{
 			"ws_containment": {ID: "ws_containment", Name: "repo", RootDir: root},
+			"ws_healthy":     {ID: "ws_healthy", Name: "healthy", RootDir: healthyRoot},
 		}}
 		resolver, err := workspacepkg.NewResolver(registry, workspacepkg.WithHomePaths(home))
 		if err != nil {
 			t.Fatal(err)
 		}
+		tracker := newHeldSourceTracker(discardLogger(), nil)
 		for _, provider := range []func(context.Context) ([]string, error){
-			workspaceSkillWatcherRoots(home, registry, nil, resolver),
+			workspaceSkillWatcherRoots(home, registry, nil, resolver, tracker),
 			workspaceAgentWatcherRoots(home, registry, nil),
 		} {
 			roots, err := provider(t.Context())
-			if err == nil || !strings.Contains(err.Error(), "cannot be inside registered workspace") {
-				t.Fatalf("roots = %v, error = %v; want personal profile containment refusal", roots, err)
+			if err != nil {
+				t.Fatalf("watcher roots error = %v; want the refusal only for its project", err)
 			}
+			watches := func(project string) bool {
+				return slices.ContainsFunc(roots, func(watched string) bool {
+					return strings.HasPrefix(watched, filepath.Join(project, compozyconfig.DirName))
+				})
+			}
+			if watches(root) || !watches(healthyRoot) {
+				t.Fatalf("roots = %v; want only the folders of the healthy project", roots)
+			}
+		}
+		held := tracker.HeldSourceDiagnostics()
+		if len(held) != 1 || held[0].Path != root ||
+			!strings.Contains(held[0].Message, "cannot be inside registered workspace") {
+			t.Fatalf("held projects = %#v; want the containment refusal of %q", held, root)
+		}
+	})
+
+	// Invariant: a project whose config does not load is held alone, and a repair releases it.
+	t.Run("Should watch the healthy projects beside a project with a broken config", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		brokenRoot, healthyRoot := t.TempDir(), t.TempDir()
+		configPath := filepath.Join(brokenRoot, compozyconfig.DirName, compozyconfig.ConfigName)
+		writeDaemonFile(t, configPath, "[skills\n")
+		registry := &recordingRegistry{workspaces: map[string]workspacepkg.Workspace{
+			"ws_broken":  {ID: "ws_broken", Name: "broken", RootDir: brokenRoot},
+			"ws_healthy": {ID: "ws_healthy", Name: "healthy", RootDir: healthyRoot},
+		}}
+		resolver, err := workspacepkg.NewResolver(registry, workspacepkg.WithHomePaths(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracker := newHeldSourceTracker(discardLogger(), nil)
+		provider := workspaceSkillWatcherRoots(home, registry, nil, resolver, tracker)
+		watches := func(project string) bool {
+			t.Helper()
+			roots, err := provider(t.Context())
+			if err != nil {
+				t.Fatalf("skill watcher roots error = %v", err)
+			}
+			return slices.ContainsFunc(roots, func(watched string) bool {
+				return strings.HasPrefix(watched, filepath.Join(project, compozyconfig.DirName))
+			})
+		}
+		if watches(brokenRoot) || !watches(healthyRoot) {
+			t.Fatal("skill watcher roots do not match the healthy project")
+		}
+		if held := tracker.HeldSourceDiagnostics(); len(held) != 1 || held[0].Path != brokenRoot {
+			t.Fatalf("held projects = %#v; want %q", held, brokenRoot)
+		}
+		writeDaemonFile(t, configPath, "[skills]\n")
+		if !watches(brokenRoot) {
+			t.Fatal("skill watcher roots omit the repaired project")
+		}
+		if held := tracker.HeldSourceDiagnostics(); len(held) != 0 {
+			t.Fatalf("held projects = %#v; want none after the repair", held)
 		}
 	})
 
@@ -7106,7 +7392,7 @@ func TestBootResourceWatchersStartAndSkillsWatcherRefreshes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		provider := workspaceSkillWatcherRoots(home, registry, nil, resolver)
+		provider := workspaceSkillWatcherRoots(home, registry, nil, resolver, nil)
 		watchesCustomDir := func() bool {
 			t.Helper()
 			roots, err := provider(t.Context())
@@ -7806,17 +8092,19 @@ func (f supportBundleShutdownerFunc) Shutdown(ctx context.Context) error {
 
 type fakeSessionManager struct {
 	pendingRecoveryErr error
-	listAllErr         error
-	mu                 sync.Mutex
-	infos              []*session.Info
-	sessionEvents      map[string][]store.SessionEvent
-	nextEventSequence  int64
-	onStop             func(string)
-	stopErr            func(string) error
-	stopWithCauseErr   func(string, session.StopCause, string) error
-	requestStopErr     func(string, session.StopCause, string) error
-	createCalls        []session.CreateOpts
-	promptCalls        []struct {
+	// pendingRecoveryErrs fails the decision expiry of single sessions.
+	pendingRecoveryErrs map[string]error
+	listAllErr          error
+	mu                  sync.Mutex
+	infos               []*session.Info
+	sessionEvents       map[string][]store.SessionEvent
+	nextEventSequence   int64
+	onStop              func(string)
+	stopErr             func(string) error
+	stopWithCauseErr    func(string, session.StopCause, string) error
+	requestStopErr      func(string, session.StopCause, string) error
+	createCalls         []session.CreateOpts
+	promptCalls         []struct {
 		id  string
 		msg string
 	}
@@ -8027,6 +8315,9 @@ func (f *fakeSessionManager) ExpireRestartInteractions(_ context.Context, sessio
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pendingRecoveryCalls = append(f.pendingRecoveryCalls, sessionID)
+	if err := f.pendingRecoveryErrs[sessionID]; err != nil {
+		return 0, err
+	}
 	return 1, f.pendingRecoveryErr
 }
 
@@ -8380,9 +8671,25 @@ type databaseUpgradeManager struct {
 	*fakeSessionManager
 	upgraded      []string
 	upgradeErrors map[string]error
+	held          []session.RecoveryFailure
+	// onUpgrade writes the files that the migration of one database changes.
+	onUpgrade func(id string)
 	// readRewind answers a pending rewind read, and rewindReads lists the sessions that recovery opened.
 	readRewind  func(string) (bool, error)
 	rewindReads []string
+	// readRestart answers the read of an interruption that waits for recovery.
+	readRestart func(string) (bool, error)
+}
+
+func (m *databaseUpgradeManager) RestartInterruptionSettled(_ context.Context, id string) (bool, error) {
+	if m.readRestart == nil {
+		return false, nil
+	}
+	return m.readRestart(id)
+}
+
+func (m *databaseUpgradeManager) RecordRecoveryFailure(failure session.RecoveryFailure) {
+	m.held = append(m.held, failure)
 }
 
 func (m *databaseUpgradeManager) HasPendingRewind(_ context.Context, id string) (bool, error) {
@@ -8410,19 +8717,25 @@ func (m *databaseUpgradeManager) UpgradeSessionDatabase(_ context.Context, id st
 		return errors.New("database upgrade ran after read-only interaction recovery")
 	}
 	m.upgraded = append(m.upgraded, id)
+	if m.onUpgrade != nil {
+		m.onUpgrade(id)
+	}
 	return m.upgradeErrors[id]
 }
 
 type derivedEventReconcileManager struct {
 	*fakeSessionManager
-	reconciled []string
-	err        error
+	reconciled    []string
+	retainedSince time.Time
+	err           error
 }
 
 func (m *derivedEventReconcileManager) ReconcileDerivedSessionEvents(
 	_ context.Context,
 	infos []*session.Info,
+	retainedSince time.Time,
 ) (int, error) {
+	m.retainedSince = retainedSince
 	for _, info := range infos {
 		m.reconciled = append(m.reconciled, info.ID)
 	}
@@ -8436,6 +8749,52 @@ type restartStateReadManager struct {
 
 func (m *restartStateReadManager) HasPendingRestart(ctx context.Context, id string) (bool, error) {
 	return m.read(ctx, id)
+}
+
+// restartCaptureManager runs capture for each session whose interrupted turn boot records.
+type restartCaptureManager struct {
+	*fakeSessionManager
+	capture func(context.Context, string) error
+}
+
+func (m *restartCaptureManager) CaptureRestartInterruptions(ctx context.Context, infos []*session.Info) error {
+	for _, info := range infos {
+		if err := m.capture(ctx, info.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (*restartCaptureManager) PrepareDaemonShutdown(context.Context, bool) error { return nil }
+
+func (*restartCaptureManager) ResumeInterruptedSessions(context.Context, session.CheckpointResumeFilter) error {
+	return nil
+}
+
+type openInteractionRegistry struct {
+	Registry
+	sessionIDs []string
+}
+
+func (r openInteractionRegistry) ListSessionsWithOpenInteractions(context.Context) ([]string, error) {
+	return r.sessionIDs, nil
+}
+
+// writeRetainedSessionFile writes a session file old enough for a boot proof.
+func writeRetainedSessionFile(t *testing.T, homePaths compozyconfig.HomePaths, id, name, contents string) {
+	t.Helper()
+	path := filepath.Join(homePaths.SessionsDir, id, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settledAt := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, settledAt, settledAt); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBootSessionRepair(t *testing.T) {
@@ -8540,7 +8899,7 @@ func TestBootSessionRepair(t *testing.T) {
 			},
 		}
 		state := &bootState{sessions: manager, logger: discardLogger()}
-		if err := repairBootSessionHistories(ctx, state, infos, nil); err != nil {
+		if err := repairBootSessionHistories(ctx, state, infos, nil, nil); err != nil {
 			t.Fatalf("repairBootSessionHistories() error = %v", err)
 		}
 		repaired := make([]string, 0, len(manager.repairCalls))
@@ -8551,6 +8910,174 @@ func TestBootSessionRepair(t *testing.T) {
 		if peak != bootSessionWorkers || !slices.Equal(repaired, wantRepaired) {
 			t.Fatalf("peak inspections=%d repaired=%v, want peak=%d repaired=%v",
 				peak, repaired, bootSessionWorkers, wantRepaired)
+		}
+	})
+
+	// Invariant: restart capture opens one database for each interrupted session, so it uses the
+	// bounded pool, and each session of a recovery pass moves the counts that the desktop shows.
+	t.Run("Should capture interruptions inside the bounded worker pool and report each session", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		interrupted := bootSessionWorkers * 2
+		infos := []*session.Info{{ID: "sess-complete", State: session.StateStopped, StopReason: store.StopCompleted}}
+		for index := range interrupted {
+			infos = append(infos, &session.Info{
+				ID: fmt.Sprintf("sess-%02d", index), State: session.StateStopped, StopReason: store.StopShutdown,
+			})
+		}
+		var (
+			mu       sync.Mutex
+			captured []string
+			running  int
+			peak     int
+			poolFull = make(chan struct{})
+		)
+		manager := &restartCaptureManager{
+			fakeSessionManager: &fakeSessionManager{infos: infos},
+			capture: func(captureCtx context.Context, id string) error {
+				mu.Lock()
+				captured = append(captured, id)
+				running++
+				peak = max(peak, running)
+				if len(captured) == bootSessionWorkers {
+					close(poolFull)
+				}
+				mu.Unlock()
+				// Every capture waits until the pool is full once: a serial pass never gets there.
+				select {
+				case <-poolFull:
+				case <-captureCtx.Done():
+					return captureCtx.Err()
+				}
+				mu.Lock()
+				running--
+				mu.Unlock()
+				return nil
+			},
+		}
+		state := &bootState{sessions: manager, logger: discardLogger()}
+		var reports []globaldb.MigrationProgress
+		report := func(progress globaldb.MigrationProgress) { reports = append(reports, progress) }
+		if err := captureBootRestartInterruptions(ctx, state, infos, report); err != nil {
+			t.Fatalf("captureBootRestartInterruptions() error = %v", err)
+		}
+		if err := repairBootSessionHistories(ctx, state, infos, nil, report); err != nil {
+			t.Fatalf("repairBootSessionHistories() error = %v", err)
+		}
+		if len(captured) != interrupted || slices.Contains(captured, "sess-complete") || peak != bootSessionWorkers {
+			t.Fatalf("captured %v with %d at once, want each interrupted session with %d at once",
+				captured, peak, bootSessionWorkers)
+		}
+		stage, total := globaldb.MigrationStageSessionRecovery, int64(interrupted)
+		var want []globaldb.MigrationProgress
+		for range 2 {
+			for completed := range total {
+				want = append(want, globaldb.MigrationProgress{Stage: stage, Completed: completed, Total: total})
+			}
+			want = append(want, globaldb.MigrationProgress{Stage: stage, Done: true})
+		}
+		if !slices.Equal(reports, want) {
+			t.Fatalf("progress = %+v, want %+v", reports, want)
+		}
+	})
+
+	// Invariant: a pending decision tells the capture why a turn stopped, so no decision expires
+	// before all captures end. A session whose capture failed keeps its decision for the next start.
+	t.Run("Should end every capture before decisions expire and hold a failed one back", func(t *testing.T) {
+		t.Parallel()
+		manager := &restartCaptureManager{fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+			{ID: "sess-first", State: session.StateStopped, StopReason: store.StopShutdown},
+			{ID: "sess-second", State: session.StateStopped, StopReason: store.StopShutdown},
+		}}}
+		state := &bootState{sessions: manager, logger: discardLogger()}
+		var expiredFirst atomic.Bool
+		manager.capture = func(context.Context, string) error {
+			manager.mu.Lock()
+			defer manager.mu.Unlock()
+			if len(manager.pendingRecoveryCalls) != 0 {
+				expiredFirst.Store(true)
+			}
+			return nil
+		}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil {
+			t.Fatalf("bootSessionRepair() error = %v", err)
+		}
+		if expiredFirst.Load() || len(manager.pendingRecoveryCalls) != 2 {
+			t.Fatalf("decisions expired before a capture = %t, recovered = %v",
+				expiredFirst.Load(), manager.pendingRecoveryCalls)
+		}
+		captureErr := errors.New("session events are not readable")
+		manager.pendingRecoveryCalls = nil
+		manager.capture = func(_ context.Context, id string) error {
+			if id == "sess-first" {
+				return captureErr
+			}
+			return nil
+		}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil ||
+			!slices.Equal(manager.pendingRecoveryCalls, []string{"sess-second"}) {
+			t.Fatalf("failed capture = %v, recovered = %v; want only the captured session",
+				err, manager.pendingRecoveryCalls)
+		}
+	})
+
+	// Invariant: the upgrade pass read these sessions, so a storage error of every capture is damage of the
+	// sessions and never stops boot.
+	t.Run("Should hold back every session whose capture failed with a storage error", func(t *testing.T) {
+		t.Parallel()
+		manager := &restartCaptureManager{
+			fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+				{ID: "sess-first", State: session.StateStopped, StopReason: store.StopShutdown},
+				{ID: "sess-second", State: session.StateStopped, StopReason: store.StopShutdown},
+				{ID: "sess-ready", State: session.StateStopped, StopReason: store.StopCompleted},
+			}},
+			capture: func(context.Context, string) error {
+				return &os.PathError{Op: "open", Path: store.SessionDatabaseName, Err: os.ErrPermission}
+			},
+		}
+		state := &bootState{sessions: manager, logger: discardLogger()}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil ||
+			!slices.Equal(manager.pendingRecoveryCalls, []string{"sess-ready"}) {
+			t.Fatalf("failed captures = %v, recovered = %v; want only the ready session",
+				err, manager.pendingRecoveryCalls)
+		}
+	})
+
+	// Invariant: a session that the catalog refuses never stops the start, and the operator sees which one it is.
+	t.Run("Should hold back a session that the catalog refuses", func(t *testing.T) {
+		t.Parallel()
+		manager := &databaseUpgradeManager{fakeSessionManager: &fakeSessionManager{}}
+		state := &bootState{
+			sessions: manager, logger: discardLogger(),
+			observer: &fakeObserver{result: store.ReconcileResult{Refused: []store.SessionReconcileRefusal{
+				{SessionID: "sess-refused", WorkspaceID: "ws-refused", Err: store.ErrSessionWorkspaceMismatch},
+			}}},
+		}
+		if err := reconcileBootDailyBudgetReceipts(t.Context(), state); err != nil {
+			t.Fatalf("reconcileBootDailyBudgetReceipts() error = %v, want the start to continue", err)
+		}
+		if len(manager.held) != 1 || manager.held[0].SessionID != "sess-refused" ||
+			manager.held[0].WorkspaceID != "ws-refused" || !errors.Is(manager.held[0].Err, store.ErrSessionWorkspaceMismatch) {
+			t.Fatalf("held sessions = %+v, want the refused session for doctor", manager.held)
+		}
+	})
+
+	// Invariant: only a session with an undecided interaction needs recovery, and a session that boot
+	// refused stays untouched.
+	t.Run("Should recover interactions only for the retained sessions that have one", func(t *testing.T) {
+		t.Parallel()
+		infos := []*session.Info{{ID: "sess-idle"}, {ID: "sess-waiting"}}
+		manager := &fakeSessionManager{infos: infos}
+		state := &bootState{
+			sessions: manager, logger: discardLogger(),
+			registry: openInteractionRegistry{sessionIDs: []string{"sess-refused", "sess-waiting"}},
+		}
+		if err := recoverBootPendingInteractions(t.Context(), state, infos); err != nil {
+			t.Fatalf("recoverBootPendingInteractions() error = %v", err)
+		}
+		if !slices.Equal(manager.pendingRecoveryCalls, []string{"sess-waiting"}) {
+			t.Fatalf("recovered %v, want only the session with an open interaction", manager.pendingRecoveryCalls)
 		}
 	})
 
@@ -8615,8 +9142,9 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
-	// Invariant: retained databases upgrade before boot reads their histories;
-	// migration failures stop boot and identity refusals stay isolated to their session.
+	// Invariant: retained databases upgrade before boot reads their histories. A session database that is
+	// newer than the binary refuses that session, not the start: a start with an older binary must keep
+	// the sessions that it can read.
 	t.Run("Should upgrade completed histories before interaction recovery and preserve refusal", func(t *testing.T) {
 		t.Parallel()
 		manager := &databaseUpgradeManager{fakeSessionManager: &fakeSessionManager{
@@ -8635,9 +9163,10 @@ func TestBootSessionRepair(t *testing.T) {
 		if err := d.bootSessionRepair(
 			testutil.Context(t),
 			state,
-		); !errors.Is(err, store.ErrSchemaAhead) ||
-			len(manager.pendingRecoveryCalls) != 0 {
-			t.Fatalf("migration refusal=%v, recovery=%v", err, manager.pendingRecoveryCalls)
+		); err != nil || len(manager.pendingRecoveryCalls) != 0 || len(manager.held) != 1 ||
+			manager.held[0].Cause != session.RecoveryCauseSchemaAhead {
+			t.Fatalf("migration refusal=%v, recovery=%v, held=%+v; want only this session refused",
+				err, manager.pendingRecoveryCalls, manager.held)
 		}
 	})
 
@@ -8673,13 +9202,16 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 
 		reports = nil
-		manager.upgradeErrors = map[string]error{"sess-a": store.ErrSchemaAhead}
+		storageErr := &os.PathError{Op: "read", Path: store.SessionDatabaseName, Err: syscall.EIO}
+		manager.upgradeErrors = map[string]error{
+			"sess-a": storageErr, "sess-refused": storageErr, "sess-c": storageErr,
+		}
 		if _, err := upgradeBootSessionDatabases(
 			t.Context(), state, manager.infos, func(progress globaldb.MigrationProgress) {
 				reports = append(reports, progress)
 			}, nil,
-		); !errors.Is(err, store.ErrSchemaAhead) {
-			t.Fatalf("upgradeBootSessionDatabases() error = %v, want schema refusal", err)
+		); !errors.Is(err, syscall.EIO) {
+			t.Fatalf("upgradeBootSessionDatabases() error = %v, want the shared storage failure", err)
 		}
 		if len(reports) == 0 || !reports[len(reports)-1].Done {
 			t.Fatalf("progress after failure = %+v, want the stage cleared", reports)
@@ -8731,7 +9263,7 @@ func TestBootSessionRepair(t *testing.T) {
 				t.Fatalf("upgradeBootSessionDatabases() = %d ready, %v; want every session", len(ready), err)
 			}
 			unsettled := bootUnsettledSessions(ready, watermarks)
-			if err := repairBootSessionHistories(t.Context(), state, unsettled, watermarks); err != nil {
+			if err := repairBootSessionHistories(t.Context(), state, unsettled, watermarks, nil); err != nil {
 				t.Fatal(err)
 			}
 			watermarks.save(state.logger)
@@ -8843,6 +9375,81 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		expect("database inside the settle window", []string{"sess-idle"}, nil)
 		expect("settle window is never trusted", []string{"sess-idle"}, nil)
+	})
+
+	// Invariant: a schema upgrade writes each database just before its proof is taken. The proof waits
+	// until the files settle, and then it serves the rewind recovery of this boot and the next boot.
+	t.Run("Should keep the proofs of the databases that this boot upgraded", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("without an inode identity every session takes the full boot checks")
+		}
+		synctest.Test(t, func(t *testing.T) {
+			home := t.TempDir()
+			homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+			writeSessionFile := func(id, name, contents string) {
+				t.Helper()
+				path := filepath.Join(homePaths.SessionsDir, id, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(path, time.Now(), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manager := &databaseUpgradeManager{
+				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+					{ID: "sess-upgraded", State: session.StateStopped, StopReason: store.StopCompleted},
+					{ID: "sess-written", State: session.StateStopped, StopReason: store.StopCompleted},
+				}},
+				onUpgrade: func(id string) {
+					writeSessionFile(id, store.SessionDatabaseName, "history in the new schema")
+				},
+			}
+			for _, info := range manager.infos {
+				writeSessionFile(info.ID, store.SessionMetaName, `{"id":"`+info.ID+`"}`)
+				writeSessionFile(info.ID, store.SessionDatabaseName, "history")
+			}
+			state := &bootState{logger: discardLogger(), sessions: manager}
+			watermarks := loadBootSessionWatermarks(homePaths, state.logger)
+			if _, err := upgradeBootSessionDatabases(t.Context(), state, manager.infos, nil, watermarks); err != nil {
+				t.Fatal(err)
+			}
+			watermarks.save(state.logger)
+			if watermarks.rewindClear("sess-upgraded") ||
+				loadBootSessionWatermarks(homePaths, state.logger).verified("sess-upgraded") {
+				t.Fatal("a proof was used before its files settled")
+			}
+			writeSessionFile("sess-written", store.SessionDatabaseName, "history with a new turn")
+
+			worker := &sessionStorageWorker{
+				catalog: &storageWorkerFixture{}, sessionsDir: homePaths.SessionsDir,
+				watermarks: watermarks, logger: state.logger, draining: func() bool { return false },
+				startDelay: sessionStorageStartDelay, interval: sessionStorageInterval,
+				settleDelay: sessionStorageSettleDelay,
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				worker.run(ctx)
+			}()
+			time.Sleep(sessionStorageSettleDelay)
+			synctest.Wait()
+
+			next := loadBootSessionWatermarks(homePaths, state.logger)
+			if !watermarks.rewindClear("sess-upgraded") || !next.verified("sess-upgraded") {
+				t.Error("the proof of an upgraded database was lost")
+			}
+			if watermarks.rewindClear("sess-written") || next.verified("sess-written") {
+				t.Error("a proof survived a write after the upgrade")
+			}
+			cancel()
+			<-stopped
+		})
 	})
 
 	// Invariant: a proof covers only the files that maintenance wrote itself. The hooks of a real
@@ -8976,19 +9583,9 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 		home := t.TempDir()
 		homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
-		settledAt := time.Now().Add(-time.Hour)
 		writeSessionFile := func(id, name, contents string) {
 			t.Helper()
-			path := filepath.Join(homePaths.SessionsDir, id, name)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(path, settledAt, settledAt); err != nil {
-				t.Fatal(err)
-			}
+			writeRetainedSessionFile(t, homePaths, id, name, contents)
 		}
 		ids := []string{"sess-clear", "sess-pending", "sess-raced", "sess-unreadable"}
 		infos := make([]*session.Info, 0, len(ids))
@@ -9039,13 +9636,94 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
+	// Invariant: restart recovery leaves a history closed only while the exact files that were read
+	// without a waiting interruption are still on disk. Every doubt opens the history.
+	t.Run("Should prove a restart settled only for the files that were read", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+			t.Skip("without an inode identity every session takes the full boot checks")
+		}
+		home := t.TempDir()
+		homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+		const walName = store.SessionDatabaseName + "-wal"
+		manager := &databaseUpgradeManager{
+			fakeSessionManager: &fakeSessionManager{},
+			readRestart: func(id string) (bool, error) {
+				switch id {
+				case "sess-waiting":
+					return false, nil
+				case "sess-raced":
+					// The interruption commits after the read and before the proof is recorded.
+					writeRetainedSessionFile(t, homePaths, id, walName, "interruption")
+				case "sess-unreadable":
+					return true, errors.New("read restart events")
+				}
+				return true, nil
+			},
+		}
+		state := &bootState{logger: discardLogger(), sessions: manager}
+		watermarks := loadBootSessionWatermarks(homePaths, discardLogger())
+		reasons := map[string]store.StopReason{
+			"sess-settled": store.StopShutdown, "sess-waiting": store.StopShutdown, "sess-raced": store.StopShutdown,
+			"sess-unreadable": store.StopShutdown, "sess-completed": store.StopCompleted,
+		}
+		for id, reason := range reasons {
+			writeRetainedSessionFile(t, homePaths, id, store.SessionMetaName, `{"id":"`+id+`"}`)
+			writeRetainedSessionFile(t, homePaths, id, store.SessionDatabaseName, "history")
+			recordUpgradedBootSession(t.Context(), state, watermarks, &session.Info{ID: id, StopReason: reason})
+			if got, want := watermarks.restartSettled(id), id == "sess-settled"; got != want {
+				t.Fatalf("restart settled proof of %s = %t, want %t", id, got, want)
+			}
+		}
+		writeRetainedSessionFile(t, homePaths, "sess-settled", walName, "interruption")
+		if watermarks.restartSettled("sess-settled") {
+			t.Fatal("the proof survived a change of the session files")
+		}
+	})
+
+	// Invariant: one damaged session never stops boot. Boot changes nothing more in it, and the operator
+	// reads its ID, its cause and the next step in one error.
 	for _, tc := range []struct {
-		name string
-		err  error
+		name  string
+		err   error
+		cause session.RecoveryCause
 	}{
-		{"Should isolate a foreign session database during boot", sessiondb.ErrSessionDBOwnerMismatch},
-		{"Should isolate a session database without owner evidence during boot", sessiondb.ErrSessionDBOwnerMissing},
-		{"Should isolate a replaced database family during boot", sessiondb.ErrSessionDBFamilyChanged},
+		{
+			"Should isolate a foreign session database during boot",
+			sessiondb.ErrSessionDBOwnerMismatch, session.RecoveryCauseOwnerMismatch,
+		},
+		{
+			"Should isolate a session database without owner evidence during boot",
+			sessiondb.ErrSessionDBOwnerMissing, session.RecoveryCauseOwnerMismatch,
+		},
+		{
+			"Should isolate a replaced database family during boot",
+			sessiondb.ErrSessionDBFamilyChanged, session.RecoveryCauseOwnerMismatch,
+		},
+		{
+			"Should isolate a corrupt session database during boot",
+			store.ErrSQLiteCorrupt, session.RecoveryCauseCorrupt,
+		},
+		{
+			"Should isolate a missing session database during boot",
+			session.ErrSessionNotFound, session.RecoveryCauseMissingDatabase,
+		},
+		{
+			"Should isolate a session database newer than the binary during boot",
+			store.ErrSchemaAhead, session.RecoveryCauseSchemaAhead,
+		},
+		{
+			"Should isolate a session database of the removed migration runner during boot",
+			store.ErrLegacyDatabase, session.RecoveryCauseLegacyDatabase,
+		},
+		{
+			"Should isolate a session database that times out during boot",
+			context.DeadlineExceeded, session.RecoveryCauseTimeout,
+		},
+		{
+			"Should isolate a session database without read permission during boot",
+			&os.PathError{Op: "open", Path: store.SessionDatabaseName, Err: os.ErrPermission}, session.RecoveryCauseIO,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -9091,12 +9769,77 @@ func TestBootSessionRepair(t *testing.T) {
 					break
 				}
 			}
-			if entry["level"] != "WARN" || entry["session_id"] != "sess-refused" ||
-				entry["workspace_id"] != "ws-refused" {
+			if entry["level"] != "ERROR" || entry["session_id"] != "sess-refused" ||
+				entry["workspace_id"] != "ws-refused" || entry["cause"] != string(tc.cause) ||
+				entry["next_step"] != tc.cause.NextStep() {
 				t.Fatalf("refusal diagnostic = %v", entry)
+			}
+			if len(manager.held) != 1 || manager.held[0].SessionID != "sess-refused" ||
+				manager.held[0].Cause != tc.cause {
+				t.Fatalf("held sessions = %+v, want the refused session for doctor", manager.held)
 			}
 			if detail, ok := entry["error"].(string); !ok || !strings.Contains(detail, tc.err.Error()) {
 				t.Fatalf("refusal diagnostic lost its cause: %v", entry)
+			}
+		})
+	}
+
+	// Invariant: a storage that works for no session stops boot, because it looks like many damaged
+	// sessions. One storage failure beside a session that boot can read is a damaged session.
+	for _, tc := range []struct {
+		name          string
+		errs          map[string]error
+		folderMissing bool
+		wantErr       string
+		wantRecovered []string
+	}{
+		{
+			name:    "Should stop boot when no session database can be read",
+			errs:    map[string]error{"sess-a": syscall.EIO, "sess-b": syscall.EIO},
+			wantErr: "the storage of the sessions does not work",
+		},
+		{
+			name:          "Should hold one session with a storage failure beside a readable session",
+			errs:          map[string]error{"sess-a": syscall.EIO},
+			wantRecovered: []string{"sess-b"},
+		},
+		{
+			name: "Should start when every session has damage of its own",
+			errs: map[string]error{"sess-a": store.ErrSQLiteCorrupt, "sess-b": syscall.EIO},
+		},
+		{
+			name:          "Should stop boot when the sessions folder accepts no file",
+			errs:          map[string]error{"sess-a": syscall.ENOSPC},
+			folderMissing: true,
+			wantErr:       "does not accept a file",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			homePaths := compozyconfig.HomePaths{HomeDir: home, SessionsDir: filepath.Join(home, "sessions")}
+			if !tc.folderMissing {
+				if err := os.Mkdir(homePaths.SessionsDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manager := &databaseUpgradeManager{
+				fakeSessionManager: &fakeSessionManager{infos: []*session.Info{{ID: "sess-a"}, {ID: "sess-b"}}},
+				upgradeErrors:      tc.errs,
+			}
+			state := &bootState{logger: discardLogger(), sessions: manager}
+			err := (&Daemon{homePaths: homePaths}).bootSessionRepair(t.Context(), state)
+			if (err != nil) != (tc.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("bootSessionRepair() error = %v, want %q", err, tc.wantErr)
+			}
+			if !slices.Equal(manager.pendingRecoveryCalls, tc.wantRecovered) {
+				t.Fatalf("interaction recovery = %v, want %v", manager.pendingRecoveryCalls, tc.wantRecovered)
+			}
+			if tc.folderMissing {
+				return
+			}
+			if left, err := os.ReadDir(homePaths.SessionsDir); err != nil || len(left) != 0 {
+				t.Fatalf("sessions folder after the storage check = %v, %v; want no file left", left, err)
 			}
 		})
 	}
@@ -9128,11 +9871,17 @@ func TestBootSessionRepair(t *testing.T) {
 			err: errors.New("ledger unavailable"),
 		}
 		state := &bootState{logger: discardLogger(), sessions: manager}
+		state.cfg.Observability = compozyconfig.ObservabilityConfig{Enabled: true, RetentionDays: 7}
+		bootedAt := time.Now()
 		if err := (&Daemon{}).bootSessionRepair(testutil.Context(t), state); err != nil {
 			t.Fatalf("bootSessionRepair() error = %v, want a reconciliation failure logged only", err)
 		}
 		if !slices.Equal(manager.reconciled, []string{"sess-source", "sess-child"}) {
 			t.Fatalf("reconciled inventory = %v, want the boot inventory", manager.reconciled)
+		}
+		// An event that retention removed is not lost.
+		if since := manager.retainedSince; since.Before(bootedAt.UTC().AddDate(0, 0, -7)) || since.After(bootedAt) {
+			t.Fatalf("reconciliation starts at %s, want the start of the retention of 7 days", since)
 		}
 	})
 
@@ -9150,9 +9899,53 @@ func TestBootSessionRepair(t *testing.T) {
 		}
 	})
 
+	t.Run("Should hold back a session whose pending stop cannot settle and recover the next one", func(t *testing.T) {
+		t.Parallel()
+		manager := &pendingStopRecoveryManager{
+			fakeSessionManager: &fakeSessionManager{infos: []*session.Info{
+				{ID: "sess-unsettled", State: session.StateStopped, StopReason: store.StopError},
+				{ID: "sess-next", State: session.StateStopped, StopReason: store.StopError},
+			}},
+			recoveryErr: &session.RecoveryError{Failures: []session.RecoveryFailure{
+				session.NewRecoveryFailure("sess-unsettled", "", session.ErrRecoveryPersistence),
+			}},
+		}
+		state := &bootState{logger: discardLogger(), sessions: manager}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil {
+			t.Fatalf("bootSessionRepair() error = %v, want the next session available", err)
+		}
+		if !slices.Equal(manager.pendingRecoveryCalls, []string{"sess-next"}) ||
+			len(manager.repairCalls) != 1 || manager.repairCalls[0].SessionID != "sess-next" {
+			t.Fatalf("recovered = %v, repaired = %v; want only the next session",
+				manager.pendingRecoveryCalls, manager.repairCalls)
+		}
+	})
+
+	// Invariant: every session keeps its decisions in the global database. Its storage failure stops
+	// boot, but one decision that cannot expire holds back only its session.
+	t.Run("Should hold back a session whose decision cannot expire and recover the next one", func(t *testing.T) {
+		t.Parallel()
+		manager := &fakeSessionManager{
+			pendingRecoveryErrs: map[string]error{"sess-damaged": errors.New("decision is not readable")},
+			infos: []*session.Info{
+				{ID: "sess-damaged", State: session.StateStopped, StopReason: store.StopError},
+				{ID: "sess-next", State: session.StateStopped, StopReason: store.StopError},
+			},
+		}
+		state := &bootState{logger: discardLogger(), sessions: manager}
+		if err := (&Daemon{}).bootSessionRepair(t.Context(), state); err != nil {
+			t.Fatalf("bootSessionRepair() error = %v, want the next session available", err)
+		}
+		if !slices.Equal(manager.pendingRecoveryCalls, []string{"sess-damaged", "sess-next"}) ||
+			len(manager.repairCalls) != 1 || manager.repairCalls[0].SessionID != "sess-next" {
+			t.Fatalf("recovered = %v, repaired = %v; want only the next session repaired",
+				manager.pendingRecoveryCalls, manager.repairCalls)
+		}
+	})
+
 	t.Run("Should stop boot when restart decisions cannot be expired", func(t *testing.T) {
 		t.Parallel()
-		expiryErr := errors.New("decision store unavailable")
+		expiryErr := fmt.Errorf("decision store unavailable: %w", syscall.EIO)
 		manager := &fakeSessionManager{
 			pendingRecoveryErr: expiryErr,
 			infos:              []*session.Info{{ID: "sess-old", State: session.StateStopped}},
@@ -9764,6 +10557,10 @@ func (f *fakeObserver) QueryObserveOverview(
 
 func (f *fakeObserver) Health(context.Context) (observe.Health, error) {
 	return observe.Health{Status: "ok"}, nil
+}
+
+func (f *fakeObserver) RuntimeSummary(context.Context) (observe.RuntimeSummary, error) {
+	return observe.RuntimeSummary{}, nil
 }
 
 func (f *fakeObserver) Reconcile(context.Context) (store.ReconcileResult, error) {
@@ -10488,6 +11285,18 @@ func (r *recordingRegistry) SessionFailureSummary(
 	store.ReadScope,
 ) (store.SessionFailureSummary, error) {
 	return store.SessionFailureSummary{}, nil
+}
+
+func (r *recordingRegistry) SessionFailuresSince(
+	context.Context, store.ReadScope, time.Time,
+) ([]store.SessionFailureCount, error) {
+	return nil, nil
+}
+
+func (r *recordingRegistry) SessionUseSince(
+	context.Context, store.ReadScope, time.Time,
+) ([]store.SessionUse, error) {
+	return nil, nil
 }
 
 func (r *recordingRegistry) SessionInstanceID(_ context.Context, sessionID string) (string, error) {
@@ -12513,9 +13322,11 @@ func TestLifecycleStepPublishesReadiness(t *testing.T) {
 		}
 		stepErr := errors.New("step failed")
 		var during *contract.DaemonReadinessPayload
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		err := d.timeLifecycleStep(
 			context.Background(),
-			nil,
+			logger,
 			contract.DaemonReadinessServing,
 			"resumeBootInterruptedSessions",
 			func() error {
@@ -12532,6 +13343,17 @@ func TestLifecycleStepPublishesReadiness(t *testing.T) {
 		}
 		if after := d.DaemonReadiness(); after == nil || after.Step != "resumeBootInterruptedSessions" {
 			t.Fatalf("DaemonReadiness() after a failed step = %#v, want the failed step retained", after)
+		}
+		if err := d.timeLifecycleStep(t.Context(), logger, contract.DaemonReadinessStopping, "close_admission",
+			func() error { return fmt.Errorf("drain: %w", context.Canceled) }); !errors.Is(err, context.Canceled) {
+			t.Fatalf("timeLifecycleStep(canceled) error = %v, want context.Canceled", err)
+		}
+		// A daemon at log level warn still records the step that failed.
+		lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], `"level":"ERROR"`) ||
+			!strings.Contains(lines[0], `"step":"resumeBootInterruptedSessions"`) ||
+			!strings.Contains(lines[1], `"level":"WARN"`) {
+			t.Fatalf("lifecycle logs = %q, want the failed step as error and the canceled step as warning", lines)
 		}
 	})
 }

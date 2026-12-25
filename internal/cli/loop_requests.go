@@ -1,11 +1,8 @@
 package cli
 
 import (
-	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -165,9 +162,11 @@ func loopRespondPayloadInput(
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), commandLabel(cmd, "Response JSON: ")); err != nil {
 		return nil, wrapCLIError("cli: write Loop response prompt", err)
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, wrapCLIError("cli: read Loop response payload from stdin", err)
+	line, err := readPromptLine(
+		cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "cli: read Loop response payload from stdin",
+	)
+	if err != nil {
+		return nil, err
 	}
 	return loopRespondPayload(decision, line)
 }

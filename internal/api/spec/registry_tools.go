@@ -2,6 +2,8 @@ package spec
 
 import "github.com/compozy/compozy/internal/api/contract"
 
+const specAgentOrProfileNotFoundDescription = "Agent or profile not found"
+
 func registryToolOperations() []OperationSpec {
 	return []OperationSpec{
 		listToolsOperationSpec(),
@@ -31,7 +33,7 @@ func listToolsOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.ToolsResponse{}},
 			profileToolResponse(400, "Invalid profile selection"),
-			profileToolResponse(404, specProfileNotFoundDescription),
+			profileOrToolResponse(404, specAgentOrProfileNotFoundDescription),
 			profileToolResponse(409, "Profile archived or unavailable"),
 			{Status: 500, Description: specInternalDaemonErrorDescription, Body: contract.ToolErrorResponse{}},
 			{Status: 503, Description: specToolRegistryUnavailableDescription, Body: contract.ErrorPayload{}},
@@ -52,7 +54,7 @@ func searchToolsOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.ToolsResponse{}},
 			profileOrToolResponse(400, "Malformed search request or invalid profile selection"),
-			profileToolResponse(404, specProfileNotFoundDescription),
+			profileOrToolResponse(404, specAgentOrProfileNotFoundDescription),
 			profileToolResponse(409, "Profile archived or unavailable"),
 			{Status: 500, Description: specInternalDaemonErrorDescription, Body: contract.ToolErrorResponse{}},
 			{Status: 503, Description: specToolRegistryUnavailableDescription, Body: contract.ErrorPayload{}},
@@ -161,6 +163,7 @@ func listSessionToolsOperationSpec() OperationSpec {
 		},
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.ToolsResponse{}},
+			sessionToolNotFoundResponse(),
 			{Status: 500, Description: specInternalDaemonErrorDescription, Body: contract.ToolErrorResponse{}},
 			{Status: 503, Description: specToolRegistryUnavailableDescription, Body: contract.ErrorPayload{}},
 		},
@@ -183,9 +186,20 @@ func searchSessionToolsOperationSpec() OperationSpec {
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.ToolsResponse{}},
 			{Status: 400, Description: "Malformed search request", Body: contract.ToolErrorResponse{}},
+			sessionToolNotFoundResponse(),
 			{Status: 500, Description: specInternalDaemonErrorDescription, Body: contract.ToolErrorResponse{}},
 			{Status: 503, Description: specToolRegistryUnavailableDescription, Body: contract.ErrorPayload{}},
 		},
+	}
+}
+
+func sessionToolNotFoundResponse() ResponseSpec {
+	return ResponseSpec{
+		Status: 404, Description: "Session or agent not found",
+		Bodies: responseBodiesOf(
+			responseBodyOf[contract.ErrorPayload](),
+			responseBodyOf[contract.ToolErrorResponse](),
+		),
 	}
 }
 

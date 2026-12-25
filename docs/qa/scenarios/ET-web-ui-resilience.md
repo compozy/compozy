@@ -42,3 +42,19 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 QA impact 2026-10-08 (Automations spec task 07): the Jobs and Triggers web apps merged into one Automations window. Web entry points moved to `/automations` (old `/jobs*` and `/triggers*` links redirect until v0.5.0); walk through the new route. Daemon, CLI and API behavior in this scenario is unchanged.
+
+QA impact 2026-12-24 (production visual polish): panels, menus, sheets and tooltips now run at the documented 120, 180 and 260 ms tiers, and window transitions at the shell tiers. With reduced motion on, from the system or from Appearance, the loading icon of a toast, the runtime model search, the update notice, the account grace notice and the checkpoint picker must stand still and stay visible.
+
+QA impact 2026-12-24 (web sweep): a popover, menu, select or hover card is not visible while its trigger
+is out of view. In a session that streams an answer, open the More actions menu of an old message and
+let the transcript follow the answer. The menu must not stay over the window head or over another
+window. Escape closes it. Then open a popover with a text field in a scrolling panel, type in it and
+scroll the trigger away and back: the text and the focus stay. A menu that opens at the pointer, such as
+the menu of a session row, stays visible at the edge of the screen.
+
+QA impact 2026-12-24 (web sweep): a list does not scroll by itself under the pointer. In the value menu
+of a filter with many options and in an agent or model picker, scroll until a row is partly hidden and
+move the pointer onto it. The row is highlighted, the list stays still and a click picks that row. Then
+hold ↓ and ↑: the highlighted row is always completely visible.
+
+QA impact 2026-12-25: not walked. Turn on Appearance, then Reduce motion, with the system preference off. Open and close a sheet, switch sessions, open and close a branch of the session list, and open a popover: each change is immediate. The working dots, the spinning marks and the live pulses stand still and stay visible. Turn the switch off and check that motion returns without a reload.

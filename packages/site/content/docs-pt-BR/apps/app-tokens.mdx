@@ -45,7 +45,7 @@ compozy app-token list -o json
 compozy app-token list --state all -o json
 ```
 
-A resposta deve conter `{"app_tokens": [...]}` com os metadados e a data e hora do último uso, sem segredos. O primeiro comando lista os tokens ativos. A opção `--state all` inclui os tokens revogados. Use `--state revoked` para listar só os revogados. Os tokens ativos aparecem antes dos revogados. Em cada grupo, os mais recentes aparecem primeiro. O comando `compozy device list` lista os dispositivos pareados separadamente.
+A resposta deve conter `{"app_tokens": [...]}` com os metadados e a data e hora do último uso, sem segredos. O primeiro comando lista os tokens ativos. A opção `--state all` inclui os tokens revogados. Use `--state revoked` para listar só os revogados. Os tokens ativos aparecem antes dos revogados. Em cada grupo, os mais recentes aparecem primeiro. O comando `compozy remote devices list` lista os dispositivos pareados separadamente.
 
 ## Substitua as origens ou altere o nome
 

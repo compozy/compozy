@@ -1,7 +1,8 @@
 import { getLocale, type Locale } from "@compozy/i18n";
+import { paletteSectionLabel } from "./palette-section-label";
 import { paletteStatusLabel } from "./palette-status-label";
 import * as m from "@compozy/i18n/messages/shell_commands";
-import type { LucideIcon } from "@compozy/ui/icons";
+import { FolderGit2, type LucideIcon } from "@compozy/ui/icons";
 
 import {
   automationSentenceText,
@@ -33,7 +34,7 @@ export interface OsPaletteDomainRow {
   /** Owning workspace for global rows that need a workspace switch before opening. */
   readonly workspaceId?: string;
   readonly app: OsAppId;
-  /** Kind glyph that replaces the app mark (automation start kinds). */
+  /** Kind glyph that replaces the app mark (automation start kinds, worktrees). */
   readonly icon?: LucideIcon;
   readonly route: OsWindowRoute;
   /** Worktree rows scope the shell instead of opening an application route. */
@@ -67,7 +68,6 @@ export interface DomainSeed extends RankingCandidate {
 export interface QueryState {
   readonly isError: boolean;
   readonly isLoading: boolean;
-  readonly error: unknown;
 }
 
 export interface PaletteWorktreeRow extends ProfileOwnerLabel {
@@ -210,7 +210,9 @@ function worktreeRowSeed(worktree: PaletteWorktreeRow, workspaceName?: string): 
     {
       key: `worktree:${worktree.id}`,
       label: worktree.name,
-      detail: worktree.branch,
+      // A new worktree has the name of its branch, and the row says it once.
+      ...(worktree.branch === worktree.name ? {} : { detail: worktree.branch }),
+      icon: FolderGit2,
       workspaceLabel: workspaceName,
       status: worktree.state,
       owner: ownerFromRow(worktree),
@@ -252,7 +254,7 @@ export function section(
     rows,
     total: emptyQuery ? (options.catalogTotal ?? matched.length) : matched.length,
     loading: enabled && state.isLoading,
-    error: enabled && state.isError ? errorMessage(title, state.error, locale) : null,
+    error: enabled && state.isError ? errorMessage(title, locale) : null,
   };
 }
 
@@ -335,9 +337,10 @@ export function paletteWorkspaceCatalogFilters(scope: DataScope): {
   return {};
 }
 
-function errorMessage(title: string, error: unknown, locale: Locale = getLocale()): string {
-  const message = error instanceof Error ? error.message.trim() : "";
-  return message === ""
-    ? m.shell_commands_unavailable({ title }, { locale })
-    : `${title}: ${message}`;
+/** The group did not load. The transport text says nothing to the operator, so it stays out. */
+function errorMessage(title: string, locale: Locale): string {
+  return m.shell_commands_couldnt_load(
+    { title: paletteSectionLabel(title, locale).toLocaleLowerCase(locale) },
+    { locale }
+  );
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,6 +40,10 @@ func TestToolMCPStaticPublicationAndBootRebuild(t *testing.T) {
 	t.Run("Should publish explicit profile installations from the real manager", func(t *testing.T) {
 		t.Parallel()
 		testInstalledProfileMCPPublication(t)
+	})
+	t.Run("Should publish the other extensions when one asks for the vault key", func(t *testing.T) {
+		t.Parallel()
+		testInternalEnvTemplateKeepsOtherExtensions(t)
 	})
 	t.Run("Should Publish Static Resources And Rebuild On Boot", func(t *testing.T) {
 		t.Parallel()
@@ -674,6 +679,63 @@ url = "https://mcp.example.invalid/mcp"
 	if err != nil || len(legacy) != 1 || legacy[0].scope.Kind != resources.ResourceScopeKindProfile ||
 		legacy[0].scope.ID != store.DefaultProfileID {
 		t.Fatalf("default-only publisher widened profile scope: %#v, %v", legacy, err)
+	}
+}
+
+// Invariant: an extension that asks for the vault key loses only its own MCP servers.
+func testInternalEnvTemplateKeepsOtherExtensions(t *testing.T) {
+	t.Helper()
+	db := openDaemonTestGlobalDB(t)
+	profiles, err := profilepkg.NewManager(profilepkg.WithStore(db), profilepkg.WithHomePaths(testHomePaths(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := extensionpkg.NewRegistry(db.DB())
+	for name, source := range map[string]string{"key-reader": "COMPOZY_VAULT_KEY", "neighbor": "LOOKUP_MODE"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "extension.toml"), []byte(`[extension]
+name = "`+name+`"
+version = "1.0.0"
+min_compozy_version = "0.5.0"
+[resources.mcp_servers.lookup]
+command = "mcp-lookup"
+env = { LOOKUP_MODE = "{{env:`+source+`}}" }
+`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := extensionpkg.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checksum, err := extensionpkg.ComputeDirectoryChecksum(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := registry.Install(manifest, dir, checksum, extensionpkg.WithInstallScope(
+			extensionpkg.InstallationScope{ProfileID: store.DefaultProfileID},
+		)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manager := extensionpkg.NewManager(registry, extensionpkg.WithProfileNameResolver(profiles))
+	if err := manager.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 10*time.Second)
+		defer cancel()
+		if err := manager.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	provider := extensionManifestToolMCPDeclarationProvider(registry, func() extensionRuntime { return manager },
+		nil, profiles, extensionInputReader{})
+	desired, err := provider(t.Context())
+	if !isExtensionProjectionError(err) || !strings.Contains(err.Error(), "key-reader") {
+		t.Fatalf("declarations error = %v, want a partial failure that names the refused extension", err)
+	}
+	if len(desired.mcpServers) != 1 || desired.mcpServers[0].spec.Owner != "extension:neighbor" {
+		t.Fatalf("published servers = %#v, want only the server of the other extension", desired.mcpServers)
 	}
 }
 

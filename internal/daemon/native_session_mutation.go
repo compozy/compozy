@@ -127,7 +127,7 @@ func (n *daemonNativeTools) sessionCreate(
 		}
 		return toolspkg.ToolResult{}, failure
 	}
-	payload := core.SessionPayloadFromInfo(info)
+	payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }
 

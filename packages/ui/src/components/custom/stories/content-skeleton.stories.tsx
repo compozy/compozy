@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 
-import { BoxesIcon, Wrench } from "../../../icons";
+import { BoxesIcon, MoreHorizontal, Wrench } from "../../../icons";
 import { cn } from "../../../lib/utils";
 import { Button } from "../../button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../item";
 import { SkeletonRegion } from "../../skeleton";
+import { Switch } from "../../switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../table";
 import { CatalogCard } from "../catalog-card";
 import {
@@ -135,6 +136,56 @@ export const ListingRowsCompact: Story = {
               <ListingRow.Trail>
                 <Button size="sm" type="button" variant="outline">
                   Run
+                </Button>
+              </ListingRow.Trail>
+            </ListingRow>
+          ))}
+        </div>
+      }
+    />
+  ),
+};
+
+/** In a narrow frame a value with its controls takes its own line, in the skeleton too. */
+export const ListingRowsNarrowActions: Story = {
+  name: "Listing rows (narrow, stat and two controls)",
+  render: () => (
+    <Compare
+      loading={
+        <div className={cn(CARD_SURFACE, "max-w-sm")}>
+          <ListingRowSkeleton actions={2} count={3} description />
+        </div>
+      }
+      loaded={
+        <div className={cn(CARD_SURFACE, "max-w-sm")}>
+          {LISTING_ROWS.map(row => (
+            <ListingRow key={row.name} interactive={false}>
+              <ListingRow.Icon>
+                <BoxesIcon aria-hidden="true" className="size-4" />
+              </ListingRow.Icon>
+              <ListingRow.Main>
+                <ListingRow.Name>
+                  <ListingRow.Title>{row.name}</ListingRow.Title>
+                </ListingRow.Name>
+                <ListingRow.Description>{row.description}</ListingRow.Description>
+                <ListingRow.Meta>
+                  <span>3 inputs</span>
+                  <span>iteration cap 8</span>
+                </ListingRow.Meta>
+              </ListingRow.Main>
+              <ListingRow.Trail>
+                <ListingRow.Stat>
+                  <ListingRow.Stat.Value>14h</ListingRow.Stat.Value>
+                  <ListingRow.Stat.Label>next run</ListingRow.Stat.Label>
+                </ListingRow.Stat>
+                <Switch aria-label={`Turn on ${row.name}`} size="sm" />
+                <Button
+                  aria-label={`Actions for ${row.name}`}
+                  size="icon-sm"
+                  type="button"
+                  variant="quiet"
+                >
+                  <MoreHorizontal aria-hidden="true" />
                 </Button>
               </ListingRow.Trail>
             </ListingRow>

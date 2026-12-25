@@ -51,6 +51,11 @@ overlaps: MS-always-on-check-in-sources; RT-spawn-budget-context
      is rendered in the primary column (no duplicate alert in the right rail) and
      that a `409` uncertain-history conflict renders a clear recovery alert with
      `Keep unlimited today`.
+   - Set the language to Portuguese and save a USD cap. The confirmation reads
+     `US$ 10,00/dia`, with the same currency format as the preset button.
+   - Open the companion panel of the main session. The budget says `Resets 00:00`,
+     the same local time as the Heartbeat card. The pause text says to wait until
+     midnight. No budget text names UTC.
 9. In the same Heartbeat & Schedules editor, verify:
    - `ActiveDaysPicker` + `TimePicker` (zero `<input type="time">`) update active
      days and active hours cleanly, advance `Next heartbeat` across off days, and

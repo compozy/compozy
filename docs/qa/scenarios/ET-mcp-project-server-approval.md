@@ -90,3 +90,9 @@ subtitle "Added by <file> in this project" or "Changed in <file> since you allow
 next message" sends the row's own `workspace_id`, `profile` and `approval.definition_digest` (no
 Settings list lookup). A refused Allow (`mcp_approval_definition_changed`) closes the panel, toasts
 "<server> changed since you looked at it…", and rereads the session's servers.
+
+QA impact 2026-12-24 (MCP calls): new steps, not walked. In Settings and in the composer control, the "Allow
+<server>?" panel shows the folder in which the server starts and the home that it gets. `compozy mcp allow`
+prints the same two lines before the approval. Set `home_policy` to `operator` in the project file: the server
+returns to "Changed since you allowed it", and the panel shows Your home folder. Remove the
+folder that `cwd` names: the panel shows that the server cannot start in it.

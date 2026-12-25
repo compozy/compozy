@@ -20,6 +20,8 @@ export function MCPEditorOAuthSection({
   return (
     <div className="flex flex-col gap-1.5" data-testid="settings-mcp-editor-oauth">
       <SettingsFieldRow
+        // The fold already pads its content, so the row drops the inset it has inside a panel.
+        className="min-h-0 px-0 py-0"
         label={m.settings_mcp_use_oauth({}, { locale })}
         control={
           <Switch

@@ -7,11 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 )
 
 const (
+	terminationDone     = "terminated"
+	terminationExited   = "already_exited"
+	terminationMismatch = "identity_mismatch"
 	terminationFailed   = "failed"
 	terminationUnproven = "unproven"
 )
@@ -21,67 +25,130 @@ type ProcessTermination struct {
 	Err     error
 }
 
-// TerminateScannedProcess never uses the launch-time skew tolerance for user-selected process identities.
-func TerminateScannedProcess(ctx context.Context, target ScannedProcess, grace time.Duration) ProcessTermination {
-	return terminateObservedProcess(ctx, target, grace, false)
+// terminationKey names one process across the targets of a batch.
+type terminationKey struct {
+	pid       int
+	startedAt int64
 }
 
-// TerminateObservedProcess accepts a durable lineage identity verified by the session process service.
-// Lineage authority permits only an individual PID signal, never an inferred group signal.
-func TerminateObservedProcess(ctx context.Context, target ScannedProcess, grace time.Duration) ProcessTermination {
-	return terminateObservedProcess(ctx, target, grace, true)
+// signaledTermination is a target of a batch that waits for the exit of its members.
+type signaledTermination struct {
+	members []ScannedProcess
+	result  *ProcessTermination
 }
 
-func terminateObservedProcess(
+// TerminateScannedProcesses stops the targets in order and returns one outcome for each of them. They share one
+// machine scan and one grace period, and a process that several targets reach gets one SIGTERM. It never uses the
+// launch-time skew tolerance for user-selected process identities.
+func TerminateScannedProcesses(
 	ctx context.Context,
-	target ScannedProcess,
+	targets []ScannedTermination,
 	grace time.Duration,
-	lineage bool,
-) ProcessTermination {
-	if target.PID <= 1 || target.PID == os.Getpid() || target.PGID == syscall.Getpgrp() || target.SessionID == "" {
-		return ProcessTermination{Outcome: terminationFailed, Err: errors.New("protected or unattributed process")}
+) []ProcessTermination {
+	results := make([]ProcessTermination, len(targets))
+	pending := make([]int, 0, len(targets))
+	for i := range targets {
+		if settled := checkTerminationTarget(targets[i].Process); settled != nil {
+			results[i] = *settled
+			continue
+		}
+		pending = append(pending, i)
 	}
-	observed, err := scanProcessIdentity(target.PID)
-	if errors.Is(err, ErrProcessIdentityGone) || (err == nil && observed.Zombie) {
-		return ProcessTermination{Outcome: "already_exited"}
-	}
-	if err != nil {
-		return ProcessTermination{Outcome: terminationUnproven, Err: err}
-	}
-	if !observed.StartedAt.Equal(target.StartedAt) {
-		return ProcessTermination{Outcome: "identity_mismatch"}
+	if len(pending) == 0 {
+		return results
 	}
 	snapshot, err := ScanProcesses(ctx)
 	if err != nil {
-		return ProcessTermination{Outcome: terminationUnproven, Err: err}
+		for _, i := range pending {
+			results[i] = ProcessTermination{Outcome: terminationUnproven, Err: err}
+		}
+		return results
 	}
-	members, valid := scannedSignalMembers(snapshot, target, lineage)
-	if !valid {
-		return ProcessTermination{Outcome: terminationUnproven, Err: errors.New("process attribution changed")}
+	signaled := make(map[terminationKey]bool)
+	waiting := make([]signaledTermination, 0, len(pending))
+	for _, i := range pending {
+		members, settled := terminationMembers(snapshot, targets[i])
+		if settled != nil {
+			results[i] = *settled
+			continue
+		}
+		// A process can join a group after any snapshot. Signal the verified members
+		// individually so a late joiner never inherits this operation's authority.
+		if err := terminateMembersOnce(ctx, members, signaled); err != nil {
+			results[i] = ProcessTermination{Outcome: terminationFailed, Err: err}
+			continue
+		}
+		waiting = append(waiting, signaledTermination{members: members, result: &results[i]})
 	}
-	// Recheck the anchor after snapshot acquisition, immediately before sending a signal.
-	observed, err = scanProcessIdentity(target.PID)
-	if errors.Is(err, ErrProcessIdentityGone) {
-		return ProcessTermination{Outcome: "already_exited"}
+	awaitGracefulScannedExits(ctx, waiting, grace)
+	return results
+}
+
+// checkTerminationTarget returns the outcome of a target that needs no signal or must not get one.
+func checkTerminationTarget(target ScannedProcess) *ProcessTermination {
+	if target.PID <= 1 || target.PID == os.Getpid() || target.PGID == syscall.Getpgrp() || target.SessionID == "" {
+		return &ProcessTermination{Outcome: terminationFailed, Err: errors.New("protected or unattributed process")}
 	}
-	if err != nil {
-		return ProcessTermination{Outcome: terminationUnproven, Err: err}
+	_, settled := observeTerminationTarget(target)
+	return settled
+}
+
+// observeTerminationTarget reads the live process of a target, or returns the outcome when the exact identity is
+// gone or unreadable.
+func observeTerminationTarget(target ScannedProcess) (ScannedProcess, *ProcessTermination) {
+	observed, err := scanProcessIdentity(target.PID)
+	switch {
+	case errors.Is(err, ErrProcessIdentityGone), err == nil && observed.Zombie:
+		return observed, &ProcessTermination{Outcome: terminationExited}
+	case err != nil:
+		return observed, &ProcessTermination{Outcome: terminationUnproven, Err: err}
+	case !observed.StartedAt.Equal(target.StartedAt):
+		return observed, &ProcessTermination{Outcome: terminationMismatch}
 	}
-	if !observed.StartedAt.Equal(target.StartedAt) {
-		return ProcessTermination{Outcome: "identity_mismatch"}
+	return observed, nil
+}
+
+// terminationMembers selects the processes that a signal for the target reaches, or returns its outcome.
+func terminationMembers(
+	snapshot ProcessSnapshot,
+	target ScannedTermination,
+) ([]ScannedProcess, *ProcessTermination) {
+	// Recheck the anchor after snapshot acquisition: another target of the batch can take it along when it ends.
+	observed, settled := observeTerminationTarget(target.Process)
+	if settled != nil {
+		return nil, settled
 	}
 	if observed.PGID == syscall.Getpgrp() {
-		return ProcessTermination{Outcome: terminationFailed, Err: errors.New("process moved into protected group")}
+		return nil, &ProcessTermination{
+			Outcome: terminationFailed, Err: errors.New("process moved into protected group"),
+		}
 	}
-	if observed.PGID != target.PGID {
-		members = []ScannedProcess{target}
+	members, valid := scannedSignalMembers(snapshot, target.Process, target.Lineage)
+	if !valid {
+		return nil, &ProcessTermination{
+			Outcome: terminationUnproven, Err: errors.New("process attribution changed"),
+		}
 	}
-	// A process can join a group after any snapshot. Signal the verified members
-	// individually so a late joiner never inherits this operation's authority.
-	if err := signalScannedMembers(ctx, members, syscall.SIGTERM, false); err != nil {
-		return ProcessTermination{Outcome: terminationFailed, Err: err}
+	if observed.PGID != target.Process.PGID {
+		members = []ScannedProcess{target.Process}
 	}
-	return awaitGracefulScannedExit(ctx, members, grace)
+	return members, nil
+}
+
+// terminateMembersOnce skips a process that already got SIGTERM in this batch: many programs treat a second one
+// as a request to quit without cleanup.
+func terminateMembersOnce(ctx context.Context, members []ScannedProcess, signaled map[terminationKey]bool) error {
+	for i := range members {
+		key := terminationKey{pid: members[i].PID, startedAt: members[i].StartedAt.UnixNano()}
+		if signaled[key] {
+			continue
+		}
+		if err := signalScannedMembers(ctx, members[i:i+1], syscall.SIGTERM, false); err != nil {
+			return err
+		}
+		signaled[key] = true
+	}
+	return nil
 }
 
 func scannedSignalMembers(snapshot ProcessSnapshot, target ScannedProcess, lineage bool) ([]ScannedProcess, bool) {
@@ -118,30 +185,62 @@ func scannedSignalMembers(snapshot ProcessSnapshot, target ScannedProcess, linea
 	return members, true
 }
 
+// awaitGracefulScannedExit waits for one target that already got SIGTERM.
 func awaitGracefulScannedExit(ctx context.Context, members []ScannedProcess, grace time.Duration) ProcessTermination {
-	deadline := time.NewTimer(grace)
+	var result ProcessTermination
+	awaitGracefulScannedExits(ctx, []signaledTermination{{members: members, result: &result}}, grace)
+	return result
+}
+
+// awaitGracefulScannedExits settles each target when its members are gone. After the grace period, it kills the
+// members that remain and waits one more second for all of them.
+func awaitGracefulScannedExits(ctx context.Context, waiting []signaledTermination, grace time.Duration) {
+	survivors := pollScannedExits(ctx, waiting, grace, 50*time.Millisecond)
+	survivors = slices.DeleteFunc(survivors, func(target signaledTermination) bool {
+		err := signalScannedMembers(ctx, target.members, syscall.SIGKILL, false)
+		if err != nil {
+			*target.result = ProcessTermination{Outcome: terminationUnproven, Err: err}
+		}
+		return err != nil
+	})
+	for _, target := range pollScannedExits(ctx, survivors, time.Second, 20*time.Millisecond) {
+		*target.result = ProcessTermination{Outcome: terminationUnproven}
+	}
+}
+
+// pollScannedExits returns the targets that still have a live member at the limit.
+func pollScannedExits(
+	ctx context.Context,
+	waiting []signaledTermination,
+	limit, interval time.Duration,
+) []signaledTermination {
+	deadline := time.NewTimer(limit)
 	defer deadline.Stop()
-	poll := time.NewTicker(50 * time.Millisecond)
+	poll := time.NewTicker(interval)
 	defer poll.Stop()
 	for {
-		done, err := scannedMembersGone(members)
-		if err != nil {
-			return ProcessTermination{Outcome: terminationUnproven, Err: err}
-		}
-		if done {
-			return ProcessTermination{Outcome: "terminated"}
+		waiting = slices.DeleteFunc(waiting, func(target signaledTermination) bool {
+			gone, err := scannedMembersGone(target.members)
+			switch {
+			case err != nil:
+				*target.result = ProcessTermination{Outcome: terminationUnproven, Err: err}
+			case gone:
+				*target.result = ProcessTermination{Outcome: terminationDone}
+			}
+			return gone || err != nil
+		})
+		if len(waiting) == 0 {
+			return nil
 		}
 		select {
 		case <-ctx.Done():
-			return ProcessTermination{Outcome: terminationUnproven, Err: ctx.Err()}
-		case <-poll.C:
-			continue
-		case <-deadline.C:
-			if err := signalScannedMembers(ctx, members, syscall.SIGKILL, false); err != nil {
-				return ProcessTermination{Outcome: terminationUnproven, Err: err}
+			for _, target := range waiting {
+				*target.result = ProcessTermination{Outcome: terminationUnproven, Err: ctx.Err()}
 			}
-
-			return awaitScannedExit(ctx, members)
+			return nil
+		case <-deadline.C:
+			return waiting
+		case <-poll.C:
 		}
 	}
 }
@@ -217,27 +316,4 @@ func scannedMembersGone(members []ScannedProcess) (bool, error) {
 		}
 	}
 	return gone, nil
-}
-
-func awaitScannedExit(ctx context.Context, members []ScannedProcess) ProcessTermination {
-	deadline := time.NewTimer(time.Second)
-	defer deadline.Stop()
-	poll := time.NewTicker(20 * time.Millisecond)
-	defer poll.Stop()
-	for {
-		gone, err := scannedMembersGone(members)
-		if err != nil {
-			return ProcessTermination{Outcome: terminationUnproven, Err: err}
-		}
-		if gone {
-			return ProcessTermination{Outcome: "terminated"}
-		}
-		select {
-		case <-ctx.Done():
-			return ProcessTermination{Outcome: terminationUnproven, Err: ctx.Err()}
-		case <-deadline.C:
-			return ProcessTermination{Outcome: terminationUnproven}
-		case <-poll.C:
-		}
-	}
 }

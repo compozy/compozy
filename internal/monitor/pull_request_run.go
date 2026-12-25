@@ -172,7 +172,7 @@ func (s *Service) firePullRequest(
 	item.state.FireCount = seq
 	item.state.LastFiredAt = s.now()
 	item.state.Reason = reason
-	s.logLifecycle("monitor.fired", item.state, reason)
+	s.logLifecycle(eventFired, item.state, reason)
 	state, record := item.state, s.decideLocked(item)
 	s.mu.Unlock()
 	s.notify(state.SessionID)

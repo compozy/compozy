@@ -41,6 +41,7 @@ export function BrowserAddressCombobox({
   leading,
   trailing,
   tooltip,
+  className,
   onFocus,
   onBlur,
   "aria-describedby": describedBy,
@@ -80,6 +81,7 @@ export function BrowserAddressCombobox({
       placeholder={m.browser_search_or_enter_an_address({}, { locale })}
       {...inputProps}
       {...fieldProps}
+      className={cn("text-ellipsis", className)}
       aria-invalid={invalid || ariaInvalid}
       aria-describedby={message ? errorId : describedBy}
       onFocus={event => {

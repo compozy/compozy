@@ -326,7 +326,7 @@ func (s *parityWorktreeService) Adopt(context.Context, string, string, string) (
 	return &item, nil
 }
 
-func (s *parityWorktreeService) ListDetails(context.Context, string, bool) (*worktree.DetailedListing, error) {
+func (s *parityWorktreeService) ListDetails(context.Context, string, bool, bool) (*worktree.DetailedListing, error) {
 	inspection := s.inspection()
 	return &worktree.DetailedListing{
 		Worktrees:  []worktree.Inspection{inspection},
@@ -336,9 +336,9 @@ func (s *parityWorktreeService) ListDetails(context.Context, string, bool) (*wor
 }
 
 func (s *parityWorktreeService) ListAggregate(
-	ctx context.Context, scope store.ReadScope, allowed map[string]bool,
+	ctx context.Context, scope store.ReadScope, allowed map[string]bool, includeRemoved bool,
 ) (*worktree.DetailedListing, error) {
-	listing, err := s.ListDetails(ctx, "", false)
+	listing, err := s.ListDetails(ctx, "", false, includeRemoved)
 	if !scope.Matches(s.item.ProfileID) || !allowed[s.item.WorkspaceID] {
 		listing.Worktrees = []worktree.Inspection{}
 	}

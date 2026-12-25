@@ -11,7 +11,7 @@ import { Compozy } from "@compozy/client";
 const compozy = await Compozy.connect();
 const { workspace } = await compozy.workspaces.resolveWorkspace({ body: { path: process.cwd() } });
 const { session } = await compozy.sessions.createSession({
-  body: { workspace: workspace.id, agent_name: "claude" },
+  body: { workspace: workspace.id, agent_name: "general" },
 });
 const reply = await compozy.prompt({
   workspaceId: workspace.id,

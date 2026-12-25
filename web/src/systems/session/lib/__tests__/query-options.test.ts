@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 import { USER_SCOPE_SELECTOR } from "@/systems/workspace";
+import { createDeferred } from "@/test/event-recorder";
 
 import { SessionLabelApiError } from "../../adapters/session-labels-api";
 import { SessionApiError } from "../../adapters/session-api-errors";
@@ -699,6 +700,46 @@ describe("session read invalidation", () => {
       client.clear();
     }
   });
+  it.each([
+    { name: "usage", key: keys.usage, invalidate: invalidateSessionUsageQueries },
+    {
+      name: "monitors",
+      key: sessionKeys.monitors("ws", "session"),
+      invalidate: invalidateSessionMonitorsQueries,
+    },
+  ])(
+    "Should complete a $name read in progress and collect the wakes with one more read",
+    async ({ key, invalidate }) => {
+      const client = new QueryClient();
+      const reads: Array<{ signal: AbortSignal; resolve: (value: string) => void }> = [];
+      const secondRead = createDeferred<void>();
+      client.setQueryData(key, "before");
+      const unsubscribe = new QueryObserver(client, {
+        queryKey: key,
+        staleTime: Infinity,
+        queryFn: ({ signal }) =>
+          new Promise<string>(resolve => {
+            reads.push({ signal, resolve });
+            if (reads.length === 2) secondRead.resolve();
+          }),
+      }).subscribe(() => undefined);
+      try {
+        const wakes = Promise.all([1, 2, 3].map(() => invalidate(client, "ws", "session")));
+        expect(reads).toHaveLength(1);
+        expect(reads[0]!.signal.aborted).toBe(false);
+        reads[0]!.resolve("first");
+        await secondRead.promise;
+        expect(client.getQueryData(key)).toBe("first");
+        reads[1]!.resolve("second");
+        await wakes;
+        expect(client.getQueryData(key)).toBe("second");
+        expect(reads).toHaveLength(2);
+      } finally {
+        unsubscribe();
+        client.clear();
+      }
+    }
+  );
   it.each([
     { name: "hash function", options: { queryKeyHashFn: () => "custom-monitor" } },
     { name: "explicit hash", options: { queryHash: "custom-monitor" } },

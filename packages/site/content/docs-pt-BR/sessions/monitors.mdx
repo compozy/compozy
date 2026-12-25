@@ -56,6 +56,7 @@ Com um monitor do tipo `session`, o agente pode distribuir trabalho entre vária
 - As informações de propriedade do destino persistem após reinicializações. Se alguém excluir um destino acessível, o resultado ainda indicará `gone`. Quando a sessão deixa de existir, o CompozyOS verifica o acesso com base no workspace e no perfil registrados.
 - Por padrão, a sessão atende à condição se estiver ociosa, precisar de uma resposta, aprovação ou atenção, tiver parado ou tiver falhado. Use `states` para restringir ou ampliar essa lista.
 - Sessões que pararam, falharam, foram arquivadas ou excluídas sempre atendem à condição. Assim, o agente não fica à espera delas.
+- Uma sessão cujo último turno terminou com erro aparece como `failed`, embora continue ativa.
 - Uma sessão que aguarda tarefas próprias em segundo plano ou tem mensagens na fila ainda não está ociosa.
 - Se a reinicialização do daemon parar uma sessão e ela não for retomada, o estado será `interrupted`. Esse estado encerra uma espera do tipo `all`. Só encerra uma espera do tipo `any` se `stopped` estiver em `states`.
 - O monitor considera o estado atual de cada sessão. Se uma sessão precisava de uma resposta e a recebeu antes da verificação, ela não atende mais a essa condição.

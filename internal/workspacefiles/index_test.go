@@ -371,12 +371,16 @@ func linkSymlinks(t *testing.T, root string, links map[string]string) {
 }
 
 // assertSymlinkEntries checks the fixture of linkSymlinks: an inner directory link is a folder,
-// an inner file link is a file, and escaping or broken links are absent.
+// an inner file link is a file, only these two are marked as links, and escaping or broken links
+// are absent.
 func assertSymlinkEntries(t *testing.T, entries []Entry) {
 	t.Helper()
 	kinds := make(map[string]EntryKind, len(entries))
 	for _, entry := range entries {
 		kinds[entry.Path] = entry.Kind
+		if link := entry.Path == "pkg-link/" || entry.Path == "notes-link"; entry.Symlink != link {
+			t.Fatalf("entry %#v symlink = %v, want %v", entry, entry.Symlink, link)
+		}
 	}
 	if kinds["pkg-link/"] != KindFolder || kinds["notes-link"] != KindFile {
 		t.Fatalf("entries = %#v, want pkg-link/ folder and notes-link file", entries)

@@ -178,7 +178,7 @@ describe("BrowserWorkspaceJournal", () => {
       await screen.findByRole("button", { name: "Removed the imported logins" })
     ).toBeVisible();
     expect(screen.queryByText(tabLabel(""))).not.toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText("Tab"));
+    await userEvent.click(screen.getByRole("button", { name: "Tab" }));
     expect(await screen.findByRole("option", { name: /Checkout/ })).toBeVisible();
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
     await userEvent.keyboard("{Escape}");
@@ -211,7 +211,7 @@ describe("BrowserWorkspaceJournal", () => {
     );
     expect(await screen.findByText("Previous page")).toBeVisible();
     expect(screen.getByRole("button", { name: "Time range" })).toBeEnabled();
-    expect(screen.queryByLabelText("Session")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Session" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(facets).toHaveBeenCalledOnce();
   });
@@ -236,10 +236,10 @@ describe("BrowserWorkspaceJournal", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const { list, facets, download, archive, client } = journal();
     await screen.findByText("Checkout opened");
-    await userEvent.click(screen.getByLabelText("Tab"));
+    await userEvent.click(screen.getByRole("button", { name: "Tab" }));
     expect(await screen.findByRole("option", { name: /Archive.*Closed.*6/ })).toBeVisible();
     await userEvent.click(await screen.findByRole("option", { name: /shop.example.*Closed.*47/ }));
-    await userEvent.click(screen.getByLabelText("Session"));
+    await userEvent.click(screen.getByRole("button", { name: "Session" }));
     await userEvent.click(await screen.findByRole("option", { name: /Review checkout/ }));
     await userEvent.click(screen.getByRole("button", { name: "You" }));
     await waitFor(() =>

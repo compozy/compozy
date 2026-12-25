@@ -22,6 +22,7 @@ import (
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/api/contract"
 	apicore "github.com/compozy/compozy/internal/api/core"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/extensionenv"
 	"github.com/compozy/compozy/internal/extensioninput"
@@ -2855,6 +2856,48 @@ func TestSupersededBundledDoctorScopes(t *testing.T) {
 	}
 }
 
+func TestOrphanedExtensionFolderDoctor(t *testing.T) {
+	t.Parallel()
+	// Invariant: a folder that the daemon moved aside stays visible with the command that installs it.
+	// Owner: daemon registry diagnostics. Canonical suite: extensions_test.go.
+	t.Run("Should name the moved folder and the install command", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths, err := compozyconfig.ResolveHomePathsFrom(t.TempDir())
+		if err != nil {
+			t.Fatalf("ResolveHomePathsFrom() error = %v", err)
+		}
+		service := &daemonExtensionService{homePaths: homePaths}
+		items, err := service.OrphanedFolderDiagnostics(t.Context())
+		if err != nil || len(items) != 0 {
+			t.Fatalf("OrphanedFolderDiagnostics(no folder) = %v, %v; want no item", items, err)
+		}
+
+		root := extensionpkg.ManagedInstallRoot(homePaths)
+		moved := filepath.Join(root, ".compozy-orphan-hand-made-1755280000000000000")
+		if err := os.MkdirAll(moved, 0o755); err != nil {
+			t.Fatalf("MkdirAll(moved folder) error = %v", err)
+		}
+		items, err = service.OrphanedFolderDiagnostics(t.Context())
+		if err != nil {
+			t.Fatalf("OrphanedFolderDiagnostics() error = %v", err)
+		}
+		if len(items) != 1 {
+			t.Fatalf("OrphanedFolderDiagnostics() = %v, want one item", items)
+		}
+		item := items[0]
+		if item.Severity != contract.SeverityWarn || item.Category != contract.CategoryExtension {
+			t.Fatalf("item = %#v, want an extension warning", item)
+		}
+		if !strings.Contains(item.Message, `"hand-made"`) {
+			t.Fatalf("item message = %q, want the original folder name", item.Message)
+		}
+		if want := fmt.Sprintf("compozy extension install %q", moved); item.SuggestedCommand != want {
+			t.Fatalf("suggested command = %q, want %q", item.SuggestedCommand, want)
+		}
+	})
+}
+
 // Invariant: a replace rewrites the single name-keyed package every attachment resolves, so
 // replacing outside the caller's own workspace/profile attachments requires operator authority.
 // Owner: daemon install authority; canonical suite: TestDaemonExtensionInstallReplaceAuthority.
@@ -3399,6 +3442,19 @@ func TestDaemonExtensionInstallEnable(t *testing.T) {
 		if failure.Code != "extension_enable_failed" ||
 			failure.Error != http.StatusText(http.StatusInternalServerError) {
 			t.Fatalf("failure = %+v", failure)
+		}
+	})
+	t.Run("Should report why the extension process did not start", func(t *testing.T) {
+		t.Parallel()
+		failure := installEnableError(errors.Join(
+			fmt.Errorf("extension initialize: %w", &extensionpkg.ExtensionActivationError{
+				Cause:   errors.New("refused private-process-output"),
+				Message: "tool-ext did not start: exit status 1",
+			}),
+			errors.New("rollback failed at /private/registry"),
+		))
+		if failure.Code != "extension_activation_failed" || failure.Error != "tool-ext did not start: exit status 1" {
+			t.Fatalf("failure = %+v, want only the safe cause of the failed start", failure)
 		}
 	})
 	t.Run("Should redact credentials from the underlying enable failure", func(t *testing.T) {

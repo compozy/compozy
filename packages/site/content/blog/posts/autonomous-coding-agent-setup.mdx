@@ -244,19 +244,18 @@ Keep “pending” until someone has assessed the evidence. A test command writt
 not its result, a screenshot of page one does not prove pagination, and an idle session does not
 mean a patch is accepted.
 
-If the work belongs to a CompozyOS **task run**, the runtime can retain the review decision against
-that run. Ordinary session work does not automatically create a task-run review. For an existing
-terminal run, an operator can request and inspect one:
+If the work belongs to a CompozyOS **Loop run**, the runtime can keep the review decision with
+that run. Ordinary session work does not create a run by itself. When a run waits at a human gate,
+an operator can inspect it and record the decision:
 
 ```bash
-compozy task review request run_1234 --policy on_success \
-  --reason "Check filter preservation against the acceptance brief"
-compozy task review list --run run_1234 -o json
+compozy loop status --run-id run_1234 -o json
+compozy loop approve run_1234 --gate acceptance --decision request_changes
 ```
 
-A rejected task-run verdict can enqueue a linked continuation; the
-[review-gate reference](/docs/autonomy/review-gate) documents submission, reviewer binding, and
-idempotency. Supply the missing behavior in that verdict so the continuation has a precise job.
+A `request_changes` decision sends the run to a revision and then to its next generation. The
+[approval gate reference](/docs/loops/running#approval-gates) lists each decision and its effect.
+Put the acceptance criteria in the prompt of the gate, so the reviewer checks the exact behavior.
 
 The practical finish line for this task is small: the filtered page-two URL works, the owning
 regression check covers it, and the evidence belongs to the patch under review. The agent's

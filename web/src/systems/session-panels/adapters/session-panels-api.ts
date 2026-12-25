@@ -171,7 +171,8 @@ export async function sendPanelViewEvent(
   if (apiRequestFailed(response, error)) {
     const fallback = m.panels_the_panel_didnt_accept_the_event({}, { locale: getLocale() });
     if (isRecord(error) && typeof error.error === "string") {
-      const message = typeof error.message === "string" ? error.message : fallback;
+      const message =
+        typeof error.message === "string" ? (apiErrorMessage(error) ?? error.message) : fallback;
       throw new SessionPanelApiError(message, response?.status ?? 0, error.error);
     }
     throw sessionPanelError(response, error, fallback);

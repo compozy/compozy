@@ -12,6 +12,7 @@ import * as terminalAPI from "../../adapters/terminal-api";
 import { destroyTerminalInstances, Topbar, TopbarSlotProvider } from "@compozy/ui";
 
 import {
+  AGENT_RUNNING_TERMINAL,
   ANSWERED_PASSWORD_REQUEST,
   DEV_SERVER_TERMINAL,
   JOURNAL_FIXTURES,
@@ -142,7 +143,9 @@ describe("TerminalWindowApp — S1 states", () => {
     const actions = stubWindowActions({ workspaceRoot: "/work/atlas" });
     const view = renderWindow({ actions, terminals: [terminal] });
     try {
-      expect(await screen.findByTestId("terminal-activity")).toHaveTextContent("psql");
+      const activity = await screen.findByTestId("terminal-activity");
+      expect(activity).toHaveTextContent("psql");
+      expect(within(activity).getByRole("img", { name: "Running psql" })).toBeInTheDocument();
       expect(screen.getByTestId("terminal-directory")).toHaveTextContent("db");
       expect(screen.getByTestId("terminal-header")).toHaveTextContent("Local DB");
       view.rerender(
@@ -446,6 +449,13 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(previous).toHaveBeenCalledWith("test.*", expect.objectContaining({ regex: true }));
     fireEvent.keyDown(field, { key: "Enter" });
     expect(next).toHaveBeenLastCalledWith("test.*", expect.objectContaining({ regex: true }));
+    next.mockClear();
+    previous.mockClear();
+    const regexToggle = screen.getByRole("button", { name: "Use regular expression" });
+    expect(fireEvent.keyDown(regexToggle, { key: "g", code: "KeyG", metaKey: true })).toBe(false);
+    expect(next).toHaveBeenCalledOnce();
+    fireEvent.keyDown(field, { key: "G", code: "KeyG", metaKey: true, shiftKey: true });
+    expect(previous).toHaveBeenCalledOnce();
     fireEvent.keyDown(field, { key: "Escape" });
     expect(screen.queryByRole("searchbox")).toBeNull();
     renderer.getSelection = () => "many\nlines";
@@ -623,7 +633,8 @@ describe("TerminalWindowApp — S1 states", () => {
 
   it("Should offer the way out of the project cap instead of a dead control", async () => {
     const actions = stubWindowActions();
-    renderWindow({ actions, terminals: TERMINAL_FIXTURES_AT_CAP });
+    const terminals = [...TERMINAL_FIXTURES_AT_CAP.slice(0, -1), AGENT_RUNNING_TERMINAL];
+    renderWindow({ actions, terminals });
 
     await userEvent.click(screen.getByTestId("terminal-new"));
 
@@ -637,14 +648,24 @@ describe("TerminalWindowApp — S1 states", () => {
     expect(dialog).not.toHaveTextContent("terminal_limit_reached");
     expect(dialog).not.toHaveTextContent("terminal.max_per_workspace");
     // Every running terminal you could close is listed — the list is the choice.
-    for (const terminal of TERMINAL_FIXTURES_AT_CAP) {
+    for (const terminal of terminals) {
       expect(screen.getByTestId(`terminal-limit-row-${terminal.id}`)).toBeInTheDocument();
     }
     expect(
       screen.getByTestId(`terminal-limit-row-${TERMINAL_FIXTURES_AT_CAP[0].id}`)
     ).toHaveAttribute("aria-pressed", "true");
+    // A row says what its window says: the program on screen, and the folder it runs in.
+    const untitled = screen.getByTestId(`terminal-limit-row-${AGENT_RUNNING_TERMINAL.id}`);
+    expect(untitled).toHaveTextContent("vitest");
+    expect(untitled).toHaveTextContent("atlas-api");
+    expect(untitled).not.toHaveTextContent(AGENT_RUNNING_TERMINAL.id);
 
-    await userEvent.click(screen.getByTestId("terminal-limit-close"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(actions.onCloseTerminal).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByTestId("terminal-new"));
+    await userEvent.click(await screen.findByTestId("terminal-limit-close"));
     expect(actions.onCloseTerminal).toHaveBeenCalledWith(TERMINAL_FIXTURES_AT_CAP[0].id);
   });
 
@@ -1423,6 +1444,33 @@ describe("TerminalWindowApp — owner", () => {
     // Without an owner the folder has the room.
     view.rerender(<TerminalHeader {...head} narrow owner={undefined} />);
     expect(screen.getByTestId("terminal-directory")).toBeInTheDocument();
+  });
+
+  it("Should keep a recording in a narrow head before the folder and the session title", () => {
+    const head = {
+      directory: { cwd: "/work/atlas/src", label: "src", onCopy: vi.fn() },
+      narrow: true,
+      recording: { elapsed: "02:14" },
+      terminal: DEV_SERVER_TERMINAL,
+    };
+    const title = "Check the journal migration";
+    const view = renderTerminalWindow(<TerminalHeader {...head} />);
+    expect(screen.getByTestId("terminal-recording-chip")).toHaveTextContent("Recording 02:14");
+    expect(screen.queryByTestId("terminal-directory")).toBeNull();
+
+    view.rerender(
+      <TerminalHeader
+        {...head}
+        owner={{ title, mark: <i data-testid="face" />, onOpen: vi.fn() }}
+      />
+    );
+    const owner = screen.getByRole("button", { name: `Open session ${title}` });
+    expect(within(owner).getByTestId("face")).toBeInTheDocument();
+    expect(owner).not.toHaveTextContent(title);
+
+    // Without a face the title is the only sign of the session.
+    view.rerender(<TerminalHeader {...head} owner={{ title, onOpen: vi.fn() }} />);
+    expect(screen.getByTestId("terminal-owner")).toHaveTextContent(title);
   });
 });
 

@@ -142,7 +142,7 @@ function FailureReport({
     <Notice
       actions={
         <>
-          <AskButton prompt="Try that check again and tell me what stopped it.">
+          <AskButton prompt={m.session_background_try_check_again_prompt({}, { locale })}>
             {m.session_background_try_again_2({}, { locale })}
           </AskButton>
           {showHeartbeatLink && instance ? (
@@ -245,7 +245,11 @@ function ExpiredApproval({
     <SettledAsk
       actions={
         <AskButton
-          prompt={subject ? `Try ${subject} again, I'm here now.` : "Try that again, I'm here now."}
+          prompt={
+            subject
+              ? m.session_background_try_subject_again_prompt({ subject }, { locale })
+              : m.session_background_try_that_again_prompt({}, { locale })
+          }
         >
           {m.session_background_ask_it_to_try_again({}, { locale })}
         </AskButton>
@@ -288,7 +292,7 @@ function InterruptedReport({
   return (
     <Notice
       actions={
-        <AskButton prompt="Pick the work back up where it stopped.">
+        <AskButton prompt={m.session_background_pick_it_back_up_prompt({}, { locale })}>
           {m.session_background_pick_it_back_up({}, { locale })}
         </AskButton>
       }

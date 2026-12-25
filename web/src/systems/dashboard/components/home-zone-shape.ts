@@ -20,8 +20,11 @@ export const HOME_KPI_LABELS = {
   finishedToday: m.dashboard_finished_today,
 } as const;
 
-/** The usage tile's sparkline height; the live chart can wrap below long totals. */
-export const HOME_KPI_SPARKLINE_HEIGHT = 22;
+/**
+ * The usage tile's sparkline height; the live chart can wrap below long totals. The bars stand on
+ * the baseline of the 20px value, so a height above its 18px ascent pushes the value down.
+ */
+export const HOME_KPI_SPARKLINE_HEIGHT = 16;
 
 export function homeUsageLabel(windowDays: number, locale: Locale = getLocale()): string {
   return m.dashboard_usage_last_window_days_days({ window_days: windowDays }, { locale });

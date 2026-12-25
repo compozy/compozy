@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
+	"github.com/compozy/compozy/internal/download"
 	"github.com/compozy/compozy/internal/githubauth"
 )
 
@@ -165,7 +167,16 @@ func releaseFromGitHubResponse(payload githubReleaseResponse) (*Release, error) 
 	return release, nil
 }
 
-func (m *Manager) downloadFile(ctx context.Context, url string, path string, maxBytes int64) (err error) {
+// downloadProgress receives the byte count after each read and the size that the server announced.
+type downloadProgress func(received int64, total int64) error
+
+func (m *Manager) downloadFile(
+	ctx context.Context,
+	url string,
+	path string,
+	maxBytes int64,
+	progress downloadProgress,
+) (err error) {
 	if maxBytes <= 0 {
 		return fmt.Errorf("update: invalid download limit %d for %q", maxBytes, url)
 	}
@@ -176,7 +187,7 @@ func (m *Manager) downloadFile(ctx context.Context, url string, path string, max
 	req.Header.Set("Accept", "application/octet-stream")
 	req.Header.Set("User-Agent", m.userAgent())
 
-	resp, err := m.httpClient.Do(req)
+	resp, err := download.NewClient(m.httpClient, download.Limits{Total: DefaultOperationDeadline}).Do(req)
 	if err != nil {
 		return fmt.Errorf("update: download %q: %w", url, err)
 	}
@@ -205,11 +216,33 @@ func (m *Manager) downloadFile(ctx context.Context, url string, path string, max
 		}
 	}()
 
-	if err := writeDownloadTarget(path, file, resp.Body, maxBytes); err != nil {
+	source := io.Reader(resp.Body)
+	if progress != nil && resp.ContentLength > 0 {
+		source = &progressReader{source: source, total: resp.ContentLength, report: progress}
+	}
+	if err := writeDownloadTarget(path, file, source, maxBytes); err != nil {
 		return err
 	}
 	removePartial = false
 	return nil
+}
+
+type progressReader struct {
+	source   io.Reader
+	received int64
+	total    int64
+	report   downloadProgress
+}
+
+func (r *progressReader) Read(buffer []byte) (int, error) {
+	read, err := r.source.Read(buffer)
+	r.received += int64(read)
+	if read > 0 {
+		if reportErr := r.report(r.received, r.total); reportErr != nil {
+			return read, reportErr
+		}
+	}
+	return read, err
 }
 
 func (m *Manager) userAgent() string {

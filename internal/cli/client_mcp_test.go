@@ -830,6 +830,10 @@ func TestMCPServerStateLanguage(t *testing.T) {
 				case "/api/settings/mcp-servers/active/check":
 					const body = `{"name":"active","runtime_status":{"state":"auth_expired"}}`
 					return newHTTPResponse(http.StatusOK, body), nil
+				case "/api/settings/mcp-servers/local/check":
+					const body = `{"name":"local","runtime_status":{"state":"dead","failure_class":"command"},` +
+						`"launch":{"home":"isolated"}}`
+					return newHTTPResponse(http.StatusOK, body), nil
 				case "/api/settings/mcp-servers/active/enabled":
 					return newHTTPResponse(http.StatusOK, `{"server":{"name":"active"}}`), nil
 				default:
@@ -837,14 +841,15 @@ func TestMCPServerStateLanguage(t *testing.T) {
 				}
 			})},
 		}
-		for _, tc := range []struct{ verb, format, want string }{
-			{"check", "human", "active: autenticação expirada"},
-			{"check", "json", "auth_expired"},
-			{"enable", "human", "active: ativado"},
-			{"disable", "human", "active: desativado"},
+		for _, tc := range []struct{ verb, name, format, want string }{
+			{"check", "active", "human", "active: autenticação expirada"},
+			{"check", "active", "json", "auth_expired"},
+			{"check", "local", "human", "defina home_policy como operator"},
+			{"enable", "active", "human", "active: ativado"},
+			{"disable", "active", "human", "active: desativado"},
 		} {
 			got, _, err := executeRootCommand(t, newWorkspaceTestDeps(t, client),
-				"mcp", tc.verb, "active", "--owner", "extension:docs", "-o", tc.format)
+				"mcp", tc.verb, tc.name, "--owner", "extension:docs", "-o", tc.format)
 			if err != nil || !strings.Contains(got, tc.want) {
 				t.Fatalf("mcp %s %s = %q, %v", tc.verb, tc.format, got, err)
 			}

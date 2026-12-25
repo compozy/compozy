@@ -13,7 +13,7 @@ func RespondAppTokenError(c *gin.Context, err error, authentication bool) {
 	status, code := AppTokenErrorStatus(err, authentication)
 	payload := ErrorPayloadForStatus(status, err, true)
 	payload.Code = code
-	c.AbortWithStatusJSON(status, payload)
+	c.AbortWithStatusJSON(FailureStatus(c, status, err), payload)
 }
 
 func AppTokenErrorStatus(err error, authentication bool) (int, string) {

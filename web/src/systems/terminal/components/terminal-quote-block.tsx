@@ -51,6 +51,8 @@ export function TerminalQuoteBlock({ quote, onRemove }: TerminalQuoteBlockProps)
   const preview = quote.source === "error_preview";
   const source = "commandId" in quote ? quote.commandId : quote.terminalId;
   const previewLabel = m.terminal_error_quote_label({}, { locale });
+  // The last number is the widest. It sets the gutter, so the columns of the output stay aligned.
+  const gutter = `${String(quote.toLine ?? "").length}ch`;
   const [expanded, setExpanded] = useState(lineCount <= TERMINAL_QUOTE_COLLAPSE_THRESHOLD);
   // Every staging builds a new quote, so a replacement excerpt starts from its
   // own default even when it repeats the previous terminal and line range.
@@ -124,7 +126,11 @@ export function TerminalQuoteBlock({ quote, onRemove }: TerminalQuoteBlockProps)
                 className="block w-max min-w-full whitespace-pre"
                 key={`${quote.fromLine + index}`}
               >
-                <span aria-hidden="true" className="mr-2.5 text-faint select-none">
+                <span
+                  aria-hidden="true"
+                  className="mr-2.5 inline-block text-right text-faint select-none"
+                  style={{ minWidth: gutter }}
+                >
                   {quote.fromLine + index}
                 </span>
                 {line}

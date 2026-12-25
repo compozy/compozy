@@ -191,6 +191,9 @@ func TestEnsureHomeLayoutCreatesRequiredDirectories(t *testing.T) {
 	if got, want := paths.LogFile, filepath.Join(paths.LogsDir, "compozy.log"); got != want {
 		t.Fatalf("ResolveHomePathsFrom() LogFile = %q, want %q", got, want)
 	}
+	if got, want := paths.DaemonStdioLogFile, filepath.Join(paths.LogsDir, "daemon-stdio.log"); got != want {
+		t.Fatalf("ResolveHomePathsFrom() DaemonStdioLogFile = %q, want %q", got, want)
+	}
 	pathContracts := map[string]string{
 		"BinDir":                filepath.Join(paths.HomeDir, BinDirName),
 		"AppStateFile":          filepath.Join(paths.HomeDir, AppStateFileName),

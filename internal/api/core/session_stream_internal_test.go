@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -768,6 +769,99 @@ func TestTranscriptPushCoalescesWakeWatermarks(t *testing.T) {
 			}
 		}
 	})
+}
+
+// pacedStreamWriter reports the end of each transcript delta. A delta holds the connection for
+// delay on the clock of the test bubble.
+type pacedStreamWriter struct {
+	delay  time.Duration
+	deltas chan time.Time
+}
+
+func (w *pacedStreamWriter) Write(data []byte) (int, error) {
+	if bytes.Contains(data, []byte("event: transcript_delta")) {
+		<-time.After(w.delay)
+		w.deltas <- time.Now()
+	}
+	return len(data), nil
+}
+
+func (*pacedStreamWriter) Flush() {}
+
+// Invariant: each delta carries the complete running turn, so the pause before the next delta
+// grows with the size and the duration of the last one up to a bound. The end of a turn, a stop,
+// a permission request, and a question do not wait for this pause.
+// Owner: the core streaming suite.
+func TestTranscriptPushPausesInProportionToTheLastDelta(t *testing.T) {
+	t.Parallel()
+	const large = 1 << 20
+	for _, tc := range []struct {
+		name     string
+		size     int
+		delay    time.Duration
+		next     string
+		min, max time.Duration
+	}{
+		{"Should keep the short pause after a small delta", 64, 0, acp.EventTypeAgentMessage, 1, 50 * time.Millisecond},
+		{"Should pause longer after a large delta", large, 0, acp.EventTypeAgentMessage, 150 * time.Millisecond, 300 * time.Millisecond},
+		{"Should pause longer after a slow delta", 64, 40 * time.Millisecond, acp.EventTypeAgentMessage, 100 * time.Millisecond, 300 * time.Millisecond},
+		{"Should bound the pause after a blocked delta", 64, 5 * time.Second, acp.EventTypeAgentMessage, 100 * time.Millisecond, 300 * time.Millisecond},
+		{"Should not hold the end of a turn", large, 0, acp.EventTypeDone, 0, 0},
+		{"Should not hold a failed turn", large, 0, acp.EventTypeError, 0, 0},
+		{"Should not hold a permission request", large, 0, acp.EventTypePermission, 0, 0},
+		{"Should not hold a question", large, 0, acp.EventTypeClarify, 0, 0},
+		{"Should not hold a session stop", large, 0, session.EventTypeSessionStopped, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				info := streamTestSessionInfo("sess-paced")
+				handlers := &BaseHandlers{Sessions: sessionManagerStub{
+					events: func(context.Context, string, store.EventQuery) ([]store.SessionEvent, error) { return nil, nil },
+					status: func(context.Context, string) (*session.Info, error) { return info, nil },
+					transcriptChanges: func(_ context.Context, _ string, query transcript.ChangeQuery) (transcript.ChangePage, error) {
+						sequence := query.AfterSequence + 1
+						return transcript.ChangePage{
+							Generation: 4, MaxSequence: sequence, NextAfter: sequence,
+							Entries: []transcript.Entry{{StartSequence: 2, Sequence: sequence,
+								Message: transcript.UIMessage{
+									ID:   "turn",
+									Role: transcript.UIRoleAssistant,
+									Parts: []transcript.UIMessagePart{
+										{Type: "text", Text: strings.Repeat("a", tc.size)},
+									},
+								}}},
+						}, nil
+					},
+				}}
+				gin.SetMode(gin.TestMode)
+				streamContext, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+				ctx.Request = httptest.NewRequestWithContext(streamContext, "GET", "/stream", http.NoBody)
+				wakes := make(chan store.SessionEvent, 1)
+				writer := &pacedStreamWriter{delay: tc.delay, deltas: make(chan time.Time, 2)}
+				closed := make(chan struct{})
+				go func() {
+					defer close(closed)
+					handlers.pushAndStreamSessionTranscript(ctx, writer, info.ID, info,
+						transcriptStreamState{cursor: 1, generation: 4, epoch: 3, commandCheckedAt: time.Now()},
+						200, sessionEventStreamSubscription{events: wakes, cancel: func() {}})
+				}()
+
+				wakes <- store.SessionEvent{Sequence: 2, Type: acp.EventTypeAgentMessage}
+				first := <-writer.deltas
+				wakes <- store.SessionEvent{Sequence: 3, Type: tc.next}
+				second := <-writer.deltas
+				cancel()
+				<-closed
+
+				if pause := second.Sub(first) - tc.delay; pause < tc.min || pause > tc.max {
+					t.Fatalf("pause between deltas = %s, want %s to %s", pause, tc.min, tc.max)
+				}
+			})
+		})
+	}
 }
 
 func TestTranscriptReconnectFence(t *testing.T) {

@@ -117,7 +117,7 @@ export const cleanupClosedWithoutMergeFixture: WorktreeExitCleanupEvidence = {
   safe: false,
   forge_state: "closed",
   source: "local",
-  blocker: "1 commits exist nowhere else.",
+  blocker: "1 commit is not pushed yet.",
 };
 
 /** No forge in the picture: the evidence is local and states what it checked. */
@@ -127,6 +127,7 @@ export const cleanupLocalSafeFixture: WorktreeExitCleanupEvidence = {
   summary: "No commits unique to this branch.",
 };
 
+/** Only a daemon of an earlier release sends this verdict. */
 export const cleanupRemoteDowngradeFixture: WorktreeExitCleanupEvidence = {
   safe: true,
   downgraded: true,
@@ -139,5 +140,5 @@ export const cleanupStaleRemoteFixture: WorktreeExitCleanupEvidence = {
   stale: true,
   safe: false,
   source: "local",
-  blocker: "1 commit exists nowhere else.",
+  blocker: "1 commit is not pushed yet.",
 };

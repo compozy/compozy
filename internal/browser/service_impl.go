@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/ctxlock"
 	"github.com/compozy/compozy/internal/store/workspacedb"
 )
 
@@ -43,7 +44,7 @@ type Manager struct {
 	nextRef          atomic.Uint64
 	groups           map[SessionScope]groupHistory
 	pending          map[pageKey]*liveTab
-	placements       displayMutex
+	placements       ctxlock.Mutex
 	catalog          catalogStream
 	recentlyClosed   []closedTab
 	cleanup          sync.WaitGroup
@@ -86,6 +87,7 @@ type liveTab struct {
 	iconVersion             uint64
 	iconRequests            chan iconRequest
 	pointers                chan PointerEvent
+	resourceChecks          chan func() // Only the event worker uses this field.
 	findMu                  sync.Mutex
 	findOverlay             bool
 	findViewer              findViewer // Protected by mu.
@@ -116,13 +118,16 @@ type liveTab struct {
 	info                    TabSnapshot
 	frames                  map[string]string
 	frameParents            map[string]string
+	emulation               frameEmulation
 	requests                map[string]pendingRequest
 	networkAt               time.Time
 	blocked                 uint64
+	refused                 uint64 // Counts each denied request, also a resource of a loaded page.
 	status                  int
 	opening, closing        bool
 	slotDeferred            bool        // Manager.mu protects admission to the awake tab limit.
 	loopClose               CloseReason // Manager.mu protects the terminal intent across open and switch reservations.
+	closeCause              string      // Protected by Manager.mu. The failure that closed the tab, without page data.
 	ready                   bool
 	attaching               *TabSnapshot // Protected by Manager.mu. Only the local renderer can read this view.
 	activity                time.Time

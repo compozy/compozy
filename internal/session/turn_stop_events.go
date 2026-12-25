@@ -3,9 +3,12 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/events"
+	"github.com/compozy/compozy/internal/store"
 )
 
 type turnQuiescedPayload struct {
@@ -20,10 +23,16 @@ type turnQuiescedPayload struct {
 	StopCause   string    `json:"stop_cause"`
 }
 
-// recordTurnQuiesced commits completion before turn admission is released.
-// Escalation events precede an attempted action and cannot establish this fact.
 const stopScopeTurn = "turn"
 
+// turnQuiescedAttempts and turnQuiescedBackoff bound the retries of the idempotent completion receipt.
+const (
+	turnQuiescedAttempts = 3
+	turnQuiescedBackoff  = 100 * time.Millisecond
+)
+
+// recordTurnQuiesced commits completion before turn admission is released.
+// Escalation events precede an attempted action and cannot establish this fact.
 func (m *Manager) recordTurnQuiesced(ctx context.Context, run *turnStopRun, cause StopCause) error {
 	info := run.session.Info()
 	raw, err := json.Marshal(turnQuiescedPayload{
@@ -37,9 +46,17 @@ func (m *Manager) recordTurnQuiesced(ctx context.Context, run *turnStopRun, caus
 	event := m.normalizeEvent(run.session, run.turnID, acp.AgentEvent{
 		Type: events.SessionTurnQuiesced, Raw: raw, Timestamp: m.now(),
 	}).WithEventID("turn-quiesced:" + run.turnID)
-	if err := m.recordEventWithWriter(ctx, run.session, event, "", recordIdempotentSessionEvent); err != nil {
-		return err
+	for attempt := range turnQuiescedAttempts {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * turnQuiescedBackoff)
+		}
+		if err = m.recordEventWithWriter(ctx, run.session, event, "", recordIdempotentSessionEvent); err == nil {
+			m.notifyAgentEvent(ctx, run.session, event)
+			return nil
+		}
+		if errors.Is(err, store.ErrClosed) {
+			break
+		}
 	}
-	m.notifyAgentEvent(ctx, run.session, event)
-	return nil
+	return err
 }

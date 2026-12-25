@@ -73,7 +73,7 @@ async function readLinkedHost(signal: AbortSignal) {
     fetchAccountStatus(signal),
     fetchRemoteStatus(signal),
   ]);
-  return account.signed_in && Boolean(remote.computer_id) && remote.enabled;
+  return account.signed_in && Boolean(remote.computer_id) && remote.enabled && !remote.diagnosis;
 }
 
 function waitForLinkSignIn(

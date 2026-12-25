@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/automation";
 import { useLocale } from "@compozy/i18n/react";
 import { Anchor, CirclePlay, CircleStop, Puzzle, type LucideIcon } from "@compozy/ui/icons";
 
-import { Field, FieldDescription, FieldLabel, Input, RadioCard } from "@compozy/ui";
+import { Field, FieldDescription, FieldLabel, Input, RadioCardGroup } from "@compozy/ui";
 
 import type { AutomationFormModel } from "../../../hooks/use-automation-form";
 import { EDITOR_EVENT_CARDS, type EditorEventCardId } from "../../../lib/automation-form-events";
@@ -21,26 +21,23 @@ export function EventStart({ form }: { form: AutomationFormModel }) {
   const locale = useLocale();
 
   const { selection } = form;
+  const cards = EDITOR_EVENT_CARDS(locale);
   return (
     <div className="flex flex-col gap-3">
-      <div
+      <RadioCardGroup
         aria-label={m.automation_what_happens({}, { locale })}
-        className="grid grid-cols-1 gap-2 @lg/automation:grid-cols-2"
-        role="radiogroup"
-      >
-        {EDITOR_EVENT_CARDS(locale).map(card => (
-          <RadioCard
-            data-testid={`automation-event-${card.id}`}
-            description={card.description}
-            icon={EVENT_ICONS[card.id]}
-            iconWellSize="lg"
-            key={card.id}
-            onSelect={() => form.onEventCard(card.id)}
-            selected={selection.catalogId === card.id}
-            title={card.label}
-          />
-        ))}
-      </div>
+        className="grid-cols-1 @lg/automation:grid-cols-2"
+        iconWellSize="lg"
+        onValueChange={form.onEventCard}
+        options={cards.map(card => ({
+          value: card.id,
+          title: card.label,
+          description: card.description,
+          icon: EVENT_ICONS[card.id],
+          "data-testid": `automation-event-${card.id}`,
+        }))}
+        value={cards.find(card => card.id === selection.catalogId)?.id ?? null}
+      />
       {selection.family === "hook" ? (
         <Field>
           <FieldLabel htmlFor="automation-hook-name">

@@ -59,10 +59,10 @@ Verifique os itens a seguir.
 
 - Estado da sessão.
 - Nome do agente e workspace.
-- Motivo da parada.
+- Motivo e detalhe da parada (`stop_reason`, `stop_detail`).
 - Disponibilidade para conexão.
-- Tipo de falha e resumo com tamanho limitado.
-- Estado do prompt atual.
+- Tipo de falha e resumo com tamanho limitado (`failure.kind`, `failure.summary`).
+- Estado do prompt atual e do processo do provider (`active_prompt`, `runtime`).
 - Datas e horários de criação e atualização.
 
 O daemon retornou o registro atual da sessão sem reconstruí-lo pela transcrição. Use esse registro para entender a atividade que o CompozyOS identifica neste momento.
@@ -131,14 +131,17 @@ O CompozyOS evita repetir automaticamente o prompt interrompido porque os efeito
 
 ## Sintomas comuns
 
-| Sintoma                                      | Primeira verificação                                           | Leitura seguinte                                        |
-| -------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
-| `compozy session prompt` trava               | `compozy session events sess_1234 --follow`                    | [Streaming de eventos](/docs/sessions/events)           |
-| O prompt mostra uma resposta parcial e falha | `compozy session status sess_1234 -o json` e o pacote da falha | [Ciclo de vida da sessão](/docs/sessions/lifecycle)     |
-| A sessão para inesperadamente                | `compozy session status sess_1234 -o json`                     | [Ciclo de vida da sessão](/docs/sessions/lifecycle)     |
-| A interface web está desatualizada           | `compozy status` e `compozy doctor`                            | [Interface web](/docs/getting-started/web-ui)           |
-| O sistema recusa a conexão                   | `compozy session list --resumable` e `compozy session recap`   | [Retomada, conexão e reprodução](/docs/sessions/resume) |
-| O agente não vê o contexto do projeto        | `compozy workspace info <name>`                                | [Resolução de workspaces](/docs/workspaces/resolver)    |
+Se a sessão mostrar um erro do provedor, como um limite de uso, a falta de login ou uma falha do npm, comece por [Falhas do provedor e da sessão](/docs/operations/troubleshooting#provider-and-session-failures).
+
+| Sintoma                                                  | Primeira verificação                                                                                       | Leitura seguinte                                                                            |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `compozy session prompt` não mostra nada                 | `compozy session events sess_1234 --follow`                                                                | [Streaming de eventos](/docs/sessions/events)                                               |
+| O prompt mostra uma resposta parcial e falha             | `compozy session history sess_1234`, depois `compozy session status sess_1234 -o json` e o pacote da falha | [Ciclo de vida da sessão](/docs/sessions/lifecycle)                                         |
+| A sessão para inesperadamente                            | `compozy session status sess_1234 -o json`                                                                 | [Ciclo de vida da sessão](/docs/sessions/lifecycle)                                         |
+| A interface web está desatualizada                       | `compozy status` e `compozy doctor`                                                                        | [Interface web](/docs/getting-started/web-ui)                                               |
+| Um comando informa que uma requisição ficou sem resposta | `compozy status`                                                                                           | [Solução de problemas](/docs/operations/troubleshooting#the-daemon-does-not-answer-in-time) |
+| O sistema recusa a conexão                               | `compozy session list --resumable` e `compozy session recap`                                               | [Retomada, conexão e reprodução](/docs/sessions/resume)                                     |
+| O agente não vê o contexto do projeto                    | `compozy workspace info <name>`                                                                            | [Resolução de workspaces](/docs/workspaces/resolver)                                        |
 
 ## Evidências para reunir antes de relatar um bug
 
@@ -151,6 +154,8 @@ compozy session repair sess_1234 --dry-run -o json
 ```
 
 Exclua dos relatos de bugs os segredos brutos, as chaves de API dos providers, os tokens OAuth e os tokens de reivindicação. O CompozyOS oculta campos sensíveis do runtime no pacote. O texto copiado do terminal e as transcrições ainda podem conter dados privados de projetos ou prompts.
+
+A seção [Obter ajuda e relatar um problema](/docs/operations/troubleshooting#get-help-and-report-a-problem) mostra onde procurar uma resposta e onde relatar o bug.
 
 ## Próximos passos
 

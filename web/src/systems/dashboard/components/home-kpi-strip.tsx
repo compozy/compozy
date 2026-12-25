@@ -11,7 +11,8 @@ import { HOME_KPI_LABELS, HOME_KPI_SPARKLINE_HEIGHT, homeUsageLabel } from "./ho
 
 export interface HomeKpiStripProps {
   overview: HomeOverview;
-  workingNowTotal: number;
+  /** `null` when the live-work reads failed: the tile prints a dash and never a zero. */
+  workingNowTotal: number | null;
   workingNowDetail: string;
   /** True when live Loops are running and no live sessions are; directs Working now to Loop runs. */
   workingNowLoopsOnly?: boolean;
@@ -174,7 +175,7 @@ export function HomeKpiStrip({
           className={KPI_LINK_METRIC}
           label={HOME_KPI_LABELS.workingNow({}, { locale })}
           subtext={workingNowLoading ? <SkeletonText className="w-28" /> : workingNowDetail}
-          value={workingNowLoading ? <SkeletonText className="w-12" /> : workingNowTotal}
+          value={workingNowLoading ? <SkeletonText className="w-12" /> : (workingNowTotal ?? "—")}
         />
       </Link>
       {showEmptyNeedsYou ? (

@@ -223,7 +223,10 @@ func (p accountPages) fail(w http.ResponseWriter, r *http.Request, err error) {
 		p.render(w, r, accountPage{Title: locale.Text("native_cloud_remove_login")}, http.StatusUnauthorized)
 	default:
 		if f, ok := errors.AsType[*auth.Failure](err); ok {
-			p.render(w, r, accountPage{Title: signInFailure(locale, f), ErrorCode: f.Code}, f.Status)
+			p.render(w, r, accountPage{
+				Title: signInFailure(locale, f), Description: locale.Text("native_cloud_sign_in_notice_help"),
+				ErrorCode: f.Code,
+			}, f.Status)
 			return
 		}
 		if f, ok := errors.AsType[*control.Error](err); ok {
@@ -235,6 +238,7 @@ func (p accountPages) fail(w http.ResponseWriter, r *http.Request, err error) {
 			)
 			return
 		}
+		logPageFailure(r, err)
 		w.Header().Set("Retry-After", "1")
 		p.render(w, r, accountPage{Title: locale.Text("native_cloud_unavailable")}, http.StatusServiceUnavailable)
 	}

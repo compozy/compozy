@@ -12,7 +12,8 @@ export interface MCPApprovalCellProps {
 
 /**
  * The status cell of a project-file server waiting for the operator's Allow. The Allow button
- * sits in the row's actions; this cell says why it waits.
+ * sits in the row's actions; this cell says why it waits. The sentences fill the cell but ask for
+ * 144px only, so a long one wraps beside the actions of a narrow row.
  */
 export function MCPApprovalCell({ reason, error }: MCPApprovalCellProps) {
   const locale = useLocale();
@@ -23,13 +24,13 @@ export function MCPApprovalCell({ reason, error }: MCPApprovalCellProps) {
         <Pill.Dot />
         {m.settings_mcp_waiting_for_approval({}, { locale })}
       </Pill>
-      <span className="text-eyebrow text-subtle">
+      <span className="w-36 min-w-full text-eyebrow text-subtle">
         {reason === "changed"
           ? m.settings_mcp_changed_since_you_allowed_it({}, { locale })
           : m.settings_mcp_added_by_a_file_in_this_project({}, { locale })}
       </span>
       {error ? (
-        <span className="text-eyebrow text-destructive" role="alert">
+        <span className="w-36 min-w-full text-eyebrow wrap-anywhere text-destructive" role="alert">
           {error}
         </span>
       ) : null}

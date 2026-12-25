@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 )
 
@@ -162,6 +164,7 @@ func newAutomationTriggersUpdateCommand(deps commandDeps) *cobra.Command {
 }
 
 func newAutomationTriggersDeleteCommand(deps commandDeps) *cobra.Command {
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   automationDeleteIDValue,
 		Short: "Delete an automation trigger",
@@ -176,12 +179,21 @@ func newAutomationTriggersDeleteCommand(deps commandDeps) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			question := fmt.Sprintf(
+				humanLabel("Delete the automation trigger %s (%s) for good?"),
+				current.Name,
+				current.ID,
+			)
+			if err := confirmDestructive(cmd, deps, question, yes); err != nil {
+				return err
+			}
 			if err := client.DeleteAutomationTrigger(cmd.Context(), args[0]); err != nil {
 				return err
 			}
 			return writeCommandOutput(cmd, automationTriggerBundle(current))
 		},
 	}
+	bindConfirmFlag(cmd, &yes)
 	configureProfileMutationCommand(cmd, deps)
 	return cmd
 }
@@ -225,5 +237,6 @@ func newAutomationTriggersHistoryCommand(deps commandDeps) *cobra.Command {
 	cmd.Flags().IntVar(&last, "last", 50, "Maximum runs per page (0 uses 50; maximum 200)")
 	cmd.Flags().StringVar(&cursor, "cursor", "", "Continue after page.next_cursor (time filters must be RFC3339)")
 	configureProfileReadCommand(cmd, deps)
+	addWideTableFlag(cmd)
 	return cmd
 }

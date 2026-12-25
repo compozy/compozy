@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/site_meta";
 import { siteLocale } from "@/lib/site-route";
 import { siteLocales, sitePath, type SitePageProps } from "@/lib/site-locale";
-import { loadChangelogReleases } from "@/lib/changelog/github-client";
+import { loadReleasesForStoredCopy } from "@/lib/changelog/stored-releases";
 import { CHANGELOG_REVALIDATE_SECONDS } from "@/lib/changelog/types";
 import { absoluteUrl, siteConfig } from "@/lib/site-config";
 
@@ -22,14 +22,14 @@ export function generateStaticParams() {
 
 export async function GET(_request: Request, { params }: SitePageProps) {
   const locale = siteLocale((await params).locale);
-  const changelog = await loadChangelogReleases();
-  if (changelog.status === "unavailable") {
+  const releases = await loadReleasesForStoredCopy();
+  if (!releases) {
     return new Response(m.site_meta_release_error({}, { locale }) + "\n", {
       status: 503,
       headers: { "content-type": "text/plain; charset=utf-8", "retry-after": "300" },
     });
   }
-  const items = changelog.releases
+  const items = releases
     .map(release => {
       const link = absoluteUrl(
         sitePath(`/changelog/${encodeURIComponent(release.version)}`, locale)
@@ -50,7 +50,7 @@ export async function GET(_request: Request, { params }: SitePageProps) {
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>${escapeXml(siteConfig.name)} ${m.site_meta_changelog({}, { locale }).toLowerCase()}</title>
-    <link>${absoluteUrl(sitePath("/changelog", locale))}</link>
+    <link>${absoluteUrl(sitePath("/changelog/", locale))}</link>
     <description>${m.site_meta_release_summary({}, { locale })}</description>
     <language>${locale === "en" ? "en-us" : "pt-BR"}</language>
     <atom:link href="${absoluteUrl(sitePath("/changelog/feed.xml", locale))}" rel="self" type="application/rss+xml" />

@@ -250,6 +250,11 @@ compozy agent heartbeat write reviewer --file HEARTBEAT.md --if-match sha256:123
 compozy agent heartbeat status reviewer --json
 ```
 
+You can also edit `HEARTBEAT.md` in an editor. Before a managed write, delete, or rollback replaces a
+file that changed outside CompozyOS, the service stores the current text as a revision with the actor
+`system`. Roll back to that revision to restore your text. If the service cannot store the text, the
+operation fails and the file does not change.
+
 There is no `compozy agent heartbeat refresh` command in MVP. Managed writes create new snapshots,
 and manual wake resolves the current file even when no managed write has created a snapshot.
 
@@ -498,8 +503,10 @@ safety pauses remain unchanged. If an idle-released child also used the removed
 definition, its queued work can reload the same runtime from its accepted definition;
 new sessions and runtime switches still require an available definition.
 
-Held prompt results and queued inputs include `held_reason` and `held_instance_id`.
-A session with held input shows Needs attention; its status includes a `held_input`
+Held prompt results and queued inputs include `held_reason` and `held_instance_id`. A wake that
+[waits for a provider limit](/docs/agents/providers#wait-for-a-provider-limit-to-reset) has the reason
+`provider_limit` and `held_until` instead of an instance. It continues by itself.
+A session with input that a paused instance holds shows Needs attention; its status includes a `held_input`
 work signal with the reason and instance. Holds belonging to an archived instance
 report `instance_archived`. Restore the instance before you resume work. Archiving a
 paused instance holds its descendants even when the pause was caused by a missing

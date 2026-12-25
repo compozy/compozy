@@ -20,6 +20,9 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/api/ginutil"
+	commandpkg "github.com/compozy/compozy/internal/command"
+	"github.com/compozy/compozy/internal/computers"
 	"github.com/compozy/compozy/internal/diagnostics"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
@@ -41,7 +44,7 @@ func TestRespondErrorCancellation(t *testing.T) {
 		{"Should classify wrapped cancellation", fmt.Errorf("read: %w", context.Canceled), false, 500, 499},
 		{"Should classify canceled read commits", sql.ErrTxDone, true, 500, 499},
 		{"Should preserve live double commit errors", sql.ErrTxDone, false, 500, 500},
-		{"Should preserve request deadlines", context.DeadlineExceeded, false, 500, 500},
+		{"Should answer an expired deadline with a gateway timeout", context.DeadlineExceeded, false, 500, 504},
 		{"Should preserve database lock failures", errors.New("database is locked"), false, 500, 500},
 		{"Should retain server failures after the client disconnects", errors.New("database is locked"), true, 500, 499},
 		{"Should avoid server warnings for disconnected client errors", errors.New("unknown session"), true, 404, 499},
@@ -77,10 +80,92 @@ func TestRespondErrorCancellation(t *testing.T) {
 				} else if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), tc.err.Error()) || !strings.Contains(logs.String(), "original_status=500") {
 					t.Fatalf("disconnected server failure lost its cause: %s", logs.String())
 				}
-			} else if payload.Error != http.StatusText(http.StatusInternalServerError) || !strings.Contains(logs.String(), tc.err.Error()) {
+				return
+			}
+			want := http.StatusText(http.StatusInternalServerError)
+			if tc.status == http.StatusGatewayTimeout {
+				want = "The request took too long. Try again."
+			}
+			if payload.Error != want || !strings.Contains(logs.String(), tc.err.Error()) {
 				t.Fatalf("failure = %s, logs = %s", response.Body.String(), logs.String())
 			}
 		})
+	}
+}
+
+// Invariant: a writer with its own error payload follows the rules of RespondError. The request line keeps the cause
+// of a server error, and a request that its client left is no failure.
+func TestDomainErrorWriters(t *testing.T) {
+	t.Parallel()
+	handlers := &BaseHandlers{MaskInternalErrors: true}
+	for name, respond := range map[string]func(*gin.Context, error){
+		"label": func(c *gin.Context, err error) {
+			respondLabelError(c, errors.Join(store.LabelFailure("unavailable", nil), err))
+		},
+		"browser":        browserError,
+		"panel":          func(c *gin.Context, err error) { respondSessionPanel(c, http.StatusOK, nil, err) },
+		"tool":           handlers.respondToolError,
+		"terminal":       handlers.respondTerminalError,
+		"app token":      func(c *gin.Context, err error) { RespondAppTokenError(c, err, false) },
+		"ingress":        handlers.respondIngressError,
+		"profile":        respondProfileError,
+		"window manager": func(c *gin.Context, err error) { handlers.respondWindowManagerError(c, "ws-1", err) },
+		"cmd palette":    func(c *gin.Context, err error) { handlers.respondCmdPaletteError(c, "ws-1", err) },
+		"computer": func(c *gin.Context, err error) {
+			handlers.computerResult(c, 0, nil, fmt.Errorf("%w: %w", computers.ErrRequestFailed, err))
+		},
+	} {
+		for _, tc := range []struct {
+			name     string
+			err      error
+			canceled bool
+			level    string
+			cause    string
+		}{
+			{
+				name: "Should keep the cause of a live failure", err: errors.New("database is locked"),
+				level: "level=ERROR", cause: "database is locked",
+			},
+			{
+				name: "Should keep the cause after the client left", err: errors.New("database is locked"),
+				canceled: true, level: "level=WARN", cause: "database is locked",
+			},
+			{
+				name: "Should not report a canceled read", err: fmt.Errorf("read: %w", context.Canceled),
+				canceled: true, level: "level=DEBUG",
+			},
+		} {
+			t.Run(tc.name+" in the "+name+" writer", func(t *testing.T) {
+				t.Parallel()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				if tc.canceled {
+					cancel()
+				}
+				var logs strings.Builder
+				requestLog := ginutil.RequestLog{
+					Logger:  slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+					Message: "test: request",
+					Surface: ginutil.SurfaceHTTP,
+				}
+				engine := gin.New()
+				engine.Use(requestLog.Middleware())
+				engine.GET("/api/fixture", func(c *gin.Context) { respond(c, tc.err) })
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(
+					response, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/fixture", http.NoBody),
+				)
+				if tc.canceled != (response.Code == statusClientClosedRequest) ||
+					response.Code < http.StatusBadRequest {
+					t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+				}
+				line := logs.String()
+				if !strings.Contains(line, tc.level) || !strings.Contains(line, tc.cause) ||
+					strings.Contains(line, "error=") != (tc.cause != "") {
+					t.Fatalf("request line = %s, want %s with cause %q", line, tc.level, tc.cause)
+				}
+			})
+		}
 	}
 }
 
@@ -229,12 +314,14 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	tests := []struct {
-		name       string
-		status     int
-		err        error
-		mask       bool
-		wantErr    string
-		wantStatus int
+		name           string
+		status         int
+		err            error
+		mask           bool
+		wantErr        string
+		wantCode       string
+		wantStatus     int
+		wantRetryAfter string
 	}{
 		{name: "unknown error fallback", status: 0, err: nil, mask: false, wantErr: "unknown error", wantStatus: 200},
 		{
@@ -252,6 +339,59 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 			mask:       true,
 			wantErr:    admission.ErrDraining.Error(),
 			wantStatus: http.StatusServiceUnavailable,
+
+			wantRetryAfter: "2",
+		},
+		{
+			name:       "Should tell the client when to retry a daemon that starts",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("create session: %w", admission.ErrStarting),
+			mask:       true,
+			wantErr:    admission.ErrStarting.Error(),
+			wantCode:   admission.StartingCode,
+			wantStatus: http.StatusServiceUnavailable,
+
+			wantRetryAfter: "2",
+		},
+		{
+			name:       "Should not promise a retry time for another unavailable service",
+			status:     http.StatusServiceUnavailable,
+			err:        errors.New("scanner is off"),
+			wantErr:    "scanner is off",
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "Should report a missing project folder that no domain mapped",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("accept: %w", workspacepkg.ErrWorkspaceRootMissing),
+			mask:       true,
+			wantErr:    "accept: " + workspacepkg.ErrWorkspaceRootMissing.Error(),
+			wantCode:   "workspace_root_missing",
+			wantStatus: http.StatusGone,
+		},
+		{
+			name:       "Should hide the cause of an expired deadline on a masked transport",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("read private index: %w", context.DeadlineExceeded),
+			mask:       true,
+			wantErr:    "The request took too long. Try again.",
+			wantCode:   "request_timed_out",
+			wantStatus: http.StatusGatewayTimeout,
+		},
+		{
+			name:       "Should name the cause of an expired deadline on an operator transport",
+			status:     http.StatusInternalServerError,
+			err:        fmt.Errorf("read index: %w", context.DeadlineExceeded),
+			wantErr:    "The request took too long. Try again. (read index: context deadline exceeded)",
+			wantCode:   "request_timed_out",
+			wantStatus: http.StatusGatewayTimeout,
+		},
+		{
+			name:       "Should keep the status that a domain chose for its own deadline",
+			status:     http.StatusBadGateway,
+			err:        fmt.Errorf("draft: %w", context.DeadlineExceeded),
+			wantErr:    "draft: context deadline exceeded",
+			wantStatus: http.StatusBadGateway,
 		},
 	}
 
@@ -270,8 +410,12 @@ func TestRespondErrorFallbackBranches(t *testing.T) {
 			if payload.Error != tt.wantErr {
 				t.Fatalf("payload.Error = %q, want %q", payload.Error, tt.wantErr)
 			}
-			if recorder.Code != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", recorder.Code, tt.wantStatus)
+			if recorder.Code != tt.wantStatus || payload.Code != tt.wantCode {
+				t.Fatalf("status = %d, code = %q, want %d and %q",
+					recorder.Code, payload.Code, tt.wantStatus, tt.wantCode)
+			}
+			if got := recorder.Header().Get("Retry-After"); got != tt.wantRetryAfter {
+				t.Fatalf("Retry-After = %q, want %q", got, tt.wantRetryAfter)
 			}
 		})
 	}
@@ -323,6 +467,30 @@ func TestRespondErrorDiagnosticPayload(t *testing.T) {
 		for _, leaked := range []string{"api-secret", "sk-secret", "cause-secret"} {
 			if body := recorder.Body.String(); strings.Contains(body, leaked) {
 				t.Fatalf("response body = %s leaked %q", body, leaked)
+			}
+		}
+	})
+	t.Run("Should keep the diagnostic code of a derive failure after an expired deadline", func(t *testing.T) {
+		t.Parallel()
+		item := diagnostics.NewItem(diagnostics.ItemSpec{
+			ID:            "daemon.unavailable",
+			Code:          contract.CodeDaemonUnavailable,
+			Category:      contract.CategoryDaemon,
+			Title:         "Daemon unavailable",
+			Message:       "The start took too long.",
+			Severity:      contract.SeverityError,
+			DataFreshness: contract.FreshnessLive,
+		})
+		for _, tc := range []struct {
+			err      error
+			wantCode string
+		}{
+			{diagnostics.NewStructuredError(item, context.DeadlineExceeded), contract.CodeDaemonUnavailable},
+			{fmt.Errorf("start: %w", context.DeadlineExceeded), "request_timed_out"},
+		} {
+			payload := deriveErrorPayload(ErrorPayloadForStatus(http.StatusInternalServerError, tc.err, true), tc.err)
+			if payload.Code != tc.wantCode {
+				t.Fatalf("derive payload code = %q, want %q", payload.Code, tc.wantCode)
 			}
 		}
 	})
@@ -385,6 +553,24 @@ func TestRespondOpenAIErrorRedaction(t *testing.T) {
 		}
 		if !strings.Contains(payload.Error.Message, "[REDACTED]") {
 			t.Fatalf("payload.Error.Message = %q, want redacted marker", payload.Error.Message)
+		}
+	})
+	t.Run("Should answer an expired deadline like the other routes", func(t *testing.T) {
+		t.Parallel()
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+
+		RespondOpenAIError(
+			ctx, http.StatusInternalServerError, fmt.Errorf("read models: %w", context.DeadlineExceeded), true,
+		)
+
+		var payload contract.OpenAIErrorResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("json.Unmarshal() error = %v", err)
+		}
+		if recorder.Code != http.StatusGatewayTimeout || payload.Error.Type != "server_error" ||
+			payload.Error.Message != "The request took too long. Try again." {
+			t.Fatalf("status = %d, payload = %#v", recorder.Code, payload.Error)
 		}
 	})
 }
@@ -639,6 +825,45 @@ func TestMCPReloadAdmissionErrorContract(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should name the provider and the next action when the provider does not start", func(t *testing.T) {
+		t.Parallel()
+		const secret = "sk-live-0123456789abcdefghijklmnopqrstuv"
+		// A missing executable carries os.ErrNotExist, which must not read as a missing session.
+		cause := fmt.Errorf("start adapter: %w: Authorization: Bearer %s", os.ErrNotExist, secret)
+		err := fmt.Errorf("prepare prompt runtime: %w", &session.ProviderStartError{Provider: "codex", Cause: cause})
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		RespondError(ctx, StatusForSessionError(err), err, true)
+		var payload contract.ErrorPayload
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusConflict || payload.Code != session.ProviderStartFailedCode ||
+			!payload.Retryable || payload.Details["provider"] != "codex" || payload.Details["provider_name"] == "" ||
+			!strings.Contains(payload.Error, "Retry, or select another provider.") ||
+			!strings.Contains(payload.Error, "Your message wasn't sent.") {
+			t.Fatalf("provider start refusal = %d %+v", recorder.Code, payload)
+		}
+		if !strings.Contains(payload.ProviderError, os.ErrNotExist.Error()) ||
+			strings.Contains(recorder.Body.String(), secret) {
+			t.Fatalf("provider_error = %q, want the redacted cause", payload.ProviderError)
+		}
+	})
+	t.Run("Should refuse a message whose skill left the session", func(t *testing.T) {
+		t.Parallel()
+		err := fmt.Errorf("session: expand invoked skills: %w: %s", commandpkg.ErrUnavailable, "/review")
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		RespondError(ctx, StatusForSessionError(err), err, true)
+		var payload contract.ErrorPayload
+		if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != http.StatusConflict || payload.Code != "command_unavailable" ||
+			!strings.Contains(payload.Error, "/review") {
+			t.Fatalf("unavailable skill refusal = %d %+v", recorder.Code, payload)
+		}
+	})
 	t.Run("Should preserve the derive admission code during boot", func(t *testing.T) {
 		t.Parallel()
 		failure := deriveFailure(admission.ErrStarting, "")

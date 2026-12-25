@@ -1521,7 +1521,7 @@ func (d detachedAccountHost) stop(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 20*time.Second)
 	defer cancel()
 	output, err := d.command(ctx, "", "daemon", "stop").CombinedOutput()
-	if err != nil && !strings.Contains(string(output), "cli: daemon is not running") {
+	if err != nil && !strings.Contains(string(output), "daemon is not running") {
 		t.Errorf("stop detached account fixture: %s (%v)", output, err)
 	}
 }

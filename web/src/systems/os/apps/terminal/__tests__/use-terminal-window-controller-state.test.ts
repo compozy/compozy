@@ -646,7 +646,7 @@ describe("terminal window close lifecycle", () => {
         description:
           error.status === 409
             ? "The terminal changed while closing. Try again."
-            : "The daemon could not confirm an idle prompt. Try closing the terminal again.",
+            : "CompozyOS could not confirm an idle prompt. Try closing the terminal again.",
       });
     }
   );

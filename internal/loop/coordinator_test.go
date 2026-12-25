@@ -632,6 +632,10 @@ func TestCoordinatorActionExecutionInputShouldCarryPinnedPolicyAndSessionProvena
 		if !ok || provider.SafeActionFailure().Code != string(ReasonCodeActionMaterializationFailed) {
 			t.Fatalf("ExecuteActionRun() failure = %#v, want routable authoring code", provider)
 		}
+		if cause := provider.SafeActionFailure().Cause; !strings.Contains(cause, "nodes.consumer.params.prompt") ||
+			!strings.Contains(cause, "summary") {
+			t.Fatalf("ExecuteActionRun() cause = %q, want the authored field and the missing reference", cause)
+		}
 	})
 
 	t.Run("Should expose externalized outputs to action templates without replacing their refs", func(t *testing.T) {

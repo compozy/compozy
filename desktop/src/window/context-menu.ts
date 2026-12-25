@@ -17,6 +17,21 @@ type SpellcheckSession = Pick<
   | "addWordToSpellCheckerDictionary"
 >;
 
+export function applySpellcheck(
+  session: SpellcheckSession,
+  settings: SpellcheckSettings,
+  platform: NodeJS.Platform
+): void {
+  if (platform !== "darwin") {
+    const languages = settings.languages.filter(language =>
+      session.availableSpellCheckerLanguages.includes(language)
+    );
+    if (languages.length) session.setSpellCheckerLanguages(languages);
+  }
+  // Setting languages enables spellchecking on Windows and Linux.
+  session.setSpellCheckerEnabled(settings.enabled);
+}
+
 type Context = Pick<
   ContextMenuParams,
   | "isEditable"
@@ -25,11 +40,20 @@ type Context = Pick<
   | "editFlags"
   | "misspelledWord"
   | "dictionarySuggestions"
+  | "mediaType"
+  | "hasImageContents"
+  | "srcURL"
+  | "x"
+  | "y"
 >;
+
+type MenuPage = Pick<WebContents, "replaceMisspelling" | "copyImageAt" | "downloadURL"> & {
+  readonly session: SpellcheckSession;
+};
 
 export function productContextMenu(
   params: Context,
-  contents: { session: SpellcheckSession; replaceMisspelling(word: string): void },
+  contents: MenuPage,
   copyLink: (url: string) => void,
   settingsChanged: (settings: SpellcheckSettings) => void,
   platform: NodeJS.Platform
@@ -100,6 +124,24 @@ export function productContextMenu(
       label: m.desktop_menu_copy({}, { locale }),
       enabled: params.editFlags.canCopy,
     });
+  }
+  if (params.mediaType === "image") {
+    const image: MenuItemConstructorOptions[] = [];
+    if (params.hasImageContents) {
+      image.push({
+        label: m.desktop_menu_copy_image({}, { locale }),
+        click: () => contents.copyImageAt(params.x, params.y),
+      });
+    }
+    if (params.srcURL) {
+      // Electron asks for the place of the file, because the product session has no download rule.
+      image.push({
+        label: m.desktop_menu_save_image({}, { locale }),
+        click: () => contents.downloadURL(params.srcURL),
+      });
+    }
+    if (items.length && image.length) items.push({ type: "separator" });
+    items.push(...image);
   }
   if (params.linkURL) {
     if (items.length) items.push({ type: "separator" });

@@ -137,7 +137,10 @@ func runAuthSession(ctx context.Context, params authSessionParams) (err error) {
 	if ctx == nil {
 		return errors.New("acp: authentication context is required")
 	}
-	driver := New(WithControlTimeout(authproviders.DefaultProviderAuthCommandTimeout))
+	driver := New(
+		WithControlTimeout(authproviders.DefaultProviderAuthCommandTimeout),
+		WithLogger(inspectionLogger()),
+	)
 	if params.output != nil {
 		sinkLauncher := newLocalLauncher(driver.logger, driver.stopTimeout, 0)
 		sinkLauncher.stderrSink = params.output

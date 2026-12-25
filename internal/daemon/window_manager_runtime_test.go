@@ -87,7 +87,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 			t.Fatalf("Rebuild() error = %v", err)
 		}
 		state := &bootState{logger: discardLogger(), hookDispatcher: dispatcher}
-		observer := newWindowManagerHookObserver(state)
+		observer := newWindowManagerHookObserver(state, "profile-marketing")
 		canceled, cancel := context.WithCancel(t.Context())
 		cancel()
 
@@ -110,6 +110,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 			select {
 			case payload := <-seen:
 				if payload.Event != item.hook ||
+					payload.ProfileID != "profile-marketing" ||
 					payload.WorkspaceID != "workspace-a" ||
 					payload.Revision != 7 ||
 					payload.CommandID != string(item.command) ||
@@ -200,7 +201,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 		for _, testCase := range cases {
 			t.Run("Should map "+testCase.name, func(t *testing.T) {
 				t.Parallel()
-				dispatches := windowManagerHookPayloads(testCase.event)
+				dispatches := windowManagerHookPayloads(store.DefaultProfileID, testCase.event)
 				if len(dispatches) != len(testCase.want) {
 					t.Fatalf("dispatch count = %d, want %d: %+v", len(dispatches), len(testCase.want), dispatches)
 				}
@@ -221,7 +222,7 @@ func TestWindowManagerHookBridge(t *testing.T) {
 
 	t.Run("Should tolerate an unavailable late-bound dispatcher", func(t *testing.T) {
 		t.Parallel()
-		observer := newWindowManagerHookObserver(&bootState{logger: discardLogger()})
+		observer := newWindowManagerHookObserver(&bootState{logger: discardLogger()}, store.DefaultProfileID)
 		observer(t.Context(), windowmanager.Event{
 			WorkspaceID: "workspace-a",
 			CommandID:   windowmanager.CommandDesktopCreate,
@@ -241,32 +242,7 @@ func TestWindowManagerWorkspaceDeletionGate(t *testing.T) {
 			t.Fatalf("StageWorkspaceDeletion() error = %v", err)
 		}
 		sessionPreparation := &windowManagerSessionRemovalPreparation{}
-		sessions := &windowManagerRemovalSessionManager{
-			fakeSessionManager: &fakeSessionManager{},
-			workspaceID:        fixture.workspace.ID,
-			preparation:        sessionPreparation,
-		}
-		terminals, err := terminalpkg.NewManager(terminalpkg.WithJournal(nativeTerminalJournalStub{}))
-		if err != nil {
-			t.Fatalf("terminal.NewManager() error = %v", err)
-		}
-		if err := terminals.Start(ctx); err != nil {
-			t.Fatalf("terminal manager Start() error = %v", err)
-		}
-		t.Cleanup(func() {
-			shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 3*time.Second)
-			defer cancel()
-			if err := terminals.Shutdown(shutdownCtx); err != nil {
-				t.Errorf("terminal manager Shutdown() error = %v", err)
-			}
-		})
-		state := &bootState{
-			windowManagerStoreResolver: fixture.storeResolver,
-			windowManagerStore:         fixture.engine,
-			windowManagers:             fixture.registry,
-			workspaceResolver:          fixture.resolver,
-			terminals:                  terminals,
-		}
+		state, sessions := newWorkspaceDeletionOwners(t, &fixture, sessionPreparation)
 		cleanup := &bootCleanup{}
 		if err := configureWorkspaceDeletionLifecycle(ctx, state, sessions, cleanup); err != nil {
 			t.Fatalf("configureWorkspaceDeletionLifecycle() error = %v", err)
@@ -281,6 +257,137 @@ func TestWindowManagerWorkspaceDeletionGate(t *testing.T) {
 		}
 		if err := fixture.resolver.DrainUnregisters(ctx); err != nil {
 			t.Fatalf("DrainUnregisters() error = %v", err)
+		}
+	})
+
+	t.Run("Should start beside a removal that an unreadable layout holds and finish it by request", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newDaemonWindowManagerFixture(t)
+		ctx := testutil.Context(t)
+		putAllProjectsLayout := func(raw []byte) {
+			t.Helper()
+			if _, err := fixture.engine.Apply(
+				ctx,
+				clientstate.WorkspaceID(windowmanager.GlobalDesktopWorkspaceID),
+				windowManagerStateDomain,
+				[]clientstate.Op{
+					{Kind: clientstate.OpPut, Key: windowManagerSnapshotKey(testWindowManagerProfileID), Value: raw},
+				},
+				clientstate.ApplyOptions{},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		putAllProjectsLayout([]byte(`{"version":7}`))
+		if err := fixture.database.StageWorkspaceDeletion(ctx, fixture.workspace.ID); err != nil {
+			t.Fatalf("StageWorkspaceDeletion() error = %v", err)
+		}
+		sessionPreparation := &windowManagerSessionRemovalPreparation{}
+		state, sessions := newWorkspaceDeletionOwners(t, &fixture, sessionPreparation)
+		if err := configureWorkspaceDeletionLifecycle(ctx, state, sessions, &bootCleanup{}); err != nil {
+			t.Fatalf("a held removal stopped the start: %v", err)
+		}
+		if _, err := fixture.database.GetWorkspaceDeletionIntent(ctx, fixture.workspace.ID); err != nil {
+			t.Fatalf("GetWorkspaceDeletionIntent() error = %v, want the held intent", err)
+		}
+
+		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{Workspaces: fixture.resolver})
+		router := gin.New()
+		router.DELETE("/api/workspaces/:workspace_id", handlers.DeleteWorkspace)
+		remove := func() *httptest.ResponseRecorder {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodDelete,
+				"/api/workspaces/"+fixture.workspace.ID, nil))
+			return response
+		}
+		held := remove()
+		var payload contract.ErrorPayload
+		if err := json.Unmarshal(held.Body.Bytes(), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if held.Code != http.StatusServiceUnavailable ||
+			payload.Code != string(contract.WindowManagerErrorUnavailable) {
+			t.Fatalf("held removal: HTTP %d body=%s", held.Code, held.Body)
+		}
+
+		repaired, err := json.Marshal(
+			daemonWindowManagerSnapshot(windowmanager.GlobalDesktopWorkspaceID, 0, "Repaired"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		putAllProjectsLayout(repaired)
+		if finished := remove(); finished.Code != http.StatusNoContent {
+			t.Fatalf("finished removal: HTTP %d body=%s", finished.Code, finished.Body)
+		}
+		if _, err := fixture.database.GetWorkspaceDeletionIntent(
+			ctx, fixture.workspace.ID,
+		); !errors.Is(err, workspacepkg.ErrWorkspaceDeletionIntentNotFound) {
+			t.Fatalf("GetWorkspaceDeletionIntent() error = %v, want finalized intent", err)
+		}
+		if sessionPreparation.commits != 1 {
+			t.Fatalf("session preparation commits = %d, want 1", sessionPreparation.commits)
+		}
+	})
+
+	t.Run("Should serve the layouts of other projects during a slow project lookup", func(t *testing.T) {
+		t.Parallel()
+
+		getter := newHeldWorkspaceGetter("ws_slow")
+		resolver := &windowManagerStoreWorkspaceResolver{
+			resolver: getter,
+			logger:   discardLogger(),
+			records:  make(map[clientstate.WorkspaceID]windowManagerWorkspaceRecord),
+		}
+		resolve := func(workspaceID clientstate.WorkspaceID) <-chan error {
+			result := make(chan error, 1)
+			go func() {
+				_, err := resolver.ResolveWorkspace(t.Context(), workspaceID)
+				result <- err
+			}()
+			return result
+		}
+		slow := resolve("ws_slow")
+		testutil.Receive(t, "the slow lookup", 5*time.Second, getter.entered)
+		if err := testutil.Receive(t, "the other project", 5*time.Second, resolve("ws_other")); err != nil {
+			t.Fatalf("ResolveWorkspace(ws_other) error = %v", err)
+		}
+		close(getter.release)
+		if err := testutil.Receive(t, "the slow project", 5*time.Second, slow); err != nil {
+			t.Fatalf("ResolveWorkspace(ws_slow) error = %v", err)
+		}
+	})
+
+	t.Run("Should refuse a layout whose project is removed during its lookup", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newDaemonWindowManagerFixture(t)
+		ctx := testutil.Context(t)
+		getter := newHeldWorkspaceGetter(fixture.workspace.ID)
+		fixture.storeResolver.resolver = getter
+		result := make(chan error, 1)
+		go func() {
+			_, err := fixture.storeResolver.ResolveWorkspace(ctx, clientstate.WorkspaceID(fixture.workspace.ID))
+			result <- err
+		}()
+		testutil.Receive(t, "the lookup before the removal", 5*time.Second, getter.entered)
+		preparation, err := fixture.storeResolver.prepareRemoval(fixture.workspace, fixture.engine, fixture.registry)
+		if err != nil {
+			t.Fatalf("prepareRemoval() error = %v", err)
+		}
+		if err := preparation.BeforeDelete(ctx); err != nil {
+			t.Fatalf("BeforeDelete() error = %v", err)
+		}
+		if err := preparation.Commit(ctx); err != nil {
+			t.Fatalf("Commit() error = %v", err)
+		}
+		getter.removed = true
+		close(getter.release)
+		if err := testutil.Receive(
+			t, "the refused layout", 5*time.Second, result,
+		); !errors.Is(err, clientstate.ErrWorkspaceNotFound) {
+			t.Fatalf("ResolveWorkspace() error = %v, want ErrWorkspaceNotFound", err)
 		}
 	})
 
@@ -872,6 +979,72 @@ edge_band = false
 	})
 }
 
+// newWorkspaceDeletionOwners builds the runtime owners that one project removal needs.
+func newWorkspaceDeletionOwners(
+	t *testing.T,
+	fixture *daemonWindowManagerFixture,
+	preparation workspacepkg.UnregisterPreparation,
+) (*bootState, SessionManager) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	terminals, err := terminalpkg.NewManager(terminalpkg.WithJournal(nativeTerminalJournalStub{}))
+	if err != nil {
+		t.Fatalf("terminal.NewManager() error = %v", err)
+	}
+	if err := terminals.Start(ctx); err != nil {
+		t.Fatalf("terminal manager Start() error = %v", err)
+	}
+	t.Cleanup(func() {
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		if err := terminals.Shutdown(shutdownCtx); err != nil {
+			t.Errorf("terminal manager Shutdown() error = %v", err)
+		}
+	})
+	state := &bootState{
+		windowManagerStoreResolver: fixture.storeResolver,
+		windowManagerStore:         fixture.engine,
+		windowManagers:             fixture.registry,
+		workspaceResolver:          fixture.resolver,
+		terminals:                  terminals,
+	}
+	return state, &windowManagerRemovalSessionManager{
+		fakeSessionManager: &fakeSessionManager{},
+		workspaceID:        fixture.workspace.ID,
+		preparation:        preparation,
+	}
+}
+
+// heldWorkspaceGetter finds every project and holds the first lookup of one project until release.
+type heldWorkspaceGetter struct {
+	held    string
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	// removed is set only while the first lookup waits for release.
+	removed bool
+}
+
+func newHeldWorkspaceGetter(held string) *heldWorkspaceGetter {
+	return &heldWorkspaceGetter{held: held, entered: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (g *heldWorkspaceGetter) Get(ctx context.Context, id string) (workspacepkg.Workspace, error) {
+	if g.removed {
+		return workspacepkg.Workspace{}, workspacepkg.ErrWorkspaceNotFound
+	}
+	if id == g.held {
+		g.once.Do(func() {
+			close(g.entered)
+			select {
+			case <-g.release:
+			case <-ctx.Done():
+			}
+		})
+	}
+	return workspacepkg.Workspace{ID: id}, nil
+}
+
 type windowManagerRemovalSessionManager struct {
 	*fakeSessionManager
 	workspaceID string
@@ -983,8 +1156,7 @@ func TestWindowManagerUserSessionDeletion(t *testing.T) {
 			}
 		}
 		reconciler := &windowManagerSessionReconciler{registry: fixture.registry}
-		reconciler.SetReady()
-		if err := reconciler.ReconcileDeletedSession(ctx, testWindowManagerProfileID, "", sessionID); err != nil {
+		if err := reconciler.ReconcileDeletedSessions(ctx, []string{sessionID}); err != nil {
 			t.Fatal(err)
 		}
 		for _, partition := range partitions {
@@ -1034,7 +1206,7 @@ func TestWindowManagerCrossPartitionRetirement(t *testing.T) {
 		err := f.registry.reconcilePartitions(
 			ctx,
 			false,
-			func(m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
+			func(ctx context.Context, m *windowmanager.Manager, partition windowmanager.WorkspaceID) error {
 				_, err := m.Snapshot(ctx, partition)
 				visited[partition] = err == nil
 				return err
@@ -1043,6 +1215,19 @@ func TestWindowManagerCrossPartitionRetirement(t *testing.T) {
 		if !errors.Is(err, windowmanager.ErrUnavailable) || len(visited) != 3 ||
 			!visited[windowmanager.UserDesktopWorkspaceID] || strings.Count(err.Error(), "reconcile profile") != 2 {
 			t.Fatalf("strict sweep visited=%v error=%v", visited, err)
+		}
+		failure := errors.New("layout write failed")
+		attempts := 0
+		err = f.registry.reconcilePartitions(
+			ctx,
+			false,
+			func(context.Context, *windowmanager.Manager, windowmanager.WorkspaceID) error {
+				attempts++
+				return failure
+			},
+		)
+		if !errors.Is(err, failure) || errors.Is(err, errWindowPartitionsUnavailable) || attempts != 3 {
+			t.Fatalf("sweep with another failure visited=%d error=%v", attempts, err)
 		}
 	})
 	for _, retirement := range []string{"session", "workspace"} {
@@ -1109,14 +1294,8 @@ func TestWindowManagerCrossPartitionRetirement(t *testing.T) {
 				}
 			})
 			reconciler := &windowManagerSessionReconciler{registry: reloaded}
-			reconciler.SetReady()
 			if retirement == "session" {
-				if err := reconciler.ReconcileDeletedSession(
-					ctx,
-					"unrelated-profile",
-					"",
-					"deleted-session",
-				); err != nil {
+				if err := reconciler.ReconcileDeletedSessions(ctx, []string{"deleted-session"}); err != nil {
 					t.Fatal(err)
 				}
 			} else if err := reloaded.ReconcileUnregisteredWorkspace(ctx, fixture.workspace.ID); err != nil {
@@ -1483,7 +1662,7 @@ func TestWindowManagerBootTerminals(t *testing.T) {
 				}
 			})
 			d.logger = slog.New(slog.NewJSONHandler(logs, nil))
-			offline, healthy, before := seedWorkspaceLayoutsForBoot(t, homePaths)
+			offline, healthy := seedWorkspaceLayoutsForBoot(t, homePaths)
 			tc.makeOffline(t, offline.RootDir)
 
 			runtime := bootDaemonWithWindowManager(t, d)
@@ -1491,29 +1670,31 @@ func TestWindowManagerBootTerminals(t *testing.T) {
 			if err != nil || info.ReadinessPhase != string(contract.DaemonReadinessReady) {
 				t.Fatalf("daemon readiness = %q, error = %v", info.ReadinessPhase, err)
 			}
-			after, err := runtime.WindowManagers.engine.Get(ctx, clientstate.WorkspaceID(offline.ID),
-				windowManagerStateDomain, windowManagerSnapshotKey(store.DefaultProfileID))
-			if err != nil || after.Rev != before.Rev || !bytes.Equal(after.Value, before.Value) {
-				t.Fatalf("unavailable workspace layout changed: revision = %d, want %d, error = %v",
-					after.Rev, before.Rev, err)
+			logBytes, err := os.ReadFile(logs.Name())
+			if err != nil {
+				t.Fatal(err)
 			}
-			assertBootPartitionWarning(t, logs.Name(), offline.ID)
+			if strings.Contains(string(logBytes), "window_manager.partition_reconciliation_skipped") {
+				t.Fatalf("a missing project folder skipped a layout: %s", logBytes)
+			}
 
 			manager, err := runtime.WindowManagers.For(store.DefaultProfileID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			snapshot, err := manager.Snapshot(ctx, windowmanager.WorkspaceID(healthy.ID))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, exists := snapshot.Windows["terminal-stale"]; exists {
-				t.Fatal("stale terminal survived in healthy workspace")
-			}
-			bound, exists := snapshot.Windows["session-bound"]
-			if !exists || bound.InstanceKey != nil || bound.Route.Pathname != "/sessions" ||
-				len(bound.Route.Search) != 0 {
-				t.Fatalf("healthy workspace session window still bound: %+v", bound)
+			for _, workspace := range []workspacepkg.Workspace{offline, healthy} {
+				snapshot, err := manager.Snapshot(ctx, windowmanager.WorkspaceID(workspace.ID))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, exists := snapshot.Windows["terminal-stale"]; exists {
+					t.Fatalf("stale terminal survived in the %s workspace", workspace.Name)
+				}
+				bound, exists := snapshot.Windows["session-bound"]
+				if !exists || bound.InstanceKey != nil || bound.Route.Pathname != "/sessions" ||
+					len(bound.Route.Search) != 0 {
+					t.Fatalf("session window of the %s workspace still bound: %+v", workspace.Name, bound)
+				}
 			}
 		})
 	}
@@ -1548,16 +1729,10 @@ func TestWindowManagerBootTerminals(t *testing.T) {
 		f := newDaemonWindowManagerFixture(t)
 		putDaemonState(t, &f, windowManagerSnapshotKey(testWindowManagerProfileID), []byte(`{"version":7}`))
 		reconciler := &windowManagerSessionReconciler{registry: f.registry}
-		reconciler.SetReady()
-		if err := reconciler.ReconcileDeletedSession(
-			t.Context(),
-			testWindowManagerProfileID,
-			"",
-			"deleted",
-		); !errors.Is(
+		if err := reconciler.ReconcileDeletedSessions(t.Context(), []string{"deleted"}); !errors.Is(
 			err,
-			windowmanager.ErrUnavailable,
-		) {
+			session.ErrWindowPartitionsUnavailable,
+		) || !errors.Is(err, windowmanager.ErrUnavailable) {
 			t.Fatalf("session deletion error=%v, want unavailable", err)
 		}
 		if err := f.registry.ReconcileUnregisteredWorkspace(
@@ -1571,7 +1746,7 @@ func TestWindowManagerBootTerminals(t *testing.T) {
 		}
 	})
 
-	t.Run("Should close deleted session windows after a partition with a missing root", func(t *testing.T) {
+	t.Run("Should repair every layout beside a project with a missing root", func(t *testing.T) {
 		t.Parallel()
 		f := newDaemonWindowManagerFixture(t)
 		ctx := t.Context()
@@ -1588,41 +1763,48 @@ func TestWindowManagerBootTerminals(t *testing.T) {
 		if healthy.ID < offline.ID {
 			offline, healthy = healthy, offline
 		}
-		sessionID := "session-deleted"
+		sessionID, projectBinding := "session-deleted", json.RawMessage(`"`+healthy.ID+`"`)
 		for _, id := range []string{offline.ID, healthy.ID} {
 			partition := windowmanager.WorkspaceID(id)
-			snapshot, err := f.manager.Snapshot(ctx, partition)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
-				WorkspaceID: partition, ExpectedRevision: snapshot.Revision,
-				Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
-					ID: "deleted-window", App: "session", InstanceKey: &sessionID,
-					Route: windowmanager.RouteIntent{
-						Pathname: "/session/" + sessionID, Search: windowmanager.RouteSearch{},
-					},
-					DesktopID: snapshot.Desktops[0].ID,
+			for _, window := range []windowmanager.WindowSpec{
+				{ID: "deleted-window", App: "session", InstanceKey: &sessionID, Route: windowmanager.RouteIntent{
+					Pathname: "/sessions/" + sessionID, Search: windowmanager.RouteSearch{},
 				}},
-			}); err != nil {
-				t.Fatal(err)
+				{ID: "project-window", App: "session", InstanceKey: new("session-kept"), Route: windowmanager.RouteIntent{
+					Pathname: "/sessions/session-kept", Search: windowmanager.RouteSearch{"workspace": projectBinding},
+				}},
+			} {
+				snapshot, err := f.manager.Snapshot(ctx, partition)
+				if err != nil {
+					t.Fatal(err)
+				}
+				window.DesktopID = snapshot.Desktops[0].ID
+				if _, err := f.manager.Execute(ctx, windowmanager.CommandRequest{
+					WorkspaceID: partition, ExpectedRevision: snapshot.Revision,
+					Payload: windowmanager.OpenWindowCommand{Window: window},
+				}); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
 		renameBootTestWorkspace(t, offline.RootDir)
 
 		reconciler := &windowManagerSessionReconciler{registry: f.registry}
-		reconciler.SetReady()
-		err = reconciler.ReconcileDeletedSession(ctx, testWindowManagerProfileID, "", sessionID)
-		if !errors.Is(err, session.ErrWindowPartitionsUnavailable) || !workspacepkg.IsRootUnavailable(err) {
-			t.Fatalf("ReconcileDeletedSession() error = %v, want an unavailable partition with a missing root", err)
+		if err := reconciler.ReconcileDeletedSessions(ctx, []string{sessionID}); err != nil {
+			t.Fatalf("ReconcileDeletedSessions() error = %v", err)
 		}
-		snapshot, err := f.manager.Snapshot(ctx, windowmanager.WorkspaceID(healthy.ID))
-		if err != nil {
-			t.Fatal(err)
+		if err := f.registry.ReconcileUnregisteredWorkspace(ctx, healthy.ID); err != nil {
+			t.Fatalf("ReconcileUnregisteredWorkspace() error = %v", err)
 		}
-		for _, window := range snapshot.Windows {
-			if window.InstanceKey != nil && *window.InstanceKey == sessionID {
-				t.Fatal("deleted session window survived behind a partition with a missing root")
+		for _, workspace := range []workspacepkg.Workspace{offline, healthy} {
+			snapshot, err := f.manager.Snapshot(ctx, windowmanager.WorkspaceID(workspace.ID))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id, window := range snapshot.Windows {
+				if window.InstanceKey != nil || len(window.Route.Search) != 0 {
+					t.Fatalf("window %s in project %s is still bound: %+v", id, workspace.Name, window)
+				}
 			}
 		}
 	})
@@ -1853,7 +2035,9 @@ func TestWindowManagerTabHookTransitions(t *testing.T) {
 			nil,
 			windowmanager.DefaultConfig(),
 			windowmanager.WithEventObserver(
-				newWindowManagerHookObserver(&bootState{hookDispatcher: dispatcher, logger: discardLogger()}),
+				newWindowManagerHookObserver(
+					&bootState{hookDispatcher: dispatcher, logger: discardLogger()}, store.DefaultProfileID,
+				),
 			),
 		)
 		if err != nil {

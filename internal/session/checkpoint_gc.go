@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -62,12 +63,17 @@ func (m *Manager) walkCheckpointSessions(
 		}
 		// Move and conversation guards can fail before the receipt callback runs.
 		if blocked != nil {
+			if blocked.withholdMove(id, err) {
+				m.logger.DebugContext(ctx, "session: moved session withheld from restart recovery",
+					"session_id", id, "reason", err)
+				continue
+			}
 			blocked.sessions[id] = true
 			if root, readErr := m.sessionCheckoutRoot(ctx, id); readErr == nil {
 				blocked.blockCheckout(root, id)
 			}
 		}
-		failures = append(failures, err)
+		failures = append(failures, fmt.Errorf("session %s: %w", id, err))
 	}
 	return errors.Join(failures...)
 }
@@ -103,7 +109,8 @@ func (m *Manager) CheckpointGC(ctx context.Context) error {
 		owners: owners, known: m.checkpoints.emptySessions, empty: make(map[string]store.SessionFilesStamp),
 	}
 	err := m.walkCheckpointSessions(ctx, nil, sweep, func(ctx context.Context, id string) (retErr error) {
-		if active, ok := m.Get(id); ok && active.CurrentTurnID() != "" {
+		// The record of a turn continues for a moment after the turn ends.
+		if active, ok := m.Get(id); (ok && active.CurrentTurnID() != "") || m.checkpoints.captures(id) {
 			owners.KeepSession(id)
 			return nil
 		}
@@ -312,6 +319,12 @@ func (m *Manager) retryRecoveryPin(ctx context.Context, previous store.CheckoutR
 	}
 	_, err = m.releaseRecoveryPin(ctx, &row)
 	return err
+}
+
+func (c *checkpointServices) captures(id string) bool {
+	c.captureMu.Lock()
+	defer c.captureMu.Unlock()
+	return c.capturing[id] != 0
 }
 
 // A pin can precede its database row. Protect the entire session from the

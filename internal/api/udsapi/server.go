@@ -138,6 +138,7 @@ type Server struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	agentLoader           core.AgentLoader
 	udsExtendedServices

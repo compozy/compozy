@@ -390,7 +390,8 @@ func assertApprovalAfterControllerReconnect(
 	restarted, _ := startConfiguredDaemonAccount(t, f, home, boot)
 	waitForHostLease(t, restarted)
 	waitAccountApproval(t, admin, id, func(a remoteproto.AccountApproval) bool { return a.State == "approved" })
-	f.clock.Advance(time.Second)
+	// The feed returns after a random wait of one to three seconds.
+	f.clock.Advance(3 * time.Second)
 	awaitAccountApprovalResult(t, events, id, "approved")
 	applied := readAccountApproval(t, admin, accountApprovalPath(id))
 	if applied.AppliedResult == nil || *applied.AppliedResult != "approved" {

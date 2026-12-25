@@ -54,7 +54,7 @@ Use `steer_delivery` for the injection outcome; legacy `delivery` describes disp
 An omitted `expected_turn_id` lets the daemon capture the current turn at admission. An explicit
 fence is strict: an obsolete ID returns `409 active_turn_mismatch` with `current_turn_id`, before
 queue mutation or cancellation. CLI `--expected-turn` supplies this fence. The older
-`--expected-turn-id` flag remains supported with a deprecation warning until v0.5.0.
+`--expected-turn-id` flag still works with a deprecation warning. A later release removes it.
 
 Keep both returned identities when retrying an uncertain send:
 
@@ -161,7 +161,8 @@ An interrupt with no text or attachments only stops the active turn; it adds no 
 
 Daemon-authored follow-ups use this same durable queue with `owner_kind: "synthetic"`. They retain
 their prompt metadata through restart and share the dispatch order with human follow-ups. Monitor
-wakes pending for one session merge into one row that reports `coalesced_wakes`. Goal-engine
+wakes pending for one session merge into one row that reports `coalesced_wakes`. The results of its
+child sessions merge the same way into a second row. Goal-engine
 prompts remain internal: queue reads and entry counts exclude them, and queue clear, edit, promote,
 and remove actions cannot control them. Use the dedicated Goal controls to pause or stop Goal work.
 
@@ -217,6 +218,11 @@ The answer has one row for each top-level session, in three groups. `sessions` m
 `messages` match by their text, and `targets` used a file or ran a command. `targets` has rows only when
 the search has `file:` or `cmd:` and no word. `match.session_id` names the session that has the message,
 which can be a subagent of the row. A row of `sessions` has a `match` when `match_count` is more than 0. `truncated` tells which groups have more results.
+
+Each row repeats the slash commands, the provider capabilities, and the permission policy of its session.
+Send `include_capabilities=false` to get small rows from this search or from `GET /api/sessions`. Then
+`available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is
+absent. The read of one session always has them.
 
 Each entry of `query.filters` has a `status`. When one of them is not `applied`, every group is empty.
 

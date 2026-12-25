@@ -21,12 +21,16 @@ func MCPDefinitionDigest(server MCPServer, key []byte) (string, error) {
 		Auth                                   MCPAuthConfig
 		InputValues                            map[string]MCPInputValue
 		CatalogEntry, CatalogVersion           string
+		// Home stays absent for the isolated default, so it does not revoke older approvals.
+		// ToolTimeout is left out: a longer limit gives the server no new access.
+		Home string `json:",omitzero"`
 	}{
 		Transport: server.EffectiveTransport(), Command: server.Command, Args: server.Args,
 		CWD: server.CWD, URL: server.URL, Env: server.Env, Headers: server.Headers,
 		SecretEnv: server.SecretEnv, SecretHeaders: server.SecretHeaders,
 		ReadOnlyTools: server.ReadOnlyTools, Reference: server.Reference, Auth: server.Auth,
 		InputValues: server.InputValues, CatalogEntry: server.CatalogEntry, CatalogVersion: server.CatalogVersion,
+		Home: server.digestHome(),
 	}
 	data, err := json.Marshal(definition, json.Deterministic(true))
 	if err != nil {

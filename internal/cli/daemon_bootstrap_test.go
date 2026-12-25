@@ -246,6 +246,7 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 			installedPath := bootstrapRuntimePath(homePaths)
 			bundlePath := filepath.Join(t.TempDir(), "bundled-compozy")
 			writeFile(t, installedPath, "current-runtime")
+			writeFile(t, filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"0011223344556677"), "older-runtime")
 			if !test.missingBundle {
 				writeFile(t, bundlePath, "replacement-runtime")
 			}
@@ -337,8 +338,9 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					} else {
 						assertErrorContains(t, err, "stopped progressing at 1024 of 2048 rows")
 					}
-					copies, globErr := filepath.Glob(filepath.Join(homePaths.BinDir, ".compozy-bootstrap-backup-*"))
-					if restarts != 1 || globErr != nil || len(copies) != 1 {
+					// The copy of an earlier failure stays too, because this run did not succeed.
+					copies, globErr := filepath.Glob(filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"*"))
+					if restarts != 1 || globErr != nil || len(copies) != 2 {
 						t.Fatalf(
 							"restart failure lost recovery copy: restarts=%d, copies=%v, err=%v",
 							restarts,
@@ -358,16 +360,16 @@ func TestDesktopRuntimeBootstrapReplacement(t *testing.T) {
 					replaced, execution.bundleRequired, test.replaced, test.bundleRequired,
 				)
 			}
-			wantRestarts := 0
+			wantRestarts, wantCopies := 0, 1
 			if test.replaced {
-				wantRestarts = 1
+				wantRestarts, wantCopies = 1, 0
 			}
 			if restarts != wantRestarts {
 				t.Fatalf("restart requests = %d, want %d", restarts, wantRestarts)
 			}
-			copies, err := filepath.Glob(filepath.Join(homePaths.BinDir, ".compozy-bootstrap-backup-*"))
-			if err != nil || len(copies) != 0 {
-				t.Fatalf("successful replacement left recovery copies %v, %v", copies, err)
+			copies, err := filepath.Glob(filepath.Join(homePaths.BinDir, bootstrapBackupPrefix+"*"))
+			if err != nil || len(copies) != wantCopies {
+				t.Fatalf("recovery copies = %v, %v, want %d", copies, err, wantCopies)
 			}
 			if test.migration == "advancing" {
 				assertBootstrapMigrationEvents(t, events.String(), []int{0, 0, 50, 100})
@@ -1381,7 +1383,6 @@ func TestDaemonBootstrapUserService(t *testing.T) {
 }
 
 type testUserService struct {
-	userService
 	result      service.Result
 	enabled     bool
 	usesBinary  bool
@@ -1389,13 +1390,24 @@ type testUserService struct {
 	previousPID int
 	starts      int
 	onStart     func()
+	onStop      func()
+	uninstalls  int
 	queryPID    func(context.Context) (int, error)
 }
 
 func (s *testUserService) Install(context.Context) (service.Result, error) { return s.result, nil }
 func (s *testUserService) Status(context.Context) (service.Result, error)  { return s.result, nil }
 func (s *testUserService) Registration(context.Context) (service.Registration, error) {
-	return service.Registration{Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+	return service.Registration{OwnsHome: s.enabled, Enabled: s.enabled, UsesBinary: s.usesBinary}, nil
+}
+func (s *testUserService) Uninstall(context.Context) (service.Result, error) {
+	s.uninstalls++
+	s.enabled = false
+	return s.result, nil
+}
+func (s *testUserService) Stop(context.Context) error {
+	s.onStop()
+	return nil
 }
 func (s *testUserService) MainPID(ctx context.Context) (int, error) {
 	if s.queryPID != nil {
@@ -2270,6 +2282,121 @@ func TestDaemonBootstrapDesktopHandoff(t *testing.T) {
 		})
 	}
 
+	// An update replaces a running desktop runtime. The replacement publishes daemon.json only when it is
+	// ready, so until then only its status answer says that it serves.
+	for _, tc := range []struct {
+		name       string
+		readyPhase bootstrapReadyPhase
+		wantStatus string
+	}{
+		{
+			name:       "Should hand over an updated runtime at the serving phase when asked",
+			readyPhase: bootstrapReadyPhaseServing, wantStatus: "draining",
+		},
+		{
+			name:       "Should wait for an updated runtime to run by default",
+			readyPhase: bootstrapReadyPhaseReady, wantStatus: daemonRunningStatus,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const previousPID, replacementPID = 4242, 4343
+			status := DaemonStatus{
+				Status: daemonRunningStatus, PID: previousPID, Version: "1.1.0", StartedAt: fixedTestNow,
+				HTTPHost: "127.0.0.1", HTTPPort: 2123,
+			}
+			published, polls := true, 0
+			deps := newTestDeps(t, &stubClient{
+				daemonStatusFn: func(context.Context) (DaemonStatus, error) { return status, nil },
+				triggerSettingsRestartFn: func(context.Context) (SettingsRestartActionRecord, error) {
+					published = false
+					status = serving(status, "resumeBootInterruptedSessions")
+					return SettingsRestartActionRecord{OperationID: "desktop-update"}, nil
+				},
+				getSettingsRestartStatusFn: func(context.Context, string) (SettingsRestartStatusRecord, error) {
+					polls++
+					restart := SettingsRestartStatusRecord{
+						OldPID: previousPID,
+						Status: contract.RestartOperationStarting,
+					}
+					switch polls {
+					case 1:
+						restart.Status = contract.RestartOperationStopping
+					case 2:
+						restart.Status = contract.RestartOperationWaitingRelease
+					case 3:
+						// The previous daemon still answers, so its status is no handover.
+					case 4:
+						status.PID, status.Version = replacementPID, "1.2.0"
+					default:
+						published = true
+						status.Status, status.Readiness = daemonRunningStatus, nil
+						restart.Status, restart.NewPID = contract.RestartOperationReady, replacementPID
+					}
+					return restart, nil
+				},
+			}).withDefaults()
+			home, err := deps.resolveHome()
+			if err != nil {
+				t.Fatal(err)
+			}
+			status.Socket = home.DaemonSocket
+			deps.pollInterval = time.Millisecond
+			deps.processAlive = func(int) bool { return true }
+			deps.readDaemonInfo = func(string) (compozydaemon.Info, error) {
+				if !published {
+					return compozydaemon.Info{}, os.ErrNotExist
+				}
+				return compozydaemon.Info{PID: status.PID, Port: status.HTTPPort, StartedAt: fixedTestNow}, nil
+			}
+			deps.spawnBootstrapRuntime = func(context.Context, compozyconfig.HomePaths, string) (daemonProcess, error) {
+				t.Error("bootstrap must not launch a second daemon beside the replacement")
+				return nil, errors.New("unexpected launch")
+			}
+			var output bytes.Buffer
+			cmd := &cobra.Command{}
+			cmd.SetContext(t.Context())
+			cmd.SetOut(&output)
+			cmd.Flags().String(outputFlagName, string(OutputJSONL), "")
+			execution := bootstrapExecution{
+				cmd: cmd, deps: deps, homePaths: home, installedPath: bootstrapRuntimePath(home),
+				bundlePath: filepath.Join(t.TempDir(), "bundle"), runtimeVersion: "1.2.0",
+				options: bootstrapOptions{
+					minimumRuntime: ">=1.2.0", appVersion: "1.2.0", channel: "stable", readyPhase: tc.readyPhase,
+				},
+			}
+			writeFile(t, execution.installedPath, "previous-runtime")
+			writeFile(t, execution.bundlePath, "replacement-runtime")
+			if err := compozyupdate.WriteDesktopProvenance(home, execution.installedPath,
+				compozyupdate.DesktopProvenanceMetadata{
+					AppVersion: "1.1.0", Channel: "stable", RuntimeVersion: "1.1.0",
+				}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := execution.resolveAndStart(); err != nil {
+				t.Fatalf("bootstrap error = %v; output=%s", err, output.String())
+			}
+			events := decodeBootstrapEvents(t, output.String())
+			ready := events[len(events)-1]
+			if ready.Phase != bootstrapPhaseReady || ready.Resolution != bootstrapResolutionProvision ||
+				ready.Daemon == nil || !ready.Daemon.Owned || ready.Daemon.PID != replacementPID ||
+				ready.Daemon.Status != tc.wantStatus {
+				t.Fatalf("final event = %#v, want the owned replacement pid %d with status %q",
+					ready, replacementPID, tc.wantStatus)
+			}
+			var phases []string
+			for _, event := range events[:len(events)-1] {
+				if event.Phase == bootstrapPhaseProvision && event.Readiness != nil {
+					phases = append(phases, event.Readiness.Phase)
+				}
+			}
+			want := []string{string(contract.DaemonReadinessStopping), string(contract.DaemonReadinessStarting)}
+			if phases = slices.Compact(phases); !slices.Equal(phases, want) {
+				t.Fatalf("replacement phases = %v, want %v; events=%#v", phases, want, events)
+			}
+		})
+	}
+
 	t.Run("Should reject an unknown ready phase", func(t *testing.T) {
 		fixture := newBootstrapLockOwnerFixture(t)
 		_, _, err := executeRootCommand(t, fixture.deps, "daemon", "bootstrap", "--ready-phase", "later")
@@ -2293,6 +2420,13 @@ func TestBootstrapEventLanguage(t *testing.T) {
 		}
 		if got := out.String(); got != "Preparação: Atualizando os dados do CompozyOS (25%).\n" {
 			t.Fatalf("human progress = %q", got)
+		}
+		out.Reset()
+		if err := writeBootstrapRestartStatus(cmd, contract.RestartOperationStopping); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); got != "Preparação: O runtime anterior do CompozyOS está encerrando.\n" {
+			t.Fatalf("human restart state = %q", got)
 		}
 		out.Reset()
 		if err := cmd.Flags().Set(outputFlagName, string(OutputJSONL)); err != nil {
@@ -2473,6 +2607,21 @@ func TestBootstrapReadinessLanguage(t *testing.T) {
 			!strings.Contains(got, `o runtime "active" não ficou pronto após 1 tentativa: tempo limite excedido`) {
 			t.Fatalf("human attempts = %q", got)
 		}
+	})
+
+	t.Run("Should report the captured output from its first complete line", func(t *testing.T) {
+		t.Parallel()
+		homePaths := mustTestHomePaths(t)
+		logPath := homePaths.DaemonStdioLogFile
+		if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+			t.Fatalf("MkdirAll(logs) error = %v", err)
+		}
+		output := strings.Repeat("deprecated ", 100) + "\nduplicate column name\n"
+		if err := os.WriteFile(logPath, []byte(output), 0o600); err != nil {
+			t.Fatalf("WriteFile(daemon output) error = %v", err)
+		}
+		err := enrichBootstrapStartFailure(homePaths, "active", 1, context.DeadlineExceeded)
+		assertErrorContains(t, err, "after 1 attempts (duplicate column name): context deadline exceeded")
 	})
 
 	t.Run("Should format fractional seconds only for human timeouts", func(t *testing.T) {

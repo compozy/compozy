@@ -163,6 +163,8 @@ function kindRows(raw: RawLoopNode, locale = getLocale()): LoopNodeCardRow[] {
       if (criterion) rows.push(criterion);
       pushRow(rows, "verdict", "verdict", asString(raw.verdict_policy));
       pushRow(rows, "expires", "expires", expiresSummary(raw.expires, locale));
+      // Last, so a full card drops the kind and keeps each declared value: the gate has its icon.
+      pushRow(rows, "kind", "kind", kind);
       break;
     }
     case "wait":

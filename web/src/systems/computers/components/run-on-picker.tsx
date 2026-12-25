@@ -311,6 +311,7 @@ export function RunOnPicker({
         data-slot="run-on-picker-trigger"
         data-testid={testId}
         disabled={disabled}
+        variant={variant === "inline" ? "quiet" : "outline"}
         id={triggerId}
         onKeyDown={event => {
           if (open || !isTypeAheadKey(event)) return;
@@ -352,7 +353,7 @@ export function RunOnPicker({
       >
         <CommandList
           onKeyDown={handlePickerButtonKeyDown}
-          className="min-h-0 max-h-[min(22.5rem,calc(var(--available-height,24rem)-5.5rem))] flex-1 overflow-y-auto bg-popover"
+          className="min-h-0 max-h-[min(22.5rem,calc(var(--available-height,24rem)-5.5rem))] flex-1 overflow-y-auto"
           ref={listRef}
         >
           <CommandEmpty>{m.computers_no_matching_computer({}, { locale })}</CommandEmpty>

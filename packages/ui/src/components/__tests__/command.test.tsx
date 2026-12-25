@@ -1,7 +1,8 @@
+import { LocaleProvider } from "@compozy/i18n/react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { resolveCommandSelection } from "../../lib/command-selection";
 import {
@@ -122,11 +123,76 @@ describe("Command", () => {
     expect(screen.getByText("Go to agents")).toBeInTheDocument();
   });
 
+  it.each([
+    { typed: "gestao", why: "without the accents" },
+    { typed: "GESTÃO", why: "with the accents" },
+    { typed: "orcamento", why: "by an accented keyword" },
+  ])("Should find an accented item $why", async ({ typed }) => {
+    const user = userEvent.setup();
+    render(
+      <Command>
+        <CommandInput placeholder="Search..." aria-label="Search" />
+        <CommandList>
+          <CommandItem keywords={["Orçamento"]} value="Gestão">
+            Gestão
+          </CommandItem>
+          <CommandItem value="Vendas">Vendas</CommandItem>
+        </CommandList>
+      </Command>
+    );
+    await user.type(screen.getByLabelText("Search"), typed);
+    await waitFor(() => expect(screen.queryByText("Vendas")).not.toBeInTheDocument());
+    expect(screen.getByText("Gestão")).toBeInTheDocument();
+  });
+
+  it("Should keep the filter that a caller supplies", async () => {
+    const user = userEvent.setup();
+    render(
+      <Command filter={value => (value === "Vendas" ? 1 : 0)}>
+        <CommandInput placeholder="Search..." aria-label="Search" />
+        <CommandList>
+          <CommandItem value="Gestão">Gestão</CommandItem>
+          <CommandItem value="Vendas">Vendas</CommandItem>
+        </CommandList>
+      </Command>
+    );
+    await user.type(screen.getByLabelText("Search"), "gestao");
+    await waitFor(() => expect(screen.queryByText("Gestão")).not.toBeInTheDocument());
+    expect(screen.getByText("Vendas")).toBeInTheDocument();
+  });
+
   it("Should render the empty state when no items match", async () => {
     const user = userEvent.setup();
     render(<PaletteExample />);
     await user.type(screen.getByLabelText("Search"), "zzzz");
     await waitFor(() => expect(screen.getByText("No results.")).toBeInTheDocument());
+  });
+
+  // Invariant: a screen reader gets a listbox with a name in the interface language, and only the
+  // options and the groups in it.
+  it("Should name the list in the interface language and keep the separator out of it", () => {
+    const { rerender } = render(<PaletteExample />);
+    expect(screen.getByRole("listbox", { name: "Suggestions" })).toBeInTheDocument();
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+
+    rerender(
+      <LocaleProvider locale="pt-BR">
+        <PaletteExample />
+      </LocaleProvider>
+    );
+    expect(screen.getByRole("listbox", { name: "Sugestões" })).toBeInTheDocument();
+  });
+
+  it("Should let a caller name the list", () => {
+    render(
+      <Command>
+        <CommandInput aria-label="Search" />
+        <CommandList label="Languages">
+          <CommandItem value="go">Go</CommandItem>
+        </CommandList>
+      </Command>
+    );
+    expect(screen.getByRole("listbox", { name: "Languages" })).toBeInTheDocument();
   });
 
   it("Should select the highlighted item on Enter and fire onSelect", async () => {
@@ -218,6 +284,28 @@ describe("Command", () => {
     );
     await waitFor(() => expect(itemLabels(container)).toEqual(["Charlie", "Alpha"]));
     expect(selectedValue(container)).toBe("Alpha");
+  });
+
+  it("Should keep the keyboard selection in view and not scroll for the pointer", async () => {
+    const user = userEvent.setup();
+    const items = [
+      { value: "a", label: "Alpha" },
+      { value: "b", label: "Bravo" },
+      { value: "c", label: "Charlie" },
+    ];
+    const { container } = render(<ExternalPalette items={items} />);
+    await user.click(screen.getByLabelText("Search"));
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+
+    await user.keyboard("{ArrowDown}");
+    expect(selectedValue(container)).toBe("Bravo");
+    expect(scroll.mock.contexts.at(-1)).toBe(screen.getByRole("option", { name: "Bravo" }));
+
+    scroll.mockClear();
+    await user.hover(screen.getByRole("option", { name: "Charlie" }));
+    expect(selectedValue(container)).toBe("Charlie");
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it("Should render inside CommandDialog when open", async () => {

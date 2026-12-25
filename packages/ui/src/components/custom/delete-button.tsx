@@ -135,7 +135,7 @@ function DeleteButton({
             </button>
             <button
               aria-label={confirmLabel ?? messages.ui_controls_confirm({ label }, { locale })}
-              className="grid size-6 place-items-center rounded-pill bg-destructive text-destructive-foreground outline-none hover:brightness-110 focus-visible:shadow-focus-ring disabled:opacity-40"
+              className="grid size-6 place-items-center rounded-pill bg-destructive text-destructive-ink outline-none hover:brightness-110 focus-visible:shadow-focus-ring disabled:opacity-40"
               data-slot="delete-button-confirm"
               disabled={!canConfirm || disabled}
               onClick={() => {
@@ -153,7 +153,8 @@ function DeleteButton({
             animate={{ opacity: 1 }}
             aria-label={label}
             className={cn(
-              "grid size-7 place-items-center rounded-pill outline-none focus-visible:shadow-focus-ring disabled:cursor-not-allowed",
+              // The bin fills the pill, and the pill clips a ring outside of it.
+              "grid size-7 place-items-center rounded-pill outline-none focus-visible:shadow-focus-inset disabled:cursor-not-allowed",
               !confirmed && "hover:bg-destructive-tint hover:text-destructive"
             )}
             data-slot="delete-button-bin"

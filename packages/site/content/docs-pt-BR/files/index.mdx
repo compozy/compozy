@@ -31,7 +31,7 @@ Um caminho de arquivo em uma mensagem do assistente funciona como link. Com um c
 
 Essas visualizações só leem arquivos dentro de um projeto registrado ou de uma de suas worktrees. As respostas usam caminhos relativos a essa raiz, nunca caminhos absolutos do host. O sistema nunca disponibiliza a pasta `.git`.
 
-- **Arquivos confidenciais**, como `.env`, `.env.*`, chaves privadas e outros arquivos de credenciais, mostram um aviso **Arquivo confidencial** no lugar do conteúdo. **Mostrar conteúdo** revela um arquivo apenas nessa visualização. Os arquivos `.env.example`, `.env.sample` e `.env.template` são comuns. Um link simbólico para um arquivo confidencial recebe a mesma proteção que o arquivo.
+- **Arquivos confidenciais**, como chaves privadas e outros arquivos de credenciais, mostram um aviso **Arquivo confidencial** no lugar do conteúdo. **Mostrar conteúdo** revela um arquivo apenas nessa visualização. A [lista abaixo](#sensitive-file-names) traz todos os nomes. Um link simbólico para um arquivo confidencial recebe a mesma proteção que o arquivo.
 - A **busca** nunca retorna ocorrências em arquivos confidenciais. Ela informa quantos arquivos ignorou.
 - **Sessões no escopo do usuário** não têm projeto nem painel de revisão. Os caminhos nas mensagens aparecem como texto simples.
 - Os **perfis** só têm acesso aos próprios projetos, worktrees e sessões.
@@ -41,6 +41,20 @@ Essas visualizações só leem arquivos dentro de um projeto registrado ou de um
   confidencial. Elas falham com `403 reveal_forbidden`. Só você pode escolher **Mostrar conteúdo**
   pelo app, pela CLI ou por um cliente local.
 </OperatorNote>
+
+### Nomes de arquivos confidenciais
+
+O CompozyOS reconhece um arquivo confidencial pelo nome, em maiúsculas ou minúsculas. Ele não examina o conteúdo. Por isso, um segredo em um arquivo com outro nome aparece normalmente.
+
+| Tipo                            | Nomes                                                                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Arquivos de ambiente            | `*.env`, `.env.*`, `.envrc`, `.dev.vars`                                                                                                                                              |
+| Chaves e repositórios de chaves | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `*.kdbx`, `id_rsa*`, `id_dsa*`, `id_ecdsa*`, `id_ed25519*`                                                        |
+| Logins de ferramentas           | `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.htpasswd`, `.vault-token`, `.cargo/credentials`, `.cargo/credentials.toml`, `.gem/credentials`             |
+| Logins de nuvem                 | `.aws/credentials`, `credentials.json`, `application_default_credentials.json`, `client_secret_*.json`, `service-account*.json`, `serviceAccountKey.json`, `*firebase-adminsdk*.json` |
+| Infraestrutura                  | `*.tfvars`, `*.tfvars.json`, `*.tfstate`, `*.tfstate.*backup`, `.terraformrc`, `kubeconfig`, `.kube/config`, `.docker/config.json`                                                    |
+
+Os arquivos `.env.example`, `.env.sample` e `.env.template` são comuns.
 
 ## Para agentes e scripts
 

@@ -183,6 +183,18 @@ describe("buildRunUsage", () => {
     expect(byKey.get("rounds")?.tone).toBe("destructive");
     expect(byKey.get("cost")?.tone).toBe("neutral");
   });
+
+  it.each([
+    { status: "done", tone: "neutral" },
+    { status: "canceled", tone: "neutral" },
+    { status: "exhausted", tone: "destructive" },
+  ] as const)(
+    "Should give the rounds of a $status run at its cap the $tone tone",
+    ({ status, tone }) => {
+      const rows = buildRunUsage(run({ status, generation: 3, iteration_cap: 3 }), 60);
+      expect(rows.find(row => row.key === "rounds")).toMatchObject({ max: "/ 3", tone });
+    }
+  );
 });
 
 describe("deriveCostEstimate", () => {

@@ -1,3 +1,4 @@
+import { foldSearchText } from "@compozy/ui";
 import type { CmdPaletteViewGrid } from "./cmd-palette-types";
 
 export type PaletteGridTile = CmdPaletteViewGrid["sections"][number]["tiles"][number];
@@ -17,8 +18,7 @@ export interface VirtualGridRow {
 
 function tileMatches(tile: PaletteGridTile, query: string, filterLocally: boolean): boolean {
   if (!filterLocally) return true;
-  const needle = query.trim().toLocaleLowerCase();
-  return needle === "" || tile.title.toLocaleLowerCase().includes(needle);
+  return foldSearchText(tile.title).includes(foldSearchText(query.trim()));
 }
 
 export function visibleGridTiles(

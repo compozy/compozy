@@ -287,7 +287,7 @@ export function SessionLabelSettingsEditor({
         if (!open) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] max-w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-104">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>

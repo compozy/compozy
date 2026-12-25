@@ -2,6 +2,8 @@
 
 Canonical vocabulary for CompozyOS. When the corpus is ambiguous (older RFC drafts, older `.codex/ledger` entries, internal Slack/notes), this document is authoritative.
 
+[`packages/i18n/terms.json`](../../packages/i18n/terms.json) has the term of each concept in every interface language. The catalog check rejects a different word. When you add or rename a UI label here, update that list and the messages in the same change.
+
 ---
 
 ## Core Concepts

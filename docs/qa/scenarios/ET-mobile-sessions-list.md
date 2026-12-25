@@ -39,6 +39,7 @@ Walk (E2E-003, US-012):
 4. Stop one computer. Its last rows stay and show "Offline · last seen {time}". The other computer
    stays live.
 5. On a computer with more than 50 sessions, scroll. The list loads the next page with no duplicate.
+   The rows on the screen do not move or flash while the page loads.
 6. Sign in with an account whose computers have no sessions. The list shows "No sessions yet" with
    **New session**.
 7. Tap the count on a session that has child sessions. The children show under it. Fold it. While a
@@ -68,6 +69,21 @@ Walk (E2E-003, US-012):
 16. Use a computer with 50 or more sessions whose agents publish slash commands. Open **Sessions**, then
     open one session and type `/` in the field. The list shows every row, and the field offers the
     commands of the agent. Start a turn. The new text shows while the agent writes it.
+17. While an agent uses many tools on the desktop, keep **Sessions** open. A new state of the session
+    shows within 5 seconds. Rename the session, add a label to it, and archive another one on the
+    desktop. Each change shows within 5 seconds, and the other rows do not flash.
+18. Open a session on the phone and leave it open for two minutes. On the desktop, start a turn in
+    another session and create a new one. Go back to **Sessions**. The list shows both changes within
+    2 seconds, without an empty list between.
+19. In airplane mode for one minute, change a session on the desktop. Turn the connection on. The
+    change shows within 5 seconds after the computer shows as online.
+20. Rename a project on the desktop and keep **Sessions** open. The header of the project and the rows
+    show the new name within two minutes, without a restart of the app.
+
+QA impact 2026-12-25: step 20 added for the new name of a project. Not walked.
+
+QA impact 2026-12-25: the list reads only the changed sessions and the next page, and it waits while
+no screen shows it. Step 5 changed, and steps 17 to 19 are new. Not walked.
 
 QA impact 2026-12-22: step 16 added for smaller phone responses. Not walked.
 

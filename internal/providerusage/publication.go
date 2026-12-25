@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"time"
 )
 
@@ -113,7 +114,10 @@ func (s *Manager) publishLocked(
 	s.changedLocked(s.profileLocked(profile))
 }
 
+// observeCollection logs a result that differs from the previous one of the target at INFO. A scheduled collection
+// mostly repeats the previous result, and that line is DEBUG.
 func (s *Manager) observeCollection(
+	state *targetState,
 	profile, id, source string,
 	status Status,
 	intent Intent,
@@ -125,7 +129,18 @@ func (s *Manager) observeCollection(
 	if outcome != nil {
 		code = outcome.Code
 	}
-	s.options.Logger.Info(
+	result := collectionResult{status: status, code: code}
+	s.mu.Lock()
+	repeated := state.observed == result
+	state.observed = result
+	s.mu.Unlock()
+	level := slog.LevelInfo
+	if repeated {
+		level = slog.LevelDebug
+	}
+	s.options.Logger.Log(
+		context.Background(),
+		level,
 		"provider_usage.collect",
 		"provider",
 		id,
@@ -200,7 +215,7 @@ func (s *Manager) retryFence(
 	timer := s.options.Clock.NewTimer(5 * time.Second)
 	s.mu.Unlock()
 	defer timer.Stop()
-	s.observeCollection(profile, id, "", status, intent, started, outcome)
+	s.observeCollection(state, profile, id, "", status, intent, started, outcome)
 	select {
 	case <-ctx.Done():
 		return false

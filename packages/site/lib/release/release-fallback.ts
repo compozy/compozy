@@ -1,9 +1,7 @@
+import rootPackage from "../../../../package.json";
+
 /**
- * Safety-net release tag used only when the GitHub Releases API cannot be
- * reached (offline builds, rate limits, missing token). It must always name a
- * published release, but it is allowed to lag behind: the live resolver in
- * `current-release.ts` is the primary source and refreshes every five minutes.
- * Update opportunistically; nothing in the release process depends on bumping
- * this value.
+ * The release that this checkout belongs to. Only a build and `next dev` use it, when GitHub does
+ * not answer. Each release pull request updates the version, so no person maintains it here.
  */
-export const FALLBACK_RELEASE_TAG = "v0.3.0-beta.5";
+export const FALLBACK_RELEASE_TAG = `v${rootPackage.version}`;

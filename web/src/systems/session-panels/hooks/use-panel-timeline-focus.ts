@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 import type { ReplayEntry } from "@/systems/session-panels/lib/panel-timeline-replay";
 
 /** The DOM groups events by lane. Keyboard navigation follows the replay clock across lanes. */
@@ -45,6 +47,7 @@ export function usePanelTimelineFocus(entries: readonly ReplayEntry[]) {
   }
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, entry: ReplayEntry) {
+    if (hasKeyModifier(event)) return;
     const index = entries.indexOf(entry);
     let destination: ReplayEntry | undefined;
     switch (event.key) {

@@ -125,6 +125,7 @@ const sessionInputPayloadSchema = `{
 		"delivery":{"type":"string","enum":["held","queued","none","direct","after_turn","interrupt_then_prompt"]},
 "held_reason":{"type":"string"},
 "held_instance_id":{"type":"string"},
+"held_until":{"type":"string","format":"date-time"},
 		"steer_delivery":{"type":"string","enum":[
  "injected","pending_injection","pending_boundary","after_turn","interrupt_fallback"
  ]},

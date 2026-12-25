@@ -419,8 +419,9 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 	return true
 }
 
+const jsonNull = "null"
+
 func toolResultHasOutput(event AgentEvent) bool {
-	const jsonNull = "null"
 	if event.Text != "" || event.Error != "" {
 		return true
 	}

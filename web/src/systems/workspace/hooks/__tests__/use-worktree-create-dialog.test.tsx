@@ -75,6 +75,11 @@ describe("useWorktreeCreateDialog", () => {
     // Mirrors the daemon's sanitizer so the preview matches the real record.
     expect(result.current.preview?.branch).toBe("payments-retry");
     expect(result.current.preview?.path).toContain("/payments-retry");
+
+    act(() => result.current.setDraft({ name: "Correção do login" }));
+
+    expect(result.current.preview?.branch).toBe("correcao-do-login");
+    expect(result.current.preview?.path).toContain("/correcao-do-login");
   });
 
   it("Should omit the path when the placement root cannot be derived", () => {

@@ -97,6 +97,41 @@ func TestServiceDiscovery(t *testing.T) {
 		}
 	})
 
+	t.Run("Should list each registered worktree when the folder of one cannot be read", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDiscoveryTestFixture(t)
+		loop := filepath.Join(t.TempDir(), "loop")
+		if err := os.Symlink(loop, loop); err != nil {
+			t.Fatalf("create unreadable folder: %v", err)
+		}
+		paths := map[string]string{"wt-readable": t.TempDir(), "wt-unreadable": filepath.Join(loop, "checkout")}
+		fixture.listOutput = worktreeListFixture(fixture.workspace.Root, "main")
+		for id, path := range paths {
+			if err := fixture.store.Insert(t.Context(), Worktree{
+				ID: id, WorkspaceID: fixture.workspace.ID, Name: id, Branch: id, Path: path,
+				State: StateReady, Origin: OriginManual, SetupState: SetupNone,
+				CreatedAt: fixture.now, UpdatedAt: fixture.now,
+			}); err != nil {
+				t.Fatalf("seed worktree %s: %v", id, err)
+			}
+			fixture.listOutput = append(
+				fixture.listOutput, []byte("worktree "+path+"\x00HEAD head\x00branch refs/heads/"+id+"\x00\x00")...,
+			)
+		}
+		listing, err := fixture.service.List(t.Context(), fixture.workspace.ID, true)
+		if err != nil {
+			t.Fatalf("List(unreadable folder) error = %v", err)
+		}
+		if len(listing.Worktrees) != len(paths) {
+			t.Fatalf("List() worktrees = %#v, want each registered worktree", listing.Worktrees)
+		}
+		for _, item := range listing.Worktrees {
+			if item.State != StateReady {
+				t.Fatalf("worktree %s state = %s, want ready", item.ID, item.State)
+			}
+		}
+	})
+
 	t.Run("Should serve repeat reads entirely from the discovery cache and bypass on refresh", func(t *testing.T) {
 		t.Parallel()
 		fixture := newDiscoveryTestFixture(t)
@@ -159,6 +194,98 @@ func TestServiceDiscovery(t *testing.T) {
 			}
 		},
 	)
+
+	t.Run("Should give one scan to all readers when the first reader leaves", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDiscoveryTestFixture(t)
+		fixture.listOutput = append(
+			worktreeListFixture(fixture.workspace.Root, "main"),
+			[]byte("worktree "+t.TempDir()+"\x00HEAD topic\x00branch refs/heads/topic\x00\x00")...,
+		)
+		entered, release := make(chan struct{}), make(chan struct{})
+		var scans atomic.Int64
+		baseRun := fixture.runner.run
+		fixture.runner.run = func(call gitInvocation) gitResponse {
+			if strings.Contains(strings.Join(call.args, " "), "worktree list") && scans.Add(1) == 1 {
+				close(entered)
+				select {
+				case <-release:
+				case <-call.ctx.Done():
+					return gitResponse{err: call.ctx.Err()}
+				}
+			}
+			return baseRun(call)
+		}
+		leaving, leave := context.WithCancel(t.Context())
+		defer leave()
+		left := make(chan error, 1)
+		go func() {
+			_, err := fixture.service.List(leaving, fixture.workspace.ID, false)
+			left <- err
+		}()
+		<-entered
+		leave()
+		if err := <-left; !errors.Is(err, context.Canceled) {
+			t.Fatalf("List(reader that left) error = %v, want its own cancellation", err)
+		}
+		close(release)
+		listing, err := fixture.service.List(t.Context(), fixture.workspace.ID, false)
+		if err != nil || listing.Repo.Diagnostic != "" || len(listing.Discovered) != 1 {
+			t.Fatalf("List(next reader) = %#v, %v, want the discovered checkout", listing, err)
+		}
+		if got := scans.Load(); got != 1 {
+			t.Fatalf("discovery scans = %d, want the running scan shared", got)
+		}
+	})
+
+	t.Run("Should keep a scan that Git stopped at its time limit for the cache window", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDiscoveryTestFixture(t)
+		fixture.scanErr = context.DeadlineExceeded
+		var calls int
+		for range 2 {
+			listing, err := fixture.service.List(t.Context(), fixture.workspace.ID, false)
+			if err != nil || listing.Repo.Diagnostic == "" {
+				t.Fatalf("List(slow repository) = %#v, %v, want its diagnostic", listing, err)
+			}
+			if calls == 0 {
+				calls = len(fixture.runner.invocations())
+			}
+		}
+		if got := len(fixture.runner.invocations()); got != calls {
+			t.Fatalf("second List() added %d Git calls, want the kept answer", got-calls)
+		}
+	})
+
+	t.Run("Should stop a running scan before the service closes", func(t *testing.T) {
+		t.Parallel()
+		fixture := newDiscoveryTestFixture(t)
+		entered := make(chan struct{})
+		var stopped atomic.Bool
+		baseRun := fixture.runner.run
+		fixture.runner.run = func(call gitInvocation) gitResponse {
+			if !strings.Contains(strings.Join(call.args, " "), "worktree list") {
+				return baseRun(call)
+			}
+			close(entered)
+			<-call.ctx.Done()
+			stopped.Store(true)
+			return gitResponse{err: call.ctx.Err()}
+		}
+		read := make(chan error, 1)
+		go func() {
+			_, err := fixture.service.List(t.Context(), fixture.workspace.ID, false)
+			read <- err
+		}()
+		<-entered
+		fixture.service.Close()
+		if !stopped.Load() {
+			t.Fatal("Close() returned while a scan still ran Git")
+		}
+		if err := <-read; err != nil {
+			t.Fatalf("List(closing service) error = %v, want the registry rows", err)
+		}
+	})
 
 	t.Run("Should retain registry rows and diagnostics when discovery fails", func(t *testing.T) {
 		t.Parallel()

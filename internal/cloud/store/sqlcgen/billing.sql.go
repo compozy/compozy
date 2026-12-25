@@ -410,3 +410,14 @@ func (q *Queries) SetHostedPlanRetention(ctx context.Context, arg SetHostedPlanR
 	}
 	return result.RowsAffected(), nil
 }
+
+const stripeEventRecorded = `-- name: StripeEventRecorded :one
+SELECT EXISTS (SELECT 1 FROM stripe_events WHERE event_id = $1)
+`
+
+func (q *Queries) StripeEventRecorded(ctx context.Context, eventID string) (bool, error) {
+	row := q.db.QueryRow(ctx, stripeEventRecorded, eventID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

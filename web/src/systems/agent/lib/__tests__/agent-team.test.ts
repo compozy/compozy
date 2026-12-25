@@ -211,6 +211,12 @@ describe("agent filters", () => {
     expect(shown("advos")).toContain("general");
   });
 
+  it("Should ignore accents in the search and in the label", () => {
+    const member = { ...team[0]!, label: "Gestão de notas" };
+    const matches = (query: string) => matchesAgentFilters(member, query, [], TEAM_WORKSPACES);
+    expect(["gestao", "GESTÃO", "gestões"].map(matches)).toEqual([true, true, false]);
+  });
+
   it("Should narrow by project, model and maker", () => {
     const chip = (field: string, value: string) => ({
       id: field,

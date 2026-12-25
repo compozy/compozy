@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { app, screen, session, shell, type WebPreferences } from "electron";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { onDownloadError } from "../native-download";
 import { openBrowserTransport, type DesktopCapability } from "../uds-transport";
 import {
   attachURL,
@@ -24,6 +25,17 @@ vi.mock("electron", () => ({
   screen: { getAllDisplays: vi.fn(() => [{ scaleFactor: 1 }]) },
 }));
 vi.mock("../uds-transport", () => ({ openBrowserTransport: vi.fn() }));
+/** The command that marks a file on macOS. */
+const command = vi.hoisted(() =>
+  vi.fn(
+    (_file: string, _args: string[], _options: object, done: (error: Error | null) => void): void =>
+      done(null)
+  )
+);
+vi.mock("node:child_process", async importOriginal => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  execFile: command,
+}));
 
 const grant: AttachGrant = {
   product_wc_id: 7,
@@ -182,6 +194,64 @@ async function attachedGate(capabilities?: DesktopCapability[]) {
   return f;
 }
 
+/** A download of Electron, which a cancel ends at once. */
+function downloadItem() {
+  const item = Object.assign(new EventEmitter(), {
+    getFilename: () => "../private\\report.csv",
+    setSavePath: vi.fn<(path: string) => void>(),
+    getReceivedBytes: vi.fn(() => 0),
+    getTotalBytes: () => 100,
+    canResume: vi.fn(() => true),
+    resume: vi.fn(),
+    cancel: vi.fn(),
+  });
+  item.cancel.mockImplementation(() => {
+    item.emit("done", {}, "cancelled");
+  });
+  return item;
+}
+
+interface DownloadNotice {
+  download_id: string;
+  state: string;
+  filename: string;
+}
+
+/** The next report of a download that is not in progress. The app can mark the file before it. */
+function nextResult({ product }: Pick<ReturnType<typeof electronFixture>, "product">) {
+  const { promise, resolve } = Promise.withResolvers<DownloadNotice>();
+  product.send.mockImplementation((channel: string, notice: DownloadNotice) => {
+    if (channel === "browser:download" && notice.state !== "progressing") resolve(notice);
+  });
+  return promise;
+}
+
+async function downloadGate(capabilities?: DesktopCapability[]) {
+  const f = await attachedGate(capabilities);
+  const folder = mkdtempSync(join(tmpdir(), "browser-downloads-"));
+  vi.mocked(app.getPath).mockReturnValue(folder);
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.mocked(app.getPath).mockReturnValue("");
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const notice = () => f.product.send.mock.lastCall?.[1] as DownloadNotice;
+  const start = () => {
+    const item = downloadItem();
+    f.partition.emit("will-download", { preventDefault: vi.fn() }, item, f.contents);
+    return { item, id: notice().download_id, path: item.setSavePath.mock.calls[0]![0] };
+  };
+  return { ...f, folder, notice, start };
+}
+
+function onPlatform(platform: NodeJS.Platform) {
+  const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...original, value: platform });
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", original);
+  });
+}
+
 describe("product webview gate", () => {
   it("saves concurrent downloads safely and reveals only a completed file from its product frame", async () => {
     const f = await attachedGate();
@@ -190,15 +260,7 @@ describe("product webview gate", () => {
     writeFileSync(join(folder, "report.csv"), "original");
     const show = f.handlers.get("browser:show-download")!;
     const start = () => {
-      const item = Object.assign(new EventEmitter(), {
-        getFilename: () => "../private\\report.csv",
-        setSavePath: vi.fn<(path: string) => void>(),
-        getReceivedBytes: vi.fn(() => 0),
-        getTotalBytes: () => 100,
-        canResume: vi.fn(() => true),
-        resume: vi.fn(),
-        cancel: vi.fn(),
-      });
+      const item = downloadItem();
       const event = { preventDefault: vi.fn() };
       vi.mocked(app.getPath).mockReturnValueOnce(folder);
       f.partition.emit("will-download", event, item, f.contents);
@@ -225,10 +287,17 @@ describe("product webview gate", () => {
     expect(first.id).not.toBe(second.id);
     expect(() => show(f.event, first.id)).toThrow("unavailable");
     first.item.getReceivedBytes.mockReturnValue(50);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 500);
     first.item.emit("updated", {}, "progressing");
     first.item.emit("updated", {}, "interrupted");
     now.mockRestore();
+    expect(first.item.resume).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    vi.useRealTimers();
     expect(first.item.resume).toHaveBeenCalledOnce();
     expect(first.item.cancel).not.toHaveBeenCalled();
     expect(f.product.send).toHaveBeenLastCalledWith(
@@ -240,15 +309,13 @@ describe("product webview gate", () => {
       })
     );
     writeFileSync(target, "complete");
+    const result = nextResult(f);
     first.item.emit("done", {}, "completed");
-    expect(f.product.send).toHaveBeenLastCalledWith(
-      "browser:download",
-      expect.objectContaining({
-        download_id: first.id,
-        filename: "report (1).csv",
-        state: "completed",
-      })
-    );
+    await expect(result).resolves.toMatchObject({
+      download_id: first.id,
+      filename: "report (1).csv",
+      state: "completed",
+    });
     expect(() => show({ ...f.event, senderFrame: {} }, first.id)).toThrow("denied");
     expect(() => show(f.event, target)).toThrow("denied");
     const other = gateFixture();
@@ -268,9 +335,6 @@ describe("product webview gate", () => {
     expect(() => show(f.event, second.id)).toThrow("unavailable");
     const third = start();
     third.item.canResume.mockReturnValue(false);
-    third.item.cancel.mockImplementation(() => {
-      third.item.emit("done", {}, "cancelled");
-    });
     third.item.emit("updated", {}, "interrupted");
     expect(third.item.resume).not.toHaveBeenCalled();
     expect(third.item.cancel).toHaveBeenCalledOnce();
@@ -284,6 +348,118 @@ describe("product webview gate", () => {
     expect(first.item.listenerCount("updated")).toBe(0);
     expect(second.item.listenerCount("updated")).toBe(0);
     expect(third.item.listenerCount("updated")).toBe(0);
+  });
+
+  it("ends an interrupted download only after many attempts without a new byte", async () => {
+    const f = await downloadGate();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { item, id } = f.start();
+    const interrupt = () => {
+      item.emit("updated", {}, "interrupted");
+      vi.advanceTimersByTime(30_000);
+    };
+    // Each new byte shows that the server answers again.
+    for (let received = 1; received <= 50; received++) {
+      item.getReceivedBytes.mockReturnValue(received);
+      interrupt();
+    }
+    expect(item.resume).toHaveBeenCalledTimes(50);
+    expect(item.cancel).not.toHaveBeenCalled();
+    item.resume.mockClear();
+    while (!item.cancel.mock.calls.length && item.resume.mock.calls.length < 50) interrupt();
+    expect(item.resume.mock.calls.length).toBeGreaterThan(1);
+    expect(item.cancel).toHaveBeenCalledOnce();
+    expect(f.notice()).toMatchObject({ download_id: id, state: "failed" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops a download at the request of its product frame, or when the window closes", async () => {
+    const f = await downloadGate();
+    const cancel = f.handlers.get("browser:cancel-download")!;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { item, id } = f.start();
+    item.emit("updated", {}, "interrupted");
+    expect(() => cancel({ ...f.event, senderFrame: {} }, id)).toThrow("denied");
+    expect(() => cancel(f.event, "other")).toThrow("unavailable");
+    expect(item.cancel).not.toHaveBeenCalled();
+    cancel(f.event, id);
+    expect(item.cancel).toHaveBeenCalledOnce();
+    expect(f.notice()).toMatchObject({ download_id: id, state: "cancelled" });
+    expect(readdirSync(f.folder)).toEqual([]);
+    expect(() => cancel(f.event, id)).toThrow("unavailable");
+
+    const waiting = f.start().item;
+    const running = f.start().item;
+    waiting.emit("updated", {}, "interrupted");
+    f.product.emit("destroyed");
+    expect(waiting.cancel).toHaveBeenCalledOnce();
+    expect(running.cancel).not.toHaveBeenCalled();
+    running.emit("updated", {}, "interrupted");
+    expect(running.cancel).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(60_000);
+    for (const download of [item, waiting, running]) expect(download.resume).not.toHaveBeenCalled();
+  });
+
+  it("marks a file on macOS before it reports the file, and removes a file without a mark", async () => {
+    const f = await downloadGate();
+    onPlatform("darwin");
+    const logged = vi.fn();
+    onDownloadError(logged);
+    onTestFinished(() => {
+      onDownloadError(() => undefined);
+    });
+    command.mockClear();
+    const first = f.start();
+    writeFileSync(first.path, "data");
+    const saved = nextResult(f);
+    first.item.emit("done", {}, "completed");
+    expect(f.notice().state).toBe("progressing");
+    await expect(saved).resolves.toMatchObject({ download_id: first.id, state: "completed" });
+    expect(command).toHaveBeenCalledExactlyOnceWith(
+      "/usr/bin/xattr",
+      [
+        "-w",
+        "com.apple.quarantine",
+        expect.stringMatching(/^0081;[0-9a-f]+;CompozyOS;[0-9A-F-]{36}$/u),
+        first.path,
+      ],
+      expect.anything(),
+      expect.any(Function)
+    );
+    expect(readFileSync(first.path, "utf8")).toBe("data");
+
+    const second = f.start();
+    command.mockImplementationOnce((_file, _args, _options, done) =>
+      done(new Error("Refused: " + second.path))
+    );
+    writeFileSync(second.path, "data");
+    const refused = nextResult(f);
+    second.item.emit("done", {}, "completed");
+    await expect(refused).resolves.toMatchObject({ download_id: second.id, state: "failed" });
+    expect(existsSync(second.path)).toBe(false);
+    expect(logged).toHaveBeenCalledOnce();
+    // The name of a file is private, and the log goes into a diagnostic bundle.
+    expect(String(logged.mock.calls[0]?.[0])).not.toContain(second.path);
+  });
+
+  it("marks a file that waited when the operator saves it on macOS", async () => {
+    const f = await downloadGate(["gesture"]);
+    onPlatform("darwin");
+    command.mockClear();
+    const save = f.handlers.get("browser:save-download")!;
+    const kept = f.start();
+    writeFileSync(kept.path, "data");
+    kept.item.emit("done", {}, "completed");
+    expect(f.notice()).toMatchObject({ download_id: kept.id, state: "kept" });
+    const target = join(f.folder, "report.csv");
+    command.mockImplementationOnce((_file, _args, _options, done) => done(new Error("Refused")));
+    await expect(save(f.event, kept.id)).rejects.toThrow("mark");
+    expect(existsSync(target)).toBe(false);
+    // The file still waits, so the operator can try again.
+    await save(f.event, kept.id);
+    expect(command.mock.lastCall?.[1]).toContain(target);
+    expect(f.notice()).toMatchObject({ filename: "report.csv", state: "completed" });
+    expect(readFileSync(target, "utf8")).toBe("data");
   });
 
   it("keeps a file that the operator did not cause until the operator saves it", async () => {
@@ -333,7 +509,9 @@ describe("product webview gate", () => {
     f.guest.emit("context-menu", {}, { ...click, x: 1, y: 1 });
     const menu = f.product.send.mock.lastCall?.[1] as { menu_id: string };
     f.handlers.get("browser:menu-action")!(f.event, approved.tab_id, menu.menu_id, "save_image");
-    expect(download().state).toBe("completed");
+    const result = nextResult(f);
+    download();
+    await expect(result).resolves.toMatchObject({ state: "completed" });
     expect(files()).toHaveLength(2);
 
     // This page is private, so its file goes away with it.

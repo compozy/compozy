@@ -1,6 +1,6 @@
 import { type KeyboardEvent } from "react";
 
-import { Checkbox, Input, KindIcon } from "@compozy/ui";
+import { Checkbox, Input, isImeKey, KindIcon } from "@compozy/ui";
 
 import type { PaletteArgField, PaletteArgsState } from "../lib/cmd-palette-args";
 import {
@@ -167,7 +167,7 @@ export function PaletteArgsBar({ state, onChange, onSubmit }: PaletteArgsBarProp
       <div
         className="flex flex-wrap items-start gap-2"
         onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-          if (event.key !== "Enter" || event.defaultPrevented) return;
+          if (event.key !== "Enter" || event.defaultPrevented || isImeKey(event)) return;
           event.preventDefault();
           submit();
         }}

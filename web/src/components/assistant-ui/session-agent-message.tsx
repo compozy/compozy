@@ -147,6 +147,20 @@ export function SessionChildWakeMessage({ child }: { child: SessionChildWake }) 
   );
 }
 
+/** One wake carries the results of several children, so it names none of them. */
+export function SessionChildrenWakeMessage() {
+  const locale = useLocale();
+
+  return (
+    <MessagePrimitive.Root className="w-full min-w-0 py-2">
+      <Separator
+        label={m.web_chat_child_session_updates({}, { locale })}
+        data-testid="session-children-wake"
+      />
+    </MessagePrimitive.Root>
+  );
+}
+
 /** Several delegated subagents can settle together. Their individual cards own the outcomes. */
 export function SessionSubagentWakeMessage() {
   const locale = useLocale();

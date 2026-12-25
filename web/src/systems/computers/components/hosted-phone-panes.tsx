@@ -259,7 +259,7 @@ export function HostedPhoneApprovalsPane({
         const busy = pendingIds.has(item.id);
         return (
           <div
-            className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3.5"
+            className="flex flex-col gap-3 rounded-lg bg-card p-3.5 shadow-card"
             data-approval-request-id={item.id}
             key={item.id}
           >
@@ -280,7 +280,7 @@ export function HostedPhoneApprovalsPane({
               </Pill>
             </div>
 
-            <div className="rounded-md border border-line-soft bg-code-bg px-3 py-2 whitespace-pre-wrap wrap-anywhere select-text font-mono text-mono-id text-fg">
+            <div className="rounded-md border border-line-soft bg-sunken px-3 py-2 whitespace-pre-wrap wrap-anywhere select-text font-mono text-mono-id text-fg">
               {item.command || item.title}
             </div>
 

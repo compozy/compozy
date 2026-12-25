@@ -53,7 +53,16 @@ export function LoopRunDetailLocation({
   };
   useTopbarSlot(
     workspaceId === ""
-      ? loopRunsTrail({ level: "run", onBack: openRuns, openLoops, openRuns, runId }, locale)
+      ? loopRunsTrail(
+          {
+            level: "run",
+            onBack: openRuns,
+            openLoops,
+            openRuns,
+            runLabel: m.shell_apps_loop_run({}, { locale }),
+          },
+          locale
+        )
       : null
   );
 
@@ -121,7 +130,7 @@ function LoopRunDetail({
     events,
     goalTurns,
   } = detail;
-  useLoopRunTopbar(detail, { runId, openLoops, openRuns, navigate, bindingSearch });
+  useLoopRunTopbar(detail, { openLoops, openRuns, navigate, bindingSearch });
 
   // "No run yet", not "fetching": a window outside the live-data budget has not started its
   // reads and must not read as a missing run.

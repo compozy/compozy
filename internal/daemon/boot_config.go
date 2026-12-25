@@ -3,13 +3,16 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	compozylogger "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/redact"
+	"github.com/compozy/compozy/internal/version"
 )
 
 func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) {
@@ -44,6 +47,12 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 		if err != nil {
 			return fmt.Errorf("daemon: create logger: %w", err)
 		}
+		if d.processLogger {
+			// It stays the default after close: the rotating file opens again on a write, so the last
+			// lines of a shutdown are not lost. The second call covers net/http server errors.
+			slog.SetDefault(logger)
+			slog.SetLogLoggerLevel(slog.LevelWarn)
+		}
 	} else {
 		logger = compozylogger.WithRedaction(logger)
 	}
@@ -62,6 +71,24 @@ func (d *Daemon) bootConfig(state *bootState, cleanup *bootCleanup) (err error) 
 		return closeLogger()
 	})
 	return nil
+}
+
+// logDaemonStart identifies the build and the log settings of the daemon that owns the home.
+func (d *Daemon) logDaemonStart(ctx context.Context, state *bootState) {
+	build := version.Current()
+	state.logger.InfoContext(ctx, "daemon: starting",
+		"version", build.Version,
+		"commit", build.Commit,
+		"pid", d.pid(),
+		"go_version", runtime.Version(),
+		"log_level", state.cfg.Log.Level,
+		"max_size_mb", state.cfg.Log.MaxSizeMB,
+		"max_backups", state.cfg.Log.MaxBackups,
+		"max_age_days", state.cfg.Log.MaxAgeDays,
+	)
+	if previousPID := state.lock.StalePID(); previousPID != 0 {
+		state.logger.WarnContext(ctx, "daemon: the previous daemon did not stop cleanly", "previous_pid", previousPID)
+	}
 }
 
 func loadConfigFromHome(

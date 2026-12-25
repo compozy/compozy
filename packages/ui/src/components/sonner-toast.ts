@@ -11,6 +11,7 @@ export interface ToastAction {
 export interface ToastOptions {
   id?: ToastId;
   description?: ReactNode;
+  /** Milliseconds on screen. Without it, see `LONG_TOAST_MS` for the kinds that stay longer. */
   duration?: number;
   action?: ToastAction;
   /** Sonner reports close, swipe and programmatic dismissals, including delayed ones. */
@@ -38,12 +39,30 @@ export interface Toast {
 // sonner stores the rendered value as a ReactNode, but its `custom` signature only admits elements.
 type SonnerCustomRender = (id: ToastId) => ReactElement;
 
+/**
+ * How long a toast stays when the person must read a failure or can press a button in it. The
+ * default of sonner is 4 seconds, which is enough only for a short confirmation.
+ */
+const LONG_TOAST_MS = 10_000;
+
+function withLongDuration(options?: ToastOptions): ToastOptions {
+  return { ...options, duration: options?.duration ?? LONG_TOAST_MS };
+}
+
+type ToastArgs = [message: ReactNode, options?: ToastOptions];
+
+/** A confirmation keeps the default time, unless it offers an action such as Undo. */
+function confirmationArgs(args: ToastArgs): ToastArgs {
+  const [message, options] = args;
+  return options?.action ? [message, withLongDuration(options)] : args;
+}
+
 export const toast: Toast = {
-  message: (...args) => sonnerToast(...args),
-  success: (...args) => sonnerToast.success(...args),
-  error: (...args) => sonnerToast.error(...args),
-  info: (...args) => sonnerToast.info(...args),
-  warning: (...args) => sonnerToast.warning(...args),
+  message: (...args) => sonnerToast(...confirmationArgs(args)),
+  success: (...args) => sonnerToast.success(...confirmationArgs(args)),
+  error: (message, options) => sonnerToast.error(message, withLongDuration(options)),
+  info: (...args) => sonnerToast.info(...confirmationArgs(args)),
+  warning: (message, options) => sonnerToast.warning(message, withLongDuration(options)),
   custom: (render, ...rest) => sonnerToast.custom(render as SonnerCustomRender, ...rest),
   dismiss: (...args) => {
     sonnerToast.dismiss(...args);

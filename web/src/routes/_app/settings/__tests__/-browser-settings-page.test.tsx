@@ -628,7 +628,7 @@ describe("BrowserSettingsPage", () => {
     await user.click(await screen.findByRole("button", { name: "Choose sites" }));
     const second = await screen.findByRole("dialog", { name: "Choose sites" });
     expect(await within(second).findByText("Loading sites")).toBeInTheDocument();
-    expect(within(second).queryByRole("button", { name: /^Import/ })).toBeNull();
+    expect(within(second).getByRole("button", { name: /^Import/ })).toBeDisabled();
     answer();
     expect(await within(second).findByRole("button", { name: "Import 2 sites" })).toBeEnabled();
   });

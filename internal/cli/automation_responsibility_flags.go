@@ -9,11 +9,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const failureLimitFlag = "failure-limit"
+
 type responsibilityFlags struct {
 	Reads                                                                []string
 	ClearReads                                                           bool
 	Timezone, ExpiresAt, DeliveryMode                                    string
 	ClearTimezone, ClearExpiresAt, IgnoreQuietWindow, RespectQuietWindow bool
+	FailureLimit                                                         int
 }
 
 func (f *responsibilityFlags) bind(cmd *cobra.Command, update bool) {
@@ -38,6 +41,16 @@ func (f *responsibilityFlags) bind(cmd *cobra.Command, update bool) {
 		cmd.MarkFlagsMutuallyExclusive("expires-at", "clear-expires-at")
 		cmd.MarkFlagsMutuallyExclusive("ignore-quiet-window", "respect-quiet-window")
 	}
+	failureLimit := 0
+	if !update {
+		failureLimit = model.DefaultFailureLimit()
+	}
+	flags.IntVar(
+		&f.FailureLimit,
+		failureLimitFlag,
+		failureLimit,
+		"Pause the job after this many failed runs in a row (0 keeps the job on)",
+	)
 }
 
 func (f responsibilityFlags) expiry(cmd *cobra.Command) (*time.Time, error) {
@@ -75,6 +88,9 @@ func (f responsibilityFlags) apply(
 	}
 	if cmd.Flags().Changed("ignore-quiet-window") {
 		req.RespectQuietWindow = new(!f.IgnoreQuietWindow)
+	}
+	if cmd.Flags().Changed(failureLimitFlag) {
+		req.FailureLimit = new(f.FailureLimit)
 	}
 	if !cmd.Flags().Changed("timezone") && !f.ClearTimezone {
 		return nil

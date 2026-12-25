@@ -105,12 +105,13 @@ type handlerConfig struct {
 	runtimeMemory         doctor.RuntimeMemorySnapshotSource
 	hostLoad              doctor.HostLoadSnapshotSource
 	telemetryStatus       core.TelemetryStatusSource
+	heldSources           core.HeldSourceReader
 	deadEntities          doctor.DeadEntitySource
 	appTokens             core.AppTokenManager
 	openAPI               *core.OpenAPIDocument
 	ingress               core.IngressService
 	migrationNotices      core.MigrationNoticeStore
-	ingressLimiter        *ingress.RateLimiter
+	ingressLimiter        *ingress.DeliveryLimiter
 	componentImages       ComponentImageLimits
 	staticFS              fs.FS
 	homePaths             compozyconfig.HomePaths
@@ -137,7 +138,7 @@ type Handlers struct {
 	resourceAuth    []gin.HandlerFunc
 	Extensions      ExtensionService
 	boundHost       string
-	ingressLimiter  *ingress.RateLimiter
+	ingressLimiter  *ingress.DeliveryLimiter
 	componentImages ComponentImageLimits
 }
 
@@ -155,7 +156,7 @@ func newHandlers(cfg *handlerConfig) *Handlers {
 	boundHost := handlerBoundHost(cfg)
 	ingressLimiter := cfg.ingressLimiter
 	if ingressLimiter == nil {
-		ingressLimiter = ingress.NewRateLimiter(
+		ingressLimiter = ingress.NewDeliveryLimiter(
 			defaultIngressRequestLimit,
 			defaultIngressRequestWindow,
 			func() time.Time { return time.Now().UTC() },
@@ -184,6 +185,7 @@ func coreHandlerConfig(cfg *handlerConfig, boundHost string) *core.BaseHandlerCo
 	config.SkillExposures = cfg.skillExposureStore
 	config.SkillExposureEvents = cfg.skillExposureEvents
 	config.TelemetryStatus = cfg.telemetryStatus
+	config.HeldSources = cfg.heldSources
 	config.ProviderAdapters = cfg.providerAdapters
 	config.Config = coreConfig
 	config.Logger = cfg.logger

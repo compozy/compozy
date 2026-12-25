@@ -30,9 +30,13 @@ func (d *Daemon) initializeHookObservers(
 			terminals: state.terminals, logger: state.logger, restarting: d.restartInProgress,
 		})
 	}
+	if state.mcpRemoteSessions != nil {
+		state.lifecycleObservers.Add(remoteMCPSessionObserver{sessions: state.mcpRemoteSessions})
+	}
 	if state.accessConsent != nil {
 		state.lifecycleObservers.Add(state.accessConsent)
 	}
+	state.hookRunObservers = newHookTelemetryFanout()
 	state.hookTelemetrySinks = newHookTelemetryFanout()
 	if sink, ok := state.observer.(hookspkg.TelemetrySink); ok {
 		state.hookTelemetrySinks.Add(sink)

@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { hasKeyModifier } from "../../../lib/key-modifier";
 import { parseTimeValue, resolveNowTime } from "../../../lib/time-picker";
 
 interface UseTimePickerOptions {
@@ -59,6 +60,7 @@ export function useTimePicker({
       onChange(resolveNowTime(minuteStep, getNow()));
     },
     handleColumnKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (hasKeyModifier(event)) return;
       if (
         event.key !== "ArrowDown" &&
         event.key !== "ArrowUp" &&

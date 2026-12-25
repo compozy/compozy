@@ -20,6 +20,13 @@ export interface ToolMetadata {
   toolPresentation?: { source: string; label?: string; preview?: string };
 }
 
+/** One image of a tool output. `digest` is the SHA-256 of the bytes and their address. */
+export interface ToolImageRef {
+  mime: string;
+  bytes: number;
+  digest: string;
+}
+
 export interface ToolUseResult {
   stdout?: string;
   stderr?: string;
@@ -30,6 +37,7 @@ export interface ToolUseResult {
   preview?: string;
   truncated?: boolean;
   artifacts?: ToolArtifactRef[];
+  images?: ToolImageRef[];
   rawOutput?: unknown;
 }
 
@@ -112,6 +120,8 @@ export interface AgentEventPayload extends ToolMetadata {
   runtime?: RuntimeActivityPayload;
   marker?: components["schemas"]["TranscriptMarkerPayload"];
   goal?: components["schemas"]["GoalPromptMeta"];
+  /** The images that a page read with `tool_images=reference` took out of `raw`. */
+  tool_images?: ToolImageRef[];
   raw?: unknown;
 }
 

@@ -58,16 +58,6 @@ type ToolPolicy struct {
 	DenyTools []string
 }
 
-// IsRetiredToolID reports whether id is a permanently recognized retired tool tombstone.
-func IsRetiredToolID(id ToolID) bool {
-	return isRetiredPolicyTool(id)
-}
-
-// IsRetiredToolsetID reports whether id is a permanently recognized retired toolset tombstone.
-func IsRetiredToolsetID(id ToolsetID) bool {
-	return isRetiredPolicyToolset(id)
-}
-
 // DropRetiredToolReferences ignores only explicitly retired references without mutating the input.
 func DropRetiredToolReferences(policy ToolPolicy) (filtered ToolPolicy, dropped []string) {
 	filter := func(values []string, toolsets bool) []string {

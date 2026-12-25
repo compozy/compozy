@@ -2,11 +2,15 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 type restartSessionManager interface {
@@ -19,21 +23,77 @@ type sessionPromptStateReader interface {
 	IsPrompting(string) bool
 }
 
-func recoverBootPendingStops(ctx context.Context, sessions SessionManager) error {
-	if recoverer, ok := sessions.(sessionPendingStopRecoverer); ok {
-		if err := recoverer.RecoverPendingStops(ctx); err != nil {
-			return fmt.Errorf("daemon: recover pending session stops: %w", err)
-		}
+// recoverBootPendingStops settles the stops that the previous daemon left open. A session that cannot
+// settle is held back. Every other error belongs to the shared inventory and stops the start.
+func recoverBootPendingStops(ctx context.Context, state *bootState) error {
+	recoverer, ok := state.sessions.(sessionPendingStopRecoverer)
+	if !ok {
+		return nil
+	}
+	err := recoverer.RecoverPendingStops(ctx)
+	if err == nil {
+		return nil
+	}
+	unsettled, isolated := errors.AsType[*session.RecoveryError](err)
+	if !isolated || ctx.Err() != nil {
+		return fmt.Errorf("daemon: recover pending session stops: %w", err)
+	}
+	for index := range unsettled.Failures {
+		state.holdSession(ctx, bootStepPendingStop, unsettled.Failures[index])
 	}
 	return nil
 }
 
-func captureBootRestartInterruptions(ctx context.Context, sessions SessionManager, infos []*session.Info) error {
-	if recoverer, ok := sessions.(restartSessionManager); ok {
-		if err := recoverer.CaptureRestartInterruptions(ctx, infos); err != nil {
-			return fmt.Errorf("daemon: capture interrupted sessions: %w", err)
-		}
+// captureBootRestartInterruptions records the interrupted turn of each session with a bounded worker
+// pool, because each capture opens one session database. It ends before any later pass starts. A
+// session whose capture fails is held back: its open decisions still explain the interruption when the
+// next start tries the capture again.
+func captureBootRestartInterruptions(
+	ctx context.Context, state *bootState, infos []*session.Info, report globaldb.MigrationProgressFunc,
+) error {
+	recoverer, ok := state.sessions.(restartSessionManager)
+	if !ok {
+		return nil
 	}
+	startedAt := time.Now()
+	candidates := bootSessionsFor(infos, bootSessionCaptureCandidate)
+	progress := startBootSessionProgress(report, globaldb.MigrationStageSessionRecovery, len(candidates))
+	defer progress.finish()
+	// Each job writes only its own index. The end of the start stops new jobs, and the running jobs
+	// close their databases normally.
+	captureErrs := make([]error, len(candidates))
+	var group errgroup.Group
+	group.SetLimit(bootSessionWorkers)
+	for index, info := range candidates {
+		if ctx.Err() != nil {
+			break
+		}
+		group.Go(func() error {
+			err := recoverer.CaptureRestartInterruptions(ctx, []*session.Info{info})
+			if canceled := bootPassCanceled(ctx, err); canceled != nil {
+				return canceled
+			}
+			captureErrs[index] = err
+			progress.advance(1)
+			return nil
+		})
+	}
+	err := group.Wait()
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("daemon: capture interrupted sessions canceled: %w", err)
+	}
+	failures := bootSessionFailures(candidates, captureErrs)
+	for index := range failures {
+		state.holdSession(ctx, bootStepRestartCapture, failures[index])
+	}
+	state.logger.InfoContext(ctx, "daemon: boot restart capture complete",
+		"inspected_sessions", len(candidates),
+		"failed_sessions", len(failures),
+		"duration_ms", time.Since(startedAt).Milliseconds(),
+	)
 	return nil
 }
 
@@ -56,7 +116,6 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 		return session.NewCheckpointResumeFilter()
 	}
 	watermarks := state.sessionWatermarks
-	state.sessionWatermarks = nil
 	attempts, delay := d.checkpointBootAttempts, d.checkpointBootBaseDelay
 	if attempts <= 0 {
 		attempts = 4
@@ -85,10 +144,13 @@ func (d *Daemon) recoverBootCheckpointRewinds(ctx context.Context, state *bootSt
 }
 
 func resumeBootInterruptedSessions(
-	ctx context.Context, sessions SessionManager, blocked session.CheckpointResumeFilter,
+	ctx context.Context,
+	sessions SessionManager,
+	blocked session.CheckpointResumeFilter,
+	watermarks *bootSessionWatermarks,
 ) error {
 	if recoverer, ok := sessions.(restartSessionManager); ok {
-		return recoverer.ResumeInterruptedSessions(ctx, blocked)
+		return recoverer.ResumeInterruptedSessions(ctx, blocked.WithSettledRestarts(watermarks.restartSettled))
 	}
 	return nil
 }

@@ -74,10 +74,11 @@ func (m *Manager) ensureStarterSuggestions(
 					Expr:          entry.cronExpr,
 					CatchUpPolicy: SchedulerCatchUpPolicyRunOnce,
 				},
-				Enabled:   true,
-				Retry:     DefaultRetryConfig(),
-				FireLimit: DefaultFireLimitConfig(),
-				Source:    JobSourceDynamic,
+				Enabled:      true,
+				Retry:        DefaultRetryConfig(),
+				FireLimit:    DefaultFireLimitConfig(),
+				FailureLimit: DefaultFailureLimit(),
+				Source:       JobSourceDynamic,
 			},
 		}, m.config.Suggestions.PendingCap)
 		if errors.Is(err, ErrSuggestionPendingCap) {

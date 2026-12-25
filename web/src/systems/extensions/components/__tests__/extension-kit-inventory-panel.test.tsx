@@ -12,19 +12,20 @@ import type { ExtensionInventoryDiagnostic } from "../../lib/extension-skipped-d
 
 describe("ExtensionKitInventoryPanel", () => {
   // UT-063: this panel is where operators distinguish shipped kit resources from live ones.
-  it("Should render kit resources with their kind and live state", () => {
+  it("Should name each kind in plain words and keep the daemon's id on the row", () => {
     render(
       <ExtensionKitInventoryPanel
         error={null}
         isLoading={false}
         items={[
           {
-            id: "automation:Weekly-Audit",
-            kind: "automation",
+            id: "extension/ops/automation/Weekly-Audit",
+            kind: "automation.job",
             live: true,
             name: "weekly-audit",
           },
           { id: "agent:dep-reviewer", kind: "agent", live: false, name: "dep-reviewer" },
+          { id: "widget:board", kind: "widget", live: false, name: "board" },
         ]}
         onRetry={() => undefined}
       />
@@ -32,14 +33,18 @@ describe("ExtensionKitInventoryPanel", () => {
 
     const panel = screen.getByTestId("extension-kit-inventory");
     const rows = within(panel).getAllByTestId("extension-kit-inventory-item");
-    expect(rows).toHaveLength(2);
-    expect(within(panel).getByText("agent")).toBeInTheDocument();
-    expect(within(panel).getByText("automation")).toBeInTheDocument();
+    expect(rows).toHaveLength(3);
+    expect(within(panel).getByText("Agents")).toBeInTheDocument();
+    expect(within(panel).getByText("Scheduled automations")).toBeInTheDocument();
+    // A kind this version does not know keeps the daemon's own word.
+    expect(within(panel).getByText("widget")).toBeInTheDocument();
     expect(within(rows[0]!).getByText("dep-reviewer")).toBeInTheDocument();
-    expect(within(rows[0]!).getByText("shipped")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("weekly-audit")).toBeInTheDocument();
-    expect(within(rows[1]!).getByText("automation:Weekly-Audit")).toBeVisible();
-    expect(within(rows[1]!).getByText("live")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText("Shipped")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("weekly-audit")).toHaveAttribute(
+      "title",
+      "extension/ops/automation/Weekly-Audit"
+    );
+    expect(within(rows[1]!).getByText("Live")).toBeInTheDocument();
   });
 
   it("Should hold the group head and rows as placeholders while the inventory loads", () => {

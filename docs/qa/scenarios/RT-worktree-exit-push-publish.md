@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: Assisted exit advances from commit to push, publishes a branch without an upstream using tracked upstream setup, preserves an existing upstream, and reports one truthful completion action.
 entry_points: compozy worktree exit|push -o json; GET .../exit; POST .../exit/actions; .../stream
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -17,3 +17,12 @@ overlaps: RT-worktree-exit-commit-scope; RT-worktree-api-surface-parity
 ---
 
 QA impact: Task 05 adds durable commit-and-push and push-only exit paths with progress replay.
+
+2026-12-24 impact: start one worktree from `main` and one from `origin/main`, and commit in each. Verify
+that `push` creates `origin/<branch>` for both, sets it as the upstream, and does not change
+`origin/main`. Repeat with a worktree of an earlier release that has `origin/main` as its upstream.
+
+Install a `pre-push` hook that prints a line, waits longer than 30 seconds, and passes. Verify that the
+stream shows the line while the hook runs, with `phase: push`, and that the push completes. Then cancel
+an operation during the hook. Verify that no `*.lock` file stays in the Git directory and that the next
+Git command works. The 15-minute limit of one Git command has unit coverage in `TestExitActions`.

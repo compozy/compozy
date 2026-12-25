@@ -15,10 +15,16 @@ import {
   COMPOZY_REPOSITORY,
   type ChangelogRelease,
   type ChangelogReleaseLookup,
+  type ChangelogReleasesResult,
 } from "@/lib/changelog/types";
 import { createPageMetadata } from "@/lib/site-config";
 
 export const revalidate = 300;
+
+/** Without this function, Next.js renders the page for each request and stores no copy. */
+export function generateStaticParams(): Array<{ version: string }> {
+  return [];
+}
 
 type PageProps = { params: Promise<{ version: string; locale?: string }> };
 
@@ -36,12 +42,14 @@ function findPredecessor(
   }, undefined);
 }
 
+/** The list can be some minutes old, so a release that it does not have gets its own lookup. */
 async function resolveRelease(
-  releases: readonly ChangelogRelease[],
+  list: ChangelogReleasesResult,
   version: string
 ): Promise<ChangelogReleaseLookup> {
-  const cachedRelease = releases.find(release => release.version === version);
-  if (cachedRelease) return { status: "found", release: cachedRelease, releases: [...releases] };
+  if (list.status === "unavailable") return list;
+  const release = list.releases.find(candidate => candidate.version === version);
+  if (release) return { status: "found", release, releases: list.releases };
   return loadChangelogReleaseByTag(version);
 }
 
@@ -54,7 +62,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     params,
     loadChangelogReleases(),
   ]);
-  const lookup = await resolveRelease(result.status === "ready" ? result.releases : [], version);
+  const lookup = await resolveRelease(result, version);
   if (lookup.status === "unavailable") throwUnavailable(lookup.error);
   const release = lookup.status === "found" ? lookup.release : undefined;
   const locale = siteLocale(segment);
@@ -70,7 +78,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function ChangelogReleasePage({ params }: PageProps) {
   const [{ version, locale }, result] = await Promise.all([params, loadChangelogReleases()]);
-  const lookup = await resolveRelease(result.status === "ready" ? result.releases : [], version);
+  const lookup = await resolveRelease(result, version);
   if (lookup.status === "unavailable") throwUnavailable(lookup.error);
   if (lookup.status === "missing") notFound();
   const release = lookup.release;

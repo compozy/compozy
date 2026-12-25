@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"bufio"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -182,7 +179,7 @@ func readProfileSecretValue(
 		return readVaultSecretStdin(cmd)
 	}
 	reader := newExtensionSecretReader(cmd.InOrStdin(), cmd.ErrOrStderr(), deps.inputIsTerminal)
-	return reader.Read(commandLabel(cmd, "Enter value"))
+	return reader.Read(cmd.Context(), commandLabel(cmd, "Enter value"))
 }
 
 func confirmProfileSecretRemoval(
@@ -217,9 +214,11 @@ func confirmProfileSecretRemoval(
 	); err != nil {
 		return wrapCLIError("cli: write secret removal confirmation", err)
 	}
-	line, err := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return wrapCLIError("cli: read secret removal confirmation", err)
+	line, err := readPromptLine(
+		cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "cli: read secret removal confirmation",
+	)
+	if err != nil {
+		return err
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	if !promptYes(answer) {

@@ -68,7 +68,7 @@ func (g *WatchEventsRepo) ListParkedWatchEventSubscriptionsForLoopRun(
 	if err != nil {
 		return nil, fmt.Errorf("store: list parked watch-events subscriptions for loop run %q: %w", loopRunID, err)
 	}
-	return parkedWatchEventSubscriptionsForLoopRunFromGenerated(rows)
+	return parkedWatchEventSubscriptionsForLoopRunFromGenerated(rows), nil
 }
 
 // ListParkedWatchEventSubscriptionsPage returns one bounded recovery page
@@ -98,7 +98,7 @@ func (g *WatchEventsRepo) ListParkedWatchEventSubscriptionsPage(
 	if err != nil {
 		return nil, fmt.Errorf("store: list parked watch-events subscriptions page: %w", err)
 	}
-	return parkedWatchEventSubscriptionsPageFromGenerated(rows)
+	return parkedWatchEventSubscriptionsPageFromGenerated(rows), nil
 }
 
 func (g *WatchEventsRepo) listParkedLoopWaitEventSubscriptionsPage(
@@ -217,7 +217,7 @@ func compareParkedWatchSubscription(
 
 func parkedWatchEventSubscriptionsForLoopRunFromGenerated(
 	rows []sqlcgen.ListParkedWatchEventSubscriptionsForLoopRunRow,
-) ([]looppkg.ParkedWatchEventSubscription, error) {
+) []looppkg.ParkedWatchEventSubscription {
 	parked := make([]looppkg.ParkedWatchEventSubscription, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]
@@ -226,18 +226,18 @@ func parkedWatchEventSubscriptionsForLoopRunFromGenerated(
 			row.DefinitionDigest, row.DefinitionJson, row.NodeID, row.OutputRef,
 		)
 		if err != nil {
-			return nil, err
+			subscription = brokenParkedWatchEventSubscription(row.WorkspaceID, row.ProfileID, row.ID, row.NodeID, err)
 		}
-		if len(subscription.Subscriptions) > 0 {
+		if subscription.Broken != nil || len(subscription.Subscriptions) > 0 {
 			parked = append(parked, subscription)
 		}
 	}
-	return parked, nil
+	return parked
 }
 
 func parkedWatchEventSubscriptionsPageFromGenerated(
 	rows []sqlcgen.ListParkedWatchEventSubscriptionsPageRow,
-) ([]looppkg.ParkedWatchEventSubscription, error) {
+) []looppkg.ParkedWatchEventSubscription {
 	parked := make([]looppkg.ParkedWatchEventSubscription, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]
@@ -246,13 +246,28 @@ func parkedWatchEventSubscriptionsPageFromGenerated(
 			row.DefinitionDigest, row.DefinitionJson, row.NodeID, row.OutputRef,
 		)
 		if err != nil {
-			return nil, err
+			subscription = brokenParkedWatchEventSubscription(row.WorkspaceID, row.ProfileID, row.ID, row.NodeID, err)
 		}
-		if len(subscription.Subscriptions) > 0 {
+		if subscription.Broken != nil || len(subscription.Subscriptions) > 0 {
 			parked = append(parked, subscription)
 		}
 	}
-	return parked, nil
+	return parked
+}
+
+// brokenParkedWatchEventSubscription keeps the identity of a row that cannot be read. The caller can
+// report the row and continue with the rows after it.
+func brokenParkedWatchEventSubscription(
+	workspaceID string,
+	profileID string,
+	loopRunID string,
+	nodeID string,
+	cause error,
+) looppkg.ParkedWatchEventSubscription {
+	return looppkg.ParkedWatchEventSubscription{
+		WorkspaceID: strings.TrimSpace(workspaceID), ProfileID: strings.TrimSpace(profileID),
+		LoopRunID: strings.TrimSpace(loopRunID), NodeID: strings.TrimSpace(nodeID), Broken: cause,
+	}
 }
 
 func parkedWatchEventSubscriptionFromFields(

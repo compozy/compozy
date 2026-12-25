@@ -13,6 +13,8 @@ import {
 import {
   buttonVariants,
   Empty,
+  foldSearchText,
+  searchTextIncludes,
   ListingRow,
   Pill,
   PillGroup,
@@ -38,12 +40,10 @@ function hookMatches(row: HookDisplayRow, query: string, state: HookStateFilter)
   const isActiveEnabled = row.retirement === null && row.enabled;
   if (state === "on" && !isActiveEnabled) return false;
   if (state === "off" && isActiveEnabled) return false;
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!needle) return true;
-  return (
-    row.name.toLowerCase().includes(needle) ||
-    row.event.toLowerCase().includes(needle) ||
-    (row.retirement?.replacement?.toLowerCase().includes(needle) ?? false)
+  return [row.name, row.event, row.retirement?.replacement ?? ""].some(text =>
+    searchTextIncludes(text, needle)
   );
 }
 

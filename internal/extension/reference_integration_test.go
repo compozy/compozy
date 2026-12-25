@@ -170,7 +170,11 @@ func TestReferenceExtensionsEndToEnd(t *testing.T) {
 			t.Fatalf("clarify install status = %#v, want active/healthy", clarifyTool)
 		}
 
-		secretPID := waitForStartedPID(t, harness.secretStartsPath, 2, 10*time.Second)
+		secretPID := waitForStartedPID(t, harness.secretStartsPath, 1, 10*time.Second)
+		// The later installs do not affect this extension, so its first process still runs.
+		if starts := waitForNonEmptyFileLines(t, harness.secretStartsPath, 10*time.Second); len(starts) != 1 {
+			t.Fatalf("secret-guard starts = %q, want one process after the installs of other extensions", starts)
+		}
 		secretHandshake := waitForHandshakeMarker(t, harness.secretHandshakePath, secretPID, 10*time.Second)
 		if secretHandshake.Request.ProtocolVersion != "1" {
 			t.Fatalf("secret handshake protocol = %q, want 1", secretHandshake.Request.ProtocolVersion)

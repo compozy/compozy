@@ -17,6 +17,10 @@ func (h *BaseHandlers) StreamSession(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if err := selectStreamToolImages(c, streamOptions.frameMode); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	sessionID, info, ok := h.routeSessionRead(c)
 	if !ok {
 		return

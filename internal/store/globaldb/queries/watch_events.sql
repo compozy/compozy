@@ -16,7 +16,7 @@ LEFT JOIN loop_node_controls lnc
 WHERE lr.status = sqlc.arg(status)
   AND lgo.status <> 'quarantined'
   AND COALESCE(lnc.quarantined, 0) = 0
-  AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = sqlc.arg(output_kind)
+  AND json_extract(CASE WHEN json_valid(lgo.output_ref) THEN lgo.output_ref ELSE '{}' END, '$.kind') = sqlc.arg(output_kind)
   AND lr.id = sqlc.arg(loop_run_id)
 ORDER BY lr.workspace_id ASC, lr.id ASC, lgo.node_id ASC;
 
@@ -38,7 +38,7 @@ LEFT JOIN loop_node_controls lnc
 WHERE lr.status = sqlc.arg(status)
   AND lgo.status <> 'quarantined'
   AND COALESCE(lnc.quarantined, 0) = 0
-  AND json_extract(COALESCE(lgo.output_ref, '{}'), '$.kind') = sqlc.arg(output_kind)
+  AND json_extract(CASE WHEN json_valid(lgo.output_ref) THEN lgo.output_ref ELSE '{}' END, '$.kind') = sqlc.arg(output_kind)
   AND (
     lr.workspace_id > sqlc.arg(cursor_workspace_id)
     OR (lr.workspace_id = sqlc.arg(cursor_workspace_id) AND lr.id > sqlc.arg(cursor_loop_run_id))

@@ -126,6 +126,7 @@ type SkillExposureRepo struct{ *repoBase }
 type ObserveRepo struct {
 	*repoBase
 	tallies *eventSummaryTallies
+	floors  eventSummaryFloors
 }
 type AttentionRepo struct{ *repoBase }
 type ToolRuntimeRepo struct{ *repoBase }

@@ -156,6 +156,37 @@ func TestActorScreenContract(t *testing.T) {
 	})
 }
 
+// Invariant: a live terminal keeps its visible screen only, before and after a rebuild.
+func TestScreenEmulatorKeepsNoHistory(t *testing.T) {
+	t.Parallel()
+
+	var output strings.Builder
+	for line := range 5000 {
+		fmt.Fprintf(&output, "line-%04d\r\n", line)
+	}
+	data := []byte(output.String())
+	current, currentDrain := startScreenEmulator(20, 5)
+	if _, err := current.Write(data); err != nil {
+		t.Fatalf("Write() error = %v", err)
+	}
+	const want = "line-4996\nline-4997\nline-4998\nline-4999"
+	if lines, screen := current.ScrollbackLen(), screenText(current); lines > 1 || screen != want {
+		t.Fatalf("live emulator history = %d lines, screen = %q, want at most 1 and %q", lines, screen, want)
+	}
+	rebuilt, rebuiltDrain, _, err := rebuildEmulator(
+		current, currentDrain, 20, 5, func() ([]byte, uint64) { return data, uint64(len(data)) }, nil,
+	)
+	if err != nil {
+		t.Fatalf("rebuildEmulator() error = %v", err)
+	}
+	if lines, screen := rebuilt.ScrollbackLen(), screenText(rebuilt); lines > 1 || screen != want {
+		t.Fatalf("rebuilt emulator history = %d lines, screen = %q, want at most 1 and %q", lines, screen, want)
+	}
+	if err := shutdownEmulator(rebuilt, rebuiltDrain); err != nil {
+		t.Fatalf("shutdownEmulator() error = %v", err)
+	}
+}
+
 func TestActorOverflowRebuild(t *testing.T) {
 	t.Parallel()
 	t.Log("[UT-100] bounded overflow rebuild must equal a fresh parse of the retained ring")

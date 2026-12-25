@@ -32,7 +32,7 @@ func TestServiceLifecycleLogging(t *testing.T) {
 			terminals := &channelTerminals{results: make(chan Outcome, 1)}
 			waker := &recordingWaker{errs: []error{errors.New("private-error")}}
 			service, err := NewService(t.Context(), terminals, waker,
-				WithLogger(slog.New(slog.NewJSONHandler(&output, nil))))
+				WithLogger(slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,9 +73,13 @@ func TestServiceLifecycleLogging(t *testing.T) {
 				if err := json.Unmarshal(line, &row); err != nil {
 					t.Fatal(err)
 				}
-				event, ok := row["event"].(string)
+				event, ok := row[slog.MessageKey].(string)
 				if !ok || row["session_id"] != "sess-log" || row["monitor_id"] == "" {
 					t.Fatalf("missing lifecycle correlation: %+v", row)
+				}
+				// The wake result repeats the fired outcome, so only that result is a line for the operator.
+				if fired := event == "monitor.fired"; fired != (row[slog.LevelKey] == slog.LevelDebug.String()) {
+					t.Fatalf("level of %s = %v", event, row[slog.LevelKey])
 				}
 				if len(events) < 4 && row["monitor_id"] != created.ID {
 					t.Fatalf("wake correlation changed: %+v", row)
@@ -1324,7 +1328,7 @@ func TestServiceLifecycleLoggingOfFailureAndInterruption(t *testing.T) {
 				if err := json.Unmarshal(line, &row); err != nil {
 					t.Fatal(err)
 				}
-				if row["event"] == "monitor.wake_failed" {
+				if row["msg"] == "monitor.wake_failed" {
 					failed = row
 				}
 			}
@@ -1511,6 +1515,120 @@ func TestServiceRecoveryRetriesTransientOwnerFailures(t *testing.T) {
 			if store.status(created.ID) != StatusInterrupted || len(waker.notifications()) != 0 {
 				t.Fatalf("status = %s wakes = %d, want interrupted without a wake",
 					store.status(created.ID), len(waker.notifications()))
+			}
+		})
+	})
+}
+
+// slowOwners refuses the first check of each owner and then needs a cold provider start.
+type slowOwners struct {
+	start time.Duration
+
+	mu            sync.Mutex
+	calls         map[string]int
+	running, peak int
+}
+
+func (o *slowOwners) Binding(context.Context, string) (string, error) { return "binding-1", nil }
+
+func (o *slowOwners) Resume(ctx context.Context, sessionID, _ string) error {
+	o.mu.Lock()
+	o.calls[sessionID]++
+	first := o.calls[sessionID] == 1
+	if !first {
+		o.running++
+		o.peak = max(o.peak, o.running)
+	}
+	o.mu.Unlock()
+	if first {
+		return errors.New("read session meta: database is locked")
+	}
+	defer func() {
+		o.mu.Lock()
+		o.running--
+		o.mu.Unlock()
+	}()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(o.start):
+		return nil
+	}
+}
+
+// Invariant: a retry lets a slow owner start finish, runs it once for all monitors of that owner, and
+// bounds the starts of all owners. Owner: monitor recovery.
+func TestServiceRecoveryRetriesSlowOwnerStarts(t *testing.T) {
+	suspend := func(t *testing.T, store *memoryStore, sessions ...string) (ids []string) {
+		t.Helper()
+		first := newDurableService(t, store, &fakeOwners{}, nil, &recordingWaker{})
+		for _, sessionID := range sessions {
+			for _, description := range []string{"first watch", "second watch"} {
+				spec := timerSpec(sessionID)
+				spec.Description = description
+				created, err := first.Create(t.Context(), spec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = append(ids, created.ID)
+			}
+			first.SuspendSession(sessionID)
+		}
+		if err := first.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+
+	t.Run("Should start each owner once with a bounded number of starts together", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, waker := newMemoryStore(), &recordingWaker{}
+			sessions := []string{"sess-a", "sess-b", "sess-c", "sess-d", "sess-e", "sess-f"}
+			ids := suspend(t, store, sessions...)
+			owners := &slowOwners{start: time.Minute, calls: make(map[string]int)}
+			second := newDurableService(t, store, owners, nil, waker)
+			if err := second.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(5 * time.Minute)
+			synctest.Wait()
+			if got := waker.notifications(); len(got) != len(ids) {
+				t.Fatalf("notifications = %d, want one for each of the %d monitors", len(got), len(ids))
+			}
+			for _, sessionID := range sessions {
+				if owners.calls[sessionID] != 2 {
+					t.Fatalf(
+						"resumes of %s = %d, want the first check and one retry",
+						sessionID,
+						owners.calls[sessionID],
+					)
+				}
+			}
+			if owners.peak != ownerResumeConcurrency {
+				t.Fatalf("concurrent starts = %d, want %d", owners.peak, ownerResumeConcurrency)
+			}
+		})
+	})
+
+	t.Run("Should finish a shared start after one of its monitors is canceled", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, waker := newMemoryStore(), &recordingWaker{}
+			ids := suspend(t, store, "sess-r")
+			owners := &slowOwners{start: time.Minute, calls: make(map[string]int)}
+			second := newDurableService(t, store, owners, nil, waker)
+			if err := second.Recover(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(ownerResumeBackoff + time.Second)
+			if _, err := second.Cancel("sess-r", ids[0]); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(5 * time.Minute)
+			synctest.Wait()
+			got := waker.notifications()
+			if len(got) != 1 || got[0].Monitor.ID != ids[1] || owners.calls["sess-r"] != 2 {
+				t.Fatalf("notifications = %+v after %d resumes, want the other monitor after one retry",
+					got, owners.calls["sess-r"])
 			}
 		})
 	})
@@ -3873,7 +3991,15 @@ func TestServiceSessionMonitorConditions(t *testing.T) {
 		if _, ok := EvaluateTargets(spec, rows); !ok {
 			t.Fatal("missed fast turn between reads")
 		}
-		rows[0].State = TargetStateStopped
+		rows[0].State, rows[0].TurnFailed, rows[0].SettledRevision = TargetStateFailed, true, 2
+		if marked, ok := EvaluateTargets(spec, rows); ok || marked[0].Matched {
+			t.Fatalf("old failed turn matched: %+v", marked)
+		}
+		rows[0].SettledRevision = 3
+		if _, ok := EvaluateTargets(spec, rows); !ok {
+			t.Fatal("missed the failed turn of a new settlement")
+		}
+		rows[0].State, rows[0].TurnFailed = TargetStateStopped, false
 		rows[0].SettledRevision = 0
 		if _, ok := EvaluateTargets(spec, rows); !ok {
 			t.Fatal("stopped target did not count")

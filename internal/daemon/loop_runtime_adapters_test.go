@@ -648,6 +648,33 @@ func TestLoopActionSessionBinderShouldApplyPolicyGate(t *testing.T) {
 	})
 }
 
+// Invariant: a Loop command check runs project code without the credentials of the daemon.
+// Owner: daemon command adapter; canonical runtime adapter suite.
+func TestLoopGateCommandRunnerShouldKeepDaemonCredentialsOut(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "provider-value")
+	t.Setenv("COMPOZY_VAULT_KEY", "vault-master-value")
+	t.Setenv("COMPOZY_TEST_LOOP_CHECK_FLAG", "kept")
+	runner := loopGateCommandRunner{
+		workspaceResolver: loopActionBinderWorkspaceResolver{
+			byID: map[string]workspacepkg.ResolvedWorkspace{
+				"ws-command": {Workspace: workspacepkg.Workspace{ID: "ws-command", RootDir: t.TempDir()}},
+			},
+		},
+		processRegistry: toolruntime.NewRegistry(toolruntime.NewMemoryStore()),
+	}
+	result, err := runner.RunCommand(t.Context(), gate.CommandRequest{
+		WorkspaceID: "ws-command", LoopRunID: "loop-command",
+		Command: `printf '%s|%s|%s|%s|%s' "${ANTHROPIC_API_KEY-unset}" "${COMPOZY_VAULT_KEY-unset}" ` +
+			`"$COMPOZY_TEST_LOOP_CHECK_FLAG" "${PATH:+path}" "${COMPOZY_BIN:+bin}"`,
+	})
+	if err != nil {
+		t.Fatalf("RunCommand() error = %v", err)
+	}
+	if want := "unset|unset|kept|path|bin"; result.Stdout != want {
+		t.Fatalf("check environment = %q, want %q", result.Stdout, want)
+	}
+}
+
 func TestLoopGateCommandRunnerShouldExecuteInResolvedWorkspace(t *testing.T) {
 	t.Parallel()
 
@@ -844,6 +871,52 @@ func TestLoopGateCommandRunnerShouldExecuteInResolvedWorkspace(t *testing.T) {
 		}
 		if got, want := strings.TrimSpace(result.Stdout), rootDir; got != want {
 			t.Fatalf("RunCommand() stdout = %q, want workspace root %q", got, want)
+		}
+	})
+
+	t.Run("Should keep only the end of a long output and still find a match at its start", func(t *testing.T) {
+		t.Parallel()
+
+		rootDir := t.TempDir()
+		runner := loopGateCommandRunner{workspaceResolver: loopActionBinderWorkspaceResolver{
+			byID: map[string]workspacepkg.ResolvedWorkspace{
+				"ws-command": {Workspace: workspacepkg.Workspace{ID: "ws-command", RootDir: rootDir}},
+			},
+		}}
+		result, err := runner.RunCommand(t.Context(), gate.CommandRequest{
+			WorkspaceID: "ws-command",
+			Contains:    "server ready",
+			Command: `echo "server ready"; awk 'BEGIN { for (i = 0; i < 300000; i++) print "line " i }';` +
+				` echo "last line"; echo "one warning" >&2`,
+		})
+		if err != nil || result.ExitCode != 0 {
+			t.Fatalf("RunCommand() exit = %d, error = %v; want exit 0", result.ExitCode, err)
+		}
+		if len(result.Stdout) > loopGateCommandOutputLimit || !strings.HasPrefix(result.Stdout, "line ") ||
+			!strings.HasSuffix(result.Stdout, "\nlast line\n") {
+			t.Fatalf("RunCommand() kept %d bytes of stdout, want the last complete lines", len(result.Stdout))
+		}
+		if !result.StdoutTruncated || !result.StdoutContained {
+			t.Fatalf("RunCommand() truncated = %t, contained = %t; want both",
+				result.StdoutTruncated, result.StdoutContained)
+		}
+		if result.Stderr != "one warning\n" || result.StderrTruncated {
+			t.Fatalf("RunCommand() stderr = %q, truncated = %t; want the complete stream",
+				result.Stderr, result.StderrTruncated)
+		}
+	})
+
+	t.Run("Should find a match that two writes divide and drop a divided line", func(t *testing.T) {
+		t.Parallel()
+
+		output := newLoopGateCommandOutput(16, "ready")
+		for _, char := range []byte("not ready yet\nline two\nline three\n") {
+			if n, err := output.Write([]byte{char}); n != 1 || err != nil {
+				t.Fatalf("Write() = %d, %v; want one byte", n, err)
+			}
+		}
+		if kept, truncated, contained := output.snapshot(); kept != "line three\n" || !truncated || !contained {
+			t.Fatalf("snapshot() = %q, %t, %t; want the last complete line", kept, truncated, contained)
 		}
 	})
 
@@ -2357,6 +2430,38 @@ func TestCollectLoopPromptResultProviderFailures(t *testing.T) {
 			t.Fatalf("failure.Code = %q, want provider_auth_failure", failure.Code)
 		}
 	})
+
+	for _, tc := range []struct{ name, text, code string }{
+		{
+			"Should report a session limit as an exhausted quota",
+			"You've hit your session limit · resets 9:50pm (UTC)", "quota_exceeded",
+		},
+		{
+			"Should trust the class of the ACP layer over the text",
+			"Too much traffic; provider_failure_kind=rate_limited; next_action=retry; retry_at=2026-11-10T21:50:00Z",
+			"quota_exceeded",
+		},
+		{
+			"Should report the sign-in class of the ACP layer as an auth failure",
+			"Session needs a person; provider_failure_kind=not_authenticated; next_action=login",
+			"provider_auth_failure",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sessions := &loopActionBinderSessionManager{events: []acp.AgentEvent{{
+				Type: acp.EventTypeError, Error: tc.text,
+				Failure: &store.SessionFailure{Kind: store.FailurePrompt, Summary: tc.text},
+			}}}
+			_, err := collectLoopPromptResult(
+				t.Context(), sessions, "sess-limited", looppkg.ActionPromptRequest{Message: "hello"},
+			)
+			safe, ok := errors.AsType[looppkg.SafeActionFailureProvider](err)
+			if !ok || safe.SafeActionFailure().Code != tc.code {
+				t.Fatalf("collectLoopPromptResult() error = %v, want code %s", err, tc.code)
+			}
+		})
+	}
 
 	t.Run("Should preserve prompt failure for model token limit errors", func(t *testing.T) {
 		t.Parallel()

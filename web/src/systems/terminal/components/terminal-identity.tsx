@@ -45,21 +45,28 @@ export function TerminalActivityStatus({
     );
   }
   if (indicator.kind === "exit") return null;
+  const running = indicator.kind === "running";
   return (
     <Pill
-      aria-label={indicator.label}
       data-testid="terminal-activity"
       form={indicator.kind === "input" ? "tint" : "plain"}
       size="sm"
-      tone={indicator.kind === "running" ? "neutral" : "attn"}
+      tone={running ? "neutral" : "attn"}
     >
       {indicator.kind === "bell" ? (
         <Bell aria-hidden="true" className="size-3" />
       ) : (
-        <StateGlyph size="sm" state={indicator.state} />
+        // The mark says "Running vitest", so the program beside it is not read again.
+        <StateGlyph
+          label={running ? indicator.label : undefined}
+          size="sm"
+          state={indicator.state}
+        />
       )}
-      {named && indicator.kind === "running" ? null : (
-        <span className="max-w-32 truncate">{indicator.command ?? indicator.label}</span>
+      {named && running ? null : (
+        <span aria-hidden={running || undefined} className="max-w-32 truncate">
+          {indicator.command ?? indicator.label}
+        </span>
       )}
     </Pill>
   );
@@ -79,7 +86,8 @@ export function TerminalDirectoryMenu({ directory }: { directory: TerminalDirect
               render={
                 <Button
                   aria-label={m.terminal_current_directory({ path: cwd }, { locale })}
-                  className="min-w-0 max-w-48 shrink font-mono text-eyebrow text-subtle"
+                  // A narrow head has no room for a readable path: the icon opens the menu.
+                  className="min-w-0 max-w-48 shrink font-mono text-eyebrow text-subtle @max-md/topbar:size-button-icon-sm @max-md/topbar:shrink-0 @max-md/topbar:px-0"
                   data-testid="terminal-directory"
                   size="sm"
                   type="button"
@@ -89,8 +97,8 @@ export function TerminalDirectoryMenu({ directory }: { directory: TerminalDirect
             />
           }
         >
-          <Folder aria-hidden="true" className="size-3 shrink-0" />
-          <bdi className="truncate">{label}</bdi>
+          <Folder aria-hidden="true" className="size-3 shrink-0 @max-md/topbar:size-3.5" />
+          <bdi className="truncate @max-md/topbar:hidden">{label}</bdi>
         </TooltipTrigger>
         <TooltipContent side="bottom">
           <bdi className="wrap-anywhere">{cwd}</bdi>

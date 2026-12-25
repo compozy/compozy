@@ -15,6 +15,7 @@ type GetSessionInheritedTranscriptParams struct {
 	SessionID      string  `url:"session_id"`
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
+	ToolImages     *string `url:"tool_images"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -30,6 +31,9 @@ func (c *Client) GetSessionInheritedTranscript(ctx context.Context, params GetSe
 	}
 	if params.BeforeSequence != nil {
 		query.Set("before_sequence", strconv.FormatInt(*params.BeforeSequence, 10))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -293,6 +297,7 @@ type GetSessionTranscriptParams struct {
 	SessionID      string  `url:"session_id"`
 	Limit          *int    `url:"limit"`
 	BeforeSequence *int64  `url:"before_sequence"`
+	ToolImages     *string `url:"tool_images"`
 	Profile        *string `url:"profile"`
 	AllProfiles    *bool   `url:"all_profiles"`
 }
@@ -308,6 +313,9 @@ func (c *Client) GetSessionTranscript(ctx context.Context, params GetSessionTran
 	}
 	if params.BeforeSequence != nil {
 		query.Set("before_sequence", strconv.FormatInt(*params.BeforeSequence, 10))
+	}
+	if params.ToolImages != nil {
+		query.Set("tool_images", *params.ToolImages)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)

@@ -33,11 +33,11 @@ func TestSessionPresenceKeepsPerClientLeasesIndependent(t *testing.T) {
 	if _, err := manager.SessionPresence(ctx, "sess-1", leaseB, false); err != nil {
 		t.Fatalf("SessionPresence(release B) error = %v", err)
 	}
-	manager.presenceMu.Lock()
-	liveA := manager.hasLivePresenceLocked("sess-1", now)
-	manager.presenceMu.Unlock()
-	if !liveA {
+	if !manager.SessionWatched("sess-1") {
 		t.Fatal("releasing client B cleared client A's live lease")
+	}
+	if manager.SessionWatched("sess-2") {
+		t.Fatal("SessionWatched(sess-2) = true without a lease")
 	}
 
 	if _, err := manager.SessionPresence(ctx, "sess-2", leaseA, false); !errors.Is(
@@ -61,6 +61,9 @@ func TestSessionPresenceKeepsPerClientLeasesIndependent(t *testing.T) {
 	}
 
 	now = now.Add(SessionPresenceLeaseTTL + time.Millisecond)
+	if manager.SessionWatched("sess-1") {
+		t.Fatal("SessionWatched() = true after the lease expired")
+	}
 	if err := manager.settleSessionAttention(ctx, "sess-1", now); err != nil {
 		t.Fatalf("settleSessionAttention(expired) error = %v", err)
 	}
@@ -138,6 +141,107 @@ func TestSessionPresenceLinearizesRenewAgainstSettle(t *testing.T) {
 	}
 }
 
+// Invariant: a slow attention write delays only its own session, and a lease that the client released
+// during the write stays released. Owner: session presence.
+func TestSessionPresenceSlowSeenReceipt(t *testing.T) {
+	t.Parallel()
+
+	newSlowReceipt := func(t *testing.T) (*Manager, *presenceAttentionStore, *time.Time, chan struct{}, func()) {
+		t.Helper()
+		now := time.Date(2026, 8, 15, 18, 0, 0, 0, time.UTC)
+		attentionStore := newPresenceAttentionStore()
+		manager := newPresenceTestManager(t, attentionStore, &now)
+		entered, resume := make(chan struct{}, 1), make(chan struct{})
+		attentionStore.beforeMarkSeen = func(sessionID string) {
+			if sessionID == "sess-1" {
+				entered <- struct{}{}
+				<-resume
+			}
+		}
+		return manager, attentionStore, &now, entered, sync.OnceFunc(func() { close(resume) })
+	}
+
+	t.Run("Should serve and settle another session", func(t *testing.T) {
+		t.Parallel()
+		manager, attentionStore, now, entered, resume := newSlowReceipt(t)
+		defer resume()
+		ctx := testutil.Context(t)
+		slow := make(chan error, 1)
+		go func() {
+			_, err := manager.SessionPresence(ctx, "sess-1", "", true)
+			slow <- err
+		}()
+		<-entered
+		other := make(chan error, 1)
+		go func() {
+			if _, err := manager.SessionPresence(ctx, "sess-2", "", true); err != nil {
+				other <- err
+				return
+			}
+			other <- manager.settleSessionAttention(ctx, "sess-2", now.UTC())
+		}()
+		select {
+		case err := <-other:
+			if err != nil {
+				t.Fatalf("other session error = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the slow receipt of one session blocked another session")
+		}
+		if !attentionStore.lastSettledSeen() {
+			t.Fatal("the other session settled without its live lease")
+		}
+		resume()
+		if err := <-slow; err != nil {
+			t.Fatalf("slow SessionPresence() error = %v", err)
+		}
+	})
+
+	t.Run("Should keep a lease released while its failed renewal ran", func(t *testing.T) {
+		t.Parallel()
+		manager, attentionStore, now, entered, resume := newSlowReceipt(t)
+		defer resume()
+		ctx := testutil.Context(t)
+		slowReceipt := attentionStore.beforeMarkSeen
+		attentionStore.beforeMarkSeen = nil
+		leaseID, err := manager.SessionPresence(ctx, "sess-1", "", true)
+		if err != nil {
+			t.Fatalf("SessionPresence(acquire) error = %v", err)
+		}
+		attentionStore.beforeMarkSeen = slowReceipt
+		attentionStore.setMarkSeenError(errors.New("injected seen failure"))
+		renewed := make(chan error, 1)
+		go func() {
+			_, err := manager.SessionPresence(ctx, "sess-1", leaseID, true)
+			renewed <- err
+		}()
+		<-entered
+		released := make(chan error, 1)
+		go func() {
+			_, err := manager.SessionPresence(ctx, "sess-1", leaseID, false)
+			released <- err
+		}()
+		select {
+		case err := <-released:
+			if err != nil {
+				t.Fatalf("SessionPresence(release) error = %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the slow receipt blocked the release of its lease")
+		}
+		resume()
+		if err := <-renewed; err == nil {
+			t.Fatal("SessionPresence(failed renew) error = nil")
+		}
+		if err := manager.settleSessionAttention(ctx, "sess-1", now.UTC()); err != nil {
+			t.Fatalf("settleSessionAttention() error = %v", err)
+		}
+		if attentionStore.lastSettledSeen() {
+			t.Fatal("the failed renewal restored a released lease")
+		}
+	})
+}
+
 func newPresenceTestManager(
 	t *testing.T,
 	attentionStore *presenceAttentionStore,
@@ -166,6 +270,8 @@ type presenceAttentionStore struct {
 	projection  store.SessionAttention
 	markSeenErr error
 	settledSeen []bool
+	// beforeMarkSeen runs outside mu, so a test can hold the seen receipt of one session.
+	beforeMarkSeen func(sessionID string)
 }
 
 func newPresenceAttentionStore() *presenceAttentionStore {
@@ -236,9 +342,12 @@ func (s *presenceAttentionStore) MarkSessionSettled(
 
 func (s *presenceAttentionStore) MarkSessionSeen(
 	_ context.Context,
-	_ string,
+	sessionID string,
 	at time.Time,
 ) (store.SessionAttentionCommit, error) {
+	if s.beforeMarkSeen != nil {
+		s.beforeMarkSeen(sessionID)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.markSeenErr != nil {

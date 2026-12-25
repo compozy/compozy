@@ -136,9 +136,8 @@ func (s MarketplaceReadScope) queryValues() (url.Values, error) {
 func (c *daemonClient) RefreshMarketplace(
 	ctx context.Context,
 ) (MarketplaceRefreshRecord, error) {
-	values := url.Values{}
 	var response MarketplaceRefreshRecord
-	if err := c.doJSON(ctx, http.MethodPost, "/api/marketplace/refresh", values, nil, &response); err != nil {
+	if err := c.doDownloadJSON(ctx, http.MethodPost, "/api/marketplace/refresh", nil, &response); err != nil {
 		return MarketplaceRefreshRecord{}, err
 	}
 	return response, nil

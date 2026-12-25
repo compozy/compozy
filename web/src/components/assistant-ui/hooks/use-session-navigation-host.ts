@@ -2,7 +2,15 @@ import { flattenTranscriptEntries, nextTranscriptPageParam } from "@compozy/clie
 import { useLocale } from "@compozy/i18n/react";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   type SessionFindModel,
@@ -34,8 +42,10 @@ import type {
   SessionTranscriptSearchMode,
 } from "@/systems/session/types";
 import {
+  jumpToTrailSequence,
   landNavigationSequence,
   loadNavigationHistory,
+  NAVIGATION_LANDING_OFFSET_PX,
   type NavigationLiveState,
 } from "../session-navigation-jump";
 import { useSessionFindRequest } from "./use-session-find-request";
@@ -86,6 +96,9 @@ export interface SessionNavigationHost {
   /** A jump is loading or landing: far pages must not be released under it. */
   jumpActive: boolean;
   refreshKey: string;
+  /** Scrolls to one loaded message. The function is stable, so a stream delta wakes no reader. */
+  jumpToMessage: (messageId: string) => void;
+  /** Every mounted row reads this value: its identity changes only when one of its fields does. */
   target: SessionNavigationTarget;
   trail: {
     enabled: boolean;
@@ -117,6 +130,15 @@ interface FindState {
   mode: SessionTranscriptSearchMode;
 }
 
+/**
+ * The rows of the loaded transcript. The index has its own hook, because the React Compiler does not
+ * memoize a value that a function reads after another hook, nor the values derived from it. Then each
+ * token gives every mounted row a new navigation target.
+ */
+function useSequenceIndex(data: SessionTranscriptData | undefined): SessionSequenceIndex {
+  return useMemo(() => indexTranscriptSequences(flattenTranscriptEntries(data)), [data]);
+}
+
 function useStreamTick(active: boolean): number {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -128,6 +150,33 @@ function useStreamTick(active: boolean): number {
     return () => window.clearInterval(timer);
   }, [active]);
   return tick;
+}
+
+function transcriptRefreshKey(
+  data: SessionTranscriptData | undefined,
+  index: SessionSequenceIndex,
+  streamTick: number,
+  streaming: boolean
+): string {
+  const head = data?.pages[0];
+  return navigationRefreshKey({
+    epoch: head?.epoch ?? null,
+    generation: head?.generation ?? null,
+    newestSequence: index.range?.to ?? null,
+    streamTick,
+    streaming,
+  });
+}
+
+function findOptions(state: FindState | null) {
+  return { initialQuery: state?.seed ?? "", mode: state?.mode, open: state !== null };
+}
+
+/** The index is new on each delta. The numbers are not, so the trail keeps its range. */
+function useStableRange(range: SessionSequenceRange | null): SessionSequenceRange | null {
+  const from = range?.from ?? null;
+  const to = range?.to ?? null;
+  return useMemo(() => (from === null || to === null ? null : { from, to }), [from, to]);
 }
 
 /**
@@ -155,23 +204,16 @@ export function useSessionNavigationHost({
   const transcriptKey = sessionKeys.forComputer(computerId).transcript(workspaceId, sessionId);
   // A second observer on the canonical transcript query: same cache, no reread
   // of its own — only the continuation (`fetchNextPage`) for jump loading.
-  const transcript = useInfiniteQuery({
+  const { data: transcriptData, fetchNextPage } = useInfiniteQuery({
     ...sessionTranscriptOptions(workspaceId, sessionId, computerId, locale),
     notifyOnChangeProps: ["data"],
     refetchOnMount: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   });
-  const index = indexTranscriptSequences(flattenTranscriptEntries(transcript.data));
-  const head = transcript.data?.pages[0];
+  const index = useSequenceIndex(transcriptData);
   const streamTick = useStreamTick(isSessionRunning);
-  const refreshKey = navigationRefreshKey({
-    epoch: head?.epoch ?? null,
-    generation: head?.generation ?? null,
-    newestSequence: index.range?.to ?? null,
-    streamTick,
-    streaming: isSessionRunning,
-  });
+  const refreshKey = transcriptRefreshKey(transcriptData, index, streamTick, isSessionRunning);
 
   const [findState, setFindState] = useState<FindState | null>(null);
   const [jumpActive, setJumpActive] = useState(false);
@@ -197,9 +239,27 @@ export function useSessionNavigationHost({
     loadNavigationHistory(sequence, {
       readIndex,
       readData: () => queryClient.getQueryData<SessionTranscriptData>(transcriptKey),
-      fetchNextPage: () => transcript.fetchNextPage(),
+      fetchNextPage: () => fetchNextPage(),
       setJumpActive,
     });
+
+  const nativeNavigation = useSubagentNavigationReveal({
+    workspaceId,
+    sessionId,
+    ready: transcriptData !== undefined,
+    readIndex,
+    scrollToMessage: (...args) => latest.current.scrollToMessage(...args),
+    loadOlder: async () => {
+      const before = readIndex().range?.from;
+      const data = queryClient.getQueryData<SessionTranscriptData>(transcriptKey);
+      const last = data?.pages.at(-1);
+      if (!last || nextTranscriptPageParam(last) === undefined) return false;
+      const result = await fetchNextPage();
+      if (result.isError) throw result.error;
+      return readIndex().range?.from !== before;
+    },
+  });
+  // Declared after the hook it reads. A closure over a later hook result cannot be memoized.
   const jumpToSequence = (sequence: number) => {
     nativeNavigation.clear();
     return landNavigationSequence(sequence, {
@@ -211,23 +271,6 @@ export function useSessionNavigationHost({
     });
   };
 
-  const nativeNavigation = useSubagentNavigationReveal({
-    workspaceId,
-    sessionId,
-    ready: transcript.data !== undefined,
-    readIndex,
-    scrollToMessage: (...args) => latest.current.scrollToMessage(...args),
-    loadOlder: async () => {
-      const before = readIndex().range?.from;
-      const data = queryClient.getQueryData<SessionTranscriptData>(transcriptKey);
-      const last = data?.pages.at(-1);
-      if (!last || nextTranscriptPageParam(last) === undefined) return false;
-      const result = await transcript.fetchNextPage();
-      if (result.isError) throw result.error;
-      return readIndex().range?.from !== before;
-    },
-  });
-
   const handlers: SessionFindJumpHandlers = {
     isSequenceLoaded: sequence => isSequenceLoaded(index.range, sequence),
     jumpToSequence,
@@ -236,9 +279,7 @@ export function useSessionNavigationHost({
 
   const find = useSessionFind({
     handlers,
-    initialQuery: findState?.seed ?? "",
-    mode: findState?.mode,
-    open: findState !== null,
+    ...findOptions(findState),
     refreshKey,
     sessionId,
     workspaceId,
@@ -266,7 +307,7 @@ export function useSessionNavigationHost({
         seed: text,
       }));
     },
-    ready: transcript.data !== undefined,
+    ready: transcriptData !== undefined,
     sessionId,
   });
   const cancelFindRequest = useEffectEvent(findRequest.cancel);
@@ -294,7 +335,8 @@ export function useSessionNavigationHost({
 
   // Keep one persistent ResizeObserver and scroll listener per viewport so growing
   // `messageCount` does not tear down and recreate observers on every new message.
-  useEffect(() => {
+  // The first width is read before paint: a transcript from the cache opens with its trail.
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return undefined;
     let frame = 0;
@@ -308,12 +350,16 @@ export function useSessionNavigationHost({
     const schedule = () => {
       if (frame === 0) frame = requestAnimationFrame(sample);
     };
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       setPane(previous =>
         previous.height === viewport.clientHeight && previous.width === viewport.clientWidth
           ? previous
           : { height: viewport.clientHeight, width: viewport.clientWidth }
       );
+    };
+    measure();
+    const observer = new ResizeObserver(() => {
+      measure();
       schedule();
     });
     observer.observe(viewport);
@@ -365,19 +411,10 @@ export function useSessionNavigationHost({
     return !heldOpen;
   };
 
-  const jumpFromTrail = async (sequence: number) => {
-    try {
-      const loaded =
-        isSequenceLoaded(readIndex().range, sequence) || (await loadOlderUntil(sequence));
-      if (loaded) await jumpToSequence(sequence);
-    } catch (error) {
-      console.error("Failed to jump to the message", error);
-    }
-  };
-
   const activeEntry =
     find.activeSequence === null ? undefined : index.bySequence.get(find.activeSequence);
-  const window_ = visibleSequenceWindow(index, visible.first, visible.last);
+  const { range, top } = visibleSequenceWindow(index, visible.first, visible.last);
+  const trailRange = useStableRange(range);
 
   return {
     closeFind,
@@ -386,6 +423,9 @@ export function useSessionNavigationHost({
     findOpen: findState !== null,
     isSequenceFolded: matchBehindFold,
     jumpActive: jumpActive || nativeNavigation.jumpActive,
+    jumpToMessage: messageId => {
+      void latest.current.scrollToMessage(messageId, NAVIGATION_LANDING_OFFSET_PX);
+    },
     refreshKey,
     resolveMatchSegments: match => findMatchSegments(match, find.committedQuery, find.mode),
     resolveMatchTime: match => index.bySequence.get(match.sequence)?.at ?? null,
@@ -402,10 +442,11 @@ export function useSessionNavigationHost({
     },
     trail: {
       enabled: pane.width >= TRAIL_MIN_PANE_WIDTH_PX,
-      onJumpToSequence: sequence => void jumpFromTrail(sequence),
+      onJumpToSequence: sequence =>
+        void jumpToTrailSequence(sequence, { jumpToSequence, loadOlderUntil, readIndex }),
       paneHeightPx: pane.height,
-      viewportTopSequence: window_.top,
-      visibleRange: window_.range,
+      viewportTopSequence: top,
+      visibleRange: trailRange,
     },
   };
 }

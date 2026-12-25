@@ -191,7 +191,7 @@ func (h *BaseHandlers) terminalRequestAllowed(request *http.Request) bool {
 	if !requestorigin.HasBrowserRequestMetadata(request) {
 		return true
 	}
-	return requestorigin.RequestTargetAllowedForMode(request, h.Config.HTTP.Host, false) &&
+	return requestorigin.RequestTargetAllowedForMode(request, h.Config.HTTP.Host) &&
 		(strings.TrimSpace(request.Header.Get("Origin")) == "" || h.terminalOriginAllowed(request))
 }
 

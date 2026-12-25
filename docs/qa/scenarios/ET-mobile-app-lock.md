@@ -4,7 +4,7 @@ area: ET
 title: Lock the phone app with biometrics and cover the app switcher
 persona: Iris
 journey: J-operate-from-phone
-expected: "App lock is on by default. After more than 5 minutes in the background, the app shows the lock screen before any content, and the app-switcher snapshot is covered. Failed biometrics fall back to the passcode, and a phone without biometrics uses the passcode. Turning app lock off needs a biometric check."
+expected: "App lock is on by default. After more than 5 minutes in the background, the app shows the lock screen before any content, and the app-switcher snapshot is covered. Failed biometrics fall back to the passcode, and a phone without biometrics uses the passcode. A screen reader and the Back action of Android do not reach the content below the lock. Turning app lock off needs a biometric check."
 entry_points: Phone app lock screen; app switcher; Settings → App lock
 qa_status: untested
 bug_ids:
@@ -51,6 +51,14 @@ Walk (E2E-008, US-008, Business Rules 34–36):
     the front and still shows **Settings**. Close the app from the app switcher and tap each link
     again: app lock asks for biometrics, and then the first screen shows. No screen shows the word
     "Test".
+11. On the Android phone, open a session and turn on TalkBack. Lock the app as in step 3 and cancel the
+    biometric prompt. Swipe through the whole screen: TalkBack reads only the lock screen, and no
+    message or title of a session. Use the Back gesture: the app goes to the background. Open it
+    again: the lock still shows. Unlock: the session shows at the same place, and TalkBack reads it.
+    Repeat the walk on the iPhone with VoiceOver.
+
+QA impact 2026-12-24: step 11 added. On Android, a screen reader could read the session below the lock,
+and Back changed the screen below it. Not walked.
 
 QA impact 2026-12-22: step 10 added for links from outside the app. Not walked.
 

@@ -36,6 +36,10 @@ type queuedInput struct {
 	appIngress             bool
 	attachments            []AttachmentMeta
 	sessionGeneration      int64
+	priority               int
+	taskRunID              string
+	// attemptCount identifies this lease of the row, because each claim increments it.
+	attemptCount int
 	// batch holds the consecutive agent and reply entries claimed to run in this entry's turn.
 	batch []queuedInput
 }
@@ -61,6 +65,9 @@ func queuedInputFromEntry(entry *store.SessionInputQueueEntry) queuedInput {
 		appIngress:             entry.AppIngress,
 		attachments:            attachmentMetaFromStore(entry.Attachments),
 		sessionGeneration:      entry.SessionGeneration,
+		priority:               entry.Priority,
+		taskRunID:              entry.TaskRunID,
+		attemptCount:           entry.AttemptCount,
 	}
 }
 
@@ -77,8 +84,8 @@ const (
 	queuedInputReselectMaxDelay = 30 * time.Second
 )
 
-// tryStartNextQueuedInputPrompt reports whether selection must retry a
-// deferred claim or a change between the queue snapshot and the claim.
+// tryStartNextQueuedInputPrompt reports whether selection must retry a deferred
+// claim, a store failure or a change between the queue snapshot and the claim.
 func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID string, attempt int) bool {
 	ctx, releaseMove, gateErr := m.guardMove(ctx, sessionID, moveQueuedTurn)
 	if gateErr != nil {
@@ -86,16 +93,19 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 			return false
 		}
 		// Retry a writer blocked by move admission only when a queued turn exists.
-		_, _, _, pending := m.peekNextQueuedInputPrompt(sessionID)
-		return pending
+		_, _, _, pending, peekErr := m.peekNextQueuedInputPrompt(sessionID)
+		return pending || queueStoreRetryable(ctx, peekErr)
 	}
 	defer releaseMove()
-	target, session, selected, ok := m.peekNextQueuedInputPrompt(sessionID)
+	target, session, selected, ok, err := m.peekNextQueuedInputPrompt(sessionID)
 	if !ok {
-		return false
+		return queueStoreRetryable(ctx, err)
 	}
-	deferred, ready := m.selectUnblockedInput(ctx, session, &selected)
-	if !ready || m.deferQueuedInputForBudget(session, &selected) {
+	deferred, ready, retry := m.selectUnblockedInput(ctx, session, &selected)
+	if !ready {
+		return retry
+	}
+	if m.deferQueuedInputForBudget(session, &selected) {
 		return true
 	}
 	if selected.OwnerKind == managedInputOwnerGoal {
@@ -115,7 +125,6 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 		entry, claimed, err = m.inputQueue.ClaimSelected(ctx, target, selected.ID, deferred...)
 		return err
 	}
-	var err error
 	if selected.HumanIngress && !selected.AppIngress {
 		err = claim(ctx)
 	} else {
@@ -123,8 +132,7 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 	}
 	if err != nil {
 		m.sessionLogger(session).Warn("session: claim queued input failed", "error", err)
-		return errors.Is(err, store.ErrSessionInputSelectionChanged) ||
-			errors.Is(err, store.ErrDailyBudgetRecoveryPending)
+		return queueStoreRetryable(ctx, err)
 	}
 	m.applyQueuedInputInstancePause(ctx, session, entry.PausedInstance)
 	if !claimed {
@@ -135,15 +143,10 @@ func (m *Manager) tryStartNextQueuedInputPrompt(ctx context.Context, sessionID s
 			return true
 		}
 		next, found, peekErr := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target, deferred...)
-		return peekErr == nil && found && next.ID != selected.ID
+		return queueStoreRetryable(ctx, peekErr) || (found && next.ID != selected.ID)
 	}
 	if entry.ID != selected.ID {
-		if releaseErr := m.inputQueue.Release(m.fallbackLifecycleContext(), target, entry.ID); releaseErr != nil {
-			m.sessionLogger(session).Warn(
-				"session: release reordered queued input failed",
-				"entry_id", entry.ID,
-				"error", releaseErr,
-			)
+		if !m.releaseQueuedInput(session, target, entry.ID, entry.AttemptCount) {
 			return false
 		}
 		if attempt == maxQueuedInputSelectAttempts {
@@ -177,29 +180,31 @@ func (m *Manager) deferQueuedInputForBudget(
 	return false
 }
 
+// peekNextQueuedInputPrompt returns the queue head of a session that can start input now. The error
+// reports only a failed queue read.
 func (m *Manager) peekNextQueuedInputPrompt(
 	sessionID string,
-) (string, *Session, store.SessionInputQueueEntry, bool) {
+) (string, *Session, store.SessionInputQueueEntry, bool, error) {
 	if m == nil || m.inputQueue == nil {
-		return "", nil, store.SessionInputQueueEntry{}, false
+		return "", nil, store.SessionInputQueueEntry{}, false, nil
 	}
 	if _, held := m.restartInputsHeld.Load(sessionID); held {
-		return "", nil, store.SessionInputQueueEntry{}, false
+		return "", nil, store.SessionInputQueueEntry{}, false, nil
 	}
 	target := strings.TrimSpace(sessionID)
 	if target == "" {
-		return "", nil, store.SessionInputQueueEntry{}, false
+		return "", nil, store.SessionInputQueueEntry{}, false, nil
 	}
 	session, err := m.lookupPromptSession(m.fallbackLifecycleContext(), target)
 	if err != nil || session.IsPrompting() || session.Info().State != StateActive {
-		return "", nil, store.SessionInputQueueEntry{}, false
+		return "", nil, store.SessionInputQueueEntry{}, false, nil
 	}
 	entry, ok, err := m.inputQueue.PeekNext(m.fallbackLifecycleContext(), target)
 	if err != nil {
 		m.sessionLogger(session).Warn("session: peek queued input failed", "error", err)
-		return "", nil, store.SessionInputQueueEntry{}, false
+		return "", nil, store.SessionInputQueueEntry{}, false, err
 	}
-	return target, session, entry, ok
+	return target, session, entry, ok, nil
 }
 
 func (m *Manager) dispatchQueuedInput(
@@ -249,7 +254,7 @@ func (m *Manager) dispatchQueuedInput(
 	m.queuedTurnLinks.forget(entry)
 	m.acceptQueuedInputDispatch(session, target, entry, req)
 	m.startTrackedPromptTask(func() {
-		canceled, failed := m.drainSubagentInputEvents(events)
+		canceled, failed, limited := m.drainSubagentInputEvents(events)
 		if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == subagentWakeKind {
 			if service := m.subagentService(); service != nil {
 				if failed {
@@ -260,6 +265,9 @@ func (m *Manager) dispatchQueuedInput(
 					)
 				}
 			}
+		}
+		if limited {
+			m.requeueRefusedWakes(session, target, entry)
 		}
 	})
 }
@@ -349,15 +357,17 @@ func (m *Manager) handleQueuedInputDispatchError(
 	retryLookup := errors.Is(cause, errSpawnWakeLookup) || errors.Is(cause, store.ErrDailyBudgetRecoveryPending)
 	waitForChild := errors.Is(cause, errSpawnWakeInputPending)
 	if errors.Is(cause, ErrPromptInProgress) || errors.Is(cause, ErrSessionNotActive) || retryLookup || waitForChild {
-		if err := m.inputQueue.Release(m.fallbackLifecycleContext(), target, entry.id); err != nil {
-			m.sessionLogger(session).Warn("session: release queued input failed", "entry_id", entry.id, "error", err)
-		}
+		m.releaseQueuedInput(session, target, entry.id, entry.attemptCount)
 		if retryLookup {
 			m.sessionLogger(session).Warn("session: retry child wake lookup", "entry_id", entry.id, "error", cause)
 		}
 		if retryLookup || waitForChild {
 			m.scheduleQueuedInputReselect(target)
 		}
+		return
+	}
+	if waitsForProvider(&entry, cause) {
+		m.holdQueuedInputForProvider(session, target, &entry, cause)
 		return
 	}
 	if err := m.inputQueue.MarkFailed(m.fallbackLifecycleContext(), target, entry.id, cause.Error()); err != nil {
@@ -462,12 +472,8 @@ func (m *Manager) retryQueuedInputSent(session *Session, target string, entry qu
 	m.startTrackedPromptTask(func() {
 		ctx := m.fallbackLifecycleContext()
 		for delay := queuedInputSentRetryDelay; ; delay = min(2*delay, queuedInputSentRetryMaxDelay) {
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
+			if !waitForQueuedInputRetry(ctx, delay) {
 				return
-			case <-timer.C:
 			}
 			err := m.inputQueue.MarkSentInTurn(ctx, target, entry.id, turnID)
 			if err == nil {

@@ -85,6 +85,7 @@ func (p pipeline[P, R]) executeWithDisposition(ctx context.Context, payload P) (
 		if err != nil {
 			report.FailedHook = hook.Name
 			report.FailedRequired = hook.Required
+			report.FailedCause = err
 			if hook.Required {
 				return current, report, fmt.Errorf(
 					"hooks: required hook %q failed for event %q: %w",
@@ -272,8 +273,10 @@ func (p pipeline[P, R]) finishHookRun(
 	timestamp time.Time,
 ) {
 	p.recordHookRun(ctx, payload, hook, outcome, duration, rawPatch, err, depth)
+	eventCtx, cancel := hookRecordContext(ctx)
+	defer cancel()
 	p.emitDispatchEvent(
-		ctx,
+		eventCtx,
 		payload,
 		hook,
 		DispatchPhaseComplete,
@@ -301,13 +304,28 @@ func (p pipeline[P, R]) emitDispatchEvent(
 	emitter.EmitHookDispatchEvent(ctx, payload, hook, phase, outcome, err, depth, timestamp)
 }
 
-func (p pipeline[P, R]) runHook(ctx context.Context, hook RegisteredHook, payload P) (R, json.RawMessage, error) {
+// runHook converts an executor panic to a hook failure. The callers include
+// goroutines without a recovery handler, where a panic stops the daemon.
+func (p pipeline[P, R]) runHook(
+	ctx context.Context,
+	hook RegisteredHook,
+	payload P,
+) (result R, raw json.RawMessage, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			var zero R
+			result = zero
+			raw = nil
+			err = fmt.Errorf("hooks: hook %q executor panic: %v", hook.Name, recovered)
+		}
+	}()
+
 	if hook.Executor.Kind() == HookExecutorNative {
 		if executor, ok := hook.Executor.(typedNativeExecutor[P, R]); ok {
-			patch, err := executor.ExecuteTyped(ctx, hook, payload)
-			if err != nil {
+			patch, execErr := executor.ExecuteTyped(ctx, hook, payload)
+			if execErr != nil {
 				var zero R
-				return zero, nil, err
+				return zero, nil, execErr
 			}
 			rawPatch, marshalErr := json.Marshal(patch)
 			if marshalErr != nil {

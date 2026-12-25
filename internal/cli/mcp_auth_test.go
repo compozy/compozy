@@ -1075,6 +1075,9 @@ func TestMCPAllowCommand(t *testing.T) {
 									Name:     "sentry",
 									Command:  "fixture",
 									Approval: contract.SettingsMCPApprovalStatePayload{DefinitionDigest: "observed"},
+									Launch: &contract.SettingsMCPLaunchPayload{
+										Folder: "/srv/project", Home: "operator", HomeFolder: "/srv/home",
+									},
 								},
 							},
 						}, nil
@@ -1084,10 +1087,15 @@ func TestMCPAllowCommand(t *testing.T) {
 				if digest != "" {
 					args = append(args, "--digest", digest)
 				}
-				stdout, _, err := executeRootCommand(t, newTestDeps(t, client), args...)
+				stdout, stderr, err := executeRootCommand(t, newTestDeps(t, client), args...)
 				want := digest
 				if want == "" {
 					want = "observed"
+					// The operator sees the folder and the home before the approval of the observed definition.
+					if !strings.Contains(stderr, "Folder: /srv/project") ||
+						!strings.Contains(stderr, "Home: your home folder (/srv/home)") {
+						t.Fatalf("approval preview = %q", stderr)
+					}
 				}
 				if err != nil || client.body.DefinitionDigest != want || client.body.WorkspaceID != "ws-project" ||
 					client.body.Profile != "default" ||

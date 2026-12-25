@@ -50,6 +50,7 @@ func (s hookedHeartbeatWakeService) dispatchWakeBefore(ctx context.Context, req 
 		Timestamp:   s.hooks.timestamp(),
 		SessionID:   strings.TrimSpace(req.SessionID),
 		AgentName:   strings.TrimSpace(req.AgentName),
+		ProfileID:   strings.TrimSpace(req.ProfileID),
 		WorkspaceID: strings.TrimSpace(req.WorkspaceID),
 		Source:      string(req.Source),
 		DryRun:      req.DryRun,
@@ -72,6 +73,7 @@ func (s hookedHeartbeatWakeService) dispatchWakeAfter(
 		Timestamp:         s.hooks.timestamp(),
 		SessionID:         strings.TrimSpace(req.SessionID),
 		AgentName:         strings.TrimSpace(req.AgentName),
+		ProfileID:         strings.TrimSpace(req.ProfileID),
 		WorkspaceID:       strings.TrimSpace(req.WorkspaceID),
 		WakeEventID:       strings.TrimSpace(decision.WakeEventID),
 		Result:            string(decision.Result),
@@ -90,18 +92,19 @@ func (s hookedHeartbeatWakeService) dispatchWakeAfter(
 func dispatchHeartbeatPolicyResolved(
 	ctx context.Context,
 	hooks *hooksNotifier,
-	workspaceID string,
+	target *heartbeat.AuthoringTarget,
 	agentName string,
 	policy *heartbeat.ResolvedPolicy,
 	snapshotID string,
 ) {
-	if hooks == nil || policy == nil {
+	if hooks == nil || target == nil || policy == nil {
 		return
 	}
 	payload := hookspkg.AgentHeartbeatPolicyResolvedPayload{
 		Event:            hookspkg.HookAgentHeartbeatPolicyResolved,
 		Timestamp:        hooks.timestamp(),
-		WorkspaceID:      strings.TrimSpace(workspaceID),
+		ProfileID:        strings.TrimSpace(target.ProfileID),
+		WorkspaceID:      strings.TrimSpace(target.WorkspaceID),
 		AgentName:        strings.TrimSpace(agentName),
 		SourcePath:       strings.TrimSpace(policy.SourcePath),
 		SnapshotID:       strings.TrimSpace(snapshotID),

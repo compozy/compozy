@@ -102,6 +102,8 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		return cancelUpdateOperation(cmd, manager)
 	}
 
+	deps.progress = commandProgress(cmd)
+	deps.reportProgress("Checking for updates.")
 	state, _, checkErr := manager.CheckAll(cmd.Context(), compozyupdate.CheckOptions{
 		ForceRefresh: true,
 	})
@@ -154,6 +156,7 @@ func runUpdateCommand(cmd *cobra.Command, deps commandDeps, options updateComman
 		}
 		return writeUpdateFailure(cmd, record, err)
 	}
+	deps.reportProgress("Installing the update. The download can take some minutes.")
 	return runtime.runAcquiredUpdate(cmd, manager, operation, request, record)
 }
 
@@ -322,6 +325,9 @@ func updateBundle(record updateRecord, cause error) outputBundle {
 					keyValue{Label: updateMessageLabel, Value: humanUpdateMessage(&record.Runtime, cause)},
 				)
 			}
+			if advice := humanUpdateAdvice(&record.Runtime); advice != "" {
+				rows = append(rows, keyValue{Label: "Recommendation", Value: advice})
+			}
 			if record.App != nil {
 				rows = append(
 					rows,
@@ -428,11 +434,11 @@ func waitForSettingsRestart(
 	client settingsRestartStatusClient,
 	operationID string,
 	progress *restartProgressWatch,
-) (SettingsRestartStatusRecord, error) {
+) error {
 	if err := requirePollingContext(ctx); err != nil {
-		return SettingsRestartStatusRecord{}, err
+		return err
 	}
-	return pollUntil(
+	_, err := pollUntil(
 		ctx,
 		settingsRestartTimeout(deps),
 		deps.pollInterval,
@@ -455,10 +461,18 @@ func waitForSettingsRestart(
 				if err := progress.observe(status); err != nil {
 					return status, true, err
 				}
+				if progress.serves(pollCtx, status) {
+					return status, true, nil
+				}
 				return SettingsRestartStatusRecord{}, false, nil
 			}
 		},
 	)
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		// The caller stopped the wait. The restart can still complete, so this is not a timeout.
+		return wrapCLIError("cli: the wait for the daemon restart was canceled", context.Canceled)
+	}
+	return err
 }
 
 type settingsRestartStatusClient interface {

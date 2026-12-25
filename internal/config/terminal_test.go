@@ -21,7 +21,7 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 		if got.DefaultShell != "" || !got.ShellIntegration || got.ScrollbackBytes != 1<<20 ||
 			got.DetachedTTL != 24*time.Hour || got.ExitRetention != 15*time.Minute ||
 			got.AgentIdleTTL != 10*time.Minute || got.Recording ||
-			got.RecordingRetentionDays != 30 || got.MaxPerWorkspace != 8 || got.MaxPerDaemon != 32 ||
+			got.RecordingRetentionDays != 30 || got.MaxPerWorkspace != 32 || got.MaxPerDaemon != 128 ||
 			got.MaxSubscribers != 16 || got.Appearance.CursorStyle != "block" || !got.Appearance.CursorBlink ||
 			got.Appearance.ScrollbackLines != 5000 || got.Appearance.MinimumContrastRatio != 0 {
 			t.Fatalf("DefaultTerminalConfig() = %#v", got)
@@ -151,7 +151,7 @@ func TestTerminalConfigLifecycle(t *testing.T) {
 		}
 		if config.Terminal.DetachedTTL != 2*time.Hour || config.Terminal.AgentIdleTTL != 0 ||
 			config.Terminal.MaxSubscribers != 9 ||
-			config.Terminal.MaxPerWorkspace != 8 {
+			config.Terminal.MaxPerWorkspace != 32 {
 			t.Fatalf("merged Terminal = %#v", config.Terminal)
 		}
 	})

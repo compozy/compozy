@@ -34,7 +34,11 @@ Walk:
 2. While the replacement upgrades sessions, `desktop-bootstrap.jsonl` records `provision` events
    with `stage: "migrate"`, `migration: "session_history_upgrade"`, a fixed `total` equal to the
    retained session count, and a rising `completed`. The window shows the same counts with "Upgrading
-   sessions", fills the point field in step, and shows an estimate after about 10 seconds.
+   sessions", fills the point field in step, and shows an estimate after about 10 seconds. Before that,
+   the detail line reads "Closing the previous runtime." and then "Starting the runtime with your data."
+   After it, events with `migration: "session_recovery"` count the interrupted sessions and the window
+   reads "Checking sessions". Its last count stays on the screen for a few seconds at most, while
+   extensions start.
 3. After 30 seconds the panel explains "You have a lot of history" with Open logs. Open logs opens
    the logs folder.
 4. "What's new" opens the target release's GitHub notes in the browser and nothing else.
@@ -48,11 +52,13 @@ Walk:
    error layout with the Upgrade data step failed.
 7. The upgrade ends in the product window. `compozy app status -o json` validates against the
    schema, and every seeded session opens with its transcript.
-8. Restart the same build once more without touching any session (wait a few seconds first, so the
-   upgraded files are older than the 2-second settle window). `daemon: retained session databases
+8. Restart the same build once more without touching any session (wait a few seconds after the product
+   opens, so the daemon saves the proofs of the upgraded files). `daemon: retained session databases
    ready` in the daemon log reports `unchanged_sessions` equal to the retained session count and
    `opened_sessions` 0, and `observe: session reconcile complete` reports `read_sessions` 0. Prompt
-   one session, restart again, and only that session is opened and read.
+   one session, restart again, and only that session is opened and read. Pin and archive a session,
+   restart again, and `read_sessions` stays 0. Restart the operating system, open the app, and the
+   counts are the same as after a restart of the daemon alone.
 9. In a separate isolated home, archive a stopped session, remove only its session directory, and
    restart the same build twice. Both starts reach readiness and log a structured warning with
    the session ID and reason `archived_session_missing`. The archived catalog row retains its
@@ -62,7 +68,8 @@ Walk:
    unarchived session still follows the existing orphan policy.
 
 Owning suites: `TestBootSessionRepair` (per-session progress, cleared on exit, unchanged sessions
-skipped), `TestReconciliationReadsOnlyChangedSessions` (reconcile reads only changed sessions),
+skipped, bounded passes after the upgrade), `TestSessionFileStampAfterRemount` (proofs after a new
+mount), `TestReconciliationReadsOnlyChangedSessions` (reconcile reads only changed sessions),
 `TestGlobalDBUsageCostRepair` (usage cost repair progress), `TestDesktopRuntimeBootstrapReplacement`
 (counts, stage name and version transition on bootstrap events), desktop `bootstrap-state`,
 `bootstrap-event`, `boot-journey`, `boot-runner-engine` and `boot-control`.
@@ -86,3 +93,14 @@ QA impact 2026-12-21 (faster session history upgrade): boot upgrades sessions wi
 available processors, from 4 to 12 workers. The counts, stage name and estimate do not change. On
 a home with tool-heavy sessions, compare `duration_ms` of `daemon: retained session databases ready`
 with the previous release, and confirm that upgraded transcripts keep redacted values redacted.
+
+QA impact 2026-12-24 (shorter boot with a long history): the boot proofs survive an operating system
+restart and a schema upgrade. The passes after the database upgrade open only the sessions that need
+recovery. The daemon log has one line with `duration_ms` for each pass: `daemon: boot restart capture
+complete`, `daemon: boot interaction recovery complete`, `daemon: derived session event reconciliation
+complete`, `daemon: boot session history repair complete` and `daemon: session health recovery complete`.
+Walk steps 2 and 8 again. Validation for this change is CI-only.
+
+QA impact 2026-12-25 (one damaged session): a session database that cannot be upgraded no longer stops the
+boot window with an error. The upgrade continues with the other sessions, the count reaches its total, and
+`daemon: retained session databases ready` reports `refused_sessions`. `RT-boot-broken-items` owns the steps.

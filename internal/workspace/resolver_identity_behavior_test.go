@@ -288,6 +288,40 @@ func TestResolveMatchesWorkspaceByStableWorkspaceIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("Should resolve a stable identity beside a project with an invalid identity", func(t *testing.T) {
+		t.Parallel()
+
+		homePaths := newTestHomePaths(t)
+		canonical := mustCanonicalRoot(t, t.TempDir())
+		if _, err := ensureIdentity(
+			t.Context(),
+			canonical,
+			func() time.Time { return time.Date(2026, 5, 5, 12, 0, 0, 0, time.UTC) },
+			func() (string, error) { return testWorkspaceULID, nil },
+		); err != nil {
+			t.Fatalf("ensureIdentity(%q) error = %v", canonical, err)
+		}
+		brokenRoot := t.TempDir()
+		writeFile(t, identityPath(brokenRoot), `workspace_id = "invalid"`)
+		resolver := newTestResolver(t, newMockWorkspaceStore(
+			Workspace{ID: "ws_a_broken", RootDir: brokenRoot, Name: "broken"},
+			Workspace{ID: "ws_b_healthy", RootDir: canonical, Name: "healthy"},
+		), WithHomePaths(homePaths))
+
+		registered, err := resolver.ResolveRegistration(t.Context(), testWorkspaceULID)
+		if err != nil {
+			t.Fatalf("ResolveRegistration(stable identity) error = %v, want the healthy project", err)
+		}
+		if registered.ID != "ws_b_healthy" {
+			t.Fatalf("ResolveRegistration(stable identity).ID = %q, want ws_b_healthy", registered.ID)
+		}
+		if _, err := resolver.ResolveRegistration(
+			t.Context(), "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+		); !errors.Is(err, ErrWorkspaceIdentityInvalid) {
+			t.Fatalf("ResolveRegistration(unknown identity) error = %v, want %v", err, ErrWorkspaceIdentityInvalid)
+		}
+	})
+
 	t.Run("Should reject an unknown stable identity", func(t *testing.T) {
 		t.Parallel()
 

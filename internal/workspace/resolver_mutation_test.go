@@ -1113,6 +1113,71 @@ func TestUnregisterFinalizationRecovery(t *testing.T) {
 			)
 		}
 	})
+
+	t.Run("Should start beside a deletion that cannot finish and report it at shutdown", func(t *testing.T) {
+		t.Parallel()
+
+		held := Workspace{ID: "ws_a_held", RootDir: t.TempDir(), Name: "held"}
+		other := Workspace{ID: "ws_b_other", RootDir: t.TempDir(), Name: "other"}
+		store := newMockWorkspaceStore(held, other)
+		for _, workspace := range []Workspace{held, other} {
+			if err := store.StageWorkspaceDeletion(t.Context(), workspace.ID); err != nil {
+				t.Fatalf("StageWorkspaceDeletion(%s) error = %v", workspace.ID, err)
+			}
+		}
+		commitErr := errors.New("a layout holds the deletion")
+		resolver := newTestResolver(t, store)
+		resolver.SetUnregisterPreparer(func(
+			_ context.Context,
+			workspace Workspace,
+		) (UnregisterPreparation, error) {
+			if workspace.ID == held.ID {
+				return &recordingUnregisterPreparation{commitErr: commitErr}, nil
+			}
+			return &recordingUnregisterPreparation{}, nil
+		})
+		if err := resolver.ResumeUnregisters(t.Context()); err != nil {
+			t.Fatalf("a held deletion stopped the start: %v", err)
+		}
+		intents, err := store.ListWorkspaceDeletionIntents(t.Context())
+		if err != nil || len(intents) != 1 || intents[0].Workspace.ID != held.ID {
+			t.Fatalf("intents after the start = %#v, %v; want only the held deletion", intents, err)
+		}
+		if err := resolver.DrainUnregisters(t.Context()); !errors.Is(err, commitErr) {
+			t.Fatalf("DrainUnregisters() error = %v, want %v", err, commitErr)
+		}
+	})
+
+	t.Run("Should release a recovered deletion that fails its stage and prepare it again", func(t *testing.T) {
+		t.Parallel()
+
+		workspace := Workspace{ID: "ws_restaged", RootDir: t.TempDir(), Name: "restaged"}
+		store := newMockWorkspaceStore(workspace)
+		if err := store.StageWorkspaceDeletion(t.Context(), workspace.ID); err != nil {
+			t.Fatalf("StageWorkspaceDeletion() error = %v", err)
+		}
+		stageErr := errors.New("a session did not stop")
+		failed, next := &recordingUnregisterPreparation{beforeErr: stageErr}, &recordingUnregisterPreparation{}
+		preparations := []*recordingUnregisterPreparation{failed, next}
+		resolver := newTestResolver(t, store)
+		resolver.SetUnregisterPreparer(func(context.Context, Workspace) (UnregisterPreparation, error) {
+			preparation := preparations[0]
+			preparations = preparations[1:]
+			return preparation, nil
+		})
+		if err := resolver.Unregister(t.Context(), workspace.ID); !errors.Is(err, stageErr) {
+			t.Fatalf("Unregister(first) error = %v, want %v", err, stageErr)
+		}
+		if failed.rollbacks != 1 || failed.commits != 0 {
+			t.Fatalf("failed preparation = (rollbacks=%d, commits=%d), want (1, 0)", failed.rollbacks, failed.commits)
+		}
+		if err := resolver.Unregister(t.Context(), workspace.ID); err != nil {
+			t.Fatalf("Unregister(retry) error = %v", err)
+		}
+		if next.commits != 1 {
+			t.Fatalf("Commit() calls of the next preparation = %d, want 1", next.commits)
+		}
+	})
 }
 
 func TestReservedWorkspaceRegistration(t *testing.T) {

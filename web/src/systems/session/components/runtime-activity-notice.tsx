@@ -10,6 +10,7 @@ import { getToolLabel, resolveRegisteredToolName } from "../lib/tool-labels";
 import { steerMarkerView } from "../lib/steer-marker";
 import { SteerMarkerRow } from "./steer-marker-notice";
 import { providerErrorView } from "../lib/provider-error";
+import { sessionErrorView } from "../lib/session-error-view";
 import { ClusterCount } from "./marker-cluster-count";
 import { ProviderErrorNotice } from "./provider-error-notice";
 import type { TranscriptMarkerPayload } from "../types";
@@ -18,7 +19,6 @@ import { SessionMCPReloadMarker } from "./session-mcp-reload-marker";
 import { isSessionMoveMarker } from "../lib/session-move-arrival";
 import { SessionMoveMarker } from "./session-move-marker";
 import {
-  hasText,
   isOperationalStatusEvent,
   isQueueRemovalMarker,
   isRuntimeActivityEvent,
@@ -67,45 +67,6 @@ function activityMeta(activity: RuntimeActivityPayload | undefined, locale: Loca
   return elapsed ? m.transcript_for_elapsed({ elapsed }, { locale }) : null;
 }
 
-function normalizeErrorText(error: string | undefined): string | null {
-  if (!hasText(error)) {
-    return null;
-  }
-
-  const trimmed = error.trim();
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (typeof parsed === "object" && parsed !== null && "data" in parsed) {
-      const data = (parsed as { data?: unknown }).data;
-      if (typeof data === "object" && data !== null && "error" in data) {
-        const nested = (data as { error?: unknown }).error;
-        if (typeof nested === "string" && nested.trim().length > 0) {
-          return nested.trim();
-        }
-      }
-    }
-    if (typeof parsed === "object" && parsed !== null && "message" in parsed) {
-      const message = (parsed as { message?: unknown }).message;
-      if (typeof message === "string" && message.trim().length > 0) {
-        return message.trim();
-      }
-    }
-  } catch {
-    return trimmed;
-  }
-
-  return trimmed;
-}
-
-function sessionErrorDescription(event: AgentEventPayload, locale: Locale): string {
-  return (
-    normalizeErrorText(event.error) ||
-    normalizeErrorText(event.failure?.summary) ||
-    normalizeErrorText(event.text) ||
-    m.transcript_the_session_stopped_before_completing_this_turn({}, { locale })
-  );
-}
-
 function markerTone(marker: TranscriptMarkerPayload | null) {
   const kind = marker?.kind ?? "";
   if (kind.includes("failure") || kind.includes("interrupted")) {
@@ -131,6 +92,7 @@ function markerLabel(marker: TranscriptMarkerPayload | null, event: AgentEventPa
 
 const POST_STOP_MARKER = "transcript_marker.post_stop";
 const QUEUE_CLEARED_MARKER = "transcript_marker.queue_cleared";
+const TOOLS_UNAVAILABLE_MARKER = "transcript_marker.tools_unavailable";
 
 function evidenceString(marker: TranscriptMarkerPayload, key: string): string | null {
   const value = marker.evidence?.[key];
@@ -210,6 +172,7 @@ function SessionErrorNotice({ event, count }: { event: AgentEventPayload; count:
     return <ProviderErrorNotice view={provider} count={count} />;
   }
   const failureKind = event.failure?.kind?.trim();
+  const { title, description } = sessionErrorView(event, locale);
 
   return (
     <Marker
@@ -219,8 +182,7 @@ function SessionErrorNotice({ event, count }: { event: AgentEventPayload; count:
       tone="destructive"
       icon={<AlertCircle />}
     >
-      <b>{m.transcript_session_failed({}, { locale })}</b> —{" "}
-      <span data-testid="session-error-detail">{sessionErrorDescription(event, locale)}</span>
+      <b>{title}</b> — <span data-testid="session-error-detail">{description}</span>
       <ClusterCount count={count} />
     </Marker>
   );
@@ -272,7 +234,9 @@ function TranscriptMarkerNotice({ event, count }: { event: AgentEventPayload; co
       icon={<Icon />}
     >
       <span data-testid="transcript-marker-summary">
-        {marker?.summary || event.text || m.transcript_agent_update({}, { locale })}
+        {marker?.kind === TOOLS_UNAVAILABLE_MARKER
+          ? m.transcript_compozy_os_tools_did_not_load({}, { locale })
+          : marker?.summary || event.text || m.transcript_agent_update({}, { locale })}
       </span>{" "}
       <ClusterCount count={count} />
     </Marker>

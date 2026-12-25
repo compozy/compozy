@@ -569,6 +569,8 @@ func TestCloudStoreBilling(t *testing.T) {
 				if (account.Plan == "pro") != entitles {
 					t.Fatalf("sandbox rule %v: plan = %+v", entitles, account.AccountPlan)
 				}
+				assertProAccounts(t, f, f.clock.Now(), entitles)
+				assertProAccounts(t, f, purchase.Expires, false)
 				if entitles {
 					assertConversionMetric(t, f, observe.Sample{
 						Name: "store_sandbox_entitlements_total", Labels: observe.Labels{"source": "apple"}, Value: 1,
@@ -577,6 +579,25 @@ func TestCloudStoreBilling(t *testing.T) {
 			})
 		}
 	})
+}
+
+// assertProAccounts reads whether the operator metric counts the only account as Pro at a time.
+func assertProAccounts(t *testing.T, f authFixture, at time.Time, counted bool) {
+	t.Helper()
+	gauges, err := f.replica.App.Store.OperationalGauges(
+		t.Context(), at, remotetest.StripeMonthly, remotetest.StripeAnnual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gauge := range gauges {
+		if gauge.Name == "cloud_subscriptions_active" && gauge.Labels["plan"] == "pro" {
+			if (gauge.Value == 1) != counted || gauge.Value > 1 {
+				t.Errorf("Pro accounts at %s = %v, want the account counted: %t", at, gauge.Value, counted)
+			}
+			return
+		}
+	}
+	t.Fatal("the operator metrics have no Pro account count")
 }
 
 // awaitPlanLease reads the control link until the computer receives a lease of the plan.

@@ -91,6 +91,40 @@ export const ReducedMotion: Story = {
   ),
 };
 
+export const TriggerOutOfView: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The popover is not visible while its trigger is out of view. It keeps its focus and its text, and it returns with the trigger.",
+      },
+    },
+  },
+  render: () => (
+    <div className="h-40 w-80 overflow-y-auto rounded-lg border p-3" data-testid="messages">
+      <QuickRenamePopover />
+      <div className="h-120" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole("button", { name: "Open popover" }));
+    const field = await within(document.body).findByRole("textbox", { name: "Label" });
+    await userEvent.type(field, "-2");
+    await waitFor(() => expect(field).toBeVisible());
+
+    const messages = canvas.getByTestId("messages");
+    messages.scrollTop = messages.scrollHeight;
+    await waitFor(() => expect(field).not.toBeVisible());
+    await expect(field).toHaveFocus();
+
+    messages.scrollTop = 0;
+    await waitFor(() => expect(field).toBeVisible());
+    await expect(field).toHaveValue("daemon-us-east-2");
+  },
+};
+
 export const OpenAndClose: Story = {
   render: () => <QuickRenamePopover />,
   play: async ({ canvasElement }) => {

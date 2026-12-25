@@ -193,7 +193,10 @@ func (n *daemonNativeTools) sessionSideMutation(
 		if err != nil {
 			return toolspkg.ToolResult{}, nativeSideMutationError(req.ToolID, err)
 		}
-		return structuredResult(core.PromotedSidePayload(result), "Promoted side chat "+target.ID)
+		return structuredResult(
+			core.PromotedSidePayload(result, n.deps.Config.Session.Spawn.MaxChildren),
+			"Promoted side chat "+target.ID,
+		)
 	}
 	if target.ID == scope.SessionID {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("you cannot delete your own session"))

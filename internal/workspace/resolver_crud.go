@@ -351,6 +351,8 @@ func (r *Resolver) lookupWorkspaceByStableIdentity(ctx context.Context, workspac
 		return Workspace{}, fmt.Errorf("workspace: list workspaces for identity match: %w", err)
 	}
 
+	// One project with an unreadable identity must not hide the project that this lookup asks for.
+	var identityErr error
 	for _, ws := range workspaces {
 		if err := checkContext(ctx); err != nil {
 			return Workspace{}, err
@@ -367,11 +369,16 @@ func (r *Resolver) lookupWorkspaceByStableIdentity(ctx context.Context, workspac
 			}
 		case errors.Is(err, os.ErrNotExist):
 			continue
+		case identityErr != nil:
+			continue
 		case errors.Is(err, ErrWorkspaceIdentityInvalid), errors.Is(err, ErrWorkspaceIdentityPermissionDenied):
-			return Workspace{}, err
+			identityErr = err
 		default:
-			return Workspace{}, fmt.Errorf("workspace: load identity for workspace %q: %w", ws.ID, err)
+			identityErr = fmt.Errorf("workspace: load identity for workspace %q: %w", ws.ID, err)
 		}
+	}
+	if identityErr != nil {
+		return Workspace{}, identityErr
 	}
 
 	return Workspace{}, ErrWorkspaceNotFound

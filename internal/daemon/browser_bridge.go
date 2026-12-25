@@ -57,7 +57,11 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles-v2"),
 	})
 	if err := pool.ReconcileSingletonLocks(ctx); err != nil {
-		return errors.Join(err, pool.Close(), installer.Close())
+		if ctx.Err() != nil {
+			return errors.Join(err, pool.Close(), installer.Close())
+		}
+		// Each Chromium launch repeats the check for its profile and reports a lock that blocks it.
+		s.logger.WarnContext(ctx, "Cannot clean all Chromium profile locks.", "error", err)
 	}
 	journal := &browserJournal{pool: db, days: func() int { return s.browserConfig().JournalRetentionDays }}
 	if registry, ok := s.registry.(extensionDBSource); ok {
@@ -101,31 +105,36 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 	sources := newBrowserLoginSources(d.homePaths.HomeDir, logins.appHub(), s.logger)
 	s.startBrowserLogins(worker, b, logins, sources, journal)
 	cleanup.add(b.shutdown)
-	go func() {
-		defer close(b.stopped)
-		ticker := time.NewTicker(b.settings.sweepInterval())
-		defer ticker.Stop()
-		var drain <-chan time.Time
-		for {
-			select {
-			case <-worker.Done():
-				return
-			case <-b.changes.wake:
-				drain = time.After(100 * time.Millisecond)
-			case <-drain:
-				drain = nil
-				if err := b.changes.drain(worker, mgr); err != nil && worker.Err() == nil {
-					s.logger.WarnContext(worker, "Cannot update browser sessions", "error", err)
-				}
-			case now := <-ticker.C:
-				ticker.Reset(b.settings.sweepInterval())
-				if err := mgr.Sweep(worker, now); err != nil && worker.Err() == nil {
-					s.logger.WarnContext(worker, "Cannot close idle browsers", "error", err)
-				}
+	go s.maintainBrowsers(worker, b, installer)
+	return nil
+}
+
+func (s *bootState) maintainBrowsers(ctx context.Context, b *browserRuntime, installer *headless.Installer) {
+	defer close(b.stopped)
+	if err := headless.RemoveLeftovers(ctx, installer, time.Now()); err != nil && ctx.Err() == nil {
+		s.logger.WarnContext(ctx, "Cannot remove the browser files of an earlier daemon", "error", err)
+	}
+	ticker := time.NewTicker(b.settings.sweepInterval())
+	defer ticker.Stop()
+	var drain <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.changes.wake:
+			drain = time.After(100 * time.Millisecond)
+		case <-drain:
+			drain = nil
+			if err := b.changes.drain(ctx, b.Manager); err != nil && ctx.Err() == nil {
+				s.logger.WarnContext(ctx, "Cannot update browser sessions", "error", err)
+			}
+		case now := <-ticker.C:
+			ticker.Reset(b.settings.sweepInterval())
+			if err := b.Sweep(ctx, now); err != nil && ctx.Err() == nil {
+				s.logger.WarnContext(ctx, "Cannot close idle browsers", "error", err)
 			}
 		}
-	}()
-	return nil
+	}
 }
 
 func (s *bootState) browserOrigins() []string {
@@ -197,10 +206,17 @@ func (s *bootState) browserAccess(ctx context.Context, a browser.Actor, profileO
 		}
 		// Access needs no skill catalog, but a direct edit of browser.enabled must apply to the next call.
 		resolved, err := s.workspaceResolver.ResolveCurrentAgentConfig(ctx, a.WorkspaceID, name)
+		registration := a.WorkspaceID
+		if a.Kind == browser.ActorHuman && workspacepkg.IsRootUnavailable(err) {
+			// Tabs and the journal are in the CompozyOS home. A person can read and close them while the
+			// project folder is away, and the settings of the profile apply.
+			registration = ""
+			resolved, err = s.workspaceResolver.ResolveCurrentAgentConfig(ctx, workspaceaccess.UserSelector, name)
+		}
 		if err != nil {
 			return browserResolutionError(err, denied)
 		}
-		if resolved.ID != a.WorkspaceID {
+		if resolved.ID != registration {
 			return denied
 		}
 		enabled = resolved.Config.Browser.Enabled

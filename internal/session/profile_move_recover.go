@@ -56,6 +56,38 @@ func (m *Manager) RecoverProfileMoves(ctx context.Context) error {
 			"session_id", move.SessionID, "completed", completed, "to_profile_id", move.TargetProfileID,
 		)
 	}
+	if err := m.pruneProfileMoveFiles(ctx, journal); err != nil {
+		m.logger.Warn("session.profile_move.kept_files_prune_failed", "error", err)
+	}
+	return errors.Join(errs...)
+}
+
+// pruneProfileMoveFiles deletes the ignored files that a daemon stop left behind after
+// their move closed. A move writes its journal row before it keeps files, so the keys
+// are listed first: a key without an open row then belongs to a closed move.
+func (m *Manager) pruneProfileMoveFiles(ctx context.Context, journal store.SessionProfileMoveStore) error {
+	port, ok := m.worktreeResolver.(ProfileMoveWorktrees)
+	if !ok || port == nil {
+		return nil
+	}
+	keys, err := port.ListProfileMoveFiles(ctx)
+	if err != nil || len(keys) == 0 {
+		return err
+	}
+	moves, err := journal.ListSessionProfileMoves(ctx)
+	if err != nil {
+		return err
+	}
+	open := make(map[string]bool, len(moves))
+	for i := range moves {
+		open[moves[i].TargetWorktreeID] = true
+	}
+	var errs []error
+	for _, key := range keys {
+		if !open[key] {
+			errs = append(errs, port.DropProfileMoveFiles(ctx, key))
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -129,6 +161,7 @@ func (m *Manager) settleProfileMove(ctx context.Context, move store.SessionProfi
 			return false, fmt.Errorf("close the move journal: %w", err)
 		}
 		if closed {
+			m.dropProfileMoveFiles(ctx, &move)
 			return true, nil
 		}
 		// The copy was deleted after the receipt read; nothing is left to keep.
@@ -139,6 +172,7 @@ func (m *Manager) settleProfileMove(ctx context.Context, move store.SessionProfi
 	if err := journal.DeleteSessionProfileMove(ctx, move.SessionID); err != nil {
 		return false, fmt.Errorf("close the move journal: %w", err)
 	}
+	m.dropProfileMoveFiles(ctx, &move)
 	return false, nil
 }
 
@@ -279,8 +313,10 @@ func releaseProfileMoveTarget(ctx context.Context, port ProfileMoveWorktrees, mo
 }
 
 // restoreProfileMoveCheckout returns the checkout the original must be bound to, or
-// "" when its current checkout still stands. A restore checkout whose creation
-// failed is replaced by a fresh id, recorded before the next attempt.
+// "" when its current checkout still stands. The original is bound only after the
+// checkout has its ignored files again, because the bound checkout closes the move. A
+// restore checkout whose creation failed is replaced by a fresh id, recorded before
+// the next attempt.
 func (m *Manager) restoreProfileMoveCheckout(
 	ctx context.Context,
 	port ProfileMoveWorktrees,
@@ -308,7 +344,7 @@ func (m *Manager) restoreProfileMoveCheckout(
 			"the restore worktree %s is on branch %s, not %s", move.RestoreWorktreeID, restore.Branch, move.Branch,
 		)
 	case err == nil && restore.Ready:
-		return move.RestoreWorktreeID, nil
+		return placeRestoredProfileMoveFiles(ctx, port, move, move.RestoreWorktreeID)
 	case err == nil && restore.Gone:
 		if err := m.renewProfileMoveRestoreID(ctx, journal, move); err != nil {
 			return "", err
@@ -329,7 +365,16 @@ func (m *Manager) restoreProfileMoveCheckout(
 	if err != nil {
 		return "", fmt.Errorf("check out branch %s again: %w", move.Branch, err)
 	}
-	return id, nil
+	return placeRestoredProfileMoveFiles(ctx, port, move, id)
+}
+
+func placeRestoredProfileMoveFiles(
+	ctx context.Context, port ProfileMoveWorktrees, move *store.SessionProfileMove, worktreeID string,
+) (string, error) {
+	if err := port.PlaceProfileMoveFiles(ctx, move.WorkspaceID, worktreeID, move.TargetWorktreeID); err != nil {
+		return "", fmt.Errorf("restore the ignored files of branch %s: %w", move.Branch, err)
+	}
+	return worktreeID, nil
 }
 
 func (m *Manager) renewProfileMoveRestoreID(
@@ -350,9 +395,25 @@ func (m *Manager) renewProfileMoveRestoreID(
 
 // closeProfileMove deletes a settled move's journal row. A delete that fails only
 // leaves the row for the next boot, whose settle finds nothing left to do.
-func (m *Manager) closeProfileMove(ctx context.Context, journal store.SessionProfileMoveStore, sessionID string) {
-	if err := journal.DeleteSessionProfileMove(ctx, sessionID); err != nil {
-		m.logger.Warn("session.profile_move.journal_close_failed", "session_id", sessionID, "error", err)
+func (m *Manager) closeProfileMove(
+	ctx context.Context, journal store.SessionProfileMoveStore, move *store.SessionProfileMove,
+) {
+	if err := journal.DeleteSessionProfileMove(ctx, move.SessionID); err != nil {
+		m.logger.Warn("session.profile_move.journal_close_failed", "session_id", move.SessionID, "error", err)
+		return
+	}
+	m.dropProfileMoveFiles(ctx, move)
+}
+
+// dropProfileMoveFiles deletes the ignored files a closed move kept. A delete that
+// fails leaves them for the next boot, which deletes the files of every closed move.
+func (m *Manager) dropProfileMoveFiles(ctx context.Context, move *store.SessionProfileMove) {
+	port, ok := m.worktreeResolver.(ProfileMoveWorktrees)
+	if !ok || port == nil || move.TargetWorktreeID == "" {
+		return
+	}
+	if err := port.DropProfileMoveFiles(ctx, move.TargetWorktreeID); err != nil {
+		m.logger.Warn("session.profile_move.kept_files_drop_failed", "session_id", move.SessionID, "error", err)
 	}
 }
 

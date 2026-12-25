@@ -121,10 +121,21 @@ A session created from inside another session records that origin in its `lineag
 - `compozy__session_create` (native tool) links the calling session automatically. The link is
   server-derived from the bound caller, never a tool input, and is recorded only when the new
   session lands in the caller's workspace.
+- `compozy session new` creates the session as the operator, with no parent. Inside a managed session,
+  `--from-session auto` links that session as the creator, and the command prints a hint without the
+  flag. `--from-session <session-id>` names another active session as the creator. A later release makes
+  `auto` the default inside a managed session.
 - `compozy session new --parent <session-id>` and `parent_session_id` on `POST /api/sessions` link
-  explicitly. The parent must exist in the target workspace; it does not need to be active.
+  explicitly. The parent must exist in the target workspace; it does not need to be active. CompozyOS
+  refuses the creation when the parent is in another workspace.
 - An HTTP/UDS create carrying validated agent identity headers and no explicit parent infers the
   caller's session as the parent.
+
+An inferred parent never refuses the creation. When the creator is in another workspace or profile, or
+is a side chat, the new session has no parent. CompozyOS still records the creator, and each entry of
+`GET /api/permissions` for that session names it in `initiator_kind` and `initiator_id`. A session
+with a parent keeps the initiator of its root, so use `lineage.kind` to find the sessions that an agent
+created below a conversation of yours.
 
 Provenance sets `lineage.parent_session_id`, inherits `root_session_id` from the parent's tree, and
 computes `spawn_depth` server-side. The session stays `type: "user"` with no TTL, auto-stop, spawn
@@ -201,6 +212,22 @@ curl -N -X POST http://localhost:2123/api/workspaces/ws_alpha/sessions/sess-1234
     }
   }'
 ```
+
+The command writes the answer of the agent to stdout when it arrives. It writes the state of the turn,
+such as a tool call or a pending permission, to stderr. A pipe therefore receives only the answer. With
+`-o json`, the command writes the complete event record after the turn ends.
+
+If you press `Ctrl+C`, only the command stops. The turn continues in the session. Read it with
+`compozy session history <id>`, or stop it with `compozy session prompt-cancel <id>`.
+
+Read a long message from a file, or from standard input with `-`:
+
+```bash
+compozy session prompt sess-1234 --message-file ./review-request.md
+git diff | compozy session prompt sess-1234 --message-file -
+```
+
+`compozy session continue` and `compozy spawn` accept the same flag for their first message.
 
 Pass other advertised select and boolean options with repeatable typed flags. For example, Cursor's
 Opus 5 variants can expose a Thinking toggle:
@@ -413,11 +440,11 @@ or interrupt the current turn, or stop generation. These are turn-level controls
 sessions still do not expose user-session lifecycle actions such as rename, clear, attach, delete,
 or stop session. Hidden maintenance sessions remain read-only in the Web session view.
 
-| Mode        | CLI                                                                             | HTTP shape                                                                                                                                                                                                                 | Result                                                                                                                                                                  |
-| ----------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queue`     | `compozy session prompt <id> "<text>" --queue`                                  | `POST /api/workspaces/:workspace/sessions/:id/prompt` with `{"mode":"queue","message":"...","message_id":"msg_queue_1234","idempotency_key":"idem_queue_1234","runtime":{...}}`                                            | Persists the input and runtime snapshot in FIFO order. The result reports `status: "queued"`, `delivery: "after_turn"`, queue ID, position, and generation.             |
-| `interrupt` | `compozy session prompt <id> "<text>" --interrupt --expected-turn-id turn_1234` | `POST /api/workspaces/:workspace/sessions/:id/prompt` with `{"mode":"interrupt","expected_turn_id":"turn_1234","message":"...","message_id":"msg_interrupt_1234","idempotency_key":"idem_interrupt_1234","runtime":{...}}` | Resolves an omitted fence or validates an explicit fence, advances the queue generation, and returns `status: "interrupting"` with `delivery: "interrupt_then_prompt"`. |
-| `steer`     | `compozy session prompt <id> "<text>" --steer --expected-turn-id turn_1234`     | `POST /api/workspaces/:workspace/sessions/:id/steer` with `{"text":"...","message_id":"msg_steer_1234","idempotency_key":"idem_steer_1234","expected_turn_id":"turn_1234"}`                                                | Injects into the live turn when supported; otherwise records an interrupt fallback. Reports `disposition` and `steer_delivery`.                                         |
+| Mode        | CLI                                                                          | HTTP shape                                                                                                                                                                                                                 | Result                                                                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queue`     | `compozy session prompt <id> "<text>" --queue`                               | `POST /api/workspaces/:workspace/sessions/:id/prompt` with `{"mode":"queue","message":"...","message_id":"msg_queue_1234","idempotency_key":"idem_queue_1234","runtime":{...}}`                                            | Persists the input and runtime snapshot in FIFO order. The result reports `status: "queued"`, `delivery: "after_turn"`, queue ID, position, and generation.             |
+| `interrupt` | `compozy session prompt <id> "<text>" --interrupt --expected-turn turn_1234` | `POST /api/workspaces/:workspace/sessions/:id/prompt` with `{"mode":"interrupt","expected_turn_id":"turn_1234","message":"...","message_id":"msg_interrupt_1234","idempotency_key":"idem_interrupt_1234","runtime":{...}}` | Resolves an omitted fence or validates an explicit fence, advances the queue generation, and returns `status: "interrupting"` with `delivery: "interrupt_then_prompt"`. |
+| `steer`     | `compozy session prompt <id> "<text>" --steer --expected-turn turn_1234`     | `POST /api/workspaces/:workspace/sessions/:id/steer` with `{"text":"...","message_id":"msg_steer_1234","idempotency_key":"idem_steer_1234","expected_turn_id":"turn_1234"}`                                                | Injects into the live turn when supported; otherwise records an interrupt fallback. Reports `disposition` and `steer_delivery`.                                         |
 
 The prompt response is authoritative. Use `disposition` and `steer_delivery` to inspect the outcome;
 transcript markers retain history but are not a second action result channel.
@@ -433,20 +460,20 @@ read it again after each mutation instead of keeping a client-side queue.
 compozy session input list sess-1234
 compozy session input edit sess-1234 queue_entry_1234 "Run the focused test first."
 compozy session input steer sess-1234 queue_entry_1234 "Prefer the smaller patch." \
-  --expected-turn-id turn_1234
+  --expected-turn turn_1234
 compozy session input cancel sess-1234 queue_entry_1234
 ```
 
 `edit` and `steer` author a replacement `message_id` and `idempotency_key`; provide both original
-values together only to retry the exact same mutation. `steer` requires `--expected-turn-id`, which
-rejects a request that targets an older turn. HTTP and UDS expose the same daemon-owned operations:
+values together only to retry the exact same mutation. With the optional
+`--expected-turn`, `steer` refuses a request that targets an older turn. HTTP and UDS expose the same daemon-owned operations:
 
-| Operation        | Endpoint                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------- |
-| List             | `GET /api/workspaces/:workspace/sessions/:id/prompt/queue`                                                |
-| Edit             | `PUT /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`                                |
-| Promote to steer | `POST /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id/steer` with `expected_turn_id` |
-| Cancel           | `DELETE /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`                             |
+| Operation        | Endpoint                                                                          |
+| ---------------- | --------------------------------------------------------------------------------- |
+| List             | `GET /api/workspaces/:workspace/sessions/:id/prompt/queue`                        |
+| Edit             | `PUT /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`        |
+| Promote to steer | `POST /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id/steer` |
+| Cancel           | `DELETE /api/workspaces/:workspace/sessions/:id/prompt/queue/:queue_entry_id`     |
 
 Use `POST /api/workspaces/:workspace/sessions/:id/prompt/cancel` to stop the current turn without a
 replacement. Use prompt mode `interrupt` or `steer` with `expected_turn_id` when replacement text must
@@ -533,6 +560,8 @@ runtime again without a Resume step:
   (`session.derive.max_replay_bytes`). If the load timed out and replay also fails, HTTP and UDS
   return `504 session_rebind_timeout` with `retryable: true`. The web composer keeps your draft.
   Retry the prompt, or use Continue or Fork to carry the conversation to a fresh provider session.
+- If the provider itself does not start, HTTP and UDS return `409 provider_start_failed` with
+  `retryable: true`. The agent did not receive the message, and the web composer keeps your draft.
 - If the prompt selects a different provider or model, it binds that route and carries the
   transcript, as a live runtime switch does.
 
@@ -824,9 +853,9 @@ The governed native tool `compozy__session_stop` accepts the same `wait` choice 
 Its approval and non-self target rules still apply. The target's workspace and profile are checked
 through the [workspace access policy](/docs/sessions/permissions#cross-workspace-access).
 
-For compatibility through v0.4, HTTP/UDS requests that omit `wait` retain synchronous 204 responses
+For compatibility, HTTP/UDS requests that omit `wait` retain synchronous 204 responses
 with a migration warning. Native calls that omit `wait` retain the previous synchronous result and
-include `deprecation`. Send an explicit boolean; implicit synchronous requests are removed in v0.5.0.
+include `deprecation`. Send an explicit boolean. A later release removes implicit synchronous requests.
 
 The stop path moves `active -> stopping`, requests cooperative cancellation, then escalates to
 process stop and group kill when necessary. `session.stop.cooperative_grace` configures the first
@@ -878,6 +907,8 @@ sessions, and then archives it. An already stopped session is archived as usual.
 the session stays unarchived and the request returns `409` with code `session_archive_stop_failed`.
 In the web app, **Archive** on a running session reads **Stop and archive** and makes the same call.
 Bulk archive accepts a mix of running and stopped sessions and reports each result separately.
+The confirmation offers **Undo**, which restores every session that the action archived. A session
+that was running comes back stopped.
 
 Restore the session to the default catalog before restarting it:
 
@@ -895,7 +926,7 @@ CompozyOS has separate timeout concepts:
 
 | Timeout                                    | What it protects                                                              |
 | ------------------------------------------ | ----------------------------------------------------------------------------- |
-| `session.limits.timeout`                   | Deprecated and not enforced; removed in v0.5.0. Ends no session.              |
+| `session.limits.timeout`                   | Deprecated and not enforced; removed in v0.10.0. Ends no session.             |
 | `session.supervision.quiet_after`          | Silence in an in-flight turn before one warning; zero disables the watchdog.  |
 | `session.supervision.stop_grace`           | Continued turn silence after the warning before the standard stop ladder.     |
 | `session.supervision.idle_release_after`   | Idle time before the agent process is released; zero disables the release.    |
@@ -1008,6 +1039,8 @@ Removal stops an active session first, deletes its durable catalog row and sessi
 emits a workspace-scoped catalog deletion signal. After a successful removal, later status or detail
 reads return session not found. If deletion fails before the directory is removed,
 CompozyOS preserves or restores catalog truth instead of reporting a partially deleted session.
+A desktop layout that CompozyOS cannot update does not hold the session: its content is removed, and
+the daemon finishes the cleanup in the background, also after a restart.
 
 Removing a session leaves its child sessions in place as top-level sessions. Add `--with-children`
 (`with_children=true` over HTTP and UDS) to remove them too, deepest first. Removal is not atomic: on
@@ -1074,13 +1107,14 @@ CompozyOS persists a `failure` object with:
 
 - `kind`: stable machine-readable failure kind
 - `summary`: bounded redacted diagnostic text
-- `crash_bundle_path`: path to a redacted crash bundle when CompozyOS captured one
+- `crash_bundle_path`: path to a redacted crash bundle when CompozyOS captured one. The path stays
+  after the retention removes the file
 
 The same failure object is exposed through session status, session list JSON, session SSE terminal
 events, and `compozy status`.
 
 ```bash
-compozy session status sess-1234 -o json | jq '.session.failure'
+compozy session status sess-1234 -o json | jq '.failure'
 ```
 
 Current failure kinds are:
@@ -1105,6 +1139,14 @@ process metadata, error text, and captured stderr when available. Completed proc
 includes `exit_code` and the terminating `signal` when the operating system exposes them. Bundle
 contents are bounded and redacted before they are written, and files are created with owner-only
 permissions.
+
+A provider that refuses a prompt because of a rate limit, a missing sign-in, or an unavailable model
+does not create a crash bundle while its process continues to run. The `failure` object and the
+transcript contain that refusal.
+
+At start and then each hour, the daemon removes the crash bundles that are older than 30 days. It also
+keeps at most 500 of them and removes the oldest first. The deletion of a session does not remove its
+crash bundles. A [support bundle](/docs/operations/support-bundles) contains the 20 newest ones.
 
 ## Crash classification and transcript repair
 

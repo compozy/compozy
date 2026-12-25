@@ -157,7 +157,7 @@ describe("buildLoopRunFilterFields", () => {
 
     expect(session.key).toBe("origin_session");
     expect(session.type).toBe("text");
-    expect(session.label).toBe("Session id");
+    expect(session.label).toBe("Session ID");
 
     expect(outcome.key).toBe("outcome");
     expect(outcome.type).toBe("select");

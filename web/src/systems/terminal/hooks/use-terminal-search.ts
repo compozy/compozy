@@ -1,4 +1,4 @@
-import type { TerminalSearchResult, TerminalViewHandle } from "@compozy/ui";
+import { isImeKey, type TerminalSearchResult, type TerminalViewHandle } from "@compozy/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 type HandleRef = RefObject<TerminalViewHandle | null>;
@@ -49,7 +49,7 @@ export function useTerminalSearch(handleRef: HandleRef) {
   }
   function onKeyDownCapture(event: KeyboardEvent) {
     if (
-      event.nativeEvent.isComposing ||
+      isImeKey(event) ||
       !(event.target instanceof Node) ||
       !event.currentTarget.contains(event.target)
     )

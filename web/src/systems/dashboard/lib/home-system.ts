@@ -1,5 +1,7 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/dashboard";
+
+import { isProviderEnabled } from "@/systems/providers";
 import type { StatusPayload } from "@/systems/status";
 
 export interface HomeSystemTile {
@@ -29,7 +31,8 @@ interface HomeSystemSection {
   summary?: string;
 }
 
-const HEALTHY_PROVIDER_STATES = new Set(["ok", "ready", "authenticated"]);
+/** The daemon sends `none` for a provider that needs no sign-in. */
+const READY_PROVIDER_STATES = new Set(["authenticated", "none"]);
 
 function formatUptime(uptimeSeconds: number, locale: Locale = getLocale()): string {
   const days = Math.floor(uptimeSeconds / 86_400);
@@ -67,14 +70,22 @@ function providersSection(
   status: StatusPayload,
   locale: Locale = getLocale()
 ): HomeSystemSection | null {
-  const providers = status.providers ?? [];
+  const enabled = (status.providers ?? []).filter(isProviderEnabled);
+  const ready = enabled.filter(provider => READY_PROVIDER_STATES.has(provider.state));
+  // Only a failed check of a provider in use is a problem: a provider that nobody set up, or whose
+  // sign-in was not checked, says nothing about this installation.
+  const failed = enabled.filter(
+    provider =>
+      provider.in_use && !provider.unverified && !READY_PROVIDER_STATES.has(provider.state)
+  );
+  const providers = [...failed, ...ready];
   if (providers.length === 0) return null;
-  const healthy = providers.filter(provider => HEALTHY_PROVIDER_STATES.has(provider.state)).length;
+  const healthy = ready.length;
   const names = providers
     .map(provider => provider.display_name ?? provider.name)
     .slice(0, 3)
     .join(" · ");
-  const allHealthy = healthy === providers.length;
+  const allHealthy = failed.length === 0;
   return {
     tile: {
       key: "providers",
@@ -92,7 +103,7 @@ function providersSection(
 }
 
 function formatNextFire(nextFire: string, locale: Locale = getLocale()): string {
-  const time = new Date(nextFire).toLocaleTimeString(getLocale(), {
+  const time = new Date(nextFire).toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
   });

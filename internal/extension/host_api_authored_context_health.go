@@ -16,37 +16,38 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 )
 
+// hostAPISessionHealthPayload returns the health of one session of the caller's workspace with its record.
 func (h *HostAPIHandler) hostAPISessionHealthPayload(
 	ctx context.Context,
 	workspaceRef string,
 	sessionID string,
-) (apicontract.SessionHealthPayload, error) {
+) (apicontract.SessionHealthPayload, *session.Info, error) {
 	if h.sessionHealth == nil {
-		return apicontract.SessionHealthPayload{}, unavailableRPCError(
+		return apicontract.SessionHealthPayload{}, nil, unavailableRPCError(
 			errors.New("extension: session health service is not configured"),
 		)
 	}
 	id := strings.TrimSpace(sessionID)
 	if id == "" {
-		return apicontract.SessionHealthPayload{}, invalidParamsRPCError(errors.New("session_id is required"))
+		return apicontract.SessionHealthPayload{}, nil, invalidParamsRPCError(errors.New("session_id is required"))
 	}
 	info, err := h.requireHostAPISessionWorkspace(ctx, workspaceRef, id)
 	if err != nil {
-		return apicontract.SessionHealthPayload{}, err
+		return apicontract.SessionHealthPayload{}, nil, err
 	}
 	health, err := h.sessionHealth.GetSessionHealth(ctx, id)
 	if err != nil {
-		return apicontract.SessionHealthPayload{}, mapHostAPIHeartbeatRPCError(err)
+		return apicontract.SessionHealthPayload{}, nil, mapHostAPIHeartbeatRPCError(err)
 	}
 	payload, err := apicontract.SessionHealthPayloadFromDomain(health)
 	if err != nil {
-		return apicontract.SessionHealthPayload{}, mapHostAPIHeartbeatRPCError(err)
+		return apicontract.SessionHealthPayload{}, nil, mapHostAPIHeartbeatRPCError(err)
 	}
 	if err := apicontract.ValidateAuthoredContextRedacted(payload); err != nil {
-		return apicontract.SessionHealthPayload{}, mapHostAPIHeartbeatRPCError(err)
+		return apicontract.SessionHealthPayload{}, nil, mapHostAPIHeartbeatRPCError(err)
 	}
 	if strings.TrimSpace(payload.WorkspaceID) != strings.TrimSpace(info.WorkspaceID) {
-		return apicontract.SessionHealthPayload{}, mapHostAPIHeartbeatRPCError(
+		return apicontract.SessionHealthPayload{}, nil, mapHostAPIHeartbeatRPCError(
 			fmt.Errorf(
 				"%w: session=%q workspace_id=%q",
 				session.ErrSessionNotFound,
@@ -55,7 +56,7 @@ func (h *HostAPIHandler) hostAPISessionHealthPayload(
 			),
 		)
 	}
-	return payload, nil
+	return payload, info, nil
 }
 
 func (h *HostAPIHandler) hostAPIWakeEvents(

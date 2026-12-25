@@ -1,6 +1,6 @@
 # BUG-20260814-go-install-replace-directives: Published beta cannot be installed through the documented Go channel
 
-- **Status:** open
+- **Status:** fixed, not retested
 - **Impact (user-side):** Blocks-Completion
 - **Severity:** High · **Priority:** P1
 - **Persona Affected:** Dora
@@ -34,11 +34,16 @@ before compilation because the published module contains `replace` directives.
 ## Fix
 
 - **Root cause:** the release module retains development-only replacement directives that remote
-  `go install ...@version` explicitly forbids.
-- **Fix commit:** pending
-- **Regression test:** pending canonical release-module suite selection
+  `go install ...@version` explicitly forbids. The release build needs these directives, so
+  CompozyOS stopped offering this method. The update advice and the migration guide still gave
+  the command.
+- **Fix:** the update advice replaces the binary in the Go directory with the hosted installer. The
+  migration guide no longer has the command.
+- **Fix commit:** the commit that closes this record
+- **Regression test:** `internal/update/manager_check_test.go` and
+  `packages/site/lib/__tests__/public-install-contract.test.ts`
 
 ## Verification
 
-- **Retested:** pending a new immutable beta after the production module is corrected.
-- **Result:** blocked; beta.16 cannot be changed after publication.
+- **Retested:** not retested. Walk `APP-runtime-update-managed` with a release binary in the Go directory.
+- **Result:** none

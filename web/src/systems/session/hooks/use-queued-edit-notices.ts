@@ -79,6 +79,8 @@ export function useQueuedEditNotices(key: string | undefined, notice: EditNotice
   useLayoutEffect(() => {
     if (!visible) return;
     const notices: VisibleNotices = new Map();
+    const isCurrent = () =>
+      presenter.current === show && queuePaneShown(projection.get(), windowId);
     const show: PresentEditNotice = (reason, annotation) => {
       if (annotation !== undefined) {
         offerCopy(reason, annotation, sessionKey, isCurrent, notices, getLocale());
@@ -90,9 +92,6 @@ export function useQueuedEditNotices(key: string | undefined, notice: EditNotice
         if (notices.delete(id)) toast.dismiss(id);
       };
     };
-    function isCurrent() {
-      return presenter.current === show && queuePaneShown(projection.get(), windowId);
-    }
     presenter.current = show;
     let unsubscribe: (() => void) | undefined;
     // Skip the transient Strict Mode mount before claiming a one-shot recovery.

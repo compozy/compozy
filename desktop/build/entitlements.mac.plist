@@ -9,8 +9,11 @@
     <true/>
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
-    <!-- Composer dictation records from the microphone; hardened runtime denies it without this. -->
+    <!-- Dictation in the composer and pages of the Browser record from the microphone; hardened runtime denies it without this. -->
     <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <!-- Pages of the Browser use the camera after the operator allows it; hardened runtime denies it without this. -->
+    <key>com.apple.security.device.camera</key>
     <true/>
   </dict>
 </plist>

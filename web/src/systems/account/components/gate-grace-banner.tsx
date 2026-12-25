@@ -66,7 +66,10 @@ export function GateGraceBannerView({
               type="button"
               variant="neutral"
             >
-              <RefreshCw aria-hidden="true" className={isRetrying ? "animate-spin" : undefined} />
+              <RefreshCw
+                aria-hidden="true"
+                className={isRetrying ? "app-motion-safe:animate-spin" : undefined}
+              />
               {m.account_try_again({}, { locale })}
             </Button>
           ) : (

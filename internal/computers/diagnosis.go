@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/cloudclient"
+	"github.com/compozy/compozy/internal/computers/sshsetup"
 )
 
 const (
@@ -51,7 +52,7 @@ func diagnose(problem routeProblem, at time.Time) (Status, *Diagnosis) {
 		return NeedsPro, diagnosis
 	case ErrIncompatible.Code:
 		return Incompatible, diagnosis
-	case ErrOffline.Code:
+	case ErrOffline.Code, sshsetup.CodeAuthFailed:
 		return Offline, diagnosis
 	case ErrDisabled.Code:
 		return Disabled, diagnosis

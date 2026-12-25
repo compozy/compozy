@@ -23,12 +23,16 @@ func (s *SessionDB) RecordHookRun(ctx context.Context, record hookspkg.HookRunRe
 		return errors.New("store: record hook run context is required")
 	}
 
-	return s.enqueueWrite(ctx, sessionWriteRequest{
+	err := s.enqueueWrite(ctx, sessionWriteRequest{
 		ctx:    ctx,
 		kind:   sessionWriteHookRun,
 		hook:   cloneHookRunRecord(record),
 		result: make(chan sessionWriteResult, 1),
 	})
+	if errors.Is(err, store.ErrClosed) {
+		return fmt.Errorf("%w: %w", hookspkg.ErrHookRunWriterClosed, err)
+	}
+	return err
 }
 
 // QueryHookRuns returns persisted hook execution records filtered by the supplied options.

@@ -117,6 +117,12 @@ type CloudDpopReplay struct {
 	ExpiresAt pgtype.Timestamptz
 }
 
+type CloudEmailClaim struct {
+	AccountID    string
+	DeliveryKey  string
+	ClaimedUntil pgtype.Timestamptz
+}
+
 type CloudEmailDelivery struct {
 	AccountID   string
 	DeliveryKey string
@@ -501,13 +507,14 @@ type Subscription struct {
 }
 
 type Tunnel struct {
-	ComputerID      string
-	CfTunnelID      pgtype.Text
-	Hostname        string
-	State           string
-	Generation      int64
-	CreatedAt       pgtype.Timestamptz
-	DeleteAfter     pgtype.Timestamptz
-	HostedOrigin    pgtype.Text
-	AdminTakedownAt pgtype.Timestamptz
+	ComputerID         string
+	CfTunnelID         pgtype.Text
+	Hostname           string
+	State              string
+	Generation         int64
+	CreatedAt          pgtype.Timestamptz
+	DeleteAfter        pgtype.Timestamptz
+	HostedOrigin       pgtype.Text
+	AdminTakedownAt    pgtype.Timestamptz
+	ProviderLeaseUntil pgtype.Timestamptz
 }

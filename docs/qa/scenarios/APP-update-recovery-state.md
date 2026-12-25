@@ -89,3 +89,10 @@ the next local presence read must return the staged handoff with version and att
 2026-11-12 boot window redesign (#1549): a failed boot keeps the journey layout. The failed step is red and names its attempt (`Start · 5 of 5`, the attempt bound is now 5 in `app-state.schema.json`). Try again, Open logs and Quit sit under the message, and Technical details opens in the panel with Load, Copy and Export diagnostics. A step that stops advancing for two minutes shows "No progress for N minutes" with Open logs and Diagnostics before any error. Walk addition: stall a replacement migration and confirm that notice appears before the CLI's 5-minute stall failure. Status reset to untested.
 
 At 840 × 520 in both themes, show a ten-line recovery reason and four actions. Before scrolling or pressing Tab, check the full title, error code, status and all actions. Repeat with Technical details open, a long status and buttons on two rows. The runner yields first. Scroll the reason and diagnostics independently to read the final lines. Tab through Quit and the diagnostic actions, checking each focus ring. Verify that controls remain clickable and dragging the window background still works. Repeat normal progress and recovery under reduced motion.
+
+QA impact 2026-12-24 (the real cause of a failure, walk pending): force a runtime failure after an update,
+for example with a database that has a duplicate column. The boot window and `desktop.log` must show the
+last part of the error, which names the cause, and not a deprecation warning. A provision failure that is
+not about permission or disk space must have the code `runtime_start_failed`, not `provision_network`.
+Quit the app during the upgrade. The restart record must say that the wait was canceled, not that it timed
+out. Write a damaged `update-operation.json` and wait one minute. `desktop.log` must have one line for it.

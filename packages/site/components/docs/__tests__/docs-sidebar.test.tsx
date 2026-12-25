@@ -1,9 +1,12 @@
 // Suite: docs sidebar folders and current row
 // Invariant: When navigation lands on a page inside a folder the reader closed, that folder and its
 // ancestors open again so the current row shows; folders the reader toggled elsewhere keep their
-// state. The rail scrolls to the current row only when that row is out of view.
-// Boundary IN: DocsFrame's folder state across pathname changes; DocsSidebar's rail scrolling.
+// state. The rail scrolls to the current row only when that row is out of view. The page count of a
+// section is in the language of the page.
+// Boundary IN: DocsFrame's folder state across pathname changes; DocsSidebar's rail scrolling and
+// page count.
 // Boundary OUT: The page tree loader, the drawer, and real layout (boxes are stubbed).
+import { LocaleProvider } from "@compozy/i18n/react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,6 +96,22 @@ describe("DocsFrame folders", () => {
     fireEvent.click(screen.getByRole("button", { name: "Collapse Sessions" }));
     view.rerender(frame());
     expect(expanded("Sessions")).toBe(false);
+  });
+});
+
+describe("DocsSidebar section", () => {
+  it("counts the pages of the section in the language of the page", () => {
+    render(
+      <LocaleProvider locale="pt-BR">
+        <DocsSidebar
+          groups={SECTIONS}
+          activeUrl="/docs/terminal"
+          toggled={{}}
+          onToggle={() => {}}
+        />
+      </LocaleProvider>
+    );
+    expect(screen.getByText("4 páginas")).toBeDefined();
   });
 });
 

@@ -2,11 +2,15 @@ package daemon
 
 // Invariant: agent terminal lifecycle cannot litter durable desktops; this bridge suite owns event composition.
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
@@ -31,10 +35,25 @@ func (p *staticWindowManagerProvider) For(string) (*windowmanager.Manager, error
 	return p.manager, nil
 }
 
-func newBridgeTestManager(t *testing.T) *windowmanager.Manager {
+// failingLayoutRepository refuses to read the project layout while failing is set.
+type failingLayoutRepository struct {
+	*windowmanager.MemoryRepository
+	failing atomic.Bool
+}
+
+func (r *failingLayoutRepository) Load(
+	ctx context.Context, workspaceID windowmanager.WorkspaceID,
+) (windowmanager.Snapshot, error) {
+	if workspaceID == bridgeTestWorkspace && r.failing.Load() {
+		return windowmanager.Snapshot{}, windowmanager.ErrUnavailable
+	}
+	return r.MemoryRepository.Load(ctx, workspaceID)
+}
+
+func newBridgeTestManager(t *testing.T, repository windowmanager.Repository) *windowmanager.Manager {
 	t.Helper()
 	manager, err := windowmanager.NewService(
-		windowmanager.NewMemoryRepository(),
+		repository,
 		windowmanager.NewMemoryWorkspaceResolver(
 			bridgeTestWorkspace,
 			windowmanager.GlobalDesktopWorkspaceID,
@@ -79,7 +98,7 @@ func TestAttachTerminalWindowBridge(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			manager := newBridgeTestManager(t)
+			manager := newBridgeTestManager(t, windowmanager.NewMemoryRepository())
 			notifier := terminalpkg.NewNotifier(discardLogger())
 			terminals, err := terminalpkg.NewManager(
 				terminalpkg.WithNotifier(notifier),
@@ -209,4 +228,96 @@ func TestAttachTerminalWindowBridge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTerminalWindowBridgeBacklog(t *testing.T) {
+	t.Parallel()
+	t.Run("Should clean the other desktops and write one line while a project layout fails", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			repository := &failingLayoutRepository{MemoryRepository: windowmanager.NewMemoryRepository()}
+			manager := newBridgeTestManager(t, repository)
+			notifier := terminalpkg.NewNotifier(discardLogger())
+			terminals, err := terminalpkg.NewManager(
+				terminalpkg.WithNotifier(notifier),
+				terminalpkg.WithJournal(nativeTerminalJournalStub{}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			worker := attachTerminalWindowBridge(ctx, terminals, &staticWindowManagerProvider{manager: manager},
+				slog.New(slog.NewTextHandler(&logs, nil)))
+			t.Cleanup(func() {
+				if err := stopOwnedWorker(context.Background(), "test terminal windows", worker); err != nil {
+					t.Errorf("stop bridge: %v", err)
+				}
+			})
+			terminalWindows := func(partition windowmanager.WorkspaceID) int {
+				t.Helper()
+				snapshot, err := manager.Snapshot(ctx, partition)
+				if err != nil {
+					t.Fatal(err)
+				}
+				count := 0
+				for _, window := range snapshot.Windows {
+					if window.App == "terminal" {
+						count++
+					}
+				}
+				return count
+			}
+			reserved := []windowmanager.WorkspaceID{
+				windowmanager.GlobalDesktopWorkspaceID, windowmanager.UserDesktopWorkspaceID,
+			}
+			ids := []string{"term-0000000000ab", "term-0000000000cd"}
+			for _, partition := range append([]windowmanager.WorkspaceID{bridgeTestWorkspace}, reserved...) {
+				for _, id := range ids {
+					snapshot, err := manager.Snapshot(ctx, partition)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := manager.Execute(ctx, windowmanager.CommandRequest{
+						WorkspaceID:      partition,
+						ExpectedRevision: snapshot.Revision,
+						Actor:            windowmanager.Actor{Kind: "system", ID: "test"},
+						Payload: windowmanager.OpenWindowCommand{Window: windowmanager.WindowSpec{
+							App: "terminal", InstanceKey: &id,
+							Route: windowmanager.RouteIntent{
+								Pathname: "/terminal/" + id, Search: windowmanager.RouteSearch{},
+							},
+						}},
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+
+			repository.failing.Store(true)
+			for _, id := range ids {
+				notifier.Notify(ctx, terminalpkg.Event{
+					Kind: terminalpkg.EventKindDeleted, WorkspaceID: bridgeTestWorkspace, ProfileID: "profile-a",
+					TerminalID: terminalpkg.ID(id),
+				})
+			}
+			for _, partition := range reserved {
+				if remaining := terminalWindows(partition); remaining != 0 {
+					t.Fatalf("%d terminal windows stay in %s behind a failed layout", remaining, partition)
+				}
+			}
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			if lines := strings.Count(logs.String(), "terminal window cleanup is pending"); lines != 1 {
+				t.Fatalf("one repeated failure wrote %d lines: %s", lines, logs.String())
+			}
+
+			repository.failing.Store(false)
+			time.Sleep(2 * terminalWindowRetryMaxDelay)
+			synctest.Wait()
+			if remaining := terminalWindows(bridgeTestWorkspace); remaining != 0 {
+				t.Fatalf("%d terminal windows stay in the recovered layout", remaining)
+			}
+		})
+	})
 }

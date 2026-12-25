@@ -17,6 +17,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { DAEMON_NETWORK_POLICY } from "@/integrations/tanstack-query/daemon-network-policy";
 import { computersListOptions } from "@/systems/computers/lib/query-options";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 
@@ -91,7 +92,9 @@ function messageRow(id: string, score: number): SessionSearchResponse["messages"
 }
 
 function searchHarness(remoteNames: readonly string[]) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false } },
+  });
   client.setQueryData(computersListOptions(true).queryKey, {
     computers: remoteNames.map(name => ({
       id: `cmp_${name}`,
@@ -436,6 +439,24 @@ describe("useSessionSearch", () => {
     });
   });
 
+  it("Should ask only the computer that failed again on a retry", async () => {
+    const down = new Set(["local"]);
+    answerExcept(down);
+    const { result } = setup(["studio"]);
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    expect(result.current.failed).toBe(true);
+
+    down.clear();
+    search.mockClear();
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.messages).toHaveLength(2);
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.lastCall?.[2]).toBeUndefined();
+  });
+
   it("Should name only the linked computers that failed for another reason than a refused text", async () => {
     search.mockImplementation(async (_request, _signal, computerId) => {
       throw new SessionApiError("Failed", computerId === "cmp_attic" ? 500 : 400);
@@ -661,7 +682,9 @@ interface PreviewProps {
 }
 
 function setupPreview(props: Partial<PreviewProps> = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { ...DAEMON_NETWORK_POLICY.queries, retry: false } },
+  });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );

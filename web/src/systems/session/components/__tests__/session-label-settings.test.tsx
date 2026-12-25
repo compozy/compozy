@@ -562,7 +562,7 @@ describe("SessionLabelSettings manager (UT-004)", () => {
 
     expect(await screen.findByText("WorkOnly")).toBeInTheDocument();
     expect(screen.getByLabelText("Profile")).toHaveValue("work");
-    expect(screen.queryByText(/Update this computer’s daemon/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Update CompozyOS on this computer/i)).not.toBeInTheDocument();
     expect(
       requestedUrls.some(
         url => url.includes("/c/comp-work/api/session-labels") && url.includes("profile=default")
@@ -580,7 +580,7 @@ describe("SessionLabelSettings manager (UT-004)", () => {
 
     expect(await screen.findByText(/Couldn’t load labels/i)).toBeInTheDocument();
     expect(screen.getByText(/profile was not found/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Update this computer’s daemon/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Update CompozyOS on this computer/i)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Profile"), "work");
     expect(await screen.findByText("WorkOnly")).toBeInTheDocument();
 

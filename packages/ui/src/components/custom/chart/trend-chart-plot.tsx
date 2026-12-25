@@ -11,15 +11,7 @@ import { TrendHoverMarker, TrendLimitLine } from "./trend-chart-overlays";
 
 const GRID_LINE = "pointer-events-none absolute inset-x-0 border-t border-viz-grid";
 
-export function TrendPlotGuides({
-  model,
-  grid,
-  limit,
-}: {
-  model: TrendChartModel;
-  grid: boolean;
-  limit: ChartLimit | undefined;
-}) {
+export function TrendPlotGuides({ model, grid }: { model: TrendChartModel; grid: boolean }) {
   const { spark, geo, limitY } = model;
   return (
     <>
@@ -37,7 +29,7 @@ export function TrendPlotGuides({
           style={{ top: `${geo.zero}%` }}
         />
       ) : null}
-      {limitY !== null && limit ? <TrendLimitLine label={limit.label} limitY={limitY} /> : null}
+      {limitY !== null ? <TrendLimitLine limitY={limitY} /> : null}
     </>
   );
 }

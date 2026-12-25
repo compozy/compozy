@@ -71,6 +71,7 @@ func (p *windowManagerRemovalPreparation) Commit(ctx context.Context) error {
 		return fmt.Errorf("daemon: commit window-manager purge for workspace %q: %w", p.workspace, err)
 	}
 	p.resolver.mu.Lock()
+	p.resolver.removals++
 	record := p.resolver.records[p.workspace]
 	if record.generation == p.generation && record.deleting {
 		delete(p.resolver.records, p.workspace)

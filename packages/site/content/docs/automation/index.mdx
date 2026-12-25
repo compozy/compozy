@@ -12,7 +12,7 @@ Every automation reads as one sentence with up to three parts:
   link.
 - **Only if** — optional conditions for event and link automations ("only if the stop reason is
   `error`").
-- **Does** — ask an agent or start a Loop. (Pre-v0.9.0 `job.task` schedules remain listed as
+- **Does** — ask an agent or start a Loop. (Pre-v0.8.5 `job.task` schedules remain listed as
   disabled and never fire.)
 
 For example: "Every weekday at 09:00 UTC, ask summarizer." or "When a session stops in checkout-api
@@ -82,6 +82,11 @@ User and registered projects. A failure can appear when you next open CompozyOS.
 to open the job or trigger. Marking it as read records the acknowledgement for the current
 profile and operator without changing the run history.
 
+A new scheduled automation pauses after 5 failed runs in a row. The row in the bell then reads
+**Paused after 5 failed runs**. Fix the cause and turn the automation on. A scheduled automation without
+a [failure limit](/docs/automation/schedules#failure-limit) keeps running, and its row reads
+**5 runs failed in a row**.
+
 Every job and trigger carries its most recent run as `last_run`. It is the same run that the detail
 page lists first, and it is absent when the automation has never run.
 
@@ -110,6 +115,8 @@ compozy automation jobs --workspace checkout-api -o json | jq '.jobs[] | {name, 
 | `started_at`     | When the run started, if it did                                                                              |
 | `ended_at`       | When it ended; absent while it is still running                                                              |
 | `skip_reason`    | `self_overlap` or `misfire_grace_exceeded`, only when the fire was skipped (the run is stored as `canceled`) |
+| `failure_streak` | Failed runs in a row, only on the run that reached the failure limit                                         |
+| `paused_job`     | `true` only on the run that paused its job                                                                   |
 
 The human tables of `compozy automation jobs` and `compozy automation triggers` add a **Last Run**
 column: the status and how long ago it started ("failed 7h ago"), or `—` when it never ran. A
@@ -119,7 +126,7 @@ raw status) and `last_run_started_at`.
 
 Both list commands also take `--target agent|loop` to filter by what the automation does, and
 the HTTP routes and `compozy__automation_jobs_list` / `compozy__automation_triggers_list` accept the
-same `target` filter. Pre-v0.9.0 `job.task` schedules remain preserved in lists as disabled
+same `target` filter. Pre-v0.8.5 `job.task` schedules remain preserved in lists as disabled
 (`retired_target`) without firing.
 
 ```bash
@@ -241,7 +248,7 @@ automations, their runs, and every `config.toml` key are unchanged. What moved:
   matching path and in the same place. Nothing you had open is closed, and the migration is permanent.
 - **Command palette** pins, recents, and usage for "Open Jobs" and "Open Triggers" merge into
   "Open Automations".
-- **Old web links** redirect to the new location until v0.5.0:
+- **Old web links** redirect to the new location:
 
 | Old link                            | Opens                                                 |
 | ----------------------------------- | ----------------------------------------------------- |
@@ -252,10 +259,10 @@ automations, their runs, and every `config.toml` key are unchanged. What moved:
 | `/jobs?create=loop&loop=<name>`     | `/automations?create=loop&start=schedule&loop=<name>` |
 | `/triggers?create=loop&loop=<name>` | `/automations?create=loop&start=event&loop=<name>`    |
 
-The app ids `jobs` and `triggers` became `automations`. During v0.4.0 the old ids still work and
-warn; **v0.5.0 removes them**, after which they fail like any unknown id:
+The app ids `jobs` and `triggers` became `automations`. The old ids still work and warn.
+A later release removes them. They then fail like any unknown id:
 
-| Old input                                                                      | Replacement                | Warning in v0.4.0                                                                   |
+| Old input                                                                      | Replacement                | Warning                                                                             |
 | ------------------------------------------------------------------------------ | -------------------------- | ----------------------------------------------------------------------------------- |
 | `compozy window open --app jobs` or `--app triggers`                           | `--app automations`        | stderr: `app "jobs" is deprecated and will be removed in v0.5.0; use "automations"` |
 | `app: "jobs"` or `"triggers"` in window commands and `window_layout` resources | `app: "automations"`       | log `windowmanager.app_id_deprecated`                                               |

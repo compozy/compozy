@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/marketplace";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
-import { toast } from "@compozy/ui";
+import { foldSearchText, searchTextIncludes, toast } from "@compozy/ui";
 import { marketplaceCatalogUnreachable } from "../lib/catalog-unreachable";
 import { installedDescription, installedDisplayName } from "../lib/marketplace-installed-view";
 import type {
@@ -164,7 +164,7 @@ export function useMarketplacePage(query = "", liveDataEnabled = true) {
 export function useMarketplaceInstalledPage(query = "", liveDataEnabled = true) {
   const locale = useLocale();
   const inventory = useExtensionInventory(liveDataEnabled);
-  const needle = query.trim().normalize("NFC").toLocaleLowerCase(locale);
+  const needle = foldSearchText(query.trim());
   const items = inventory.data
     .filter(
       item =>
@@ -174,7 +174,7 @@ export function useMarketplaceInstalledPage(query = "", liveDataEnabled = true) 
           item.extension.description,
           item.listing?.name,
           installedDescription(item, locale),
-        ].some(value => value?.normalize("NFC").toLocaleLowerCase(locale).includes(needle))
+        ].some(value => value && searchTextIncludes(value, needle))
     )
     .sort((left, right) =>
       installedDisplayName(left).localeCompare(installedDisplayName(right), locale)

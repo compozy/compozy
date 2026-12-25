@@ -1,5 +1,6 @@
 // Suite: onboarding footer summary
-// Invariant: the footer states what Continue will save, and an unmet requirement replaces it.
+// Invariant: the footer states what Continue will save, and a failed save or an unmet requirement
+// replaces it under its own name.
 // Boundary IN: the pure step + view-model -> summary projection.
 // Boundary OUT: wizard orchestration and the rendered footer.
 import { describe, expect, it } from "vitest";
@@ -9,7 +10,8 @@ import { onboardingSummary, type OnboardingSummaryInput } from "../onboarding-su
 function input(overrides: Partial<OnboardingSummaryInput> = {}): OnboardingSummaryInput {
   return {
     step: 1,
-    error: null,
+    commitError: null,
+    configurationError: null,
     runtime: {
       providerName: "Claude Code",
       modelName: "Claude Opus 4.8",
@@ -105,11 +107,11 @@ describe("onboardingSummary", () => {
     });
   });
 
-  it("Should replace the summary with the error on any step", () => {
+  it("Should replace the summary with the missing answer on any step", () => {
     const message = "Enter the environment variable the provider expects.";
 
     for (const step of [1, 2]) {
-      expect(onboardingSummary(input({ step, error: message }))).toEqual({
+      expect(onboardingSummary(input({ step, configurationError: message }))).toEqual({
         label: "Needs an answer",
         value: message,
         tone: "destructive",
@@ -117,7 +119,29 @@ describe("onboardingSummary", () => {
     }
   });
 
+  it.each([
+    ["en", "Couldn't save"],
+    ["pt-BR", "Não foi possível salvar"],
+  ] as const)("Should report a failed save in %s before a missing answer", (locale, label) => {
+    const message = "Provider write failed.";
+
+    for (const step of [1, 2]) {
+      expect(
+        onboardingSummary(
+          input({
+            step,
+            commitError: message,
+            configurationError: "Enter the environment variable the provider expects.",
+          }),
+          locale
+        )
+      ).toEqual({ label, value: message, tone: "destructive" });
+    }
+  });
+
   it("Should ignore a blank error string", () => {
-    expect(onboardingSummary(input({ error: "   " })).tone).toBe("neutral");
+    expect(onboardingSummary(input({ commitError: "   ", configurationError: "   " })).tone).toBe(
+      "neutral"
+    );
   });
 });

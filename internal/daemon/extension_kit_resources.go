@@ -29,6 +29,7 @@ type extensionKitSourceSyncer struct {
 	runtime      func() extensionRuntime
 	profiles     extensionProfileCatalog
 	logger       *slog.Logger
+	held         *heldSourceTracker
 	trigger      func(context.Context, resources.ResourceKind, resources.ReconcileReason) error
 }
 
@@ -71,6 +72,7 @@ func (d *Daemon) newExtensionKitResourcePublisher(
 		actor: extensionKitSyncActor(), registry: registry, runtime: state.currentExtensionRuntime,
 		profiles: profiles,
 		logger:   state.logger,
+		held:     state.heldSources,
 		trigger: func(ctx context.Context, kind resources.ResourceKind, reason resources.ReconcileReason) error {
 			if state.resourceReconcile == nil {
 				return nil
@@ -100,20 +102,24 @@ func (s *extensionKitSourceSyncer) Sync(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("daemon: extension kit sync context is required")
 	}
-	jobs, triggers, layouts, err := s.desired(ctx)
-	if err != nil {
-		return err
+	jobs, triggers, layouts, projectionErr := s.desired(ctx)
+	if projectionErr != nil && !isExtensionProjectionError(projectionErr) {
+		return projectionErr
 	}
+	// The automation runtime deletes the enabled state that a person set when its job or trigger
+	// disappears, so an extension that does not load keeps its published records.
+	held := heldExtensions(projectionErr)
+	s.held.report(ctx, "extension kits", held)
 	jobChanged, err := syncManagedResources(
 		ctx, s.actor, s.jobs, s.jobCodec, jobs,
-		"extension automation job",
+		"extension automation job", held...,
 	)
 	if err != nil {
 		return err
 	}
 	triggerChanged, err := syncManagedResources(
 		ctx, s.actor, s.triggers, s.triggerCodec, triggers,
-		"extension automation trigger",
+		"extension automation trigger", held...,
 	)
 	if err != nil {
 		return err
@@ -125,6 +131,7 @@ func (s *extensionKitSourceSyncer) Sync(ctx context.Context) error {
 		s.layoutCodec,
 		layouts,
 		"extension window layout",
+		held...,
 	)
 	if err != nil {
 		return err
@@ -143,9 +150,10 @@ func (s *extensionKitSourceSyncer) Sync(ctx context.Context) error {
 			}
 		}
 	}
-	return nil
+	return projectionErr
 }
 
+// An isolated extension error comes with the complete healthy set.
 func (s *extensionKitSourceSyncer) desired(
 	ctx context.Context,
 ) (
@@ -173,15 +181,16 @@ func (s *extensionKitSourceSyncer) desired(
 	} else {
 		snapshots, err = extensionResourceSnapshots(s.registry, manager, s.logger)
 	}
-	if err != nil {
+	if err != nil && !isExtensionProjectionError(err) {
 		return nil, nil, nil, err
 	}
+	var failures []error
 	for _, snapshot := range snapshots {
 		ext := snapshot.extension
 		if ext == nil || ext.Manifest == nil || !ext.Status.Registered {
 			continue
 		}
-		if err := s.collectDesiredExtensionKitResources(
+		for _, itemErr := range s.collectDesiredExtensionKitResources(
 			ctx,
 			ext,
 			snapshot.scope,
@@ -189,13 +198,17 @@ func (s *extensionKitSourceSyncer) desired(
 			jobs,
 			triggers,
 			layouts,
-		); err != nil {
-			return nil, nil, nil, err
+		) {
+			failures = append(failures, &extensionResourceError{extension: ext.Info.Name, err: itemErr})
 		}
 	}
-	return jobs, triggers, layouts, nil
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, err
+	}
+	return jobs, triggers, layouts, joinExtensionProjectionErrors(err, newExtensionProjectionError(failures))
 }
 
+// collectDesiredExtensionKitResources returns one error for each invalid item and adds the others.
 func (s *extensionKitSourceSyncer) collectDesiredExtensionKitResources(
 	ctx context.Context,
 	ext *extensionpkg.Extension,
@@ -204,26 +217,29 @@ func (s *extensionKitSourceSyncer) collectDesiredExtensionKitResources(
 	jobs map[string]managedResourceValue[automationpkg.Job],
 	triggers map[string]managedResourceValue[automationpkg.Trigger],
 	layouts map[string]managedResourceValue[windowmanager.LayoutResource],
-) error {
+) []error {
 	owner := extensionOwner(ext.Info.Name)
+	var failures []error
 	for _, job := range ext.AutomationJobs {
 		job = bindExtensionJobScope(job, scope, profileID)
 		value, encoded, err := validateAndEncodeResource(ctx, s.jobCodec, scope, job)
 		if err != nil {
-			return fmt.Errorf(
+			failures = append(failures, fmt.Errorf(
 				"daemon: validate extension %q job %q: %w",
 				ext.Info.Name,
 				job.Name,
 				err,
-			)
+			))
+			continue
 		}
 		resourceID := value.ID
 		if strings.TrimSpace(resourceID) == "" {
-			return fmt.Errorf(
+			failures = append(failures, fmt.Errorf(
 				"daemon: extension %q job %q has an empty resource ID",
 				ext.Info.Name,
 				job.Name,
-			)
+			))
+			continue
 		}
 		id := managedPublicationID("", scope, resourceID, encoded, owner)
 		jobs[id] = managedResourceValue[automationpkg.Job]{
@@ -234,26 +250,39 @@ func (s *extensionKitSourceSyncer) collectDesiredExtensionKitResources(
 		trigger = bindExtensionTriggerScope(trigger, scope, profileID)
 		value, encoded, err := validateAndEncodeResource(ctx, s.triggerCodec, scope, trigger)
 		if err != nil {
-			return fmt.Errorf(
+			failures = append(failures, fmt.Errorf(
 				"daemon: validate extension %q trigger %q: %w",
 				ext.Info.Name,
 				trigger.Name,
 				err,
-			)
+			))
+			continue
 		}
 		resourceID := value.ID
 		if strings.TrimSpace(resourceID) == "" {
-			return fmt.Errorf(
+			failures = append(failures, fmt.Errorf(
 				"daemon: extension %q trigger %q has an empty resource ID",
 				ext.Info.Name,
 				trigger.Name,
-			)
+			))
+			continue
 		}
 		id := managedPublicationID("", scope, resourceID, encoded, owner)
 		triggers[id] = managedResourceValue[automationpkg.Trigger]{
 			id: id, scope: scope, owner: owner, spec: value, encoded: encoded,
 		}
 	}
+	return append(failures, s.collectDesiredExtensionLayouts(ctx, ext, scope, layouts)...)
+}
+
+func (s *extensionKitSourceSyncer) collectDesiredExtensionLayouts(
+	ctx context.Context,
+	ext *extensionpkg.Extension,
+	scope resources.ResourceScope,
+	layouts map[string]managedResourceValue[windowmanager.LayoutResource],
+) []error {
+	owner := extensionOwner(ext.Info.Name)
+	var failures []error
 	for _, layout := range ext.Layouts {
 		id := "extension/" + ext.Info.Name + "/window_layout/" + strings.TrimSpace(layout.ID)
 		publicationID := managedPublicationID("", scope, id, nil, owner)
@@ -261,18 +290,19 @@ func (s *extensionKitSourceSyncer) collectDesiredExtensionKitResources(
 		materialized.ID = publicationID
 		value, encoded, err := validateAndEncodeResource(ctx, s.layoutCodec, scope, materialized)
 		if err != nil {
-			return fmt.Errorf(
+			failures = append(failures, fmt.Errorf(
 				"daemon: validate extension %q layout %q: %w",
 				ext.Info.Name,
 				layout.ID,
 				err,
-			)
+			))
+			continue
 		}
 		layouts[publicationID] = managedResourceValue[windowmanager.LayoutResource]{
 			id: publicationID, scope: scope, owner: owner, spec: value, encoded: encoded,
 		}
 	}
-	return nil
+	return failures
 }
 
 func bindExtensionJobScope(

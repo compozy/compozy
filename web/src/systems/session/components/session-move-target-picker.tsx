@@ -16,6 +16,8 @@ import {
   CommandSelectShell,
   CommandSelectTrigger,
   CommandSeparator,
+  foldSearchText,
+  searchTextIncludes,
   StatusDot,
 } from "@compozy/ui";
 
@@ -99,10 +101,10 @@ export function SessionMoveTargetPicker({
   const eligible = targets.filter(row => row.refusal === null);
   const unavailable = targets.filter(row => row.refusal !== null);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const normalizedQuery = foldSearchText(query.trim());
   const filteredUnavailable = normalizedQuery
     ? unavailable.filter(row =>
-        `${row.name} ${row.status} ${row.refusal ?? ""}`.toLowerCase().includes(normalizedQuery)
+        searchTextIncludes(`${row.name} ${row.status} ${row.refusal ?? ""}`, normalizedQuery)
       )
     : unavailable;
 

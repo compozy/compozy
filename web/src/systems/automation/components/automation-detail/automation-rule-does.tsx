@@ -86,8 +86,11 @@ function PromptPreview({ prompt, templated }: { prompt: string; templated: boole
   );
 }
 
+// Each row is its own grid, so the source label takes a fixed track: the marks and the values of all
+// rows then share their columns.
 const MAPPING_ROW =
-  "grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 @md/mapping:grid-cols-[minmax(0,1fr)_1.125rem_minmax(0,1.5fr)_auto] border-t border-line-soft px-3 py-1.75 first:border-t-0";
+  "grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 @md/mapping:grid-cols-[minmax(0,1fr)_1.125rem_minmax(0,1.5fr)_6rem] border-t border-line-soft px-3 py-1.75 first:border-t-0";
+const MAPPING_SOURCE = "text-badge text-subtle @max-md/mapping:col-start-2 @md/mapping:text-end";
 
 /** `←` reads a field off the event; `=` is a value fixed when the automation was made. */
 function LoopInputs({ target }: { target: LoopTargetProjection }) {
@@ -112,9 +115,7 @@ function LoopInputs({ target }: { target: LoopTargetProjection }) {
           <span className="min-w-0">
             <AutomationValueBadge fill value={path} />
           </span>
-          <span className="text-badge text-subtle @max-md/mapping:col-start-2">
-            {m.automation_from_the_event({}, { locale })}
-          </span>
+          <span className={MAPPING_SOURCE}>{m.automation_from_the_event({}, { locale })}</span>
         </div>
       ))}
       {statics.map(([key, value]) => (
@@ -128,9 +129,7 @@ function LoopInputs({ target }: { target: LoopTargetProjection }) {
           <span className="min-w-0">
             <AutomationValueBadge fill value={formatAutomationInputValue(value)} />
           </span>
-          <span className="text-badge text-subtle @max-md/mapping:col-start-2">
-            {m.automation_always({}, { locale })}
-          </span>
+          <span className={MAPPING_SOURCE}>{m.automation_always({}, { locale })}</span>
         </div>
       ))}
     </div>

@@ -248,6 +248,7 @@ func (m *Manager) resolveConfigJob(ctx context.Context, raw compozyconfig.Automa
 		Enabled:            raw.Enabled,
 		Retry:              retry,
 		FireLimit:          fireLimit,
+		FailureLimit:       raw.FailureLimit,
 		Source:             JobSourceConfig,
 	}
 	if raw.Scope == AutomationScopeWorkspace && job.TargetInstanceScope == strings.TrimSpace(raw.Workspace) {
@@ -349,22 +350,18 @@ func (m *Manager) resolveConfigWorkspace(
 	}
 	resolved, err := m.workspaceResolver.Resolve(ctx, ref)
 	if errors.Is(err, workspacepkg.ErrWorkspaceRootMissing) {
-		if registry, ok := m.workspaceResolver.(interface {
-			Get(context.Context, string) (workspacepkg.Workspace, error)
-		}); ok {
-			registered, lookupErr := registry.Get(ctx, ref)
-			if lookupErr != nil {
-				return "", lookupErr
-			}
-			m.logger.Warn(
-				"automation.config.workspace_unavailable",
-				"workspace_id",
-				registered.ID,
-				"code",
-				"workspace_root_missing",
-			)
-			return registered.ID, nil
+		registeredID, lookupErr := m.missingRootWorkspaceID(ctx, ref, err)
+		if lookupErr != nil {
+			return "", lookupErr
 		}
+		m.logger.Warn(
+			"automation.config.workspace_unavailable",
+			"workspace_id",
+			registeredID,
+			"code",
+			"workspace_root_missing",
+		)
+		return registeredID, nil
 	}
 	if err != nil {
 		return "", err
@@ -373,6 +370,22 @@ func (m *Manager) resolveConfigWorkspace(
 		return "", errors.New("automation: resolved workspace id is required")
 	}
 	return strings.TrimSpace(resolved.ID), nil
+}
+
+// missingRootWorkspaceID reads the registration of a workspace whose folder is missing. A resolver without a
+// registry keeps the cause.
+func (m *Manager) missingRootWorkspaceID(ctx context.Context, ref string, cause error) (string, error) {
+	registry, ok := m.workspaceResolver.(interface {
+		Get(context.Context, string) (workspacepkg.Workspace, error)
+	})
+	if !ok {
+		return "", cause
+	}
+	registered, err := registry.Get(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return registered.ID, nil
 }
 
 func (m *Manager) persistJobOverlay(ctx context.Context, definition Job, enabled bool) error {

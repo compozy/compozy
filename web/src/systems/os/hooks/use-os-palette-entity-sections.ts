@@ -196,14 +196,12 @@ function useAutomationSection(context: OsPaletteDomainContext) {
     locale
   );
   const rows = projectAutomationRows(views, context.scope, context.workspaceNames, locale);
-  const failed = jobs.isError ? jobs : triggers;
   return section(
     "Automations",
     rows.map(row => rowSeed("Automations", row)),
     {
       isError: jobs.isError || triggers.isError,
       isLoading: jobs.isLoading || triggers.isLoading,
-      error: failed.error,
     },
     enabled,
     context.query,

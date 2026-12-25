@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/marketplace";
 import { useLocale } from "@compozy/i18n/react";
 import { ClockAlert, Puzzle, SearchX, Store } from "@compozy/ui/icons";
 
-import { Button, Empty, Skeleton, SkeletonRegion, Spinner, Time } from "@compozy/ui";
+import { Button, Empty, Spinner, Time } from "@compozy/ui";
 import { GithubLogo } from "@compozy/ui/logos";
 
 import { isMarketplaceCursorStale } from "../adapters/marketplace-api-error";
@@ -11,9 +11,10 @@ import { MarketplaceCatalogFailure } from "./marketplace-catalog-failure";
 import { MarketplaceCatalogRow } from "./marketplace-catalog-row";
 import { MarketplaceCategorySection } from "./marketplace-category-section";
 import { MARKETPLACE_SECTION_GRID_CLASS } from "./marketplace-classes";
-import { MarketplaceGrid, MarketplaceGridPlaceholder } from "./marketplace-grid";
+import { MarketplaceGrid } from "./marketplace-grid";
 import { MarketplaceInstalledShelf } from "./marketplace-installed-shelf";
 import { MarketplaceInstalledShelfSkeleton } from "./marketplace-installed-shelf-skeleton";
+import { MarketplaceResultsSkeleton } from "./marketplace-page-skeletons";
 import type { MarketplaceActionController } from "./use-marketplace-action-controller";
 
 type MarketplacePageModel = ReturnType<typeof useMarketplacePage>;
@@ -128,7 +129,10 @@ function MarketplaceResults({
       {shelf}
       {page.stale ? <MarketplaceStaleLine page={page} /> : null}
       {query ? (
-        <MarketplaceGrid data-testid="marketplace-search-results">
+        <MarketplaceGrid
+          className={MARKETPLACE_SECTION_GRID_CLASS}
+          data-testid="marketplace-search-results"
+        >
           {page.catalogItems.map(entry => (
             <MarketplaceCatalogRow
               actions={actions}
@@ -153,30 +157,6 @@ function MarketplaceResults({
       )}
       <MarketplaceContinuation page={page} />
     </>
-  );
-}
-
-const SECTION_SKELETONS = ["section-skeleton-1", "section-skeleton-2", "section-skeleton-3"];
-
-/** Loading: three sections of six rows on the home, one result grid under a search. */
-function MarketplaceResultsSkeleton({ searching }: { searching: boolean }) {
-  const locale = useLocale();
-
-  return (
-    <SkeletonRegion label={m.marketplace_loading_marketplace_entries({}, { locale })}>
-      {searching ? (
-        <MarketplaceGridPlaceholder count={8} />
-      ) : (
-        <div className="flex min-w-0 flex-col gap-8">
-          {SECTION_SKELETONS.map(id => (
-            <div className="flex flex-col gap-3" key={id}>
-              <Skeleton className="h-5 w-32" />
-              <MarketplaceGridPlaceholder className={MARKETPLACE_SECTION_GRID_CLASS} count={6} />
-            </div>
-          ))}
-        </div>
-      )}
-    </SkeletonRegion>
   );
 }
 

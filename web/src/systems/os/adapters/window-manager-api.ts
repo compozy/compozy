@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
-import { apiBaseUrl, daemonFetch } from "@/lib/api-client";
+import { apiBaseUrl, apiErrorMessage, daemonFetch } from "@/lib/api-client";
 import { z } from "zod";
 
 import {
@@ -96,19 +96,23 @@ async function requireSuccess(response: Response, workspaceId: string): Promise<
 
   const profileError = profileErrorSchema.safeParse(body);
   if (profileError.success) {
-    const { message, code, action } = profileError.data.error;
+    const { message: detail, code, action } = profileError.data.error;
+    const message = apiErrorMessage(body) ?? detail;
     throw new WindowManagerApiError(message, response.status, {
       error: message,
       code,
       workspaceId,
       currentRevision: null,
       conflicts: [],
-      diagnostics: [{ code, path: null, message: `${message} ${action}` }],
+      // The daemon writes the action in English. A localized sentence is complete without it.
+      diagnostics: [
+        { code, path: null, message: message === detail ? `${message} ${action}` : message },
+      ],
     });
   }
 
   const parsed = parseWindowManagerError(body);
-  throw new WindowManagerApiError(parsed.error, response.status, parsed);
+  throw new WindowManagerApiError(apiErrorMessage(body) ?? parsed.error, response.status, parsed);
 }
 
 function jsonRequest(body: unknown, signal?: AbortSignal): RequestInit {

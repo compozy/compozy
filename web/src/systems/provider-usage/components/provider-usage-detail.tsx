@@ -131,7 +131,7 @@ function spendCapText(
     : m.web_core_format_amount_spent({ format_amount: String(formatAmount(cap.used)) }, { locale });
   return joinParts([
     amount,
-    cap.enabled === false ? "off" : null,
+    cap.enabled === false ? m.web_core_spend_cap_off({}, { locale }) : null,
     formatResetsAt(cap.resets_at, now, locale),
   ]);
 }

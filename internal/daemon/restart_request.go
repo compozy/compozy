@@ -267,7 +267,7 @@ func (r restartRequestRuntime) launchRelaunchHelper(
 		binary:  binary,
 		args:    []string{harnessSummaryDefaultAgentName, "relaunch"},
 		sandbox: withRestartOperationEnv(procutil.WithoutInternalHandoffEnv(os.Environ()), operationID),
-		logPath: homePaths.LogFile,
+		logPath: homePaths.DaemonStdioLogFile,
 	})
 	if err != nil {
 		return fmt.Errorf("spawn relaunch helper: %w", err)

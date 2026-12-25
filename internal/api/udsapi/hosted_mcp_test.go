@@ -69,6 +69,28 @@ func TestHostedMCPStreamErrorData(t *testing.T) {
 		})
 	}
 
+	t.Run("Should not report a projection request that its client ended", func(t *testing.T) {
+		t.Parallel()
+		registry, err := toolspkg.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		router, service, peer := newHostedMCPRouteTestHarnessWithConfig(t, &mcppkg.HostedConfig{
+			Registry: func() toolspkg.Registry { return registry },
+		}, &core.BaseHandlerConfig{Logger: logger})
+		request, _ := hostedProjectionFailureRequest(t, service, peer, "stream")
+		ctx, cancel := context.WithCancel(mcppkg.ContextWithPeerInfo(request.Context(), peer, nil))
+		cancel()
+		router.ServeHTTP(httptest.NewRecorder(), request.WithContext(ctx))
+		output := logs.String()
+		if strings.Contains(output, `"level":"WARN"`) || strings.Contains(output, `"status"`) ||
+			!strings.Contains(output, `"cause_class":"canceled"`) {
+			t.Fatalf("log of an ended request = %s, want no warning and no status", output)
+		}
+	})
+
 	t.Run("Should emit stable stream error without raw backend details", func(t *testing.T) {
 		t.Parallel()
 

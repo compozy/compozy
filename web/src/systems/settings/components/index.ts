@@ -7,8 +7,8 @@ export { MCPAnchoredPanel, type MCPAnchoredPanelProps } from "./mcp-panels/mcp-a
 export { MCPCopyPanel, type MCPCopyPanelProps } from "./mcp-panels/mcp-copy-panel";
 export { MCPIssuePanel, type MCPIssuePanelProps } from "./mcp-panels/mcp-issue-panel";
 export { MCPSignInPopover, type MCPSignInPopoverProps } from "./mcp-panels/mcp-sign-in-popover";
-export { MCPSelectionStrip } from "./mcp-selection-strip";
-export type { MCPSelectionStripProps } from "./mcp-selection-strip";
+export { MCPServerDetail } from "./mcp-server-detail";
+export type { MCPServerDetailProps } from "./mcp-server-detail";
 export { MCPServerDeleteDialog } from "./mcp-server-delete-dialog";
 export { MCPServerEditor } from "./mcp-server-editor";
 export type { MCPServerEditorProps } from "./mcp-server-editor";

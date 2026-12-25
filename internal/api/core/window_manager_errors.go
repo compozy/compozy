@@ -11,10 +11,8 @@ import (
 
 func (h *BaseHandlers) respondWindowManagerError(c *gin.Context, workspaceID windowmanager.WorkspaceID, err error) {
 	status, payload := windowManagerErrorPayload(workspaceID, err)
-	if status >= http.StatusInternalServerError && h.Logger != nil {
-		h.Logger.Error("window-manager request failed", "workspace_id", workspaceID, "error", err)
-	}
-	c.JSON(status, payload)
+	addWorkspaceAttr(c, status, string(workspaceID))
+	c.JSON(FailureStatus(c, status, err), payload)
 }
 
 func windowManagerErrorPayload(

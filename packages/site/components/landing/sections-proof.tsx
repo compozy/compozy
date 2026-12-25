@@ -193,7 +193,11 @@ export function Community({
                   QUOTE_STYLE[index].split(" ").slice(1).join(" ")
                 )}
               >
-                <blockquote className="m-0 font-display text-[32px]/[1.1] tracking-[-0.025em] md:text-[46px]/[1.06]">
+                {/* The quotes are in English in each locale. */}
+                <blockquote
+                  lang="en"
+                  className="m-0 font-display text-[32px]/[1.1] tracking-[-0.025em] md:text-[46px]/[1.06]"
+                >
                   “{quote}”
                 </blockquote>
                 <figcaption className="mt-8 text-[15px] opacity-75">{author}</figcaption>

@@ -643,8 +643,15 @@ func testHTTPTransportExtensionParityMatchesUDS(t *testing.T) {
 						body,
 					)
 				}
-				if got, want := strings.TrimSpace(string(body)), "404 page not found"; got != want {
-					t.Fatalf("%s legacy %s error body = %q, want %q", item.transport, legacy, got, want)
+				var payload compozycontract.ErrorPayload
+				if err := json.Unmarshal(body, &payload); err != nil || payload.Code != "route_not_found" {
+					t.Fatalf(
+						"%s legacy %s error body = %q (%v), want route_not_found",
+						item.transport,
+						legacy,
+						body,
+						err,
+					)
 				}
 			})
 		}
@@ -971,7 +978,7 @@ func waitForHTTPAutomationRun(
 ) compozycontract.RunPayload {
 	t.Helper()
 
-	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
@@ -983,11 +990,11 @@ func waitForHTTPAutomationRun(
 	for {
 		var response compozycontract.RunResponse
 		err := harness.HTTPJSON(waitCtx, http.MethodGet, "/api/automation/runs/"+url.PathEscape(runID), nil, &response)
-		if err == nil && response.Run.ID == runID {
+		if err == nil && response.Run.ID == runID && response.Run.EndedAt != nil {
 			return response.Run
 		}
 		lastErr = err
-		lastSeen = response.Run.ID
+		lastSeen = response.Run.ID + " " + string(response.Run.Status)
 		select {
 		case <-waitCtx.Done():
 			t.Fatalf(

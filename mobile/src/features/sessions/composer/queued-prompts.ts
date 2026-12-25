@@ -4,6 +4,8 @@ import * as m from "@compozy/i18n/messages/mobile_composer";
 import type { QueuedInput } from "@/data/sessions";
 import { pluralForm } from "@/lib/plural";
 
+import { parseMoveArrival } from "../transcript/move-arrival";
+
 export type QueueAction = "edit" | "steer" | "remove";
 
 /** Who sent a message that the user did not write. */
@@ -17,11 +19,19 @@ export type QueueSource =
   | "another_session"
   /** Monitors that fired together. */
   | { monitors: number }
+  /** Child sessions whose results wait as one message. */
+  | { children: number }
   /** The title or the agent of a session. */
   | { name: string };
 
 /** When the agent sees a message, or why it does not go out. */
-export type QueueState = "held_archived" | "held" | "waiting_tool" | "after_turn" | "interrupting";
+export type QueueState =
+  | "held_archived"
+  | "held_provider"
+  | "held"
+  | "waiting_tool"
+  | "after_turn"
+  | "interrupting";
 
 /** One message that waits for the running turn, as the row above the field shows it. */
 export interface QueuedPrompt {
@@ -60,7 +70,8 @@ const WAKE_SOURCE: Record<string, QueueSource> = {
 
 /** One line of a message (web parity: `queued-prompt-preview.ts`). */
 export function promptPreview({ text }: InputText): Pick<QueuedPrompt, "preview" | "code"> {
-  const lines = text.split(/\r?\n/).flatMap(line => line.trim() || []);
+  const shown = parseMoveArrival(text)?.rest ?? text;
+  const lines = shown.split(/\r?\n/).flatMap(line => line.trim() || []);
   const [first = "", ...rest] = lines;
   if (FENCE.test(first)) {
     return { code: true, preview: rest.find(line => !FENCE.test(line)) ?? null };
@@ -70,7 +81,9 @@ export function promptPreview({ text }: InputText): Pick<QueuedPrompt, "preview"
 
 function wakeSource(input: QueuedInput): QueueSource | null {
   const wakes = input.coalesced_wakes ?? 0;
-  if (wakes > 0) return { monitors: wakes };
+  if (wakes > 0) {
+    return input.synthetic_kind === "session_child" ? { children: wakes } : { monitors: wakes };
+  }
   if (input.synthetic_kind) return WAKE_SOURCE[input.synthetic_kind] ?? "system";
   return null;
 }
@@ -91,10 +104,13 @@ function sourceOf(input: QueuedInput): QueueSource | null {
   return owner && owner !== "user" ? "system" : null;
 }
 
+const HELD_STATE: Record<string, QueueState> = {
+  instance_archived: "held_archived",
+  provider_limit: "held_provider",
+};
+
 function stateOf(input: QueuedInput): QueueState | null {
-  if (input.held) {
-    return input.held_reason === "instance_archived" ? "held_archived" : "held";
-  }
+  if (input.held) return HELD_STATE[input.held_reason ?? ""] ?? "held";
   switch (input.steer_delivery) {
     case "pending_boundary":
     case "pending_injection":
@@ -110,7 +126,8 @@ function stateOf(input: QueuedInput): QueueState | null {
 
 /**
  * The rules of the desktop queue: a message of another session keeps its text, and a held message or
- * one that is on its way takes no change (web parity: `queued-prompt.ts`).
+ * one that is on its way takes no change (web parity: `queued-prompt.ts`). An edit replaces the complete
+ * text, so a message with the notice of a move keeps its text too.
  */
 function actionsOf(input: QueuedInput): QueueAction[] {
   const own = sourceOf(input) === null;
@@ -118,7 +135,9 @@ function actionsOf(input: QueuedInput): QueueAction[] {
   if (input.status !== "queued" || !(own || fromSession)) return [];
   if (input.held) return ["remove"];
   const actions: QueueAction[] = [];
-  if (own && input.origin?.kind !== "component") actions.push("edit");
+  if (own && input.origin?.kind !== "component" && !parseMoveArrival(input.text)) {
+    actions.push("edit");
+  }
   if (input.mode !== "steer" && input.mode !== "interrupt") actions.push("steer");
   return [...actions, "remove"];
 }
@@ -153,6 +172,7 @@ const SOURCE = {
 
 const STATE = {
   held_archived: m.mobile_composer_state_held_archived,
+  held_provider: m.mobile_composer_state_held_provider,
   held: m.mobile_composer_state_held,
   waiting_tool: m.mobile_composer_state_waiting_tool,
   after_turn: m.mobile_composer_state_after_turn,
@@ -172,6 +192,9 @@ const IMAGES = {
 function sourceText(source: QueueSource, locale: Locale): string {
   if (typeof source === "string") return SOURCE[source]({}, { locale });
   if ("name" in source) return source.name;
+  if ("children" in source) {
+    return m.mobile_composer_source_child_session_updates({ count: source.children }, { locale });
+  }
   const count = source.monitors;
   return MONITORS[pluralForm(count, locale)]({ count }, { locale });
 }

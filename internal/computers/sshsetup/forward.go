@@ -1,13 +1,13 @@
 package sshsetup
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,9 +29,10 @@ type forwardProcess struct {
 }
 
 type forwardPool struct {
-	ssh       openSSH
+	ssh       sshRunner
 	pins      string
 	ask       func(context.Context, string) askpassPrompt
+	take      func(address string) *sharedConnection
 	mu        sync.Mutex
 	processes map[forwardKey]*forwardProcess
 	workers   sync.WaitGroup
@@ -93,9 +94,18 @@ func (p *forwardPool) start(key forwardKey, t target, destination string) *forwa
 			defer p.mu.Unlock()
 			delete(p.processes, key)
 		}()
+		shared := p.take(t.address())
 		delay := time.Second
 		for ctx.Err() == nil {
-			ready, err := p.connect(ctx, process, t, destination)
+			var ready bool
+			var err error
+			if shared != nil {
+				ready, err = p.forwardShared(ctx, process, shared, t, destination)
+				shared = nil
+			}
+			if !ready && ctx.Err() == nil {
+				ready, err = p.connect(ctx, process, t, destination)
+			}
 			p.publish(process, "", cmp.Or(err, error(errInterrupted)))
 			if ready {
 				delay = time.Second
@@ -106,7 +116,7 @@ func (p *forwardPool) start(key forwardKey, t target, destination string) *forwa
 			case <-timer.C:
 			}
 			timer.Stop()
-			delay = min(2*delay, 30*time.Second)
+			delay = min(2*delay, retryLimit(err))
 		}
 	})
 	return process
@@ -120,79 +130,103 @@ func (p *forwardPool) publish(process *forwardProcess, address string, err error
 	process.changed = make(chan struct{})
 }
 
-func (p *forwardPool) connect(
-	ctx context.Context, process *forwardProcess, t target, destination string,
+// forwardShared adds the forward to the connection of a setup, so the operator does not answer again.
+// It owns the connection and returns when the connection ends.
+func (p *forwardPool) forwardShared(
+	ctx context.Context, process *forwardProcess, shared *sharedConnection, t target, destination string,
 ) (bool, error) {
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp4", "127.0.0.1:0")
+	defer shared.close()
+	address, err := freeLoopbackAddress(ctx)
 	if err != nil {
 		return false, err
 	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
+	request, cancel := context.WithTimeout(ctx, connectBudget)
+	defer cancel()
+	args := slices.Concat(shared.args, sshArgs(t, p.pins),
+		[]string{"-O", "forward", "-L", address + ":" + destination, "--", t.Alias})
+	if result, err := p.ssh.run(request, args, nil, nil); err != nil {
+		return false, sshFailure(t, result, err)
+	}
+	shared.hide()
+	p.publish(process, address, nil)
+	select {
+	case <-ctx.Done():
+	case <-shared.done:
+	}
+	shared.close()
+	return true, sshFailure(t, shared.result, shared.err)
+}
+
+func (p *forwardPool) connect(
+	ctx context.Context, process *forwardProcess, t target, destination string,
+) (bool, error) {
+	address, err := freeLoopbackAddress(ctx)
+	if err != nil {
 		return false, err
 	}
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
-	env, stop, interactive, err := p.forwardAskpass(lifetime, t)
+	startup := limitCommand(lifetime, commandBudget)
+	defer startup.stop()
+	env, stop, interactive, err := p.forwardAskpass(startup, t)
 	if err != nil {
 		return false, err
 	}
 	defer stop()
-	marker := "compozy-forward-" + rand.Text()
-	args := forwardArgs(t, p.pins, address, destination, interactive)
-	args = append([]string{"-o", "PermitLocalCommand=yes", "-o", "LocalCommand=echo " + marker}, args...)
-	forwardReady := make(chan struct{})
-	signal := sync.OnceFunc(func() { close(forwardReady) })
-	stdout := &sshOutput{onWrite: func(output []byte) {
-		if bytes.Contains(output, []byte(marker)) {
-			signal()
-		}
-	}}
-	done := make(chan error, 1)
-	go func() {
-		result, err := runSSHCommand(p.ssh.command(lifetime, args, nil, env), stdout)
-		done <- sshFailure(t, result, err)
-	}()
-	ready, exited, err := awaitForward(lifetime, forwardReady, done)
-	if exited {
-		return false, err
-	}
+	connection := p.ssh.start(lifetime, forwardArgs(t, p.pins, address, destination, interactive), env)
+	ready := connection.awaitReady(startup.ctx) == nil
 	if ready {
 		p.publish(process, address, nil)
 	} else {
 		cancel()
 	}
-	return ready, <-done
+	<-connection.done
+	err = sshFailure(t, connection.result, connection.err)
+	if !interactive {
+		err = reconnectFailure(err)
+	}
+	return ready, err
 }
 
-func (p *forwardPool) forwardAskpass(ctx context.Context, t target) ([]string, func(), bool, error) {
-	ask := p.ask(ctx, t.address())
+func (p *forwardPool) forwardAskpass(startup *commandLimit, t target) ([]string, func(), bool, error) {
+	ask := p.ask(startup.ctx, t.address())
 	if ask == nil {
 		return nil, func() {}, false, nil
 	}
-	env, stop, err := serveAskpass(ctx, ask)
+	env, stop, err := serveAskpass(startup.ctx, startup.prompts(ask))
 	return env, stop, true, err
 }
 
-func awaitForward(ctx context.Context, forwarded <-chan struct{}, done <-chan error) (ready, exited bool, err error) {
-	startup := time.NewTimer(commandBudget)
-	defer startup.Stop()
-	select {
-	case err := <-done:
-		return false, true, err
-	case <-ctx.Done():
-		return false, false, ctx.Err()
-	case <-startup.C:
-		return false, false, errInterrupted
-	case <-forwarded:
-		// OpenSSH runs LocalCommand after binding its forwards with ExitOnForwardFailure.
-		select {
-		case err := <-done:
-			return false, true, err
-		default:
-			return true, false, nil
-		}
+func freeLoopbackAddress(ctx context.Context) (string, error) {
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		return "", err
 	}
+	return listener.Addr().String(), listener.Close()
+}
+
+func authenticationFailed(err error) bool {
+	fault, ok := errors.AsType[*Failure](err)
+	return ok && fault.Code == CodeAuthFailed
+}
+
+// reconnectFailure tells why a route stays offline when nobody can answer its SSH prompt.
+func reconnectFailure(err error) error {
+	if !authenticationFailed(err) {
+		return err
+	}
+	return failure(http.StatusServiceUnavailable, CodeAuthFailed,
+		"This computer needs an SSH key or agent to reconnect. CompozyOS does not store SSH passwords. "+
+			"Load a key, or run compozy computer update to enter the password again.")
+}
+
+// retryLimit is the longest wait between two attempts. A host that refused the authentication accepts it only
+// after a change of the operator, and many attempts can block the controller there.
+func retryLimit(err error) time.Duration {
+	if authenticationFailed(err) {
+		return 5 * time.Minute
+	}
+	return 30 * time.Second
 }
 
 func forwardArgs(t target, pins, local, remote string, interactive bool) []string {

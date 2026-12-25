@@ -192,7 +192,6 @@ export function LoadBalancingSection({
                 aria-label="Enable load balancing"
                 checked={enabled}
                 onCheckedChange={onToggleEnabled}
-                size="sm"
               />
             }
             description="Adds Auto to Run on so new sessions start on the computer with the most free CPU and memory."

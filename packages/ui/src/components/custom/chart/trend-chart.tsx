@@ -6,7 +6,8 @@ import { useLocale } from "@compozy/i18n/react";
  *
  * Craft rules: three y labels (max, middle, min), three x labels (first, middle, last), hairline
  * grid, dashed previous period, `null` gaps, hover guide with ringed points, a value tooltip that
- * stays inside the card, direct end labels for two or more lines, and no first-render animation.
+ * stays inside the card, end labels beside the plot for two or more lines and for the limit, and
+ * no first-render animation.
  */
 import { cn } from "../../../lib/utils";
 import type { TrendVariant } from "./chart-geometry";
@@ -24,7 +25,7 @@ import {
   trendPlotHeight,
   trendPointer,
 } from "./trend-chart-model";
-import { TrendDirectLabels, TrendTooltip } from "./trend-chart-overlays";
+import { TrendEndLabels, TrendTooltip } from "./trend-chart-overlays";
 import { TrendPlotGuides, TrendPlotMarks } from "./trend-chart-plot";
 
 export interface TrendChartProps {
@@ -74,7 +75,7 @@ export function TrendChart({
   const rows = tooltipRows(series, model, hover.cur);
   const { lead, leadY } = tooltipLead(rows, model, hover.cur);
   const sizing = plotSizing(trendPlotHeight(height, spark));
-  const hasEndLabels = model.directLabels.length > 0;
+  const hasEndLabels = model.endLabels.length > 0;
 
   return (
     <div
@@ -116,7 +117,7 @@ export function TrendChart({
           style={sizing.plotStyle}
           tabIndex={geo.empty ? undefined : 0}
         >
-          <TrendPlotGuides grid={showX || showY} limit={limit} model={model} />
+          <TrendPlotGuides grid={showX || showY} model={model} />
           <TrendPlotMarks
             active={hover.active}
             cur={hover.cur}
@@ -128,7 +129,7 @@ export function TrendChart({
             variant={variant}
             xPercent={xPercent}
           />
-          {hasEndLabels ? <TrendDirectLabels items={model.directLabels} /> : null}
+          {hasEndLabels ? <TrendEndLabels items={model.endLabels} /> : null}
           {tooltip && !geo.empty ? (
             <TrendTooltip
               active={hover.active !== null}

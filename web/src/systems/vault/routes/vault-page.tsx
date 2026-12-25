@@ -10,6 +10,7 @@ import {
   ListingToolbar,
   MonoId,
   Spinner,
+  TopbarAction,
   useTopbarSlot,
 } from "@compozy/ui";
 
@@ -32,7 +33,7 @@ export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
 
   useTopbarSlot({
     glyph: <KeyRound />,
-    count: page.isLoading ? undefined : page.counts.total,
+    count: vaultHeadCount(page),
     crumb: m.vault_vault({}, { locale }),
     actions: <VaultTopbarActions page={page} />,
     // Search, namespace and view are static controls: they stay put while the list loads.
@@ -83,6 +84,13 @@ export function VaultPage({ search = {} }: { search?: VaultRouteSearch }) {
   );
 }
 
+/** The first read is pending or failed: there is no count yet, and a 0 would mean an empty vault. */
+function vaultHeadCount(page: VaultPageModel): number | undefined {
+  if (page.isLoading) return undefined;
+  if (page.queryError && page.secrets.length === 0) return undefined;
+  return page.counts.total;
+}
+
 function VaultRefreshIcon({ isRefetching }: { isRefetching: boolean }) {
   return isRefetching ? <Spinner className="size-3.5" /> : <RefreshCw />;
 }
@@ -92,17 +100,15 @@ function VaultTopbarActions({ page }: { page: VaultPageModel }) {
 
   return (
     <div className="flex items-center gap-2" data-testid="vault-topbar-actions">
-      <Button
+      <TopbarAction
         data-testid="vault-page-refresh"
         disabled={page.isRefetching}
+        icon={<VaultRefreshIcon isRefetching={page.isRefetching} />}
+        label={m.vault_refresh({}, { locale })}
         onClick={() => void page.refetch()}
-        size="sm"
         type="button"
         variant="ghost"
-      >
-        <VaultRefreshIcon isRefetching={page.isRefetching} />
-        {m.vault_refresh({}, { locale })}
-      </Button>
+      />
       <Button
         data-testid="vault-page-create"
         onClick={page.openCreate}

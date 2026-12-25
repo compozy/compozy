@@ -2,7 +2,8 @@ package automation
 
 import (
 	"context"
-
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/resources"
@@ -33,8 +34,70 @@ func (m *Manager) setJobResourceEnabled(ctx context.Context, id string, enabled 
 		return currentEffective, nil
 	}
 
-	current.Enabled = enabled
-	return m.updateJobResource(ctx, current)
+	return m.switchJobResource(ctx, current.ID, enabled)
+}
+
+// switchJobResource stores the enabled state of one dynamic job and changes only its own registration.
+// The complete projection replaces the scheduler, which cancels the scheduled runs of every other job.
+func (m *Manager) switchJobResource(ctx context.Context, id string, enabled bool) (Job, error) {
+	m.resourceOverlayMu.Lock()
+	defer m.resourceOverlayMu.Unlock()
+	current, err := m.jobResources.Get(ctx, m.resourceActor, id)
+	if err != nil {
+		return Job{}, err
+	}
+	next := cloneJob(current.Spec)
+	next.ID, next.Enabled = current.ID, enabled
+	next.CreatedAt, next.UpdatedAt = current.CreatedAt.UTC(), m.now().UTC()
+	if err := m.validateJobUpdate(ctx, current.Spec, next); err != nil {
+		return Job{}, err
+	}
+	updated, err := m.jobResources.Put(ctx, currentResourceActor(current.Source, m.resourceActor), resources.Draft[Job]{
+		ID:              current.ID,
+		Scope:           current.Scope,
+		ExpectedVersion: current.Version,
+		Spec:            next,
+	})
+	if err != nil {
+		return Job{}, err
+	}
+	effective, err := m.projectSwitchedJob(ctx, updated)
+	if err != nil {
+		persistCtx, cancelPersist := persistenceContext(ctx)
+		defer cancelPersist()
+		return Job{}, errors.Join(
+			err,
+			restoreUpdatedResourceRecord(persistCtx, m.jobResources, m.resourceActor, current, updated),
+		)
+	}
+	return effective, nil
+}
+
+func (m *Manager) projectSwitchedJob(ctx context.Context, record resources.Record[Job]) (Job, error) {
+	job := cloneJob(record.Spec)
+	job.ID = strings.TrimSpace(record.ID)
+	job.CreatedAt, job.UpdatedAt = record.CreatedAt.UTC(), record.UpdatedAt.UTC()
+	if job.TargetKind == TargetKindAgentInstance {
+		jobs := slices.DeleteFunc(m.projectedJobDefinitions(), func(item Job) bool { return item.ID == job.ID })
+		if err := m.projectInstanceJobs(ctx, append(jobs, job)); err != nil {
+			return Job{}, err
+		}
+	}
+	effective, err := m.effectiveJobFromStored(ctx, job)
+	if err != nil {
+		return Job{}, err
+	}
+	if err := m.applyJobToRuntime(ctx, effective); err != nil {
+		return Job{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.projectedJobs == nil {
+		m.projectedJobs = make(map[string]Job, 1)
+	}
+	m.projectedJobs[job.ID] = job
+	m.jobRevision = max(m.jobRevision, record.Version)
+	return effective, nil
 }
 
 func (m *Manager) setTriggerResourceEnabled(ctx context.Context, id string, enabled bool) (Trigger, error) {

@@ -102,8 +102,9 @@ compozy daemon stop
 compozy daemon start
 ```
 
-> **Note:** Binding to a non-local host exposes the browser and API surfaces to a wider network.
-> Do that only when you understand the trust boundary of the machine running CompozyOS.
+> **Note:** Keep a loopback host. With another host, the operator API answers `403` and the web UI cannot
+> load your data. To use CompozyOS from another computer, use
+> [Remote Computers](/docs/computers/remote-host).
 
 ## Next steps
 

@@ -35,6 +35,7 @@ func newOnboardingStatusCommand(deps commandDeps) *cobra.Command {
 
   # Return machine-readable status for agents
   compozy onboarding status -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -53,6 +54,7 @@ func newOnboardingCompleteCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   onboardingCompleteKey,
 		Short: "Mark first-run onboarding as completed",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {
@@ -71,6 +73,7 @@ func newOnboardingResetCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
 		Use:   cliResetVerb,
 		Short: "Clear the onboarding completion flag so the wizard runs again",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := clientFromDeps(deps)
 			if err != nil {

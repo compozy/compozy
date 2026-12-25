@@ -135,6 +135,7 @@
         "compozy-design-system/no-inline-design-tuples": "error",
         "compozy-design-system/prefer-bare-token-utility": "error",
         "compozy-design-system/no-low-contrast-focus-ring": "error",
+        "compozy-design-system/no-unknown-design-utility": "error",
         "compozy-ui-reuse/no-shadow-ui-primitive": "error",
         "compozy-data-boundaries/require-canonical-query-options": "error",
         "compozy-data-boundaries/no-inline-query-key": "error",
@@ -388,6 +389,15 @@
         },
         {
             "files": [
+                "web/src/components/assistant-ui/**/*.{ts,tsx}",
+                "web/src/systems/session/**/*.{ts,tsx}"
+            ],
+            "rules": {
+                "react/todo": "error"
+            }
+        },
+        {
+            "files": [
                 "**/*_test.{js,ts,tsx}",
                 "**/*.test.{js,ts,tsx}",
                 "**/test/**/*.{js,ts,tsx}",
@@ -402,6 +412,7 @@
                 "compozy-react-hooks/no-mixed-hooks-and-components": "off",
                 "compozy-react-hooks/hooks-in-hooks-folder": "off",
                 "typescript/unbound-method": "off",
+                "react/todo": "off",
                 "typescript/await-thenable": "off",
                 "react-doctor/only-export-components": "off"
             }

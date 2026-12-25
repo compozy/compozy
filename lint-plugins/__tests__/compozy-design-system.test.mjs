@@ -228,8 +228,60 @@ describe("compozy-design-system lint plugin", () => {
         "no-inline-design-tuples",
         "no-inline-eyebrow",
         "no-low-contrast-focus-ring",
+        "no-unknown-design-utility",
         "prefer-bare-token-utility",
       ]);
+    });
+
+    it("flags a color, text, shadow or duration utility that no token defines", () => {
+      const unknownIn = (value, filename = "/repo/web/src/foo.tsx") =>
+        runClassNameRule("no-unknown-design-utility", filename, value).map(
+          report => report.data.utility
+        );
+      for (const unknown of [
+        "bg-surface-9",
+        "bg-surface-9/60",
+        "hover:bg-surface-9",
+        "data-[state=on]:bg-surface-9!",
+        "text-footnote",
+        "border-t-hairline",
+        "shadow-floating",
+        "duration-quick",
+      ]) {
+        expect(unknownIn(literal(`flex ${unknown} p-2`)), unknown).toEqual([unknown]);
+      }
+      expect(
+        unknownIn(jsxExpression(call(identifier("cn"), [literal("bg-surface-9 bg-card")])))
+      ).toEqual(["bg-surface-9"]);
+      expect(unknownIn(literal("bg-surface-9"), "/repo/packages/ui/src/foo.tsx")).toHaveLength(1);
+    });
+
+    it("allows every utility that a token, a Tailwind default or an arbitrary value resolves", () => {
+      const allowed = [
+        "bg-card bg-surface-2/60 hover:bg-selected text-muted-foreground text-form-hint",
+        "border-line border-s-line-strong border-x border-b-0 border-dashed border-spacing-2",
+        "shadow-card focus-visible:shadow-focus-ring duration-fast duration-120 duration-shell-slow",
+        "text-sm/6 text-2xl text-center text-pretty text-red-500 bg-black bg-linear-to-r bg-cover",
+        "bg-(--local) bg-[url(a:b)] shadow-[0_0_0_1px_red] text-(length:--text-eyebrow)",
+        "ring-2 ring-offset-2 ring-brand fill-current fill-mode-both stroke-none stroke-line",
+      ];
+      for (const value of allowed) {
+        expect(
+          runClassNameRule("no-unknown-design-utility", "/repo/web/src/foo.tsx", literal(value)),
+          value
+        ).toEqual([]);
+      }
+      // The site declares its own theme, and drafts and stories do not ship.
+      for (const filename of [
+        "/repo/packages/site/components/foo.tsx",
+        "/repo/web/src/drafts/foo.proto.tsx",
+        "/repo/web/src/foo.stories.tsx",
+      ]) {
+        expect(
+          runClassNameRule("no-unknown-design-utility", filename, literal("bg-surface-9")),
+          filename
+        ).toEqual([]);
+      }
     });
 
     it("flags low-contrast and sub-2px focus rings, allows the shared focus tokens and brand rings", () => {

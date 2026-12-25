@@ -25,7 +25,8 @@ func BenchmarkNewFileOnly(b *testing.B) {
 func BenchmarkLogFileOnly(b *testing.B) {
 	b.ReportAllocs()
 
-	log, closeFn, err := New(WithLevel("info"), WithFile(os.DevNull), WithMirrorToStderr(false))
+	// Debug records have no repeat limit, so each iteration writes one line.
+	log, closeFn, err := New(WithLevel("debug"), WithFile(os.DevNull), WithMirrorToStderr(false))
 	if err != nil {
 		b.Fatalf("New() error = %v", err)
 	}
@@ -36,6 +37,6 @@ func BenchmarkLogFileOnly(b *testing.B) {
 	})
 
 	for b.Loop() {
-		log.Info("bench", "component", "logger")
+		log.Debug("bench", "component", "logger")
 	}
 }

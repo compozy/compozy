@@ -27,6 +27,7 @@ type Paint = (data: Uint8Array, through: bigint, replayComplete: boolean) => Pro
 interface OutputBatch {
   chunks: Uint8Array[];
   bytes: number;
+  charged: number;
   end: bigint;
   complete: boolean;
   paint: Paint;
@@ -68,13 +69,19 @@ export class TerminalEmulatorQueue {
     }
   }
 
-  /** Charge each frame against both limits even when it shares a parse callback. */
+  /**
+   * Charge each frame against both limits even when it shares a parse callback.
+   *
+   * `charged` counts against the byte limit; the caller lowers it for output
+   * that another limit already bounds.
+   */
   output(
     seq: bigint,
     data: Uint8Array,
     complete: boolean,
     paint: Paint,
-    fail: (error: unknown) => void
+    fail: (error: unknown) => void,
+    charged = data.byteLength
   ): void {
     if (
       this.batch &&
@@ -84,10 +91,7 @@ export class TerminalEmulatorQueue {
     }
     const end = seq + BigInt(data.byteLength);
     if (
-      this.exceedsLimit(
-        data.byteLength + (this.batch?.bytes ?? 0),
-        1 + (this.batch?.chunks.length ?? 0)
-      )
+      this.exceedsLimit(charged + (this.batch?.charged ?? 0), 1 + (this.batch?.chunks.length ?? 0))
     ) {
       this.overflow(end);
       return;
@@ -95,6 +99,7 @@ export class TerminalEmulatorQueue {
     const batch: OutputBatch = (this.batch ??= {
       chunks: [],
       bytes: 0,
+      charged: 0,
       end,
       complete,
       paint,
@@ -103,6 +108,7 @@ export class TerminalEmulatorQueue {
     batch.chunks.push(data);
     batch.end = end;
     batch.bytes += data.byteLength;
+    batch.charged += charged;
     batch.complete = complete;
     const echo = !this.hidden && this.pendingFrames === 0 && batch.bytes <= ECHO_BYTES;
     if (echo || complete || batch.bytes >= WRITE_BUDGET) this.flush();
@@ -120,7 +126,7 @@ export class TerminalEmulatorQueue {
     this.batch = undefined;
     void this.enqueue(
       () => batch.paint(joinBatch(batch), batch.end, batch.complete),
-      batch.bytes,
+      batch.charged,
       batch.chunks.length
     ).catch(batch.fail);
   }

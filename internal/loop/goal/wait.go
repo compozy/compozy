@@ -8,7 +8,9 @@ import (
 )
 
 const (
-	defaultWaitInterval = time.Second
+	// The wait ends outside the executor. A longer interval delays the next turn, a shorter one
+	// reads the monitors and the children of every waiting Goal more often.
+	defaultWaitInterval = 5 * time.Second
 	// A timer can run for 24 hours, followed by bounded wake-delivery retries.
 	defaultWaitTimeout = 25 * time.Hour
 )
@@ -44,22 +46,18 @@ func (e *Executor) hasLiveWait(ctx context.Context, segment *segmentState) (bool
 
 // waitBeforeWork remains in the executor's cancelable lifetime. Public input and wake
 // delivery remain owned by the session queue and run independently while no Goal prompt exists.
+// A waiting Goal does no work, so it gives its action slot back and takes one again to continue.
 func (e *Executor) waitBeforeWork(ctx context.Context, segment *segmentState) (*turnBoundary, error) {
 	if err := e.recoverWaitSession(ctx, segment.binding); err != nil {
 		return e.waitFailureBoundary(ctx, segment, loop.ReasonCodeGoalWaitUnavailable)
 	}
-	for {
+	for usageRecorded := false; ; usageRecorded = true {
 		waiting, err := e.hasLiveWait(ctx, segment)
 		if err != nil {
 			return e.waitFailureBoundary(ctx, segment, loop.ReasonCodeGoalWaitUnavailable)
 		}
 		if !waiting {
-			if segment.checkpoint.Phase == checkpointPhaseWaiting || segment.checkpoint.WaitStartedAt != nil {
-				segment.checkpoint, err = e.store.SetWaitState(ctx, WaitCheckpointRequest{
-					Checkpoint: segment.checkpoint,
-				})
-			}
-			return nil, err
+			return nil, e.continueAfterWait(ctx, segment)
 		}
 		if segment.checkpoint.Phase != checkpointPhaseWaiting {
 			segment.checkpoint, err = e.store.SetWaitState(ctx, WaitCheckpointRequest{
@@ -76,16 +74,10 @@ func (e *Executor) waitBeforeWork(ctx context.Context, segment *segmentState) (*
 			!e.now().Before(segment.checkpoint.WaitStartedAt.Add(e.waitTimeout)) {
 			return e.waitFailureBoundary(ctx, segment, loop.ReasonCodeGoalWaitTimeout)
 		}
-		decision, err := e.flushBudget(ctx, segment, BudgetBeforeWork, checkpointPhaseWaiting,
-			segment.checkpoint.TurnsUsed+1, "goal-wait:"+checkpointIdentity(segment.checkpoint),
-			segment.usage.operationBase())
-		if err != nil {
-			return nil, err
+		if boundary, err := e.checkWaitBudget(ctx, segment, usageRecorded); boundary != nil || err != nil {
+			return boundary, err
 		}
-		if !decision.Allowed {
-			control, err := e.budgetBoundary(ctx, segment, decision)
-			return &turnBoundary{checkpoint: segment.checkpoint, control: control}, err
-		}
+		loop.ReleaseActionSlot(ctx)
 		remaining := segment.checkpoint.WaitStartedAt.Add(e.waitTimeout).Sub(e.now())
 		if err := waitForRecheck(ctx, min(e.waitInterval, remaining)); err != nil {
 			return nil, err
@@ -103,6 +95,42 @@ func (e *Executor) waitBeforeWork(ctx context.Context, segment *segmentState) (*
 			return &turnBoundary{checkpoint: checkpoint, control: control}, err
 		}
 	}
+}
+
+func (e *Executor) continueAfterWait(ctx context.Context, segment *segmentState) error {
+	if err := loop.AcquireActionSlot(ctx); err != nil {
+		return err
+	}
+	if segment.checkpoint.Phase != checkpointPhaseWaiting && segment.checkpoint.WaitStartedAt == nil {
+		return nil
+	}
+	checkpoint, err := e.store.SetWaitState(ctx, WaitCheckpointRequest{Checkpoint: segment.checkpoint})
+	segment.checkpoint = checkpoint
+	return err
+}
+
+// checkWaitBudget fences the budget of a waiting Goal. The first check of a wait records the
+// usage of the Goal. The wait itself uses no tokens, so the later checks only read, and only the
+// durable decision of FlushAndCheck can stop the Goal.
+func (e *Executor) checkWaitBudget(
+	ctx context.Context,
+	segment *segmentState,
+	usageRecorded bool,
+) (*turnBoundary, error) {
+	snapshot := budgetSnapshot(segment, BudgetBeforeWork, checkpointPhaseWaiting,
+		segment.checkpoint.TurnsUsed+1, "goal-wait:"+checkpointIdentity(segment.checkpoint),
+		segment.usage.operationBase())
+	if usageRecorded {
+		if allowed, err := e.budget.BudgetAllows(ctx, snapshot); allowed || err != nil {
+			return nil, err
+		}
+	}
+	decision, err := e.budget.FlushAndCheck(ctx, snapshot)
+	if decision.Allowed || err != nil {
+		return nil, err
+	}
+	control, err := e.budgetBoundary(ctx, segment, decision)
+	return &turnBoundary{checkpoint: segment.checkpoint, control: control}, err
 }
 
 func waitForRecheck(ctx context.Context, delay time.Duration) error {

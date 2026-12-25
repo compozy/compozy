@@ -39,12 +39,16 @@ O CompozyOS retorna um objeto de resultado com o número de gatilhos corresponde
       {
         "id": "run_...",
         "trigger_id": "trg_...",
-        "status": "scheduled"
+        "status": "running"
       }
     ]
   }
 }
 ```
+
+O CompozyOS responde quando aceita a execução, sem esperar o agente terminar. O status na resposta é `running` para um agente e `delegated` para um Loop. O remetente pode se desconectar em seguida, e a execução continua. Uma falha depois desse ponto não muda a resposta. Por isso, [consulte a execução](#monitoring-deliveries) para saber o resultado.
+
+`matched` é `0` e `runs` fica vazio quando os filtros do gatilho não correspondem à entrega.
 
 ## Configure um gatilho de webhook
 
@@ -74,7 +78,7 @@ compozy automation triggers create \
   --workspace /Users/you/src/checkout-api \
   --event webhook \
   --endpoint-slug deploy \
-  --webhook-secret "$COMPOZY_DEPLOY_WEBHOOK_SECRET" \
+  --webhook-secret-value "$COMPOZY_DEPLOY_WEBHOOK_SECRET" \
   --agent deployer \
   --prompt 'Validate deployment {{ index .Data "sha" }} on {{ index .Data "branch" }}.' \
   --filter data.action=deploy,data.branch=main \
@@ -116,11 +120,11 @@ O daemon determina se o gatilho é global ou pertence a um workspace. Quem faz a
 
 Toda solicitação de webhook deve incluir os cabeçalhos a seguir.
 
-| Cabeçalho                       | Obrigatório | Significado                                                                                                 |
-| ------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
-| `X-Compozy-Webhook-Timestamp`   | Sim         | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade.                |
-| `X-Compozy-Webhook-Signature`   | Sim         | `sha256=` seguido do digest HMAC-SHA256.                                                                    |
-| `X-Compozy-Webhook-Delivery-ID` | Sim         | Chave de idempotência. O sistema recusa repetições enquanto o ID da entrega estiver no período de validade. |
+| Cabeçalho                       | Obrigatório | Significado                                                                                  |
+| ------------------------------- | ----------- | -------------------------------------------------------------------------------------------- |
+| `X-Compozy-Webhook-Timestamp`   | Sim         | Horário em segundos Unix ou no formato RFC3339. Precisa estar dentro do período de validade. |
+| `X-Compozy-Webhook-Signature`   | Sim         | `sha256=` seguido do digest HMAC-SHA256.                                                     |
+| `X-Compozy-Webhook-Delivery-ID` | Sim         | Chave de idempotência. O CompozyOS recusa um segundo uso enquanto o ID estiver ativo.        |
 
 O período de validade é de `5m`. O sistema recusa solicitações antigas demais, com horário muito à frente ou assinadas com o segredo incorreto.
 
@@ -132,9 +136,20 @@ A assinatura usa a mensagem a seguir.
 
 Use segundos Unix no cabeçalho de horário, salvo se a integração exigir RFC3339. Ao receber um horário RFC3339, o CompozyOS o converte para segundos Unix e usa esse valor para validar a assinatura.
 
+### Entregas repetidas
+
+O CompozyOS aceita cada entrega uma única vez. Ele recusa dois tipos de repetição com `409`:
+
+- **O mesmo ID de entrega.** Um ID continua ativo enquanto sua execução está em `scheduled` ou `running` e durante o período de validade após o primeiro uso. Depois disso, o remetente pode usar o ID de novo. Isso inicia uma nova execução, e a anterior continua no histórico.
+- **A mesma mensagem assinada.** A assinatura não cobre o ID de entrega. Por isso, o CompozyOS também recusa uma mensagem com o mesmo horário e o mesmo corpo sob outro ID.
+
+Dois eventos diferentes podem ter o mesmo corpo no mesmo segundo. Inclua no corpo um valor único para cada evento, como o número do build ou o ID do evento.
+
+Para repetir uma entrega após um erro de rede, envie o mesmo ID de entrega com um novo horário e uma nova assinatura. Se a primeira tentativa chegou, a resposta é `409` e nenhuma segunda execução começa.
+
 ## Formato do payload
 
-O corpo da solicitação tem limite de `1MiB`.
+O corpo da solicitação tem limite de `1MiB` e precisa chegar por completo em 30 segundos.
 
 Se o corpo for um objeto JSON, o CompozyOS disponibiliza os campos em `.Data` para filtros e templates de prompt. Se o objeto JSON ainda não incluir `payload`, o CompozyOS também adiciona o corpo bruto da solicitação em `.Data.payload`.
 
@@ -218,16 +233,26 @@ Armazene a URL completa do webhook em `COMPOZY_WEBHOOK_URL`, como no exemplo.
 https://hooks.example.com/api/webhooks/workspaces/ws_123/deploy--wbh_abc123
 ```
 
+## Limite por minuto
+
+O CompozyOS tem dois limites separados, e cada um permite 60 solicitações por minuto:
+
+- **Entregas assinadas** têm um limite para cada gatilho.
+- **Solicitações sem assinatura válida** têm um limite para cada endpoint e endereço de origem.
+
+Solicitações sem assinatura válida não bloqueiam as entregas assinadas do seu app. Acima de um limite, a resposta é `429` com o cabeçalho `Retry-After`.
+
 ## Erros
 
 | Status | Quando o CompozyOS retorna esse erro                                                                                              |
 | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `400`  | Formato de endpoint inválido, cabeçalhos obrigatórios ausentes, corpo acima do limite ou segredo de webhook sem configuração.     |
+| `400`  | Formato de endpoint inválido, cabeçalhos obrigatórios ausentes, corpo que demora a chegar ou segredo de webhook sem configuração. |
 | `401`  | Horário expirado ou futuro ou assinatura de webhook inválida.                                                                     |
 | `404`  | Nenhum gatilho registrado corresponde à rota.                                                                                     |
-| `409`  | Gatilho desativado, ID de entrega repetido, limite de disparos, registro duplicado ou conflito com uma definição somente leitura. |
-| `429`  | A entrega excedeu o limite de solicitações por endpoint e origem do transporte. Respeite `Retry-After` antes de tentar de novo.   |
-| `503`  | O gerenciador de automações não está em execução.                                                                                 |
+| `409`  | Gatilho desativado, [entrega repetida](#repeated-deliveries), limite de disparos ou limite de execuções paralelas.                |
+| `413`  | O corpo é maior que `1MiB`.                                                                                                       |
+| `429`  | A solicitação está acima de um [limite por minuto](#request-limits). Respeite `Retry-After` antes de tentar de novo.              |
+| `503`  | O daemon não aceita trabalho agora, porque está iniciando, encerrando ou sem uma conta conectada.                                 |
 
 ## Monitore as entregas
 

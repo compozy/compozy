@@ -279,10 +279,14 @@ func (s *subagentService) startDelegation(
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
-	if err := s.store.MarkFirstPromptAdmitted(ctx, id); err != nil {
+	// The child runs now, and its turn can already be settled. Neither the mark nor that settlement
+	// may end with a canceled tool call.
+	settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subagentFinalizeBudget)
+	defer cancel()
+	if err := s.markFirstPromptAdmitted(settleCtx, id); err != nil {
 		return Subagent{}, err
 	}
-	if err := s.OnChildSettled(ctx, child); err != nil {
+	if err := s.OnChildSettled(settleCtx, child); err != nil {
 		return Subagent{}, err
 	}
 	if req.Mode == SubagentModeWait {

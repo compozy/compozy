@@ -10,7 +10,7 @@ Para transferir trabalho entre agentes sem copiar prompts entre terminais, conti
 Transfira a conversa para outro agente ou runtime mantendo a sessão original intacta.
 
 ```bash
-compozy session continue <session-id> --agent reviewer --prompt "Review the diff and list blocking issues." -o json
+compozy session continue <session-id> --agent reviewer --message "Review the diff and list blocking issues." -o json
 ```
 
 Na interface web, use o seletor de agentes do campo de mensagem ou **Continuar com outro agente…** na sessão. Os agentes podem delegar a transferência com `compozy__session_continue` ou iniciar um auxiliar com limites definidos. Veja [Criação segura de sessões](/docs/sessions/safe-spawn) e [Subagentes](/docs/sessions/subagents).

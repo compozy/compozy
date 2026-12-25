@@ -18,6 +18,7 @@ import { ownerFromRow } from "@/systems/profiles/lib/profile-scope";
 import type { OsPaletteEntities, OsPaletteWorktreeResult } from "../hooks/use-os-palette-entities";
 import { paletteRootGroupClass, paletteRowClass } from "../lib/palette-view-inset";
 import { OsPaletteEntityOverflow } from "./os-palette-entity-overflow";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 import {
   OsPaletteMessagesGroup,
   OsPaletteSessionsGroup,
@@ -129,8 +130,10 @@ function ThisSessionCommands({
           value={row}
           onSelect={() => run(sessionId)}
         >
-          <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-          {label}
+          <OsPaletteRowMark>
+            <Icon aria-hidden="true" className="size-3.5" />
+          </OsPaletteRowMark>
+          <span className="min-w-0 truncate">{label}</span>
         </CommandItem>
       ))}
     </CommandGroup>
@@ -206,8 +209,10 @@ export function OsPaletteEntitySections({
               value={`tab:${tab.windowId}`}
               onSelect={() => onGoToTab(tab.windowId)}
             >
-              <ArrowRightLeft className="size-3.5 text-muted-foreground" />
-              <span className="min-w-0 truncate leading-none">{tab.label}</span>
+              <OsPaletteRowMark>
+                <ArrowRightLeft aria-hidden="true" className="size-3.5" />
+              </OsPaletteRowMark>
+              <span className="min-w-0 truncate">{tab.label}</span>
               {tab.needsInput ? (
                 <span
                   className="inline-flex h-3.5 min-w-deck-badge shrink-0 items-center justify-center rounded-full bg-attn px-1 font-mono text-pill-group-badge leading-none font-semibold text-canvas"
@@ -239,8 +244,10 @@ export function OsPaletteEntitySections({
               value={`worktree:${entry.key}`}
               onSelect={() => onSelectWorktree(entry)}
             >
-              <FolderGit2 className="size-3.5 text-muted-foreground" />
-              <span className="min-w-0 truncate leading-none">{entry.name}</span>
+              <OsPaletteRowMark>
+                <FolderGit2 aria-hidden="true" className="size-3.5" />
+              </OsPaletteRowMark>
+              <span className="min-w-0 truncate">{entry.name}</span>
               {entry.worktree ? <ProfileOwnerTag owner={ownerFromRow(entry.worktree)} /> : null}
               <MonoId className="ml-auto" preserveCase size="sm" value={entry.branch} />
               {entry.workspaceLabel ? (

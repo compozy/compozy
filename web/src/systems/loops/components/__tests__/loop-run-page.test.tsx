@@ -589,7 +589,8 @@ describe("LoopRunControlDialog", () => {
     expect(dialog).not.toHaveTextContent("in flight");
     expect(dialog).not.toHaveTextContent("waiting on you");
     expect(dialog).toHaveTextContent("Active sessions are stopped automatically");
-    expect(dialog).toHaveTextContent("cause operator_cancel");
+    expect(dialog).toHaveTextContent("Stops immediately");
+    expect(dialog).not.toHaveTextContent("operator_cancel");
     fireEvent.click(screen.getByRole("button", { name: "Cancel run" }));
     expect(onConfirm).toHaveBeenCalledWith("cancel");
   });
@@ -609,7 +610,8 @@ describe("LoopRunControlDialog", () => {
     expect(dialog).toHaveTextContent("Cancel run r-7c4e19?");
     expect(dialog).toHaveTextContent("r-7c4e19 is watching · round 4");
     expect(dialog).toHaveTextContent("Active sessions are stopped automatically");
-    expect(dialog).toHaveTextContent("cause operator_cancel");
+    expect(dialog).toHaveTextContent("Stops immediately");
+    expect(dialog).not.toHaveTextContent("operator_cancel");
   });
 
   it("Should keep the daemon rejection visible in the open dialog", () => {
@@ -888,14 +890,10 @@ describe("loopNodeVerbConfirmCopy", () => {
     expect(copy?.body).not.toContain("episode");
   });
 
-  it("Should reflect the selected pause mode in the micro trail", () => {
+  it("Should add no effect line to pause, because its mode cards state the effect", () => {
     const node = loopNodeLifecycleFixture();
-    expect(loopNodeVerbConfirmCopy("pause", node, { pauseMode: "drain" })?.micro).toBe(
-      "mode: drain"
-    );
-    expect(loopNodeVerbConfirmCopy("pause", node, { pauseMode: "cancel" })?.micro).toBe(
-      "mode: cancel"
-    );
+    expect(loopNodeVerbConfirmCopy("pause", node)?.micro).toBeUndefined();
+    expect(loopNodeVerbConfirmCopy("cancel", node)?.micro).toBe("Stops immediately");
   });
 });
 
@@ -907,10 +905,11 @@ describe("loopNodeStateStrip", () => {
         attentionReason: "silent for 31m",
         lastEvidenceAt: "2026-08-03T14:21:00Z",
         outputStatus: "running",
-      })
+      }),
+      Date.parse("2026-08-03T14:52:00Z")
     );
     expect(strip).toContain("flagged: silent for 31m");
-    expect(strip).toContain("last evidence");
+    expect(strip).toContain("last evidence 31m ago");
     expect(strip).not.toContain("2026-08-03T14:21:00Z");
   });
 
@@ -920,11 +919,12 @@ describe("loopNodeStateStrip", () => {
         attempt: 2,
         nextAttemptAt: "2099-01-01T00:00:00Z",
         state: "retrying",
-      })
+      }),
+      Date.parse("2098-12-31T23:55:00Z")
     );
     expect(strip).toContain("is retrying");
     expect(strip).toContain("attempt 2");
-    expect(strip).toContain("next");
+    expect(strip).toContain("next in 5m");
     expect(strip).not.toContain("2099-01-01T00:00:00Z");
   });
 });
@@ -1232,6 +1232,18 @@ describe("LoopRunBriefing needs-you action", () => {
     // the very person the pointer exists for.
     expect(region).toHaveFocus();
     expect(region.scrollIntoView).toHaveBeenCalled();
+  });
+
+  // The strip is loud for a person's decision and for a failure. A run that retries on its own
+  // asks nothing, so it must not look like a request.
+  it("Should lead only for a run that waits for a person", () => {
+    expect(needsYouBriefing().weight).toBe("lead");
+    expect(buildBriefingView(makeBriefing({ status: "running", tone: "degraded" })).weight).toBe(
+      "calm"
+    );
+    expect(buildBriefingView(makeBriefing({ status: "failed", tone: "failed" })).weight).toBe(
+      "destructive"
+    );
   });
 
   it("Should never render a decision button of its own", () => {
@@ -2712,6 +2724,14 @@ describe("Loop run dialogs and diff", () => {
     fireEvent.click(screen.getByTestId("loop-fork-submit"));
     expect(onSubmit).toHaveBeenCalledWith({
       generation: 2,
+      inputs: props.sourceInputs,
+      reason: "",
+    });
+    const rounds = within(screen.getByRole("radiogroup", { name: "Round" }));
+    fireEvent.keyDown(rounds.getByRole("radio", { checked: true }), { key: "ArrowDown" });
+    fireEvent.click(screen.getByTestId("loop-fork-submit"));
+    expect(onSubmit).toHaveBeenLastCalledWith({
+      generation: 1,
       inputs: props.sourceInputs,
       reason: "",
     });

@@ -9,30 +9,29 @@ import (
 )
 
 // HandleWebhook validates, normalizes, and dispatches a webhook delivery
-// through the running trigger engine.
+// through the running trigger engine. It answers when the run is accepted: the sender can
+// disconnect, and the run continues.
 func (m *Manager) HandleWebhook(ctx context.Context, request WebhookRequest) (TriggerResult, error) {
-	engine, runtimeCtx, ok := m.triggerRuntime()
+	engine, _, ok := m.triggerRuntime()
 	if !ok {
 		return TriggerResult{}, ErrManagerNotRunning
 	}
-	mergedCtx, cancel := mergedRuntimeContext(ctx, runtimeCtx)
-	defer cancel()
-	return engine.HandleWebhook(mergedCtx, request)
+	return m.dispatchUntilAccepted(ctx, func(ctx context.Context, accepted func(Run)) (TriggerResult, error) {
+		return engine.handleWebhook(ctx, request, accepted)
+	})
 }
 
 // FireExtensionTrigger routes one extension-originated ext.* event through the shared trigger engine.
+// It answers when every matched run ends. A canceled call also cancels its runs.
 func (m *Manager) FireExtensionTrigger(ctx context.Context, request ExtensionTriggerRequest) (TriggerResult, error) {
 	if err := request.Validate("extension_trigger"); err != nil {
 		return TriggerResult{}, err
 	}
 
-	engine, runtimeCtx, ok := m.triggerRuntime()
+	engine, _, ok := m.triggerRuntime()
 	if !ok {
 		return TriggerResult{}, ErrManagerNotRunning
 	}
-
-	mergedCtx, cancel := mergedRuntimeContext(ctx, runtimeCtx)
-	defer cancel()
 
 	envelope := ActivationEnvelope{
 		Kind:        strings.TrimSpace(request.Event),
@@ -44,7 +43,10 @@ func (m *Manager) FireExtensionTrigger(ctx context.Context, request ExtensionTri
 	if envelope.Data == nil {
 		envelope.Data = map[string]any{}
 	}
-	return engine.Fire(mergedCtx, envelope)
+	// Extension authors read the final status of each run, so this dispatch never reports an early answer.
+	return m.dispatchUntilAccepted(ctx, func(ctx context.Context, _ func(Run)) (TriggerResult, error) {
+		return engine.Fire(ctx, envelope)
+	})
 }
 
 // SessionObserver exposes the existing session notifier seam for automation

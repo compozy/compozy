@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger, Eyebrow, cn } from
 interface AutomationDetailSectionProps {
   icon: LucideIcon;
   label: string;
-  /** Omitted at zero — a zero count is not a fact worth a chip. */
+  /** Omitted at zero — a zero count is not a fact worth a number. */
   count?: number;
   gist?: string;
   defaultOpen?: boolean;
@@ -39,7 +39,7 @@ export function AutomationDetailSection({
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <Eyebrow className="shrink-0 text-subtle">{label}</Eyebrow>
         {count !== undefined && count > 0 ? (
-          <span className="inline-flex h-count-chip min-w-count-chip items-center justify-center rounded-mono-badge bg-surface-2 px-1.5 font-mono text-mono-id font-medium tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-eyebrow font-normal tabular-nums text-subtle">
             {count}
           </span>
         ) : null}
@@ -70,10 +70,7 @@ export function AutomationDetailSectionSkeleton({
       <div className="flex w-full items-center gap-2 pb-2.5">
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <Eyebrow className="shrink-0 text-subtle">{label}</Eyebrow>
-        <ChevronDown
-          aria-hidden="true"
-          className="ms-auto size-3.5 shrink-0 -rotate-90 text-subtle"
-        />
+        <ChevronDown aria-hidden="true" className="ms-auto size-3.5 shrink-0 text-subtle" />
       </div>
       {children}
     </div>

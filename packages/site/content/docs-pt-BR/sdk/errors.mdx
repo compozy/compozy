@@ -28,7 +28,7 @@ O campo `message` contém `error` ou `message` do daemon ou o texto do status HT
 import { CompozyApiError } from "@compozy/client";
 
 try {
-  await compozy.tasks.listTasks({ query: { status: "in_progress" } });
+  await compozy.sessions.listSessions({ query: { state: "active" } });
 } catch (error) {
   if (error instanceof CompozyApiError) {
     console.error(error.status, error.code, error.message, error.details);

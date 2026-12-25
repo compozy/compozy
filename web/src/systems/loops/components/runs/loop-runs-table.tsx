@@ -8,7 +8,7 @@ import type { WorkspaceBadgeIdentity } from "@/systems/workspace";
 import type { LoopRunGroup } from "../../lib/loop-runs-view";
 import { LoopRunRow } from "./loop-run-row";
 import { RosterHead } from "./loop-runs-roster";
-import { rosterColumns } from "./loop-runs-roster-columns";
+import { ROSTER_CARD_CLASS, rosterColumns } from "./loop-runs-roster-columns";
 
 interface LoopRunsTableProps extends Omit<ComponentProps<"section">, "children"> {
   group: LoopRunGroup;
@@ -46,8 +46,9 @@ export function LoopRunsTable({
       data-testid={`loop-runs-group-${group.id}`}
       {...props}
     >
-      <div className="overflow-hidden rounded-lg bg-card shadow-card">
+      <div className={ROSTER_CARD_CLASS}>
         <ListGroupHeader
+          className="px-3"
           count={<span data-testid="loop-runs-count">{group.rows.length}</span>}
           label={<span id={headingId}>{group.label}</span>}
         />

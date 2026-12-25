@@ -45,6 +45,9 @@ type Entry struct {
 	Path string // relative to the searched root; folders end in "/"
 	Name string
 	Kind EntryKind
+	// Symlink reports that the entry was a link when the index was built. The real path of every
+	// other file is Path.
+	Symlink bool
 }
 
 // Result is one ranked search page.

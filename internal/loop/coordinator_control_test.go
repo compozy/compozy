@@ -7,14 +7,18 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/loop/dsl"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/loop/gate"
+	"github.com/compozy/compozy/internal/store"
 )
 
 // Invariant: a wait control is coordinator-owned and its waiting output, durable row intent,
@@ -472,6 +476,36 @@ func TestCoordinatorWaitExpiryRouteShouldSkipNormalPath(t *testing.T) {
 	}
 }
 
+// Invariant: an authored value that ends the plan leaves a coordinator failure that names its node.
+func TestCoordinatorRunnerShouldNameTheNodeOfAnInvalidValue(t *testing.T) {
+	t.Parallel()
+
+	definition := fanOutControlDefinition(1, 1, 1)
+	definition.Inputs = map[string]dsl.Input{"deadline": {Type: dsl.InputTypeString}}
+	definition.Graph = dsl.Graph{Nodes: []dsl.Node{{
+		ID: "hold", Class: dsl.NodeClassControl, Kind: string(dsl.ControlWait),
+		Params: dsl.NodeParams{"until": "{{ .inputs.deadline }}"},
+	}}}
+	loopRun := controlLoopRun("looprun-invalid-until", map[string]any{"deadline": "tomorrow"})
+	coordinatorRun := controlCoordinatorRun(loopRun, 1)
+	runner := newCoordinatorRunnerForControlTest(
+		t, loopRun, &coordinatorRun, nil,
+		coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+			{Generation: 1, NodeID: "hold", Status: generationOutputPending, Attempt: 1},
+		}}},
+		compileCoordinatorControlDefinition(t, definition),
+	)
+
+	_, err := runner.Run(t.Context(), coordinatorRun.ID)
+	if !errors.Is(err, ErrValidation) {
+		t.Fatalf("Run() error = %v, want ErrValidation", err)
+	}
+	details, ok := execution.CoordinatorFailureFromFailure(execution.SafeCoordinatorFailure(err))
+	if !ok || !strings.Contains(details.Cause, `"hold"`) || !strings.Contains(details.Cause, "RFC3339") {
+		t.Fatalf("coordinator failure = %#v, want the node and the reason", details)
+	}
+}
+
 func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 	t.Run("Should materialize chunks and hold collect until all branch items are terminal", func(t *testing.T) {
 		t.Parallel()
@@ -644,6 +678,47 @@ func TestCoordinatorRunnerShouldDriveFanOutAndCollectControls(t *testing.T) {
 			t.Fatalf("node run task = %q, want source-index task %q", got, want)
 		}
 	})
+
+	for _, testCase := range []struct {
+		name  string
+		items string
+	}{
+		{name: "null", items: `null`},
+		{name: "text", items: `"none"`},
+	} {
+		t.Run("Should settle the node when the fan-out collection is "+testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolved := compileCoordinatorControlDefinition(t, fanOutControlDefinition(1, 1, 2))
+			loopRun := controlLoopRun("looprun-fanout-"+testCase.name, map[string]any{})
+			coordinatorRun := controlCoordinatorRun(loopRun, 1)
+			loadRun := controlWorkerRun(loopRun, "load", 0, execution.StatusCompleted)
+			runner := newCoordinatorRunnerForControlTest(
+				t,
+				loopRun,
+				&coordinatorRun,
+				map[string]execution.Execution{coordinatorRun.ID: coordinatorRun, loadRun.ID: loadRun},
+				coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+					{Generation: 1, NodeID: "load", Status: generationOutputEnqueued,
+						OutputRef: `{"items":` + testCase.items + `}`, ExecutionID: loadRun.ID},
+					{Generation: 1, NodeID: "fan", Status: generationOutputPending},
+					{Generation: 1, NodeID: "collect", Status: generationOutputPending},
+				}}},
+				resolved,
+			)
+
+			plan, err := runner.Run(t.Context(), coordinatorRun.ID)
+			if err != nil {
+				t.Fatalf("Run() error = %v, want a settled fan-out node", err)
+			}
+			fan := outputsByNodeAndItemForTest(coordinatorSnapshotPayloadForTest(t, plan).Outputs)["fan/0"]
+			if fan.Status != generationOutputFailed ||
+				!strings.Contains(fan.OutputRef, string(ReasonCodeActionMaterializationFailed)) ||
+				!strings.Contains(fan.OutputRef, "nodes.fan.collection") {
+				t.Fatalf("fan output = %#v, want a failure that names nodes.fan.collection", fan)
+			}
+		})
+	}
 
 	t.Run("Should materialize eight lanes for a five-hundred-lane collection", func(t *testing.T) {
 		t.Parallel()
@@ -2584,4 +2659,184 @@ func TestCoordinatorReviewResultViewContracts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: the tokens of every judge that a coordinator execution ran reach its settlement, for a gate
+// node and for the definition of done, and for every way in which the settlement can end.
+func TestCoordinatorExecutionShouldSettleJudgeTokens(t *testing.T) {
+	t.Parallel()
+
+	const reviewTokens, contractTokens = 30, 12
+	busy := &store.WriteContentionError{Operation: "test", Phase: "begin", Err: errors.New("database is locked")}
+	cases := []struct {
+		name         string
+		planErrs     []error
+		commitErrs   []error
+		wantCommits  []int64
+		wantFailures []int64
+	}{
+		{name: "Should count the judges of a committed plan", wantCommits: []int64{42}},
+		{
+			name:        "Should count a judge that ran again after a busy database",
+			planErrs:    []error{busy},
+			wantCommits: []int64{84},
+		},
+		{
+			name:        "Should count the judges of a replaced plan",
+			commitErrs:  []error{staleGenerationOutputError{nodeID: "review"}},
+			wantCommits: []int64{42, 42},
+		},
+		{
+			name:         "Should count the judges of a failed coordinator",
+			commitErrs:   []error{errors.New("disk is full")},
+			wantCommits:  []int64{42},
+			wantFailures: []int64{42},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				loopRun := controlLoopRun("looprun-judge-tokens", nil)
+				coordinatorRun := controlCoordinatorRun(loopRun, 1)
+				judge := criterionJudgeFunc(func(request gate.JudgeRequest) gate.JudgeResponse {
+					tokens := int64(reviewTokens)
+					if request.GateID == definitionOfDoneGateID {
+						tokens = contractTokens
+					}
+					return gate.JudgeResponse{
+						Raw:        `{"verdict":"approved","evidence":{"checked":["work"]}}`,
+						TokensUsed: tokens, TokensReported: true,
+					}
+				})
+				runner := newCoordinatorRunnerForTestWithDefinition(
+					t,
+					loopRun,
+					&coordinatorRun,
+					nil,
+					coordinatorRunnerOutputs{outputs: map[int][]GenerationOutput{1: {
+						{Generation: 1, NodeID: "work", Status: generationOutputSucceeded, OutputRef: `{}`, Attempt: 1},
+						{Generation: 1, NodeID: "review", Status: generationOutputPending, Attempt: 1},
+					}}},
+					dsl.Definition{
+						Contract: dsl.Contract{Verification: []dsl.GateCriterion{{
+							ID: "done", Type: dsl.CriterionAgentJudge, Rubric: "Check the result",
+						}}},
+						Graph: dsl.Graph{
+							Nodes: []dsl.Node{lifecycleNode("work"), {
+								ID: "review", Class: dsl.NodeClassControl, Kind: string(dsl.ControlGate),
+								Criteria: []dsl.GateCriterion{{
+									ID: "quality", Type: dsl.CriterionAgentJudge, Rubric: "Check the work",
+								}},
+							}},
+							Edges: []dsl.Edge{{From: "work", To: "review"}},
+						},
+					},
+					WithCoordinatorGateEvaluator(gate.NewEvaluator(gate.WithJudgeRunner(judge))),
+				)
+				key := execution.Key{
+					WorkspaceID: string(loopRun.WorkspaceID),
+					RunID:       string(loopRun.ID),
+					ExecutionID: coordinatorRun.ID,
+				}
+				executions := &judgeTokenExecutions{lease: execution.Lease{
+					Key: key, Kind: execution.KindCoordinator, Status: execution.StatusRunning,
+				}}
+				plans := &judgeTokenPlanStore{errs: tc.commitErrs}
+				executor, err := NewCoordinatorExecutor(
+					executions,
+					plans,
+					&interruptedPlanner{CoordinatorPlanner: runner, errs: tc.planErrs},
+					NewStoreFinalizer(),
+				)
+				if err != nil {
+					t.Fatalf("NewCoordinatorExecutor() error = %v", err)
+				}
+
+				_, err = executor.Start(t.Context(), execution.Fence{Key: key}, actorpkg.Context{})
+				if (err != nil) != (len(tc.wantFailures) > 0) {
+					t.Fatalf("Start() error = %v, want an error only for a failed coordinator", err)
+				}
+				if !slices.Equal(plans.tokens, tc.wantCommits) || !slices.Equal(executions.tokens, tc.wantFailures) {
+					t.Fatalf("settled tokens = commits:%v failures:%v, want commits:%v failures:%v",
+						plans.tokens, executions.tokens, tc.wantCommits, tc.wantFailures)
+				}
+			})
+		})
+	}
+}
+
+type criterionJudgeFunc func(gate.JudgeRequest) gate.JudgeResponse
+
+func (f criterionJudgeFunc) Judge(_ context.Context, request gate.JudgeRequest) (gate.JudgeResponse, error) {
+	return f(request), nil
+}
+
+// interruptedPlanner discards the first plans with the given errors, after their gates ran.
+type interruptedPlanner struct {
+	CoordinatorPlanner
+	errs []error
+}
+
+func (p *interruptedPlanner) Run(ctx context.Context, executionID string) (CoordinatorCompletionPlan, error) {
+	plan, err := p.CoordinatorPlanner.Run(ctx, executionID)
+	if err != nil || len(p.errs) == 0 {
+		return plan, err
+	}
+	err = p.errs[0]
+	p.errs = p.errs[1:]
+	return CoordinatorCompletionPlan{}, err
+}
+
+// judgeTokenExecutions runs the evaluation without a lease and records the tokens of a failure.
+type judgeTokenExecutions struct {
+	lease  execution.Lease
+	tokens []int64
+}
+
+func (e *judgeTokenExecutions) StartCoordinator(
+	context.Context, execution.Fence, actorpkg.Context,
+) (execution.Lease, error) {
+	return e.lease, nil
+}
+
+func (e *judgeTokenExecutions) RunWithCoordinatorLease(
+	ctx context.Context,
+	_ execution.Fence,
+	_ execution.Lease,
+	_ actorpkg.Context,
+	evaluate func(context.Context) error,
+) error {
+	return evaluate(ctx)
+}
+
+func (e *judgeTokenExecutions) GetExecution(context.Context, string) (execution.Execution, error) {
+	return execution.Execution{ID: e.lease.ExecutionID, Status: e.lease.Status}, nil
+}
+
+func (e *judgeTokenExecutions) Fail(
+	_ context.Context, _ execution.Fence, failure execution.Failure, _ actorpkg.Context,
+) (*execution.TerminalState, error) {
+	e.tokens = append(e.tokens, failure.TokensUsed)
+	return &execution.TerminalState{ExecutionID: e.lease.ExecutionID, Status: execution.StatusFailed}, nil
+}
+
+// judgeTokenPlanStore records the tokens of each commit and refuses the first commits with errs.
+type judgeTokenPlanStore struct {
+	errs   []error
+	tokens []int64
+}
+
+func (s *judgeTokenPlanStore) ApplyLoopCoordinatorPlan(
+	_ context.Context, mutation *CoordinatorPlanMutation, _ GenerationStateFinalizer,
+) (CoordinatorCompletionResult, error) {
+	commit := len(s.tokens)
+	s.tokens = append(s.tokens, mutation.TokensUsed)
+	if commit < len(s.errs) {
+		return CoordinatorCompletionResult{}, s.errs[commit]
+	}
+	return CoordinatorCompletionResult{Execution: execution.Execution{
+		ID: mutation.Fence.ExecutionID, Status: execution.StatusCompleted,
+	}}, nil
 }

@@ -23,6 +23,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		sessions.GET("/catalog-stream", handlers.StreamSessionCatalog)
 		sessions.GET("/attention-summary", handlers.SessionAttentionSummary)
 		sessions.GET("/finished-summary", handlers.SummarizeFinishedSessions)
+		sessions.GET("/agent-choices", handlers.ListSessionAgentChoices)
 		registerSessionHistoryCleanupRoutes(sessions, handlers)
 		registerSessionSearchRoutes(sessions, handlers)
 		sessions.POST("/archive-stopped", handlers.ArchiveStoppedSessions)
@@ -66,8 +67,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		workspaceSessions.POST("/:session_id/repair", handlers.RepairSession)
 		core.RegisterSessionConversationRoutes(workspaceSessions, handlers.BaseHandlers)
 		registerSessionDeriveRoutes(workspaceSessions, handlers)
-		workspaceSessions.PUT("/:session_id/runtime", handlers.SetSessionRuntime)
-		workspaceSessions.DELETE("/:session_id/runtime", handlers.ClearSessionRuntime)
+		registerSessionRuntimeRoutes(workspaceSessions, handlers)
 		registerSessionPromptRoutes(workspaceSessions, handlers)
 		registerSessionReadRoutes(workspaceSessions, handlers)
 		workspaceSessions.GET("/:session_id/recap", handlers.SessionRecap)
@@ -119,6 +119,7 @@ func registerSessionReadRoutes(sessions gin.IRouter, handlers *Handlers) {
 	sessions.GET("/:session_id/transcript/inherited", handlers.SessionInheritedTranscript)
 	sessions.GET("/:session_id/transcript/search", handlers.SessionTranscriptSearch)
 	sessions.GET("/:session_id/transcript/outline", handlers.SessionTranscriptOutline)
+	sessions.GET("/:session_id/transcript/images/:digest", handlers.SessionTranscriptImage)
 	sessions.GET("/:session_id/trace", handlers.SessionTrace)
 }
 
@@ -170,6 +171,11 @@ func registerSessionParentRoutes(workspaceSessions gin.IRouter, handlers *Handle
 	workspaceSessions.PUT("/:session_id/parent", handlers.SetSessionParent)
 	workspaceSessions.DELETE("/:session_id/parent", handlers.ClearSessionParent)
 	workspaceSessions.POST("/:session_id/move-to-profile", handlers.MoveSessionToProfile)
+}
+
+func registerSessionRuntimeRoutes(workspaceSessions gin.IRouter, handlers *Handlers) {
+	workspaceSessions.PUT("/:session_id/runtime", handlers.SetSessionRuntime)
+	workspaceSessions.DELETE("/:session_id/runtime", handlers.ClearSessionRuntime)
 }
 
 func registerSessionPromptRoutes(workspaceSessions gin.IRouter, handlers *Handlers) {

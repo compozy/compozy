@@ -1,9 +1,12 @@
 import * as React from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
 
 import { CheckIcon, ChevronRightIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { MENU_POPUP_MOTION } from "./dropdown-menu-motion";
+import { usePopupOpener } from "./hooks/use-popup-opener";
+import { HIDE_WITH_TRIGGER } from "./popup-anchor";
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
   return <MenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
@@ -33,14 +36,14 @@ function DropdownMenuContent({
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
-        className="isolate z-50 outline-none"
+        className={cn("isolate z-50 outline-none", anchor === undefined && HIDE_WITH_TRIGGER)}
         anchor={anchor}
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
       >
-        <MenuPrimitive.Popup
+        <DropdownMenuPopup
           data-slot="dropdown-menu-content"
           className={cn(
             "z-50 max-h-(--available-height) w-(--anchor-width) min-w-58 scroll-py-1.5 overscroll-contain overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1.5 text-fg shadow-pop outline-none data-closed:overflow-hidden",
@@ -52,6 +55,13 @@ function DropdownMenuContent({
       </MenuPrimitive.Positioner>
     </MenuPrimitive.Portal>
   );
+}
+
+function DropdownMenuPopup({ ref, ...props }: MenuPrimitive.Popup.Props) {
+  const popupRef = React.useRef<HTMLDivElement | null>(null);
+  const mergedRef = useMergedRefs(popupRef, ref);
+  usePopupOpener(popupRef);
+  return <MenuPrimitive.Popup ref={mergedRef} {...props} />;
 }
 
 function DropdownMenuGroup({ ...props }: MenuPrimitive.Group.Props) {
@@ -164,7 +174,7 @@ function DropdownMenuCheckboxItem({
       data-slot="dropdown-menu-checkbox-item"
       data-inset={inset}
       className={cn(
-        "relative flex cursor-default items-center min-h-8 gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-small-body text-fg outline-hidden select-none focus:bg-surface-2 focus:text-fg-strong data-inset:pl-8.5 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default items-center min-h-8 gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-small-body text-fg outline-hidden select-none focus:bg-surface-2 focus:text-fg-strong data-inset:pl-8.5 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-subtle",
         className
       )}
       checked={checked}
@@ -200,7 +210,7 @@ function DropdownMenuRadioItem({
       data-slot="dropdown-menu-radio-item"
       data-inset={inset}
       className={cn(
-        "relative flex cursor-default items-center min-h-8 gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-small-body text-fg outline-hidden select-none focus:bg-surface-2 focus:text-fg-strong data-inset:pl-8.5 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex cursor-default items-center min-h-8 gap-2 rounded-md py-1.5 pr-8 pl-2.5 text-small-body text-fg outline-hidden select-none focus:bg-surface-2 focus:text-fg-strong data-inset:pl-8.5 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&>svg:not([class*='text-'])]:text-subtle",
         className
       )}
       {...props}

@@ -13,6 +13,7 @@ import (
 type closedTab struct {
 	id, profile, workspace string
 	reason                 CloseReason
+	cause                  string
 	expires                time.Time
 }
 
@@ -78,7 +79,7 @@ func (m *Manager) rememberCloseLocked(a Actor, id string, reason CloseReason) {
 	})
 }
 
-func closedTabError(reason CloseReason) error {
+func closedTabError(reason CloseReason) *Error {
 	if reason == CloseByUser {
 		return &Error{
 			Code:    ErrorCodeTabNotFound,
@@ -96,20 +97,27 @@ func (m *Manager) wasClosed(a Actor, id string) bool {
 }
 
 func (m *Manager) closeReasonLocked(a Actor, id string) CloseReason {
+	return m.closedLocked(a, id).reason
+}
+
+func (m *Manager) closedLocked(a Actor, id string) closedTab {
 	for _, entry := range slices.Backward(m.recentlyClosed) {
 		if entry.id == id && entry.workspace == a.WorkspaceID && entry.profile == a.ProfileID &&
 			time.Now().Before(entry.expires) {
-			return entry.reason
+			return entry
 		}
 	}
-	return ""
+	return closedTab{}
 }
 
 func (m *Manager) missingLocked(a Actor, id string) error {
-	if reason := m.closeReasonLocked(a, id); reason != "" {
-		return closedTabError(reason)
+	entry := m.closedLocked(a, id)
+	if entry.reason == "" {
+		return missingTab()
 	}
-	return missingTab()
+	err := closedTabError(entry.reason)
+	err.Cause = entry.cause
+	return err
 }
 
 func canCloseTab(a Actor, owner string) bool {
@@ -344,6 +352,9 @@ func (m *Manager) closeTabAsLocked(ctx context.Context, t *liveTab, a Actor, rea
 		delete(m.tabs, t.id)
 	}
 	m.rememberCloseLocked(t.owner, t.id, reason)
+	if reason == CloseCrashed {
+		m.recentlyClosed[len(m.recentlyClosed)-1].cause = t.closeCause
+	}
 	t.closeCallsLocked(reason)
 	m.mu.Unlock()
 	t.watches.send(monitor.BrowserEvent{Condition: monitor.ReasonBrowserClosed, CloseReason: string(reason)})
@@ -367,9 +378,12 @@ func (m *Manager) journalClose(
 		return nil
 	}
 	a.LoopRunID = t.owner.LoopRunID
+	m.mu.Lock()
+	cause := t.closeCause
+	m.mu.Unlock()
 	save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return m.recordClose(save, a, view, t.values, reason)
+	return m.recordCloseCause(save, a, view, t.values, reason, cause)
 }
 
 func (m *Manager) retireMatching(ctx context.Context, match func(*liveTab) bool, reason CloseReason) error {

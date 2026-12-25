@@ -58,10 +58,11 @@ interface StartsSectionProps {
   draft: AutomationFormDraft;
   form: AutomationFormModel;
   mode: "create" | "edit";
+  number: number;
 }
 
-/** 02 Starts: three start cards decide the entity; the chosen one opens its settings. */
-export function StartsSection({ draft, form, mode }: StartsSectionProps) {
+/** Starts: three start cards decide the entity; the chosen one opens its settings. */
+export function StartsSection({ draft, form, mode, number }: StartsSectionProps) {
   const locale = useLocale();
 
   const locked = mode === "edit";
@@ -81,7 +82,7 @@ export function StartsSection({ draft, form, mode }: StartsSectionProps) {
           ? m.automation_cant_change_after_creating_make_a_new_automation({}, { locale })
           : m.automation_when_should_it_run({}, { locale })
       }
-      number={2}
+      number={number}
       title={m.automation_starts({}, { locale })}
     >
       <AutomationChoiceCards

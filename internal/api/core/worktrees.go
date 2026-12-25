@@ -26,7 +26,7 @@ func (h *BaseHandlers) ListWorktrees(c *gin.Context) {
 		return
 	}
 
-	listing, err := h.Worktrees.ListDetails(c.Request.Context(), scope.RegistryID, refresh)
+	listing, err := h.Worktrees.ListDetails(c.Request.Context(), scope.RegistryID, refresh, includeRemoved)
 	if err != nil {
 		h.respondError(c, StatusForWorktreeError(err), err)
 		return
@@ -369,13 +369,16 @@ func (h *BaseHandlers) RemoveDiscoveredWorktree(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, fmt.Errorf("api: decode remove discovered worktree request: %w", err))
 		return
 	}
-	if _, err := h.resolveProfileMutationScope(c); err != nil {
+	selection, err := h.resolveProfileMutationScope(c)
+	if err != nil {
 		h.respondProfileReadScopeError(c, err)
 		return
 	}
 	refusal, err := h.Worktrees.RemoveDiscovered(
 		c.Request.Context(), scope.RegistryID, request.Path,
-		worktree.RemoveDiscoveredOptions{Force: request.Force, ExpectStale: request.ExpectStale},
+		worktree.RemoveDiscoveredOptions{
+			ProfileID: selection.ProfileID, Force: request.Force, ExpectStale: request.ExpectStale,
+		},
 	)
 	if refusal != nil {
 		c.JSON(http.StatusConflict, WorktreeRemovalRefusalPayload(*refusal))

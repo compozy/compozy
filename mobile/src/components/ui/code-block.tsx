@@ -2,9 +2,10 @@ import * as m from "@compozy/i18n/messages/mobile_ui";
 import { useLocale } from "@compozy/i18n/react";
 import * as Clipboard from "expo-clipboard";
 import Check from "lucide-react-native/icons/check";
+import CircleAlert from "lucide-react-native/icons/circle-alert";
 import Copy from "lucide-react-native/icons/copy";
 import { memo, useEffect, useState } from "react";
-import { Text as NativeText, Pressable, ScrollView, View } from "react-native";
+import { AccessibilityInfo, Text as NativeText, Pressable, ScrollView, View } from "react-native";
 
 import { cn } from "@/lib/cn";
 
@@ -15,39 +16,42 @@ import { useCodeLines } from "./use-code-lines";
 
 export { MONO_FONT } from "@/theme/fonts";
 
-/** How long the check mark stays after a copy. */
-const COPIED_MS = 1600;
+/** How long the result stays after a copy. */
+const RESULT_MS = 1600;
+
+const COPY_STATE = {
+  ready: { icon: Copy, color: "muted-foreground", label: m.mobile_ui_copy_code },
+  copied: { icon: Check, color: "success", label: m.mobile_ui_copied },
+  failed: { icon: CircleAlert, color: "destructive", label: m.mobile_ui_couldnt_copy_code },
+} as const;
 
 function CopyButton({ code }: { code: string }) {
   const locale = useLocale();
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<keyof typeof COPY_STATE>("ready");
+  const { icon, color, label } = COPY_STATE[state];
 
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    if (state === "ready") return;
+    const timer = setTimeout(() => setState("ready"), RESULT_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [state]);
 
   const copy = async () => {
     // The clipboard answers false when the system refused the text.
     const done = await Clipboard.setStringAsync(code).catch(() => false);
-    setCopied(done);
+    const result = done ? m.mobile_ui_code_copied : m.mobile_ui_couldnt_copy_code;
+    AccessibilityInfo.announceForAccessibility(result({}, { locale }));
+    setState(done ? "copied" : "failed");
   };
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        copied ? m.mobile_ui_copied({}, { locale }) : m.mobile_ui_copy_code({}, { locale })
-      }
+      accessibilityLabel={label({}, { locale })}
       onPress={() => void copy()}
       className="size-11 items-center justify-center active:opacity-60"
     >
-      <Icon
-        icon={copied ? Check : Copy}
-        size={14}
-        color={copied ? "success" : "muted-foreground"}
-      />
+      <Icon icon={icon} size={14} color={color} />
     </Pressable>
   );
 }

@@ -148,3 +148,20 @@ open the details from the description and go back. Confirm the search and highli
 In a split window, check the full installed shelf with updates, category counts and View all links.
 At 320px, the update text can move below the count and each card still shows its title and action.
 Open a category and widen the pane to check card columns and action alignment.
+
+## Loading shapes, search columns and pending rows
+
+1. Reload Browse with a cold cache. The window shows one loading shape from the first frame until the
+   catalog arrives: the shelf line, then three sections of cards. The first card does not move when
+   the section names replace their placeholders.
+2. Reload `/marketplace?kind=mcps`, a category page and a search. The first loads as a server list,
+   the second as one grid without a shelf, and the third as one grid under the shelf.
+3. Search at 720px of catalog width. The results keep two columns, as the sections and the category
+   pages do.
+4. Press Add on a row. The logo, the name and the description dim. "Adding…" and its spinner keep
+   their full contrast.
+5. View all ends on the right edge of the cards below it. The shelf shows its update count without a
+   second dot.
+6. Open Add in Portuguese. Each menu item stays on one line.
+
+QA impact 2026-12-25: this section is new and is not walked.

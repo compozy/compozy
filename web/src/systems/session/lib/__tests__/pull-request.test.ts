@@ -445,6 +445,17 @@ describe("agent prompts", () => {
     expect(address).toContain("#932");
     expect(address).toContain(DX_PR.url);
   });
+
+  it("Should write the prompt in the language of the person who sends it", () => {
+    expect(buildFixChecksPrompt(DX_PR, "pt-BR")).toBe(
+      `As verificações do pull request #932 (${DX_PR.url}) falharam no commit ${DX_PR.head_sha}. ` +
+        `Verificações com falha: ${DX_PR.checks.failed_names.join(", ")}.\n\n` +
+        "Investigue cada falha, corrija a causa e faça push da correção para esta branch."
+    );
+    expect(buildAddressReviewPrompt(DX_PR, "pt-BR")).toMatch(
+      /^O pull request #932 .+\n\nLeia os comentários da revisão/
+    );
+  });
 });
 
 // Invariant: linked work reads in the daemon's order, grouped but never re-sorted, so the header,

@@ -130,7 +130,7 @@ func (b *Builder) addArtifacts(
 	if err := b.addConfigArtifact(ctx, writer, manifest); err != nil {
 		return err
 	}
-	if err := b.addLogTailArtifact(ctx, writer, manifest); err != nil {
+	if err := b.addTailArtifacts(ctx, writer, manifest); err != nil {
 		return err
 	}
 	if err := b.addVersionsArtifact(ctx, writer, manifest); err != nil {
@@ -173,6 +173,7 @@ func (b *Builder) addSnapshotArtifacts(
 			maxBytes: b.eventSummaryMaxBytes(),
 		},
 		{path: "sessions.json", enabled: true, snapshot: b.Sources.Sessions, maxBytes: artifactMax},
+		{path: "crash-bundles.json", enabled: true, snapshot: b.Sources.CrashBundles, maxBytes: artifactMax},
 	}
 	for _, spec := range specs {
 		if err := b.addSnapshotArtifact(

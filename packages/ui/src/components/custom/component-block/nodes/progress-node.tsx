@@ -78,7 +78,7 @@ function SegmentedMeter({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0">
           {label ? <div className="text-meta font-medium text-fg">{label}</div> : null}
-          <div className="mt-0.5 text-metric leading-7 font-medium text-fg-strong">
+          <div className="mt-0.5 text-kpi-value leading-7 font-semibold text-fg-strong">
             {percentText(clampUnit(sum))}
           </div>
         </div>

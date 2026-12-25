@@ -10,10 +10,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -84,7 +88,11 @@ func TestDurableLineage(t *testing.T) {
 			t.Cleanup(func() {
 				p := child
 				p.SessionID = "lineage-test"
-				result := procutil.TerminateObservedProcess(context.Background(), p, 100*time.Millisecond)
+				result := procutil.TerminateScannedProcesses(
+					context.Background(),
+					[]procutil.ScannedTermination{{Process: p, Lineage: true}},
+					100*time.Millisecond,
+				)[0]
 				if result.Outcome != "terminated" && result.Outcome != "already_exited" {
 					t.Errorf("clean up child: %+v", result)
 				}
@@ -278,4 +286,190 @@ func TestInitialProcessScanRecovery(t *testing.T) {
 			t.Fatalf("recovered snapshot=%+v error=%v", snapshot, err)
 		}
 	})
+}
+
+const terminationHelperEnv = "COMPOZY_SESSION_TERMINATION_HELPER"
+
+// Invariant: a stop of several sessions is one operation. Every process gets SIGTERM before a grace period ends,
+// each of them gets an audit row, and an unselected session keeps its process.
+// Owning layer/canonical suite: sessionprocess termination with real processes.
+func TestTerminateSessions(t *testing.T) {
+	if os.Getenv(terminationHelperEnv) == "1" {
+		exitAfterInputCloses()
+		return
+	}
+	t.Run("Should stop the processes of the selected sessions together", func(t *testing.T) {
+		source := &sessionTreeSource{}
+		helpers := make(map[string]*terminationHelper)
+		for _, id := range []string{"sess-tree-root", "sess-tree-child", "sess-tree-other"} {
+			source.owners = append(source.owners, sessionprocess.Owner{
+				SessionID: id, ProfileID: store.DefaultProfileID, WorkspaceID: "ws-tree", Name: id,
+			})
+			helpers[id] = startTerminationHelper(t, id)
+		}
+		db, err := globaldb.OpenGlobalDB(t.Context(), filepath.Join(t.TempDir(), "global.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		service, err := sessionprocess.New(t.Context(), source, db, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(service.Shutdown)
+		selected := []string{"sess-tree-root", "sess-tree-child"}
+		signaled := make(chan error, 1)
+		go func() {
+			// Each process waits for the signal of the other one. A stop in sequence would kill the first process.
+			var failures []error
+			for _, id := range selected {
+				if line, err := helpers[id].output.ReadString('\n'); err != nil || line != "stopping\n" {
+					failures = append(failures, fmt.Errorf("%s reported %q: %v", id, line, err))
+				}
+			}
+			for _, id := range selected {
+				failures = append(failures, helpers[id].input.Close())
+			}
+			signaled <- errors.Join(failures...)
+		}()
+		scans := source.scans.Load()
+		results, err := service.TerminateSessions(t.Context(), selected, func(owner sessionprocess.Owner) bool {
+			return owner.WorkspaceID == "ws-tree"
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(results) != len(selected) {
+			t.Fatalf("results = %+v, want one for each selected session", results)
+		}
+		if err := <-signaled; err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range selected {
+			helper := helpers[id]
+			if !slices.ContainsFunc(results, func(result sessionprocess.Result) bool {
+				return result.PID == helper.pid && result.Outcome == "terminated"
+			}) {
+				t.Fatalf("results = %+v, want %s terminated", results, id)
+			}
+			if err := helper.wait(); err != nil {
+				t.Fatalf("%s did not get time to exit: %v", id, err)
+			}
+		}
+		if got := source.audited(); !slices.Equal(got, slices.Sorted(slices.Values(selected))) {
+			t.Fatalf("audited sessions = %v, want %v", got, selected)
+		}
+		if got := source.scans.Load() - scans; got != 2 {
+			t.Fatalf("session scans = %d, want one before and one after the stop", got)
+		}
+		if !procutil.Alive(helpers["sess-tree-other"].pid) {
+			t.Fatal("the stop reached a session that was not selected")
+		}
+	})
+}
+
+type sessionTreeSource struct {
+	processSource
+	owners       []sessionprocess.Owner
+	scans        atomic.Int32
+	terminations []string
+}
+
+func (s *sessionTreeSource) Owners(context.Context) ([]sessionprocess.Owner, error) {
+	s.scans.Add(1)
+	return s.owners, nil
+}
+
+func (s *sessionTreeSource) Owner(context.Context, string) (sessionprocess.Owner, bool, error) {
+	return sessionprocess.Owner{}, false, nil
+}
+
+func (s *sessionTreeSource) RecordTermination(
+	_ context.Context,
+	p sessionprocess.Process,
+	_ sessionprocess.Result,
+) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.terminations = append(s.terminations, p.Owner.SessionID)
+	return nil
+}
+
+func (s *sessionTreeSource) audited() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Sorted(slices.Values(s.terminations))
+}
+
+// exitAfterInputCloses reports SIGTERM and then waits for its input to close.
+func exitAfterInputCloses() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM)
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		_, _ = io.Copy(io.Discard, os.Stdin)
+	}()
+	fmt.Print("ready\n")
+	select {
+	case <-signals:
+		fmt.Print("stopping\n")
+	case <-closed:
+	}
+	<-closed
+}
+
+type terminationHelper struct {
+	pid    int
+	input  io.Closer
+	output *bufio.Reader
+	wait   func() error
+}
+
+func startTerminationHelper(t *testing.T, sessionID string) *terminationHelper {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), executable, "-test.run=^TestTerminateSessions$")
+	command.Env = append(
+		os.Environ(),
+		terminationHelperEnv+"=1",
+		"COMPOZY_SESSION_ID="+sessionID,
+		"COMPOZY_HOME="+t.TempDir(),
+	)
+	procutil.ConfigureCommandSession(command)
+	input, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	helper := &terminationHelper{
+		pid: command.Process.Pid, input: input, output: bufio.NewReader(output), wait: sync.OnceValue(command.Wait),
+	}
+	t.Cleanup(func() {
+		if err := command.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("kill %s: %v", sessionID, err)
+		}
+		if err := helper.wait(); err != nil {
+			if _, expected := errors.AsType[*exec.ExitError](err); !expected && !errors.Is(err, context.Canceled) {
+				t.Errorf("wait for %s: %v", sessionID, err)
+			}
+		}
+	})
+	if line, err := helper.output.ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("%s start = %q, %v", sessionID, line, err)
+	}
+	return helper
 }

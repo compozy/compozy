@@ -4,7 +4,7 @@ area: ET
 title: Answer permission requests and questions from the phone
 persona: Iris
 journey: J-operate-from-phone
-expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision."
+expected: "The Needs you tab lists pending permission requests and questions from all online computers, oldest first, with a badge count. A permission card shows a title in plain words and the exact command or file change. For another tool it shows the complete input. When the input is missing, it says so and \"Allow once\" is not the main action. It says when a command cannot be undone. Up to three choices show, the rest are under \"More choices\", and every choice stays reachable. In an open session, the request takes the place of the composer and shows its position (\"1/2\") when more wait. An answer needs a biometric check when app lock is on and the last check is older than 1 minute. The first answer wins: a later answer shows \"Already answered on {device name}\", \"…on another device\", \"…on the computer\", or \"…by an agent\" from `resolved_by`, and expired or canceled requests show their copy. A double tap sends one decision. A decision that the user makes just before the app leaves the screen still arrives."
 entry_points: Phone app Needs you tab and badge; permission card; question card; request dock of the session screen; GET …/interactions/{request_id}
 qa_status: untested
 bug_ids:
@@ -55,6 +55,18 @@ Walk (E2E-006, US-017–US-019, US-008.AC-2, Business Rule 24):
    need you." shows.
 9. Keep a notification for more than 24 hours after its request is resolved, then tap it: "This
    request is no longer available."
+10. Select **Allow once** and lock the phone at once. The session continues on the computer while the
+    phone stays locked. Repeat with the network off, and turn the network on before you unlock the
+    phone. The app sends the decision again without a tap and the card shows its result. Without a
+    network, the card says that your answer was not confirmed.
+11. With a request on the phone, freeze the daemon of an online computer for 15 seconds:
+    `kill -STOP <daemon pid>`, then `kill -CONT <daemon pid>`. The request and the badge stay on the
+    phone. "Couldn't read {computer}. Trying again." shows until the next read works. The line about
+    an offline computer does not show for a computer that the Computers tab calls online. Repeat, and
+    leave the app and return while the daemon is frozen. The request and the badge stay again.
+
+QA impact 2026-12-24: step 10 added for a decision that finishes after the app leaves the screen, and
+step 11 for a computer that answers too late. Not walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging

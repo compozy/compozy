@@ -41,6 +41,9 @@ type Skill struct {
 	RootDir                string
 	ResourceScope          resources.ResourceScope
 	Diagnostics            SkillDiagnostics
+
+	// bodyLine is the line of SKILL.md where the body starts, or zero when no file was parsed.
+	bodyLine int
 }
 
 // CommandCandidate is one exact skill definition projected for slash discovery.
@@ -132,6 +135,10 @@ type MCPServerDecl struct {
 	Args      []string          `yaml:"args,omitempty"`
 	Env       map[string]string `yaml:"env,omitempty"`
 	SecretEnv map[string]string `yaml:"secret_env,omitempty"`
+	// CWD is an absolute folder or a folder inside the project of the session.
+	CWD         string                      `yaml:"cwd,omitempty"          json:"cwd,omitempty"`
+	HomePolicy  compozyconfig.MCPHomePolicy `yaml:"home_policy,omitempty"  json:"home_policy,omitempty"`
+	ToolTimeout string                      `yaml:"tool_timeout,omitempty" json:"tool_timeout,omitempty"`
 }
 
 // Provenance stores marketplace install metadata for a skill.

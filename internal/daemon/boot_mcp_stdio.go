@@ -1,18 +1,43 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
+	"github.com/compozy/compozy/internal/session"
 )
 
-// bootMCPStdioPool owns the daemon-wide stdio MCP process pool. It runs after the daemon lock is
-// held, so every home under the pool root belongs to an earlier generation of this daemon home.
+// remoteMCPSessionObserver closes the sessions that a stopped conversation has on remote MCP servers.
+// When only the agent process stops, the idle limit of the pool owns them.
+type remoteMCPSessionObserver struct{ sessions *mcppkg.RemoteSessionPool }
+
+var _ sessionLifecycleObserver = remoteMCPSessionObserver{}
+
+func (remoteMCPSessionObserver) OnSessionCreated(context.Context, *session.Session) {}
+
+func (o remoteMCPSessionObserver) OnSessionStopped(_ context.Context, stopped *session.Session) {
+	if stopped != nil && sessionStopEndsTerminals(stopped.Info()) {
+		o.sessions.CloseSession(stopped.ID)
+	}
+}
+
+// bootMCPStdioPool owns the daemon-wide stdio MCP process pool and the sessions of remote MCP servers.
+// It runs after the daemon lock is held, so every home under the pool root belongs to an earlier
+// generation of this daemon home.
 func (d *Daemon) bootMCPStdioPool(state *bootState, cleanup *bootCleanup) error {
 	settings := state.cfg.MCP.Stdio
+	operatorHome, err := compozyconfig.ResolveOperatorHomeDir(d.homePaths)
+	if err != nil && state.logger != nil {
+		// The pool then uses the home of the process.
+		state.logger.Warn("daemon: find the operator home for stdio MCP servers", "error", err)
+	}
 	pool, err := mcppkg.NewStdioSessionPool(mcppkg.StdioPoolConfig{
 		Root:               filepath.Join(d.homePaths.HomeDir, "cache", "mcp"),
+		HomesDir:           filepath.Join(d.homePaths.HomeDir, "mcp", "homes"),
+		OperatorHome:       operatorHome,
 		IdleTimeout:        settings.IdleTimeout,
 		ConnectTimeout:     settings.ConnectTimeout,
 		MaxConcurrentCalls: settings.MaxConcurrentCalls,
@@ -23,6 +48,8 @@ func (d *Daemon) bootMCPStdioPool(state *bootState, cleanup *bootCleanup) error 
 	}
 	cleanup.add(pool.Close)
 	state.mcpStdioPool = pool
+	state.mcpRemoteSessions = mcppkg.NewRemoteSessionPool(settings.IdleTimeout, state.logger)
+	cleanup.add(state.mcpRemoteSessions.Close)
 	removed, err := pool.SweepOrphanHomes()
 	if err != nil && state.logger != nil {
 		state.logger.Warn("daemon: sweep orphaned stdio MCP homes", "error", err)

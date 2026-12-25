@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"net"
 	"net/http"
 	"strings"
 
@@ -18,20 +17,6 @@ func isAppTokenMutationRequest(request *http.Request) bool {
 	default:
 		return true
 	}
-}
-
-func requestSourceIP(request *http.Request) string {
-	if request == nil {
-		return "unknown"
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(request.RemoteAddr))
-	if err == nil && strings.TrimSpace(host) != "" {
-		return host
-	}
-	if remote := strings.TrimSpace(request.RemoteAddr); remote != "" {
-		return remote
-	}
-	return "unknown"
 }
 
 func isAppTokenStreamRequest(request *http.Request) bool {

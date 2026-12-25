@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 	"github.com/compozy/compozy/internal/diagnostics"
@@ -58,7 +59,7 @@ func WrapFailure(kind store.FailureKind, summary string, err error) error {
 	if !store.ValidFailureKind(kind) {
 		kind = failureKindForError(err, store.FailureUnknown)
 	}
-	summary = providerFailureDiagnosticSummary(err, failureDiagnosticSummary(summary, err.Error()))
+	summary = providerFailureDiagnosticSummary(err, failureDiagnosticSummary(summary, err.Error()), time.Now())
 	return &FailureError{
 		Kind:    kind,
 		Summary: diagnostics.RedactAndBound(summary, maxFailureSummaryBytes),
@@ -69,6 +70,10 @@ func WrapFailure(kind store.FailureKind, summary string, err error) error {
 // FailureFromError extracts a redacted session failure from a typed or
 // classifiable error.
 func FailureFromError(err error, fallback store.FailureKind) (*store.SessionFailure, bool) {
+	return failureFromErrorAt(err, fallback, time.Now())
+}
+
+func failureFromErrorAt(err error, fallback store.FailureKind, now time.Time) (*store.SessionFailure, bool) {
 	if err == nil {
 		return nil, false
 	}
@@ -84,6 +89,7 @@ func FailureFromError(err error, fallback store.FailureKind) (*store.SessionFail
 				providerFailureDiagnosticSummary(
 					err,
 					firstTrimmedNonEmpty(failureErr.Summary, err.Error()),
+					now,
 				),
 				maxFailureSummaryBytes,
 			),
@@ -99,7 +105,7 @@ func FailureFromError(err error, fallback store.FailureKind) (*store.SessionFail
 		Kind:       kind,
 		ReasonCode: npxFailureReason(err),
 		Summary: diagnostics.RedactAndBound(
-			providerFailureDiagnosticSummary(err, err.Error()),
+			providerFailureDiagnosticSummary(err, err.Error(), now),
 			maxFailureSummaryBytes,
 		),
 	}
@@ -210,15 +216,38 @@ func IsLoadSessionTimeout(err error) bool {
 }
 
 // requestErrorIndicatesProviderMismatch is the single matcher for the provider's
-// account/backend mismatch wording. Both phrases must be present so an unrelated error that
-// merely mentions a provider is never classified as permanent.
+// account/backend mismatch. The current codex-acp names it in data.reason, and the app-server
+// names it in a fixed sentence. An older adapter sends only the wording of a chat, and both of its
+// phrases must be present so an unrelated error that merely mentions a provider is never
+// classified as permanent.
 func requestErrorIndicatesProviderMismatch(err error) bool {
 	reqErr, ok := errors.AsType[*acpsdk.RequestError](err)
 	if !ok || reqErr == nil {
 		return false
 	}
+	if data, structured := reqErr.Data.(map[string]any); structured {
+		switch data["reason"] {
+		case "model_provider_mismatch", "model_provider_not_configured", "model_provider_policy_conflict":
+			return true
+		}
+	}
 	text := strings.ToLower(strings.TrimSpace(requestErrorDiagnosticText(reqErr)))
-	return strings.Contains(text, "this chat uses ") && strings.Contains(text, "but your current provider is ")
+	return strings.Contains(text, "cannot change this thread's model provider") ||
+		strings.Contains(text, "this chat uses ") && strings.Contains(text, "but your current provider is ")
+}
+
+// missingThreadPhrases are the texts with which codex-acp and the Claude CLI report a stored thread
+// that no longer exists. codex-acp sends them in the details of a generic internal error.
+var missingThreadPhrases = []string{
+	"no rollout found for thread id",
+	"no rollout found for conversation id",
+	"thread not loaded:",
+	"thread not found:",
+	"no conversation found with session id",
+}
+
+func requestErrorIndicatesMissingThread(reqErr *acpsdk.RequestError) bool {
+	return providerTextContainsAny(strings.ToLower(requestErrorDiagnosticText(reqErr)), missingThreadPhrases...)
 }
 
 func requestErrorIndicatesPeerDisconnect(reqErr *acpsdk.RequestError) bool {

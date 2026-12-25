@@ -44,6 +44,7 @@ type MonitorWait struct {
 	Pattern    string         `json:"pattern,omitempty"     yaml:"pattern,omitempty"`
 	Delay      string         `json:"delay,omitempty"       yaml:"delay,omitempty"`
 	Branch     string         `json:"branch,omitempty"      yaml:"branch,omitempty"`
+	Head       string         `json:"head,omitempty"        yaml:"head,omitempty"`
 	Targets    MonitorTargets `json:"targets,omitempty"     yaml:"targets,omitempty"`
 	States     []string       `json:"states,omitempty"      yaml:"states,omitempty"`
 }

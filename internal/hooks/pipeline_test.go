@@ -292,6 +292,65 @@ func TestPipelineExecuteSkipsNonRequiredHookFailure(t *testing.T) {
 	}
 }
 
+// Suite: internal/hooks pipeline
+// Invariant: an executor panic becomes a hook failure, so the failure policy
+// of the hook decides and the daemon continues.
+// Boundary IN: pipeline.execute.
+// Boundary OUT: subprocess execution.
+func TestPipelineExecuteTurnsExecutorPanicIntoHookFailure(t *testing.T) {
+	t.Parallel()
+
+	newPipe := func(required bool) pipeline[pipelineTestPayload, pipelineTestPatch] {
+		return pipeline[pipelineTestPayload, pipelineTestPatch]{
+			event: HookSessionPreCreate,
+			hooks: func(pipelineTestPayload) []*ResolvedHook {
+				return []*ResolvedHook{
+					testPipelineHook(HookSessionPreCreate, "hook-1", required, 0, pipelineTestExecutor{
+						kind: HookExecutorSubprocess,
+						execute: func(context.Context, RegisteredHook, []byte) ([]byte, error) {
+							panic("executor defect")
+						},
+					}),
+					testPipelineHook(HookSessionPreCreate, "hook-2", false, 0, pipelineTestExecutor{
+						kind: HookExecutorSubprocess,
+						execute: func(context.Context, RegisteredHook, []byte) ([]byte, error) {
+							return []byte(`{"append":"B"}`), nil
+						},
+					}),
+				}
+			},
+			apply:  applyPipelineTestPatch,
+			encode: encodeJSON[pipelineTestPayload],
+			decode: decodeJSONStrict[pipelineTestPatch],
+			denied: func(patch pipelineTestPatch) bool { return patch.Deny },
+		}
+	}
+
+	t.Run("Should stop the event when a required hook panics", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := newPipe(true).execute(t.Context(), pipelineTestPayload{Value: "A"})
+		if err == nil || !strings.Contains(err.Error(), `hook "hook-1" executor panic: executor defect`) {
+			t.Fatalf("execute() error = %v, want the panic of hook-1", err)
+		}
+		if result.Value != "A" {
+			t.Fatalf("result.Value = %q, want %q", result.Value, "A")
+		}
+	})
+
+	t.Run("Should continue with the next hook when an optional hook panics", func(t *testing.T) {
+		t.Parallel()
+
+		result, err := newPipe(false).execute(t.Context(), pipelineTestPayload{Value: "A"})
+		if err != nil {
+			t.Fatalf("execute() error = %v, want nil", err)
+		}
+		if result.Value != "AB" {
+			t.Fatalf("result.Value = %q, want %q", result.Value, "AB")
+		}
+	})
+}
+
 func TestPipelineExecuteWithNoMatchingHooksReturnsOriginalPayload(t *testing.T) {
 	t.Parallel()
 

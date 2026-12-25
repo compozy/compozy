@@ -81,7 +81,7 @@ func TestSpawnDetachedDaemonProcess(t *testing.T) {
 		if len(backups) == 0 {
 			t.Fatal("structured log did not rotate")
 		}
-		stdio, err := os.ReadFile(daemonStdioLogPath(homePaths))
+		stdio, err := os.ReadFile(homePaths.DaemonStdioLogFile)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,12 +106,27 @@ func TestSpawnDetachedDaemonProcessInjectsMirrorOverrideEnv(t *testing.T) {
 		if waitErr == nil || !strings.Contains(waitErr.Error(), "mirror=0") {
 			t.Fatalf("child error = %v", waitErr)
 		}
-		data, err := os.ReadFile(daemonStdioLogPath(homePaths))
+		data, err := os.ReadFile(homePaths.DaemonStdioLogFile)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(string(data), "mirror=0") {
 			t.Fatalf("stdio = %q", data)
+		}
+	})
+}
+
+func TestCaptureServiceOutput(t *testing.T) {
+	t.Run("Should stop the copy of the daemon log to stderr", func(t *testing.T) {
+		t.Setenv("COMPOZY_TEST_DAEMON_MODE", "service-output")
+		t.Setenv("COMPOZY_INTERNAL_LOG_MIRROR_STDERR", "1")
+		t.Setenv("COMPOZY_HOME", t.TempDir())
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := exec.CommandContext(t.Context(), executable, daemonDaemonKey, daemonStartKey).Run(); err != nil {
+			t.Fatalf("child error = %v, want a disabled copy", err)
 		}
 	})
 }
@@ -139,6 +154,16 @@ func runDetachedDaemonTestChild() int {
 			return 2
 		}
 		return 1
+	case "service-output":
+		captureServiceOutput(context.Background(), commandDeps{
+			resolveHome: func() (compozyconfig.HomePaths, error) {
+				return compozyconfig.ResolveHomePathsFrom(os.Getenv("COMPOZY_HOME"))
+			},
+		})
+		if compozylogger.MirrorToStderrEnabled(os.Getenv) {
+			return 1
+		}
+		return 0
 	case "rotate":
 		paths, err := compozyconfig.ResolveHomePathsFrom(os.Getenv("COMPOZY_HOME"))
 		if err != nil {

@@ -1,100 +1,48 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const cliReferenceRoot = resolve(siteRoot, "content/docs/cli");
-const landingRoot = resolve(siteRoot, "components/landing");
+import { installSteps } from "@/components/landing/content";
+import { bundledExtensions } from "../marketplace-bundled";
+import {
+  ADD_SOURCE_COMMAND,
+  extensionEntries,
+  installCommand,
+  marketplaceSearchCommand,
+} from "../marketplace-catalog";
+import { cliInvocations, undocumentedCommand } from "../cli-reference-test-utils";
+import { FIRST_RUN_COMMANDS } from "../release/install-commands";
 
-type LandingSnippet = {
-  path: string;
-  name: string;
-  code: string;
-};
+/** The surfaces outside the documentation pages that show a `compozy` command. */
+const SURFACES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["landing install steps", installSteps("en").map(step => step.command)],
+  ["docs home", FIRST_RUN_COMMANDS],
+  ["marketplace sources", [ADD_SOURCE_COMMAND]],
+  [
+    "marketplace entries",
+    extensionEntries.flatMap(entry => [marketplaceSearchCommand(entry), installCommand(entry)]),
+  ],
+  ["built-in extensions", bundledExtensions.map(extension => extension.statusCommand)],
+];
 
-function listFiles(dir: string, suffix: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const fullPath = resolve(dir, entry);
-    const stat = statSync(fullPath);
-    if (stat.isDirectory()) {
-      files.push(...listFiles(fullPath, suffix));
-      continue;
-    }
-    if (stat.isFile() && fullPath.endsWith(suffix)) {
-      files.push(fullPath);
-    }
-  }
-  return files.sort();
+/** What the CLI reference does not document in `line`: a subcommand, an argument or a flag. */
+function undocumented(line: string): string[] {
+  return cliInvocations(line).flatMap(words => undocumentedCommand(words) ?? []);
 }
 
-function landingSnippets(): LandingSnippet[] {
-  return listFiles(landingRoot, ".tsx").flatMap(file => {
-    const source = readFileSync(file, "utf8");
-    return [...source.matchAll(/const\s+(\w+_CODE)\s*=\s*`([\s\S]*?)`;/g)].map(match => ({
-      path: relative(siteRoot, file),
-      name: match[1] ?? "",
-      code: match[2] ?? "",
-    }));
+describe("CLI snippets outside the documentation pages", () => {
+  it.each(SURFACES)("shows only documented commands and flags in the %s", (_surface, commands) => {
+    expect(commands.length).toBeGreaterThan(0);
+    expect(commands.filter(command => !command.startsWith("compozy "))).toEqual([]);
+    expect(commands.flatMap(undocumented)).toEqual([]);
   });
-}
 
-function generatedCLICommands(): Set<string> {
-  const commands = new Set<string>();
-  for (const file of listFiles(cliReferenceRoot, ".mdx")) {
-    const match = readFileSync(file, "utf8").match(/^## (compozy(?: [^\n]+)?)/m);
-    if (match?.[1]) {
-      commands.add(match[1].trim());
-    }
-  }
-  return commands;
-}
+  it("opens the first session with one command on the landing and on the docs home", () => {
+    expect(FIRST_RUN_COMMANDS.at(-1)).toBe(installSteps("en").at(-1)?.command);
+  });
 
-function extractCompozyCommandPrefixes(line: string, generatedCommands: Set<string>): string[] {
-  const commands: string[] = [];
-  const tokens = line
-    .replace(/^[\s$>]+/, "")
-    .split(/\s+/)
-    .map(token => token.replace(/^[("'`]+|[)"'`,;]+$/g, ""))
-    .filter(Boolean);
-
-  for (let index = 0; index < tokens.length; index += 1) {
-    if (tokens[index] !== "compozy") {
-      continue;
-    }
-
-    let longest = "";
-    for (let end = index + 1; end <= tokens.length; end += 1) {
-      const candidate = tokens.slice(index, end).join(" ");
-      if (generatedCommands.has(candidate)) {
-        longest = candidate;
-      }
-    }
-    commands.push(longest);
-  }
-  return commands;
-}
-
-function commandNameViolations(): string[] {
-  const generatedCommands = generatedCLICommands();
-  return landingSnippets().flatMap(snippet =>
-    snippet.code
-      .replaceAll("\\\n", " ")
-      .split("\n")
-      .flatMap(line =>
-        extractCompozyCommandPrefixes(line, generatedCommands).map(command => ({
-          command,
-          line,
-        }))
-      )
-      .filter(({ command }) => command === "")
-      .map(({ line }) => `${snippet.path}:${snippet.name}: ${line.trim()}`)
-  );
-}
-
-describe("landing CLI snippets", () => {
-  it("uses command names that exist in the generated CLI reference", () => {
-    expect(commandNameViolations()).toEqual([]);
+  it("reports a removed subcommand and an unknown flag", () => {
+    expect(undocumented("compozy gateway status")).toEqual(["compozy gateway"]);
+    expect(undocumented("compozy session new --folder-name docs")).toEqual([
+      "compozy session new --folder-name",
+    ]);
   });
 });

@@ -111,6 +111,18 @@ func (p *Process) Call(ctx context.Context, method string, params, result any) e
 	return p.transport.call(ctx, method, params, result)
 }
 
+// WaitIdle returns when no outbound call waits for its response, or when ctx ends.
+// A new call can start after it returns, so the caller must stop new work first.
+func (p *Process) WaitIdle(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("subprocess: context is required")
+	}
+	if p == nil || p.transport == nil {
+		return nil
+	}
+	return p.transport.waitIdle(ctx)
+}
+
 // Shutdown performs cooperative shutdown when transport is enabled, then escalates signals if needed.
 func (p *Process) Shutdown(ctx context.Context) error {
 	if ctx == nil {

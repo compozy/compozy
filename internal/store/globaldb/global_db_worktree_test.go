@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -68,7 +69,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatalf("malformed cached PR error = %T: %v, want *json.UnmarshalTypeError", readErr, readErr)
 			}
 			t.Logf("real batch decode error = %v; returned entries = %d", readErr, len(entries))
-			rows, err := fixture.ListAggregate(ctx)
+			rows, err := fixture.ListAggregate(ctx, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,7 +82,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			}
 			scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 			allowed := map[string]bool{"ws-bench-0": true, "ws-bench-1": true}
-			listing, err := service.ListAggregate(ctx, scope, allowed)
+			listing, err := service.ListAggregate(ctx, scope, allowed, false)
 			if err != nil || listing == nil || len(listing.Worktrees) != 6 {
 				t.Fatalf("partial PR failure listing = %#v, %v", listing, err)
 			}
@@ -121,7 +122,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		listing, err := service.ListAggregate(ctx, store.ReadScope{ProfileID: store.DefaultProfileID},
-			map[string]bool{"ws-bench-0": true})
+			map[string]bool{"ws-bench-0": true}, false)
 		if err != nil || listing == nil || len(listing.Worktrees) != 1 ||
 			listing.Worktrees[0].Status == nil || listing.Worktrees[0].ForgeStatus != nil {
 			t.Fatalf("failed single PR lookup = %#v, %v", listing, err)
@@ -152,7 +153,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		rows, err := fixture.ListAggregate(ctx)
+		rows, err := fixture.ListAggregate(ctx, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,6 +161,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			ctx,
 			store.ReadScope{ProfileID: store.DefaultProfileID},
 			map[string]bool{"ws-bench-0": true, "ws-bench-1": true},
+			false,
 		)
 		if err != nil || listing == nil || len(listing.Worktrees) != len(rows) {
 			t.Fatalf("aggregate listing = %#v, %v", listing, err)
@@ -179,7 +181,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatalf("listing row %d = %#v, want PR %d and idle activity", index, item, number)
 			}
 		}
-		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 6 {
+		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 1 {
 			t.Fatalf(
 				"aggregate reads = workspace:%d PR:%d status:%d",
 				fixture.resolves,
@@ -188,7 +190,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			)
 		}
 		fixture.resolves, fixture.pullReads, fixture.statusReads = 0, 0, 0
-		detail, err := service.ListDetails(ctx, "ws-bench-1", false)
+		detail, err := service.ListDetails(ctx, "ws-bench-1", false, false)
 		if err != nil || detail == nil || len(detail.Worktrees) != 3 {
 			t.Fatalf("workspace listing = %#v, %v", detail, err)
 		}
@@ -199,13 +201,74 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Fatalf("workspace listing leaked PR identity: %#v", item)
 			}
 		}
-		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 3 {
+		if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 1 {
 			t.Fatalf(
 				"workspace reads = workspace:%d PR:%d status:%d",
 				fixture.resolves,
 				fixture.pullReads,
 				fixture.statusReads,
 			)
+		}
+	})
+
+	// Invariant: the tombstones of removed worktrees only accumulate, so a default listing never reads
+	// them, and the number of reads does not grow with the rows.
+	// Owner: inspection service over the real SQLite repository; canonical worktree store suite.
+	t.Run("Should read removed worktrees only for a reader that asks for them", func(t *testing.T) {
+		t.Parallel()
+		fixture, service := newWorktreeInspectionFixture(t, 3)
+		ctx := t.Context()
+		guard := &worktreeInspectionGuard{db: fixture.db}
+		worktreepkg.WithSessionGuard(guard)(service)
+		live := sessionInfoForWorkspaceStateIndexTest("live", "ws-bench-0", "active", time.Now())
+		if err := fixture.db.RegisterSession(ctx, &live); err != nil {
+			t.Fatal(err)
+		}
+		for _, statement := range []string{
+			`UPDATE sessions SET worktree_id = 'wt-0-1' WHERE id = 'live'`,
+			`UPDATE worktrees SET state = 'removed' WHERE id = 'wt-0-0'`,
+		} {
+			if _, err := fixture.db.db.ExecContext(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, list := range map[string]func(bool) (*worktreepkg.DetailedListing, error){
+			"workspace": func(includeRemoved bool) (*worktreepkg.DetailedListing, error) {
+				return service.ListDetails(ctx, "ws-bench-0", false, includeRemoved)
+			},
+			"aggregate": func(includeRemoved bool) (*worktreepkg.DetailedListing, error) {
+				return service.ListAggregate(ctx, store.ReadScope{ProfileID: store.DefaultProfileID},
+					map[string]bool{"ws-bench-0": true}, includeRemoved)
+			},
+		} {
+			for includeRemoved, want := range map[bool][]string{
+				false: {"wt-0-1", "wt-0-2"}, true: {"wt-0-0", "wt-0-1", "wt-0-2"},
+			} {
+				fixture.statusReads, guard.reads = 0, 0
+				listing, err := list(includeRemoved)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got []string
+				for _, item := range listing.Worktrees {
+					got = append(got, item.Worktree.ID)
+					running := item.AgentActivity == worktreepkg.AgentActivityRunning
+					if item.Status == nil || running != (item.Worktree.ID == "wt-0-1") {
+						t.Errorf("%s row = %#v, want its status and activity", name, item)
+					}
+				}
+				slices.Sort(got)
+				if !slices.Equal(got, want) || fixture.statusReads != 1 || guard.reads != 1 {
+					t.Errorf("%s listing (removed: %t) = %v with %d status and %d session reads, want %v with 1 and 1",
+						name, includeRemoved, got, fixture.statusReads, guard.reads, want)
+				}
+			}
+		}
+		for includeRemoved, want := range map[bool]int{false: 2, true: 3} {
+			if statuses, err := fixture.ListStatuses(ctx, "ws-bench-0", includeRemoved); err != nil ||
+				len(statuses) != want {
+				t.Errorf("statuses (removed: %t) = %d, %v, want %d", includeRemoved, len(statuses), err, want)
+			}
 		}
 	})
 
@@ -253,6 +316,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 				t.Context(),
 				store.ReadScope{ProfileID: store.DefaultProfileID},
 				map[string]bool{"ws-bench-0": true},
+				false,
 			)
 			if err != nil || listing == nil || len(listing.Worktrees) != 3 {
 				t.Fatalf("transient resolution listing = %#v, %v", listing, err)
@@ -273,7 +337,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 					t.Fatalf("listing row %d lost its cached PR after resolver recovery: %#v", index, item)
 				}
 			}
-			if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 3 {
+			if fixture.resolves != 2 || fixture.pullReads != 1 || fixture.statusReads != 1 {
 				t.Fatalf("recovered listing reads = workspace:%d PR:%d status:%d",
 					fixture.resolves, fixture.pullReads, fixture.statusReads)
 			}
@@ -303,7 +367,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
-		listing, err := service.ListAggregate(ctx, scope, map[string]bool{"ws-bench-0": true})
+		listing, err := service.ListAggregate(ctx, scope, map[string]bool{"ws-bench-0": true}, false)
 		if err != nil || listing == nil || len(listing.Worktrees) != 1 || listing.Worktrees[0].Worktree.ID != "wt-0-0" {
 			t.Fatalf("scoped listing = %#v, %v", listing, err)
 		}
@@ -317,7 +381,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 		fixture.resolves, fixture.pullReads, fixture.statusReads = 0, 0, 0
 		for _, allowed := range []map[string]bool{nil, {}, {"ws-bench-0": false}} {
-			listing, err := service.ListAggregate(ctx, scope, allowed)
+			listing, err := service.ListAggregate(ctx, scope, allowed, false)
 			if err != nil || listing == nil || len(listing.Worktrees) != 0 {
 				t.Fatalf("empty authorization = %#v, %v", listing, err)
 			}
@@ -329,6 +393,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 			ctx,
 			store.ReadScope{AllProfiles: true},
 			map[string]bool{"ws-bench-0": true},
+			false,
 		)
 		if err != nil || listing == nil || len(listing.Worktrees) != 2 {
 			t.Fatalf("explicit aggregate scope = %#v, %v", listing, err)
@@ -341,7 +406,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		ctx := t.Context()
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 		allowed := map[string]bool{"ws-bench-0": true}
-		if _, err := service.ListAggregate(ctx, scope, allowed); err != nil {
+		if _, err := service.ListAggregate(ctx, scope, allowed, false); err != nil {
 			t.Fatal(err)
 		}
 		root := t.TempDir()
@@ -385,7 +450,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		listing, err := service.ListAggregate(ctx, scope, allowed)
+		listing, err := service.ListAggregate(ctx, scope, allowed, false)
 		if err != nil || listing == nil || len(listing.Worktrees) != 2 {
 			t.Fatalf("fresh listing = %#v, %v", listing, err)
 		}
@@ -400,7 +465,7 @@ func TestGlobalDBWorktreeStore(t *testing.T) {
 		}
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
-		if _, err := service.ListAggregate(canceled, scope, allowed); !errors.Is(err, context.Canceled) {
+		if _, err := service.ListAggregate(canceled, scope, allowed, false); !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled aggregate = %v", err)
 		}
 	})
@@ -1536,13 +1601,13 @@ func BenchmarkWorktreeAggregateInspection(b *testing.B) {
 	fixture, service := newWorktreeInspectionFixture(b, 32)
 	scope := store.ReadScope{ProfileID: store.DefaultProfileID}
 	allowed := map[string]bool{"ws-bench-0": true, "ws-bench-1": true}
-	if _, err := service.ListAggregate(ctx, scope, allowed); err != nil {
+	if _, err := service.ListAggregate(ctx, scope, allowed, false); err != nil {
 		b.Fatal(err)
 	}
 	fixture.resolves, fixture.pullReads, fixture.statusReads = 0, 0, 0
 	b.ReportAllocs()
 	for b.Loop() {
-		listing, err := service.ListAggregate(ctx, scope, allowed)
+		listing, err := service.ListAggregate(ctx, scope, allowed, false)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -1699,6 +1764,39 @@ func (s *worktreeInspectionStore) ReadPullRequests(
 func (s *worktreeInspectionStore) GetStatus(ctx context.Context, workspaceID, id string) (*worktreepkg.Status, error) {
 	s.statusReads++
 	return s.WorktreeRepo.GetStatus(ctx, workspaceID, id)
+}
+
+func (s *worktreeInspectionStore) ListStatuses(
+	ctx context.Context,
+	workspaceID string,
+	includeRemoved bool,
+) (map[string]worktreepkg.Status, error) {
+	s.statusReads++
+	return s.WorktreeRepo.ListStatuses(ctx, workspaceID, includeRemoved)
+}
+
+func (s *worktreeInspectionStore) ListAggregateStatuses(
+	ctx context.Context,
+	includeRemoved bool,
+) (map[string]worktreepkg.Status, error) {
+	s.statusReads++
+	return s.WorktreeRepo.ListAggregateStatuses(ctx, includeRemoved)
+}
+
+// worktreeInspectionGuard counts the session reads of a listing.
+type worktreeInspectionGuard struct {
+	db    *GlobalDB
+	reads int
+}
+
+func (g *worktreeInspectionGuard) HasActiveSession(ctx context.Context, workspaceID, id string) (bool, error) {
+	g.reads++
+	return g.db.HasActiveWorktreeSession(ctx, workspaceID, id)
+}
+
+func (g *worktreeInspectionGuard) ActiveSessionWorktrees(ctx context.Context) (map[string]bool, error) {
+	g.reads++
+	return g.db.ActiveSessionWorktrees(ctx)
 }
 
 // Invariant: unlink survives automatic refresh, manual relink restores, and metadata survives removal/reopen.

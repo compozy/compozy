@@ -102,12 +102,20 @@ func (s *Service) finishDeletingCheckout(ctx context.Context, checkout store.Bil
 	return ErrUnavailable
 }
 
+// cancelForDeletion cancels at Stripe with no open transaction. A stop between the cancellation and the save
+// leaves the row entitled, and the next attempt repeats the request with the same idempotency key.
 func (s *Service) cancelForDeletion(ctx context.Context, sub plan.Subscription) (plan.Subscription, error) {
 	if s.cfg.Stripe == nil {
 		return sub, ErrUnavailable
 	}
-	var current plan.Subscription
-	err := s.db.Transaction(ctx, func(q *store.Queries) error {
+	current, entitled, err := s.entitledSubscription(ctx, s.db.Queries, sub.ID)
+	if err != nil || !entitled {
+		return current, err
+	}
+	if err := s.cfg.Stripe.cancelSubscription(ctx, current.ID); err != nil {
+		return current, err
+	}
+	err = s.db.Transaction(ctx, func(q *store.Queries) error {
 		if err := q.LockStripeSubscription(ctx, sub.ID); err != nil {
 			return err
 		}
@@ -115,19 +123,24 @@ func (s *Service) cancelForDeletion(ctx context.Context, sub plan.Subscription) 
 			return err
 		}
 		var err error
-		current, err = q.BillingSubscription(ctx, sub.ID)
+		current, entitled, err = s.entitledSubscription(ctx, q, sub.ID)
+		if err != nil || !entitled {
+			// The webhook of this cancellation can save the final state first.
+			return err
+		}
 		now := s.cfg.Now()
-		if err != nil || !current.Entitled(s.cfg.MonthlyPrice, s.cfg.AnnualPrice, now) {
-			return err
-		}
-		if err := s.cfg.Stripe.cancelSubscription(ctx, current.ID); err != nil {
-			return err
-		}
 		current.Status, current.EndsAt = stripeStatusCanceled, now
 		current.CancelAtPeriodEnd = false
 		return q.SaveStripeSubscription(ctx, current, now)
 	})
 	return current, err
+}
+
+func (s *Service) entitledSubscription(
+	ctx context.Context, q *store.Queries, id string,
+) (plan.Subscription, bool, error) {
+	current, err := q.BillingSubscription(ctx, id)
+	return current, err == nil && current.Entitled(s.cfg.MonthlyPrice, s.cfg.AnnualPrice, s.cfg.Now()), err
 }
 
 type stripeInvoicePayment struct {

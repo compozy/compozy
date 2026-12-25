@@ -1,6 +1,7 @@
 package acpadapter
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/compozy/compozy/internal/subprocess"
 )
@@ -64,6 +66,20 @@ func TestNPMRegistryAnswers(t *testing.T) {
 		if _, err := client.deprecated(t.Context(), "pi-acp", "1.2.0"); err == nil {
 			t.Fatal("deprecated() accepted another version")
 		}
+	})
+	t.Run("Should stop the output read when a detached child keeps the output open", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			output, _ := io.Pipe()
+			read := make(chan error, 1)
+			go func() {
+				_, err := io.Copy(io.Discard, output)
+				read <- err
+			}()
+			if err := drainNPMOutput(output, read); !errors.Is(err, io.ErrClosedPipe) {
+				t.Fatalf("drainNPMOutput() error = %v, want io.ErrClosedPipe", err)
+			}
+		})
 	})
 	t.Run("Should trust the npm cache only for a locked install", func(t *testing.T) {
 		t.Parallel()

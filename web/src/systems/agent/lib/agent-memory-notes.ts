@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
-import { agentDateTimeFormatter } from "./agent-date-time";
 import * as m from "@compozy/i18n/messages/agent_editors";
+import { foldSearchText, localeFormatter } from "@compozy/ui";
 import type { AgentMemoryBudget } from "../types";
 
 /** A rule binds the agent every turn and only the person can change it; anything else is a note. */
@@ -131,8 +131,8 @@ export function memoryNoteMatches(note: MemoryNote, filter: MemoryFilter, search
   if (filter === "learned" && !note.learnedIn) return false;
   if (filter === "yours" && note.learnedIn) return false;
   if (filter === "rules" && !isMemoryRule(note)) return false;
-  const haystack = `${note.text} ${note.learnedIn ?? ""}`.toLowerCase();
-  return haystack.includes(search.trim().toLowerCase());
+  const haystack = foldSearchText(`${note.text} ${note.learnedIn ?? ""}`);
+  return haystack.includes(foldSearchText(search.trim()));
 }
 
 export function localDate(date: Date) {
@@ -146,12 +146,12 @@ export function memoryNoteExpired(note: Pick<MemoryNote, "until">, today: string
   return note.until !== undefined && note.until < today;
 }
 
-const THIS_YEAR = agentDateTimeFormatter({
+const THIS_YEAR = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
   timeZone: "UTC",
 });
-const OTHER_YEAR = agentDateTimeFormatter({
+const OTHER_YEAR = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
   year: "numeric",

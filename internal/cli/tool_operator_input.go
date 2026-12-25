@@ -2,13 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/spf13/cobra"
+)
+
+const (
+	toolInputStdin       = "-"
+	toolInputNoticeDelay = 2 * time.Second
+	toolInputNoticeText  = "Waiting for JSON input on stdin. Use --input '{}' for a tool that needs no input."
 )
 
 func runToolCatalogCommand(cmd *cobra.Command, deps commandDeps, run func(toolCatalogClient) error) error {
@@ -90,12 +98,12 @@ func resolveToolInvokeInput(cmd *cobra.Command, flags toolInvokeFlags) (json.Raw
 		)
 	}
 	if inlineChanged {
-		return parseToolInputJSON("input", flags.input)
+		return resolveInlineToolInput(cmd, flags.input)
 	}
 	if inputFile != "" {
 		return readToolInputFile(cmd, inputFile)
 	}
-	stdinContent, err := readOptionalCommandInput(cmd.InOrStdin())
+	stdinContent, err := readOptionalCommandInput(cmd.Context(), cmd.InOrStdin(), toolInputNotice(cmd))
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +124,7 @@ func resolveToolApprovalInput(cmd *cobra.Command, flags toolApprovalFlags) (json
 		)
 	}
 	if inlineChanged {
-		return parseToolInputJSON("input", flags.input)
+		return resolveInlineToolInput(cmd, flags.input)
 	}
 	if inputFile != "" {
 		return readToolInputFile(cmd, inputFile)
@@ -124,13 +132,32 @@ func resolveToolApprovalInput(cmd *cobra.Command, flags toolApprovalFlags) (json
 	return nil, nil
 }
 
+func resolveInlineToolInput(cmd *cobra.Command, input string) (json.RawMessage, error) {
+	if strings.TrimSpace(input) == toolInputStdin {
+		return readToolInputFile(cmd, toolInputStdin)
+	}
+	return parseToolInputJSON("input", input)
+}
+
+// toolInputNotice explains why a command waits. A pipe that another process keeps open sends no end.
+func toolInputNotice(cmd *cobra.Command) func() {
+	return func() { cmd.PrintErrln(commandLabel(cmd, toolInputNoticeText)) }
+}
+
 func readToolInputFile(cmd *cobra.Command, path string) (json.RawMessage, error) {
 	var payload []byte
 	var err error
-	if path == "-" {
-		payload, err = io.ReadAll(cmd.InOrStdin())
+	if path == toolInputStdin {
+		payload, err = readWithNotice(
+			cmd.Context(),
+			toolInputNoticeDelay,
+			toolInputNotice(cmd),
+			func() ([]byte, error) {
+				return io.ReadAll(cmd.InOrStdin())
+			},
+		)
 		if err != nil {
-			return nil, wrapCLIError("cli: read tool input stdin", err)
+			return nil, promptReadError("cli: read tool input stdin", err)
 		}
 	} else {
 		payload, err = os.ReadFile(path)
@@ -153,7 +180,8 @@ func parseToolInputJSON(field string, raw string) (json.RawMessage, error) {
 	return json.RawMessage(compacted.String()), nil
 }
 
-func readOptionalCommandInput(reader io.Reader) (string, error) {
+// readOptionalCommandInput reads standard input when it is not a terminal. A slow read calls notice.
+func readOptionalCommandInput(ctx context.Context, reader io.Reader, notice func()) (string, error) {
 	if reader == nil {
 		return "", nil
 	}
@@ -167,9 +195,11 @@ func readOptionalCommandInput(reader io.Reader) (string, error) {
 		}
 	}
 
-	data, err := io.ReadAll(reader)
+	data, err := readWithNotice(ctx, toolInputNoticeDelay, notice, func() ([]byte, error) {
+		return io.ReadAll(reader)
+	})
 	if err != nil {
-		return "", wrapCLIError("cli: read stdin", err)
+		return "", promptReadError("cli: read stdin", err)
 	}
 	return string(data), nil
 }

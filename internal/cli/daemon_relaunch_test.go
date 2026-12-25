@@ -79,8 +79,8 @@ func TestDaemonPreflightCommandReportsBootReadiness(t *testing.T) {
 		if err != nil {
 			t.Fatalf("executeRootCommand() error = %v", err)
 		}
-		if report := decodeReport(t, stdout); !report.OK || len(report.Migrations) != 1 {
-			t.Fatalf("report = %+v, want a passing report with the global migration plan", report)
+		if report := decodeReport(t, stdout); !report.OK || len(report.Migrations) != 2 {
+			t.Fatalf("report = %+v, want a passing report with the global and telemetry migration plans", report)
 		}
 	})
 

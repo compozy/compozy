@@ -1,3 +1,4 @@
+import * as m from "@compozy/i18n/messages/skill";
 import { useLocale } from "@compozy/i18n/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -70,6 +71,8 @@ export function useSkillExpose(
   const last =
     exposeMutation.submittedAt >= unexposeMutation.submittedAt ? exposeMutation : unexposeMutation;
   const failure = last.error instanceof SkillExposeError ? last.error : null;
+  // A request that never got an answer has no daemon sentence to show.
+  const requestFailure = last.isError ? m.skill_the_request_failed_try_again({}, { locale }) : null;
 
   return {
     pendingTargets,
@@ -80,7 +83,7 @@ export function useSkillExpose(
         : null,
     isPending,
     results: skillExposeResultViews(failure?.results ?? last.data?.results ?? [], locale),
-    failure: failure?.message ?? null,
+    failure: failure?.message ?? requestFailure,
     rolledBack: failure?.rolledBack ?? false,
     expose: targets => exposeMutation.mutate({ targets, workspaceId }),
     unexpose: targets => unexposeMutation.mutate({ targets, workspaceId }),

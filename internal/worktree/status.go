@@ -76,13 +76,9 @@ func (s *Service) persistStatus(ctx context.Context, item Worktree) (*Status, er
 // collectStatus reads the checkout's Git status without persisting it. A Git
 // read failure is reported through ReadError so callers keep one result shape.
 func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
-	statusOutput, stderr, err := s.runner.Run(ctx, item.Path, "status", "--porcelain=v2", "--branch", "-z")
+	parsed, stderr, err := s.readCheckoutStatus(ctx, item.Path)
 	if err != nil {
 		return s.statusReadFailure(item, stderr, err)
-	}
-	parsed, err := ParseStatusV2(statusOutput)
-	if err != nil {
-		return s.statusReadFailure(item, nil, err)
 	}
 	merged := Numstat{}
 	if parsed.DirtyFiles > 0 {
@@ -106,7 +102,11 @@ func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
 	}
 	var aheadOfBase *int
 	if !parsed.HasUpstream && item.BaseRef != "" {
-		stdout, _, countErr := s.runner.Run(ctx, item.Path, "rev-list", "--count", item.BaseRef+"..HEAD")
+		// A merge of the default branch brings commits that the recorded base does not have. They are not commits of
+		// this branch.
+		stdout, _, countErr := s.runner.Run(
+			ctx, item.Path, "rev-list", "--count", item.BaseRef+"..HEAD", "--not", "--remotes=*/HEAD",
+		)
 		if countErr == nil {
 			if count, parseErr := strconv.Atoi(strings.TrimSpace(string(stdout))); parseErr == nil {
 				aheadOfBase = &count
@@ -123,6 +123,27 @@ func (s *Service) collectStatus(ctx context.Context, item Worktree) Status {
 		HasUpstream: &hasUpstream, Ahead: parsed.Ahead, AheadOfBase: aheadOfBase, Behind: parsed.Behind,
 		RefreshedAt: &refreshedAt,
 	}
+}
+
+// readCheckoutStatus names the untracked files mode, because status.showUntrackedFiles=no in the Git
+// configuration of the user hides new files. A removal then deletes them without a warning.
+func (s *Service) readCheckoutStatus(ctx context.Context, path string) (GitStatus, []byte, error) {
+	stdout, stderr, err := s.runner.Run(
+		ctx, path, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z",
+	)
+	if err != nil {
+		return GitStatus{}, stderr, err
+	}
+	status, err := ParseStatusV2(stdout)
+	return status, nil, err
+}
+
+func (s *Service) readCurrentGitStatus(ctx context.Context, path string) (GitStatus, error) {
+	status, stderr, err := s.readCheckoutStatus(ctx, path)
+	if err != nil {
+		return GitStatus{}, refusal(ErrStatusUnreadable, exitCommandOutput(nil, stderr, err))
+	}
+	return status, nil
 }
 
 func (s *Service) statusReadFailure(item Worktree, stderr []byte, cause error) Status {

@@ -176,6 +176,12 @@ func (s *service) normalizeAndValidateMCPServerWrite(
 	if isMCPDefinitionSidecarTarget(target) && (len(server.Headers) > 0 || len(server.SecretHeaders) > 0) {
 		return compozyconfig.MCPServer{}, validationError(errors.New("settings: MCP headers require a config target"))
 	}
+	if workspaceID == "" {
+		// No project selects the folder, so a relative cwd could never start.
+		if _, err := compozyconfig.ResolveMCPServerDir(server, ""); err != nil {
+			return compozyconfig.MCPServer{}, validationError(fmt.Errorf("settings: MCP server %q: %w", name, err))
+		}
+	}
 	if err := s.validateMCPServerWrite(
 		ctx,
 		scope,
@@ -318,7 +324,7 @@ func (s *service) finishMCPServerWrite(
 			root,
 			name,
 			target,
-			*secretCleanup,
+			secretCleanup,
 			secretMutations,
 			importing,
 		)

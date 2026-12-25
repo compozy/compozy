@@ -12,8 +12,8 @@ import (
 	"reflect"
 )
 
+// maxLineBytes limits one line and one event of a stream that Decode reads.
 const maxLineBytes = 1024 * 1024
-const maxEventBytes = maxLineBytes
 
 // Event is one parsed server-sent event frame.
 type Event struct {
@@ -36,6 +36,12 @@ var ErrStop = errors.New("sse: stop stream")
 // context-aware, such as an HTTP response body whose request carries ctx. The
 // handler runs synchronously and must return before Decode can continue or stop.
 func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
+	return DecodeWithLimit(ctx, reader, maxLineBytes, handler)
+}
+
+// DecodeWithLimit is Decode for a caller that owns the limit of one line and one event. A daemon
+// writes a complete tool result as one line, so its own client needs more than the default.
+func DecodeWithLimit(ctx context.Context, reader io.Reader, maxBytes int, handler Handler) error {
 	if ctx == nil {
 		return fmt.Errorf("sse: context is required")
 	}
@@ -47,7 +53,7 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 	}
 
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(nil, maxLineBytes)
+	scanner.Buffer(nil, maxBytes)
 
 	event := Event{}
 	emit := func() (bool, error) {
@@ -67,7 +73,7 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 			return err
 		}
 
-		shouldEmit, err := decodeLine(scanner.Bytes(), &event)
+		shouldEmit, err := decodeLine(scanner.Bytes(), &event, maxBytes)
 		if err != nil {
 			return err
 		}
@@ -86,6 +92,9 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
+		if errors.Is(err, bufio.ErrTooLong) {
+			return fmt.Errorf("sse: event exceeds %d bytes: %w", maxBytes, err)
+		}
 		return fmt.Errorf("sse: read stream: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -103,7 +112,7 @@ func Decode(ctx context.Context, reader io.Reader, handler Handler) error {
 
 // The scanner reuses line. Each emitted Event owns its fields, including Data,
 // so a handler can keep it while the decoder reads subsequent frames.
-func decodeLine(line []byte, event *Event) (bool, error) {
+func decodeLine(line []byte, event *Event, maxBytes int) (bool, error) {
 	if len(line) == 0 {
 		return true, nil
 	}
@@ -123,7 +132,7 @@ func decodeLine(line []byte, event *Event) (bool, error) {
 	case "event":
 		event.Event = string(value)
 	case "data":
-		if err := event.appendDataLine(value); err != nil {
+		if err := event.appendDataLine(value, maxBytes); err != nil {
 			return false, err
 		}
 	}
@@ -131,7 +140,7 @@ func decodeLine(line []byte, event *Event) (bool, error) {
 	return false, nil
 }
 
-func (e *Event) appendDataLine(line []byte) error {
+func (e *Event) appendDataLine(line []byte, maxBytes int) error {
 	// A present but empty data field still contributes a line to the frame.
 	if e.Data == nil && len(line) == 0 {
 		e.Data = json.RawMessage{}
@@ -141,8 +150,8 @@ func (e *Event) appendDataLine(line []byte) error {
 	if e.Data != nil {
 		extraBytes++
 	}
-	if len(e.Data)+extraBytes > maxEventBytes {
-		return fmt.Errorf("sse: event exceeds %d bytes", maxEventBytes)
+	if len(e.Data)+extraBytes > maxBytes {
+		return fmt.Errorf("sse: event exceeds %d bytes", maxBytes)
 	}
 	if e.Data != nil {
 		e.Data = append(e.Data, '\n')

@@ -48,6 +48,12 @@ interface NavigationHistoryLoader {
   setJumpActive: Dispatch<SetStateAction<boolean>>;
 }
 
+interface TrailJump {
+  readIndex: () => SessionSequenceIndex;
+  loadOlderUntil: (sequence: number) => Promise<boolean>;
+  jumpToSequence: (sequence: number) => Promise<void>;
+}
+
 interface NavigationLanding {
   readIndex: () => SessionSequenceIndex;
   latest: RefObject<NavigationLiveState>;
@@ -135,5 +141,19 @@ export async function landNavigationSequence(
       throw new Error(m.web_chat_that_message_did_not_come_into_view({}, { locale: getLocale() }));
   } finally {
     setJumpActive(false);
+  }
+}
+
+/** A jump from the trail: loads older pages while the message is missing, then lands on it. */
+export async function jumpToTrailSequence(
+  sequence: number,
+  { readIndex, loadOlderUntil, jumpToSequence }: TrailJump
+): Promise<void> {
+  try {
+    const loaded =
+      isSequenceLoaded(readIndex().range, sequence) || (await loadOlderUntil(sequence));
+    if (loaded) await jumpToSequence(sequence);
+  } catch (error) {
+    console.error("Failed to jump to the message", error);
   }
 }

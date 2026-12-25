@@ -36,7 +36,7 @@ func handleTerminalServerFrame(
 ) (bool, error) {
 	switch frame.Op {
 	case terminalwire.ServerOpOutput:
-		return false, consumeTerminalOutput(conn, writes, output, frame, ackPending, afterSeq, attachedSeq)
+		return false, consumeTerminalOutput(conn, writes, output, frame, ackPending, afterSeq, *attachedSeq)
 	case terminalwire.ServerOpAttached:
 		return false, consumeTerminalAttached(output, frame.Payload, afterSeq, attachedSeq)
 	case terminalwire.ServerOpRedactedInput:
@@ -58,7 +58,7 @@ func consumeTerminalOutput(
 	frame terminalwire.Frame,
 	ackPending *int,
 	afterSeq *uint64,
-	attachedSeq *uint64,
+	attachedSeq uint64,
 ) error {
 	written, err := writeTerminalStreamBytes(output, frame.Payload, "cli: write terminal output")
 	if err != nil {
@@ -74,12 +74,12 @@ func consumeTerminalOutput(
 	if written < 0 {
 		return terminalPermanentError(cliErrorf("cli: terminal output writer returned a negative byte count"))
 	}
-	if *attachedSeq > 0 {
-		*afterSeq = max(*afterSeq, *attachedSeq)
-		*attachedSeq = 0
-	} else {
-		*afterSeq = max(*afterSeq, frame.Seq+uint64(written))
+	next := frame.Seq + uint64(written)
+	if frame.Seq < attachedSeq {
+		// The replay can arrive in several frames. A lost connection resumes after the last one.
+		next = min(next, attachedSeq)
 	}
+	*afterSeq = max(*afterSeq, next)
 	return nil
 }
 

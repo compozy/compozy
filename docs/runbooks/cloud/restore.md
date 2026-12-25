@@ -2,7 +2,7 @@
 
 Neon Launch retains seven days of point-in-time recovery. The hourly security log and nightly Postgres custom-format dump are stored separately in each environment's R2 bucket. The bucket lock `retain-30d` protects objects for 30 days. The lifecycle rule `expire-31d` expires them on day 31 and aborts incomplete multipart uploads after one day.
 
-Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environments for unattended jobs on `main`. Bind the matching environment's `COMPOZY_CLOUD_NEON_DIRECT_URL`, `COMPOZY_CLOUD_R2_ENDPOINT`, `COMPOZY_CLOUD_R2_BACKUP_BUCKET`, `COMPOZY_CLOUD_R2_ACCESS_KEY_ID` and `COMPOZY_CLOUD_R2_SECRET_ACCESS_KEY`. Use the bucket-scoped credentials. Keep the production deploy reviewer on the separate `production` environment. Check the latest successful dump and hourly shipment during on-call handover.
+Set up the `cloud-backups-staging` and `cloud-backups-production` GitHub environments for unattended jobs on `main`. Bind the matching environment's `COMPOZY_CLOUD_NEON_DIRECT_URL`, `COMPOZY_CLOUD_R2_ENDPOINT`, `COMPOZY_CLOUD_R2_BACKUP_BUCKET`, `COMPOZY_CLOUD_R2_ACCESS_KEY_ID` and `COMPOZY_CLOUD_R2_SECRET_ACCESS_KEY`. Use the bucket-scoped credentials. Keep the production deploy reviewer on the separate `production` environment. Bind also the variables `COMPOZY_CLOUD_GRAFANA_PROM_URL` and `COMPOZY_CLOUD_GRAFANA_PROM_USER` and the secret `COMPOZY_CLOUD_GRAFANA_PROM_TOKEN`. With them, each job reports its success, and the [backup alerts](monitoring.md) find a job that stopped. Check the latest successful dump and hourly shipment during on-call handover.
 
 ## Cut over
 

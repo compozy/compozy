@@ -36,7 +36,7 @@ Turn on export in the daemon. The keys are operator-only and take effect after a
 compozy config set observability.otel.enabled true
 compozy config set observability.otel.endpoint http://localhost:4318
 compozy config set observability.otel.metric_interval 15s   # default 60s
-compozy daemon stop && compozy daemon start
+compozy daemon restart
 compozy status   # OTel: ok
 ```
 

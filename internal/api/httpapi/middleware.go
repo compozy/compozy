@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/api/ginutil"
 	"github.com/compozy/compozy/internal/api/requestorigin"
 	"github.com/compozy/compozy/internal/config"
 	"github.com/gin-gonic/gin"
@@ -32,67 +32,7 @@ var errRequestBodyTooLarge = core.ErrRequestBodyTooLarge
 
 const maxAPIRequestBodyBytes int64 = 4 << 20
 
-func requestLoggingMiddleware(logger *slog.Logger) gin.HandlerFunc {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
-	return func(c *gin.Context) {
-		started := time.Now()
-		c.Next()
-
-		level := requestLogLevel(c.Request.Method, c.Writer.Status())
-		if !logger.Enabled(c.Request.Context(), level) {
-			return
-		}
-		logger.Log(
-			c.Request.Context(), level,
-			"httpapi: request",
-			"method", c.Request.Method,
-			"path", c.FullPath(),
-			"status", c.Writer.Status(),
-			"latency_ms", time.Since(started).Milliseconds(),
-			"client_ip", c.ClientIP(),
-			"client_id", requestClientID(c.GetHeader("X-Compozy-Client-ID")),
-			"app_token_id", c.GetString(appTokenIDKey),
-		)
-	}
-}
-
-func requestLogLevel(method string, status int) slog.Level {
-	switch {
-	case status >= http.StatusInternalServerError:
-		return slog.LevelError
-	case status >= http.StatusBadRequest:
-		return slog.LevelWarn
-	case method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions:
-		return slog.LevelDebug
-	default:
-		return slog.LevelInfo
-	}
-}
-
-// Client IDs are opaque labels, never credentials or arbitrary log content.
-func requestClientID(value string) string {
-	if value == "" || len(value) > 80 {
-		return "unidentified"
-	}
-	for _, char := range value {
-		switch {
-		case char >= 'a' && char <= 'z', char >= 'A' && char <= 'Z',
-			char >= '0' && char <= '9', char == '-', char == '_':
-		default:
-			return "unidentified"
-		}
-	}
-	return value
-}
-
 func corsMiddleware(boundHost string) gin.HandlerFunc {
-	return corsMiddlewareWithForwardedTarget(boundHost, false)
-}
-
-func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bool) gin.HandlerFunc {
 	loopback := requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(boundHost))
 	return func(c *gin.Context) {
 		origin := strings.TrimSpace(c.GetHeader("Origin"))
@@ -103,18 +43,14 @@ func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bo
 			var ok bool
 			if appOrigin := c.GetString(appTokenOriginKey); appOrigin != "" {
 				allowedOrigin, ok = appOrigin, true
-			} else if !allowForwardedTarget {
-				if cachedOwn := c.GetString(resolvedOwnOriginKey); cachedOwn != "" {
-					allowedOrigin, ok = cachedOwn, true
-				}
-			}
-			if !ok {
+			} else if cachedOwn := c.GetString(resolvedOwnOriginKey); cachedOwn != "" {
+				allowedOrigin, ok = cachedOwn, true
+			} else {
 				allowedOrigin, ok = requestorigin.ResolveAllowedOriginForTarget(
 					origin,
-					requestorigin.RequestSchemeForTarget(c.Request, allowForwardedTarget),
+					requestorigin.RequestSchemeForTarget(c.Request),
 					c.Request.Host,
 					boundHost,
-					allowForwardedTarget,
 				)
 			}
 			if !ok {
@@ -125,7 +61,7 @@ func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bo
 		}
 
 		// Preflight and public routes can bypass the API route guard.
-		if loopback && !requestorigin.RequestTargetAllowedForMode(c.Request, boundHost, allowForwardedTarget) {
+		if loopback && !requestorigin.RequestTargetAllowedForMode(c.Request, boundHost) {
 			abortForbiddenRequest(c, errRequestHostNotAllowed)
 			return
 		}
@@ -151,22 +87,15 @@ func setBrowserAccessHeaders(headers http.Header) {
 }
 
 func resolveAllowedOrigin(origin string, requestScheme string, requestHost string, boundHost string) (string, bool) {
-	return requestorigin.ResolveAllowedOriginForTarget(origin, requestScheme, requestHost, boundHost, false)
+	return requestorigin.ResolveAllowedOriginForTarget(origin, requestScheme, requestHost, boundHost)
 }
 
 func browserRequestProtectionMiddleware(boundHost string) gin.HandlerFunc {
-	return browserRequestProtectionMiddlewareWithForwardedTarget(boundHost, false)
-}
-
-func browserRequestProtectionMiddlewareWithForwardedTarget(
-	boundHost string,
-	allowForwardedTarget bool,
-) gin.HandlerFunc {
 	loopback := requestorigin.IsLoopbackHost(requestorigin.CanonicalHost(boundHost))
 	protection := http.NewCrossOriginProtection()
 	return func(c *gin.Context) {
 		if (loopback || requestorigin.HasBrowserRequestMetadata(c.Request)) &&
-			!requestorigin.RequestTargetAllowedForMode(c.Request, boundHost, allowForwardedTarget) {
+			!requestorigin.RequestTargetAllowedForMode(c.Request, boundHost) {
 			abortForbiddenRequest(c, errRequestHostNotAllowed)
 			return
 		}
@@ -183,12 +112,27 @@ func browserRequestProtectionMiddlewareWithForwardedTarget(
 }
 
 func abortForbiddenRequest(c *gin.Context, err error) {
+	recordRefusal(c, err)
 	if isOpenAICompatiblePath(c) {
 		core.RespondOpenAIError(c, http.StatusForbidden, err, false)
 	} else {
 		c.AbortWithStatusJSON(http.StatusForbidden, contract.ErrorPayload{Error: err.Error()})
 	}
 	c.Abort()
+}
+
+// recordRefusal names the check that refused a request, because all of them answer 403.
+func recordRefusal(c *gin.Context, err error) {
+	reason := "cross_site"
+	switch {
+	case errors.Is(err, errOriginNotAllowed):
+		reason = "origin"
+	case errors.Is(err, errRequestHostNotAllowed):
+		reason = "host"
+	case errors.Is(err, errLoopbackAPIRequired), errors.Is(err, errLoopbackMCPCallbackRequired):
+		reason = "loopback_only"
+	}
+	ginutil.AddRequestAttrs(c, slog.String("refusal", reason))
 }
 
 func errorMiddleware() gin.HandlerFunc {
@@ -252,6 +196,7 @@ func loopbackAPIGuard(boundHost string) gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		recordRefusal(c, errLoopbackAPIRequired)
 		if isOpenAICompatiblePath(c) {
 			core.RespondOpenAIError(c, http.StatusForbidden, errLoopbackAPIRequired, false)
 		} else {

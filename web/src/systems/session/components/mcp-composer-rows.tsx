@@ -181,8 +181,7 @@ function RuntimeSection({
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <ProviderLogo provider={sessionMCPRuntimeProvider(view.runtimeId)} className="size-3.5" />
           <span className="truncate text-meta font-medium text-muted-foreground">
-            {runtime}
-            {m.composer_s_own_servers({}, { locale })}
+            {m.composer_own_servers_of({ runtime }, { locale })}
           </span>
           {waiting ? (
             <StatusDot tone="warning" size="sm" label={m.composer_one_needs_you({}, { locale })} />

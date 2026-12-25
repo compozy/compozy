@@ -23,6 +23,10 @@ func (h *BaseHandlers) SessionInheritedTranscript(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if err := selectToolImages(c); err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
 	childID, child, ok := h.routeSessionRead(c)
 	if !ok {
 		return
@@ -49,6 +53,10 @@ func (h *BaseHandlers) SessionInheritedTranscript(c *gin.Context) {
 func (h *BaseHandlers) SessionTranscript(c *gin.Context) {
 	query, err := parseSessionTranscriptQuery(c)
 	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	if err := selectToolImages(c); err != nil {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}

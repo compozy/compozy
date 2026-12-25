@@ -32,8 +32,8 @@ interface AutomationOptionsProps {
 }
 
 /**
- * The Options fold: retries, run limit, missed runs (schedules only) and
- * turn-on, closed by default behind a mono summary of the current values.
+ * The Options fold: retries, run limit, failure limit and missed runs
+ * (schedules only) and turn-on, closed by default behind a mono summary of the current values.
  */
 export function AutomationOptions({
   draft,
@@ -176,6 +176,7 @@ export function AutomationOptions({
             value={fireLimit(draft).window}
           />
         </OptionRow>
+        {recurring ? <FailureLimitRow draft={draft} form={form} /> : null}
         {recurring ? <MissedRunsRow draft={draft} form={form} /> : null}
         <OptionRow
           label={m.automation_turn_on_after_saving({}, { locale })}
@@ -197,6 +198,39 @@ function fireLimit(draft: AutomationFormDraft) {
   return draft.fire_limit ?? { max: 12, window: "1h" };
 }
 
+function FailureLimitRow({
+  draft,
+  form,
+}: {
+  draft: AutomationFormDraft;
+  form: AutomationFormModel;
+}) {
+  const locale = useLocale();
+
+  return (
+    <OptionRow
+      description={m.automation_failure_limit_description({}, { locale })}
+      label={m.automation_failure_limit({}, { locale })}
+    >
+      <Input
+        aria-label={m.automation_failed_runs_in_a_row({}, { locale })}
+        className="w-20 font-mono"
+        data-testid="automation-failure-limit"
+        inputMode="numeric"
+        max={1000}
+        min={0}
+        onChange={event => {
+          const failedRuns = Math.trunc(Number(event.target.value));
+          form.onFailureLimitChange(failedRuns > 0 ? failedRuns : 0);
+        }}
+        step={1}
+        type="number"
+        value={draft.failure_limit ?? 0}
+      />
+    </OptionRow>
+  );
+}
+
 function MissedRunsRow({ draft, form }: { draft: AutomationFormDraft; form: AutomationFormModel }) {
   const locale = useLocale();
 
@@ -212,7 +246,7 @@ function MissedRunsRow({ draft, form }: { draft: AutomationFormDraft; form: Auto
     >
       <NativeSelect
         aria-label={m.automation_missed_runs({}, { locale })}
-        className="w-52"
+        className="max-w-full min-w-52"
         data-testid="automation-missed-runs"
         onChange={event => {
           const next = event.target.value as MissedChoice;
@@ -286,7 +320,7 @@ function OptionRow({
           <div className="text-form-hint text-muted-foreground">{description}</div>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="flex max-w-full shrink-0 items-center gap-2">{children}</div>
     </div>
   );
 }

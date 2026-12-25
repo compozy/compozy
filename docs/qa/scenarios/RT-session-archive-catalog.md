@@ -223,3 +223,18 @@ Use `alpha` with one active and one archived session. Both have "cobalt lighthou
 5. Unarchive the session and search again. The mark is gone and the message result stays.
 
 QA impact 2026-12-23 (session search): this section is new and is not walked. `ET-session-search-all` owns the search itself.
+
+QA impact 2026-12-24 (web sweep): Archive in the web app offers Undo. Walk:
+
+1. Archive a stopped session from its row. The row leaves the list at once, and the toast names the
+   session and offers Undo. Select Undo: the session returns to the list with its history.
+2. Archive a running session. The toast adds that Undo restores it stopped. Select Undo: the session
+   returns and is stopped.
+3. Archive a parent and include its child sessions, one of them already archived. Select Undo: the
+   parent, its subagents and the children of this archive return. The child that was archived before
+   stays archived.
+4. Archive a session of a remote computer and select Undo. Only that computer restores the session.
+5. Stop the daemon after the archive and select Undo. An error toast says that the session was not
+   restored.
+
+Automated owner: `use-session-actions.test.tsx`. Live walk pending.

@@ -28,6 +28,7 @@ import { resetHostedBrowserAuth, setHostedBrowserMode } from "@/lib/hosted-brows
 import {
   GateGraceBanner,
   accountKeys,
+  formatGraceUntil,
   useAccountGateWatcher,
   type AccountSignInStreamHandlers,
   type AccountStatusPayload,
@@ -318,7 +319,7 @@ describe("Root sign-in gate and 4401 watcher (UT-120, UT-138)", () => {
     expect(await screen.findByTestId("sessions-page")).toBeInTheDocument();
     const banner = await screen.findByTestId("gate-grace-banner");
     expect(banner).toHaveTextContent(
-      /Sign-in is having problems\. CompozyOS keeps working until Dec 3, 14:00\./
+      `Sign-in is having problems. CompozyOS keeps working until ${formatGraceUntil("2026-12-03T14:00:00Z", "en")}.`
     );
     expect(screen.getByRole("button", { name: /Sign in/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Dismiss/i })).not.toBeInTheDocument();

@@ -72,11 +72,13 @@ A tabela a seguir é gerada a partir do mesmo registro de operações que contro
 
 Origens externas do navegador continuam sem acesso a recursos privilegiados. Isso inclui execução no Terminal, navegação no sistema de arquivos, configurações, Vault, gerenciamento de extensões, chamadas de ferramentas, núcleo dos agentes, acompanhamento de casos, gerenciamento de computadores e de tokens de app. A interface web do próprio CompozyOS mantém o acesso de mesma origem. O computador só autentica tokens de app no serviço HTTP local.
 
+Uma imagem, um script, um frame ou um link de outro site também não chega à API. O daemon responde `403` a cada solicitação à API que uma página de outro site inicia sem um token de app. Um endereço digitado no navegador, a CLI e os SDKs mantêm o acesso. Busque os dados com o token em vez de colocar um endereço da API em um elemento `img` ou `script`.
+
 ## Segurança
 
 Um token de app que permite enviar prompts autoriza a origem a pedir que um agente aja com as permissões da sessão. A lista de origens permitidas não isola a execução do agente. Use um workspace e um agente dedicados com as permissões de que o app precisa. Forneça tokens apenas a origens que você controla e considera confiáveis. Revogue-os quando o acesso deixar de ser necessário. O navegador precisa ter o token para enviá-lo. O código executado nessa origem também pode usá-lo. A lista de permissões não protege contra um app autorizado que tenha sido comprometido.
 
-O CompozyOS armazena um hash do segredo. O operador local pode ver IDs, nomes, origens e horários da última utilização dos tokens. Os tokens são independentes dos dispositivos pareados e não aparecem em `compozy device list`.
+O CompozyOS armazena um hash do segredo. O operador local pode ver IDs, nomes, origens e horários da última utilização dos tokens. Os tokens são independentes dos dispositivos pareados e não aparecem em `compozy remote devices list`.
 
 ## Revogue e recupere o acesso
 
@@ -92,13 +94,13 @@ O navegador só consegue ler esse 401 enquanto outro token ativo ainda permite a
 
 Crie um token que permita a origem para recuperar o acesso. Um token revogado não pode ser atualizado. Os códigos a seguir descrevem as respostas do daemon quando o cliente consegue lê-las.
 
-| Resposta                        | Significado e próxima ação                                                                           |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `403 app_origin_not_allowed`    | Adicione a origem exata à lista de origens permitidas do token desejado.                             |
-| `401 app_token_required`        | Envie o token no cabeçalho `Authorization`.                                                          |
-| `401 app_token_unauthenticated` | Substitua o segredo desconhecido ou malformado.                                                      |
-| `401 app_token_revoked`         | Peça um novo token ao operador.                                                                      |
-| `403 app_token_route_forbidden` | Use a interface de gerenciamento local para essa operação.                                           |
-| `429 app_token_rate_limited`    | Houve dez tentativas sem sucesso para esta origem em 60 segundos. Aguarde antes de tentar novamente. |
+| Resposta                        | Significado e próxima ação                                                                                                                                                                                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `403 app_origin_not_allowed`    | Adicione a origem exata à lista de origens permitidas do token desejado.                                                                                                                                                                                   |
+| `401 app_token_required`        | Envie o token no cabeçalho `Authorization`.                                                                                                                                                                                                                |
+| `401 app_token_unauthenticated` | Substitua o segredo desconhecido ou malformado.                                                                                                                                                                                                            |
+| `401 app_token_revoked`         | Peça um novo token ao operador.                                                                                                                                                                                                                            |
+| `403 app_token_route_forbidden` | Use a interface de gerenciamento local para essa operação.                                                                                                                                                                                                 |
+| `429 app_token_rate_limited`    | Houve dez tentativas sem sucesso em 60 segundos. Aguarde antes de tentar novamente. O CompozyOS conta as tentativas por origem. Para uma chamada sem origem, como a de um script, ele conta por token. Assim, um token revogado não bloqueia outro script. |
 
 Consulte [Gerencie tokens de app](/docs/apps/app-tokens) para substituir o conjunto de origens sem emitir um novo segredo.

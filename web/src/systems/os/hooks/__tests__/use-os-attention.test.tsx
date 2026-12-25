@@ -569,6 +569,43 @@ describe("useOsAttention", () => {
     ]);
   });
 
+  it.each([
+    { failure_streak: 5, paused_job: true, reason: "Paused after 5 failed runs" },
+    { failure_streak: 1, paused_job: true, reason: "Paused after 1 failed run" },
+    { failure_streak: 5, reason: "5 runs failed in a row" },
+  ])("Should say that a schedule keeps failing: $reason", ({ reason, ...streak }) => {
+    notificationResponse = {
+      snapshot: "snapshot",
+      total: 1,
+      needs_you: 1,
+      finished: 0,
+      items: [
+        {
+          id: "failure-occurrence",
+          kind: "automation-job-failure",
+          source_id: "briefing",
+          run_id: "run-5",
+          workspace_id: "ws-other",
+          workspace_label: "Other",
+          title: "Briefing",
+          detail: "daemon text",
+          occurred_at: "2026-11-18T11:30:00Z",
+          item_index: 0,
+          generation: 0,
+          redacted: false,
+          finished: false,
+          ...streak,
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useOsAttention(workspace, "live", false));
+
+    expect(result.current.sections.needsYou).toEqual([
+      expect.objectContaining({ kind: "automation-failure", automationKind: "job", reason }),
+    ]);
+  });
+
   it("Should show an ended MCP sign-in as an occurrence that names its server target", () => {
     notificationResponse = {
       snapshot: "snapshot",

@@ -29,6 +29,7 @@ type nativeLoopExecutionResultInput struct {
 	ExecutionID string `json:"execution_id"`
 	Offset      int64  `json:"offset,omitzero"`
 	Limit       int64  `json:"limit,omitzero"`
+	Encoding    string `json:"encoding,omitempty"`
 }
 
 type nativeLoopBulkReasonInput struct {
@@ -96,6 +97,14 @@ func (n *daemonNativeTools) loopExecutionResult(
 	if input.Offset < 0 || input.Limit < 0 || input.Limit > execution.MaxResultPageBytes {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, execution.ErrInvalidRange)
 	}
+	asText, err := nativeTextPageRequested(req.ToolID, input.Encoding)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
+	}
+	limit := input.Limit
+	if asText {
+		limit = nativeTextPageLimit(limit, execution.DefaultResultPageBytes)
+	}
 	workspaceID, runID, err := n.nativeLoopWorkspaceAndRunID(ctx, req.ToolID, input.WorkspaceID, input.RunID, scope)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -114,14 +123,20 @@ func (n *daemonNativeTools) loopExecutionResult(
 	}
 	page, err := reader.ReadLoopExecutionResult(ctx, execution.Key{
 		ReadScope: readScope, WorkspaceID: workspaceID, RunID: runID, ExecutionID: executionID,
-	}, input.Offset, input.Limit)
+	}, input.Offset, limit)
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLoopExecutionError(req.ToolID, err)
 	}
+	if asText {
+		return nativeLoopExecutionTextResult(req.ToolID, page, limit)
+	}
 	return structuredResult(
-		page,
-		fmt.Sprintf("execution result bytes %d–%d of %d", page.Offset, page.NextOffset, page.TotalBytes),
+		page, nativeLoopExecutionResultPreview(page.Offset, page.NextOffset, page.TotalBytes),
 	)
+}
+
+func nativeLoopExecutionResultPreview(offset int64, nextOffset int64, totalBytes int64) string {
+	return fmt.Sprintf("execution result bytes %d–%d of %d", offset, nextOffset, totalBytes)
 }
 
 func (n *daemonNativeTools) loopNodesRequeue(

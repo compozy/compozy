@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -30,12 +31,15 @@ const (
 	// elicitationCodexNoneOption is the catch-all option codex-acp appends to
 	// multiple-choice fields when the operator wants to supply a custom note.
 	elicitationCodexNoneOption = "None of the above"
-	// elicitationReasonMetaKey names the stable cause inside a decline's _meta.
+	// elicitationReasonMetaKey names the stable cause inside a refusal's _meta.
 	elicitationReasonMetaKey = "reason"
-	// elicitationReason* name the asker failures a decline reports.
-	elicitationReasonUnavailable = "unavailable"
-	elicitationReasonTimeout     = "timeout"
-	elicitationReasonFailed      = "ask_failed"
+	// elicitationReason* name the causes of a form without an operator answer.
+	elicitationReasonUnavailable     = "unavailable"
+	elicitationReasonTimeout         = "timeout"
+	elicitationReasonFailed          = "ask_failed"
+	elicitationReasonUnboundSession  = "unbound_session"
+	elicitationReasonUnsupportedMode = "unsupported_mode"
+	elicitationReasonUnsupportedForm = "unsupported_form"
 )
 
 var (
@@ -53,7 +57,10 @@ type ElicitationAsker func(ctx context.Context, question toolspkg.ClarifyQuestio
 // wireElicitationCreateParams keeps the session id that the ACP SDK union
 // drops, so a clone or foreign session cannot reach the bound operator.
 type wireElicitationCreateParams struct {
-	SessionID       string                           `json:"sessionId"`
+	SessionID string `json:"sessionId"`
+	// ToolCallID names the provider tool that asks. The form of an MCP server
+	// has no tool call.
+	ToolCallID      string                           `json:"toolCallId"`
 	Mode            string                           `json:"mode"`
 	Message         string                           `json:"message"`
 	RequestedSchema acpsdk.UnstableElicitationSchema `json:"requestedSchema"`
@@ -70,6 +77,8 @@ type elicitationQuestion struct {
 	notePrompt      string
 	noneOptionIndex int
 	values          []string
+	boolean         bool
+	approval        bool
 	multiple        bool
 	description     string
 	title           string
@@ -78,7 +87,8 @@ type elicitationQuestion struct {
 
 // handleCreateElicitation serves the agent's inbound elicitation/create
 // callback. It renders form elicitation through the operator clarification
-// broker and answers decline for anything the operator cannot see.
+// broker. A form that no operator answered never reads as an operator refusal,
+// except for a question tool, where a cancel aborts the tool.
 func (p *AgentProcess) handleCreateElicitation(
 	ctx context.Context,
 	params json.RawMessage,
@@ -87,18 +97,23 @@ func (p *AgentProcess) handleCreateElicitation(
 	if err := json.Unmarshal(params, &request); err != nil {
 		return nil, acpsdk.NewInvalidParams(map[string]any{EventTypeError: err.Error()})
 	}
+	nativeAgy := compozyconfig.IsNativeAgyACPLaunch(p.Command, p.Args)
+	questionTool := nativeAgy || elicitationIsQuestionTool(request)
 	if !p.elicitationRequestIsBound(acpsdk.SessionId(request.SessionID)) {
-		return p.declineElicitation(ctx, "unbound_session", nil), nil
+		return p.refuseElicitation(ctx, questionTool, elicitationReasonUnboundSession, nil), nil
 	}
 	if strings.TrimSpace(request.Mode) != elicitationModeForm {
-		return p.declineElicitation(ctx, "unsupported_mode", nil), nil
+		return p.refuseElicitation(ctx, questionTool, elicitationReasonUnsupportedMode, nil), nil
 	}
-	questions, dropped, err := elicitationQuestions(
-		request.Message, request.RequestedSchema, request.Meta,
-		compozyconfig.IsNativeAgyACPLaunch(p.Command, p.Args),
-	)
+	questions, dropped, err := elicitationQuestions(request.Message, request.RequestedSchema, request.Meta, nativeAgy)
 	if err != nil {
-		return p.declineElicitation(ctx, "unsupported_form", err), nil
+		return p.refuseElicitation(
+			ctx, questionTool, elicitationReasonUnsupportedForm, err,
+			"properties", slices.Sorted(maps.Keys(request.RequestedSchema.Properties)),
+		), nil
+	}
+	if !questionTool {
+		showElicitationMessage(questions)
 	}
 	if len(dropped) > 0 {
 		// The supported fields still reach the operator; record what the form lost
@@ -110,11 +125,14 @@ func (p *AgentProcess) handleCreateElicitation(
 		if outcome == elicitationOutcomeCancel {
 			return p.elicitationOutcome(ctx, outcome, nil), nil
 		}
-		return p.declineElicitation(ctx, reason, cause), nil
+		return p.refuseElicitation(ctx, questionTool, reason, cause), nil
+	}
+	if elicitationRefused(questions, answers) {
+		return p.elicitationOutcome(ctx, elicitationOutcomeDecline, nil), nil
 	}
 	content, err := elicitationContent(questions, answers)
 	if err != nil {
-		return p.declineElicitation(ctx, "invalid_answer", err), nil
+		return p.refuseElicitation(ctx, questionTool, "invalid_answer", err), nil
 	}
 	// The answer is a valid Accept. Attach the resumed turn only now, so a
 	// content-construction failure that turns into a decline cannot leave an
@@ -155,7 +173,7 @@ func (p *AgentProcess) askElicitationQuestions(
 	defer cancel()
 	if len(questions) == 0 || len(questions) > toolspkg.MaxClarifyQuestions {
 		p.logElicitationDeclined(ctx, "unsupported_form_size", "question_count", len(questions))
-		return nil, elicitationOutcomeDecline, "unsupported_form", nil
+		return nil, elicitationOutcomeDecline, elicitationReasonUnsupportedForm, nil
 	}
 	question := elicitationForm(questions, async)
 	ask := func(q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, string, string, error) {
@@ -290,17 +308,38 @@ func elicitationErrorReason(err error) string {
 	}
 }
 
-// declineElicitation answers decline with the named cause and records why the
-// operator never saw the form or could not answer it.
-func (p *AgentProcess) declineElicitation(ctx context.Context, reason string, cause error) any {
-	p.logElicitationDeclined(ctx, reason, "error", cause)
-	return p.elicitationOutcome(ctx, elicitationOutcomeDecline, elicitationDeclineMeta(reason, cause))
+// refuseElicitation answers a form without an operator answer, with the named
+// cause, and records why the operator never saw the form or could not answer it.
+func (p *AgentProcess) refuseElicitation(
+	ctx context.Context,
+	questionTool bool,
+	reason string,
+	cause error,
+	attrs ...any,
+) any {
+	p.logElicitationDeclined(ctx, reason, append([]any{"error", cause}, attrs...)...)
+	outcome := elicitationOutcomeDecline
+	if !questionTool && elicitationIsUnanswered(reason) {
+		outcome = elicitationOutcomeCancel
+	}
+	return p.elicitationOutcome(ctx, outcome, elicitationRefusalMeta(reason, cause))
 }
 
-// elicitationDeclineMeta carries the host-side cause in the only field ACP
-// reserves on decline. Providers that do not read it still receive a decline;
-// the data stays available for those that do.
-func elicitationDeclineMeta(reason string, cause error) map[string]any {
+// elicitationIsUnanswered reports the causes where no operator decided. An MCP
+// server reads decline as the user's refusal, so these causes answer cancel.
+func elicitationIsUnanswered(reason string) bool {
+	switch reason {
+	case elicitationReasonUnavailable, elicitationReasonTimeout, elicitationReasonFailed,
+		elicitationReasonUnboundSession, elicitationReasonUnsupportedMode, elicitationReasonUnsupportedForm:
+		return true
+	default:
+		return false
+	}
+}
+
+// elicitationRefusalMeta carries the host-side cause in the field ACP reserves
+// for it. A provider that does not read the field still receives the outcome.
+func elicitationRefusalMeta(reason string, cause error) map[string]any {
 	meta := map[string]any{elicitationReasonMetaKey: reason}
 	if cause != nil {
 		meta["error"] = cause.Error()
@@ -313,7 +352,10 @@ func elicitationDeclineMeta(reason string, cause error) map[string]any {
 func (p *AgentProcess) elicitationOutcome(ctx context.Context, outcome string, meta map[string]any) any {
 	if outcome == elicitationOutcomeCancel || ctx.Err() != nil {
 		return acpsdk.UnstableCreateElicitationResponse{
-			Cancel: &acpsdk.UnstableCreateElicitationCancel{Action: elicitationOutcomeCancel},
+			Cancel: &acpsdk.UnstableCreateElicitationCancel{
+				Action: elicitationOutcomeCancel,
+				Meta:   meta,
+			},
 		}
 	}
 	return acpsdk.UnstableCreateElicitationResponse{
@@ -336,14 +378,19 @@ func (p *AgentProcess) logElicitationDropped(ctx context.Context, dropped []stri
 	)
 }
 
-// logElicitationDeclined records one declined elicitation with the session ids
-// and a stable reason for operators reading daemon logs.
+// logElicitationDeclined records one form without an answer, with the session
+// ids and a stable reason. A form this client cannot show is a warning, because
+// the operator has no other sign of it.
 func (p *AgentProcess) logElicitationDeclined(ctx context.Context, reason string, attrs ...any) {
 	logger := p.logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Log(ctx, slog.LevelInfo, "elicitation.declined", append([]any{
+	level := slog.LevelInfo
+	if reason == elicitationReasonUnsupportedForm || reason == elicitationReasonUnsupportedMode {
+		level = slog.LevelWarn
+	}
+	logger.Log(ctx, level, "elicitation.declined", append([]any{
 		"session_id", p.compozySessionID,
 		"acp_session_id", string(p.boundSessionRoute()),
 		"reason", reason,

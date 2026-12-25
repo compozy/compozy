@@ -11,6 +11,7 @@ import {
 } from "../../../lib/automation-form-draft";
 import { conditionFieldName } from "../../../lib/automation-form-events";
 import { scheduleNextRuns } from "../../../lib/automation-form-schedule";
+import { zoneLabel } from "../../../lib/automation-schedule-time";
 import type { AutomationSentence } from "../../../lib/automation-sentence";
 import { buildTriggerPreview } from "../../../lib/trigger-preview";
 import { AutomationSentenceText } from "../../automation-row-parts";
@@ -28,13 +29,21 @@ interface AutomationPreviewProps {
   mode: "create" | "edit";
   now: number;
   sentence: AutomationSentence;
+  /** Zone in which the daemon runs the schedule: the zone of the job, else the automation zone. */
+  timeZone: string | undefined;
 }
 
 /**
  * What will happen before it does: the sentence, then the next runs for a
  * schedule or a sample event for events and links, then the exact request.
  */
-export function AutomationPreview({ draft, mode, now, sentence }: AutomationPreviewProps) {
+export function AutomationPreview({
+  draft,
+  mode,
+  now,
+  sentence,
+  timeZone,
+}: AutomationPreviewProps) {
   const locale = useLocale();
 
   const request = projectAutomationFormRequest(draft, mode);
@@ -46,7 +55,7 @@ export function AutomationPreview({ draft, mode, now, sentence }: AutomationPrev
         </p>
       </PreviewCard>
       {draft.start === "schedule" ? (
-        <SchedulePreview draft={draft} now={now} />
+        <SchedulePreview draft={draft} now={now} timeZone={timeZone} />
       ) : (
         <EventPreview draft={draft} mode={mode} />
       )}
@@ -58,18 +67,26 @@ export function AutomationPreview({ draft, mode, now, sentence }: AutomationPrev
 const NEXT_RUNS_EMPTY_CLASS =
   "rounded-md border border-dashed border-line-soft bg-sunken px-3 py-2.5 text-form-hint leading-snug text-subtle";
 
-function SchedulePreview({ draft, now }: Pick<AutomationPreviewProps, "draft" | "now">) {
+function SchedulePreview({
+  draft,
+  now,
+  timeZone,
+}: Pick<AutomationPreviewProps, "draft" | "now" | "timeZone">) {
   const locale = useLocale();
 
-  const { runs, emptyReason } = scheduleNextRuns(draft.schedule, now, NEXT_RUNS_SHOWN, locale);
+  const { runs, emptyReason } = scheduleNextRuns(
+    draft.schedule,
+    now,
+    NEXT_RUNS_SHOWN,
+    timeZone,
+    locale
+  );
   return (
     <PreviewCard
       icon={Clock}
       label={m.automation_next_runs({}, { locale })}
       right={
-        <span className="font-mono text-form-hint text-subtle">
-          {draft.schedule.timezone?.trim() || "UTC"}
-        </span>
+        <span className="font-mono text-form-hint text-subtle">{zoneLabel({ timeZone })}</span>
       }
     >
       {runs === null ? (

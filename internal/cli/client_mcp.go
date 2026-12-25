@@ -176,7 +176,16 @@ func (c *daemonClient) BindHostedMCP(
 	request mcppkg.HostedBindRequest,
 ) (mcppkg.HostedBindResponse, error) {
 	var response mcppkg.HostedBindResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/internal/hosted-mcp/bind", nil, request, &response); err != nil {
+	// The daemon limits the bind with the configured launch deadline, which can be longer than a unary request.
+	if err := c.doJSONWithClient(
+		ctx,
+		http.MethodPost,
+		"/api/internal/hosted-mcp/bind",
+		nil,
+		request,
+		&response,
+		c.streamHTTPClient(),
+	); err != nil {
 		return mcppkg.HostedBindResponse{}, err
 	}
 	return response, nil
@@ -225,9 +234,6 @@ func (c *daemonClient) StreamHostedMCPProjection(
 		query,
 		"",
 		func(event SSEEvent) error {
-			if event.Event == clientErrorKey {
-				return readAPIErrorBody(0, "", event.Data)
-			}
 			if event.Event == "projection_changed" {
 				snapshot, err := c.hostedMCPProjection(ctx, bindID, true)
 				if err != nil {

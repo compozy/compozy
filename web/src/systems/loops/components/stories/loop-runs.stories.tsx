@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ComponentProps } from "react";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -30,14 +31,18 @@ type Story = StoryObj<typeof meta>;
  */
 const STALE_READ_AT = new Date(Date.now() - 40_000).toISOString();
 
+const projectOfFixture = () => ({ kind: "project", name: "launch-hq" }) as const;
+
 function RunsHarness({
   outcome = "all",
   runs = loopRunFixtures,
   isReconnecting = false,
+  projectOf,
 }: {
   outcome?: LoopOutcomeValue;
   runs?: readonly LoopRun[];
   isReconnecting?: boolean;
+  projectOf?: ComponentProps<typeof LoopRunsView>["projectOf"];
 }) {
   return (
     <StorySurface className="p-8">
@@ -52,6 +57,7 @@ function RunsHarness({
           onEmptyAction={() => undefined}
           onRetry={() => undefined}
           profileScope={scopedListingScopeFixture}
+          projectOf={projectOf}
           outcome={outcome}
           runs={runs}
         />
@@ -87,6 +93,11 @@ export const DozensActive: Story = {
 /** VC-36 · a dropped stream is not an empty workspace and never borrows its words. */
 export const TransportDegraded: Story = {
   render: () => <RunsHarness isReconnecting />,
+};
+
+/** Under All projects each row names its project, and the columns still agree between groups. */
+export const AllProjects: Story = {
+  render: () => <RunsHarness projectOf={projectOfFixture} />,
 };
 
 /** The first read has not answered: the roster's table frame with its real column header. */

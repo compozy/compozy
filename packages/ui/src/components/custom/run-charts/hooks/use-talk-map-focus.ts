@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { type MapDirection, type MapLayout, nodeToward } from "../talk-map-layout";
 import { keyOfPair } from "../talk-model";
 import type { TalkNode, TalkPair } from "../talk-types";
@@ -52,6 +53,7 @@ export function useTalkMapFocus({
     select?.(key === held ? null : { a: pair.a, b: pair.b });
   };
   const handleNodeKey = (event: KeyboardEvent<HTMLElement>, id: string) => {
+    if (hasKeyModifier(event)) return;
     const direction = DIRECTION[event.key];
     if (!direction) return;
     event.preventDefault();
@@ -61,6 +63,7 @@ export function useTalkMapFocus({
     elements.current.get(next)?.focus();
   };
   const handlePairKey = (event: KeyboardEvent<HTMLElement>, key: string) => {
+    if (hasKeyModifier(event)) return;
     const direction = DIRECTION[event.key];
     const { keys: links, selectedKey: held, onSelectPair: select } = latest.current;
     if (event.key === "Escape" && held) {

@@ -42,6 +42,23 @@ The controller needs the signed release assets for the version under test. Befor
     Check that the error names the failed step, the exit status, and the last stderr line.
     Check that `compozy computer setup status <setup_id> --json` returns the same `step` and `details`.
 
+13. Use a host that accepts only a password. Run the SSH add command from a macOS or Linux controller.
+    Check that the setup asks for the password one time and that the computer connects.
+    Check that `<COMPOZY_HOME>/ssh/setup` is empty after the setup ends.
+    Repeat, and wait 90 seconds before the answer. Check that the setup continues.
+14. Start a turn on the password host. Restart the controller without an SSH key in the agent.
+    Check that the computer is offline with the code `ssh_auth_failed` in `compozy computer status <name> --json`.
+    Check that Settings names the missing key or agent in English and in Portuguese.
+    Run `compozy computer update <name>` and enter the password one time. Check that the computer connects,
+    that the service PID on the host stays the same, and that the turn continues.
+15. Restart the controller again. Install and load an SSH key for the host, then select **Retry now**.
+    Check that the computer connects within seconds without a prompt.
+16. On the SSH host, create the directory `~/.compozy/runtime/.ssh-setup-lock` and start the SSH setup.
+    Check that step `install` fails after four minutes with the code `ssh_install_busy`.
+    Check that Settings shows the message in English and in Portuguese.
+    Set the time of the directory to 20 minutes ago with `touch -d` or `touch -t`, then repeat the setup.
+    Check that the install continues after some seconds and that the directory is gone.
+
 ### Desktop daemon and user service
 
 1. Open the desktop app on a Linux host with no user service. Confirm its daemon runs as an internal child.
@@ -50,11 +67,12 @@ The controller needs the signed release assets for the version under test. Befor
    Check that the restart count stays constant. Check that `compozy service status --json` reports `running: false`.
 4. Quit the desktop app on the host. If its daemon still runs, run `compozy daemon stop` there.
    Repeat the SSH add command.
-5. Check that the computer connects. Compare the PID from `compozy daemon status --json` with the systemd `MainPID`.
+5. Check that the computer connects. Compare the PID from `compozy status --json` with the systemd `MainPID`.
 6. Reopen the desktop app. Check that the PID stays the same and no internal child starts.
 7. Quit the desktop app and stop the unit with `systemctl --user stop compozy.service`.
    Reopen the app. Check that systemd starts the daemon and that the app attaches to the new `MainPID`.
-8. Run `compozy computer update <name>` from the controller. Check that the new service PID owns the home.
+8. Run `compozy computer update <name>` from a controller with a newer release. Check that the new service PID owns the home.
+   Run the command again. Check that the service PID stays the same.
 9. Repeat the conflict, resume, and attach checks on macOS. Read the PID with
    `launchctl print "gui/$(id -u)/com.compozy.daemon"`.
 10. Open a newer app while a compatible legacy desktop runtime runs as a user service.

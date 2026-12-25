@@ -81,7 +81,6 @@ export function useSessionTerminalControls({
   };
 
   const create = useMutation({
-    networkMode: "always",
     mutationKey: createKey,
     // The ids of these terminals outlive the default cache time. See `created`.
     gcTime: Infinity,
@@ -107,7 +106,6 @@ export function useSessionTerminalControls({
   });
 
   const stop = useMutation({
-    networkMode: "always",
     mutationKey: stopKey,
     mutationFn: ({ terminal }: SessionTerminal) => stopTerminal(scope, terminal),
     onSuccess: (_result, { terminal, state }) => {
@@ -126,7 +124,6 @@ export function useSessionTerminalControls({
   });
 
   const closeIdle = useMutation({
-    networkMode: "always",
     mutationFn: async (terminalIds: readonly string[]) => {
       const results = await Promise.allSettled(
         terminalIds.map(terminalId => closeIdleTerminal(scope, terminalId))

@@ -152,3 +152,11 @@ At 320px, 480px and 960px of window width, compare loading and loaded lists. Dis
 7. Restart the daemon. Verify that both cached reads and suppressed probes retain network advice without a key prompt.
 8. Restore the endpoint and select **Check again**. Verify that the warning disappears.
 9. Mark a stdio command unavailable. Let an explicit retry expire. Check that both status reads still identify the command.
+
+QA impact 2026-12-25: not walked. The server name now opens the detail directly below its row, and the
+same name closes it. The detail shows the address or command, **Agents see**, **Sign-in**, **Connection**
+and **Tools**, then Edit and Delete. It no longer has the **Setup** signal, which was the same for each
+server, and it does not repeat the name, the source or a state that its label already names. At 390px each
+server is one card with the status and its actions on the same line. A long reason wraps beside the
+actions, and the status takes a line of its own only when the two do not fit, for example with
+**Autorizar de novo** in Portuguese. The loading state keeps the group heading of the loaded list.

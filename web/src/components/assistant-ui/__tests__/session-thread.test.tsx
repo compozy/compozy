@@ -106,6 +106,7 @@ import { SESSION_TRANSPORT_LIVE } from "@/systems/session/lib/session-transport"
 import type { SessionTransportState } from "@/systems/session/lib/session-transcript-thread-context-value";
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { workspaceKeys } from "@/systems/workspace/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
 import { createDeferred } from "@/test/event-recorder";
 
@@ -129,6 +130,8 @@ import {
 } from "@/systems/session/components/stories/sessions-stability-steer-fixtures";
 import { sessionOriginView } from "@/systems/session/lib/session-origin";
 import { sessionInheritedView } from "@/systems/session/lib/session-inherited-transcript";
+import { TranscriptDisclosuresProvider } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { SessionLiveToolRowView } from "../session-live-tool-row";
 import { SessionThread } from "../session-thread";
 import { readCursorSnapshot } from "../session-composer-cursor-snapshot";
 import { formatDataPreview } from "../session-message-parts.logic";
@@ -571,6 +574,7 @@ interface ThreadStateOptions {
   /** The Rewind dialog host's request; absent outside a host ("Rewind to here" hides). */
   rewindRequest?: SessionRewindRequestHandler | null;
   submitInterceptor?: ComponentProps<typeof SessionThread>["submitInterceptor"];
+  commandCatalog?: ComponentProps<typeof SessionThread>["commandCatalog"];
   subagentNavigation?: ComponentProps<typeof SessionThread>["subagentNavigation"];
   /** Rendered as a side chat's thread inside the main window's derive hosts (S6). */
   sideChat?: boolean;
@@ -601,6 +605,7 @@ function threadStateElement(
     forkRequest = null,
     rewindRequest = null,
     submitInterceptor,
+    commandCatalog,
     subagentNavigation = null,
     sideChat = false,
   }: ThreadStateOptions
@@ -652,6 +657,7 @@ function threadStateElement(
       subagentControl={subagentControl}
       mcpControl={mcpControl}
       submitInterceptor={submitInterceptor}
+      commandCatalog={commandCatalog}
       subagentNavigation={subagentNavigation}
     />
   );
@@ -1405,6 +1411,48 @@ describe("SessionThread transcript states", () => {
       expect(within(panel).queryByTestId("session-inherited-load-older")).not.toBeInTheDocument();
     });
 
+    // Invariant: a path in an inherited message names a file of the session that wrote it, which can
+    // run in another worktree than the session on screen.
+    it("Should open a path of the inherited conversation in the source session's directory", async () => {
+      const openInEditor = vi.fn(async () => ({ status: "opened" as const }));
+      window.compozyShell = {
+        platform: "darwin",
+        files: { openInEditor },
+      } as unknown as Window["compozyShell"];
+      onTestFinished(() => {
+        delete window.compozyShell;
+      });
+      const { child, origin } = inheritedChild();
+      stubInheritedFetch(child.id, () =>
+        jsonResponse(
+          inheritedPage([inheritedEntry(12, "assistant", "Changed `internal/a.go:42` here.")], null)
+        )
+      );
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(workspaceKeys.detail(fixtureWorkspaceId()), {
+        workspace: { id: fixtureWorkspaceId(), name: "Project", root_dir: "/repo" },
+      });
+      for (const [id, workingDir] of [
+        [primarySessionFixture.id, "/repo"],
+        [child.derivation!.source_session_id, "/worktrees/source"],
+      ] as const) {
+        queryClient.setQueryData(sessionKeys.detail(fixtureWorkspaceId(), id), {
+          ...primarySessionFixture,
+          id,
+          working_dir: workingDir,
+        });
+      }
+      renderThreadState({ status: "success", origin }, queryClient);
+
+      await userEvent.click(await screen.findByTestId("session-inherited-toggle"));
+      fireEvent.click(await screen.findByText("internal/a.go:42"), { metaKey: true });
+      await waitFor(() =>
+        expect(openInEditor).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ path: "/worktrees/source/internal/a.go", line: 42 })
+        )
+      );
+    });
+
     // Invariant: a replacement displays both prior ranges in chronological order.
     // Owner: inherited thread reads and rendering. Suite: inherited conversation.
     it.each([
@@ -1762,7 +1810,7 @@ describe("SessionThread transcript states", () => {
 
     expect(await screen.findByText("Saved reply")).toBeInTheDocument();
     const marker = screen.getByTestId("session-transport-failure");
-    expect(marker).toHaveTextContent("couldn't reconnect after 6 tries");
+    expect(marker).toHaveTextContent("Couldn't reconnect after 6 tries.");
     expect(screen.queryByTestId("thread-transcript-sync-failed")).not.toBeInTheDocument();
   });
 
@@ -4243,6 +4291,40 @@ describe("SessionThread transcript states", () => {
     }
   );
 
+  // Invariant: an image that did not load says so, and the reader can load it again without losing
+  // the focus. Owner: session attachment interaction, canonical SessionThread suite.
+  it("Should name an image that did not load and load it again on Retry", async () => {
+    const user = userEvent.setup();
+    const transcript = [
+      {
+        id: "failed-image",
+        role: "user",
+        parts: [
+          {
+            type: "file",
+            mediaType: "image/png",
+            url: "compozy://session-attachments/att-shot",
+            filename: "shot.png",
+          },
+        ],
+      } as SessionMessage,
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    fireEvent.error(await screen.findByRole("img", { name: "shot.png" }));
+    const failed = screen.getByTestId("user-message-attachment-failed");
+    expect(failed).toHaveTextContent("shot.png");
+    expect(failed).toHaveTextContent("Couldn't load the image");
+    expect(screen.queryByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+    const retry = within(failed).getByRole("button", { name: "Retry loading shot.png" });
+    expect(retry).not.toHaveFocus();
+
+    await user.click(retry);
+    expect(screen.getByRole("button", { name: "Preview shot.png" })).toHaveFocus();
+    fireEvent.error(screen.getByRole("img", { name: "shot.png" }));
+    expect(screen.getByRole("button", { name: "Retry loading shot.png" })).toHaveFocus();
+  });
+
   it("Should skip the empty bubble on an image-only user turn", async () => {
     const transcript = [
       {
@@ -5312,6 +5394,30 @@ describe("SessionThread transcript states", () => {
     expect(screen.getByTestId("session-message-error")).toHaveTextContent("connection stalled");
   });
 
+  it("Should show the cause of a classified failure without its JSON and its metadata", async () => {
+    const transcript = [
+      {
+        id: "assistant-transient-failure",
+        role: "assistant",
+        status: {
+          type: "incomplete",
+          reason: "error",
+          error:
+            '{"code":-32603,"message":"Internal error","data":{"details":"Selected model is at capacity"}}; provider_failure_kind=transient; next_action=retry; guidance=retry after the provider recovers',
+        },
+        parts: [
+          { type: "text", text: "Partial answer.", state: "done" },
+        ] as unknown as SessionMessage["parts"],
+      } as unknown as SessionMessage,
+    ];
+
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    expect(await screen.findByTestId("session-message-error")).toHaveTextContent(
+      /^Selected model is at capacity$/
+    );
+  });
+
   it("Should expose Goal only on settled successful assistant text while preserving copy", async () => {
     // Copy remains available for non-streaming partial/error output, but Goal prefill
     // requires an independently settled successful assistant response.
@@ -5678,6 +5784,50 @@ describe("SessionThread transcript states", () => {
       // The text node advanced to 3s while the React tree never re-rendered.
       expect(timer.textContent).toBe("3s");
       expect(renderSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Invariant: a screen reader hears the working state when a word of it changes, and never each
+  // tick of its clocks.
+  it("Should announce the words of the working state without its timers", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-07-07T12:12:00Z"));
+      const session = runningStatusSession("2026-07-07T12:00:00Z");
+      const row = (supervision: typeof session.supervision = null) => (
+        <SessionThinkingRow
+          session={{ ...session, supervision }}
+          running
+          thinking={false}
+          lastTurn={null}
+        />
+      );
+      const { rerender } = render(row());
+      const region = screen.getByRole("status");
+      expect(region).toHaveTextContent(/^Working$/);
+
+      rerender(
+        row({
+          quiet_warning: {
+            quiet_since: "2026-07-07T12:02:00Z",
+            warned_at: "2026-07-07T12:12:00Z",
+            stop_at: "2026-07-07T12:22:00Z",
+          },
+          sources: [],
+          work_signals: [],
+        })
+      );
+      expect(screen.getByRole("status")).toBe(region);
+      expect(region).toHaveTextContent(/^Working, quiet$/);
+      const shown = screen.getByTestId("session-working-timer").textContent;
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.getByTestId("session-working-timer").textContent).not.toBe(shown);
+      expect(region).toHaveTextContent(/^Working, quiet$/);
+      expect(region).not.toContainElement(screen.getByTestId("session-working-quiet"));
     } finally {
       vi.useRealTimers();
     }
@@ -6173,6 +6323,227 @@ describe("SessionThread transcript states", () => {
     expect(pill).toHaveAttribute("data-visible", "true");
   });
 
+  /** A box in the transcript that scrolls its own overflow, as a long tool output does. */
+  function appendScrollingOutput(viewport: HTMLElement) {
+    const output = document.createElement("pre");
+    output.style.overflowY = "auto";
+    Object.defineProperty(output, "scrollHeight", { configurable: true, value: 900 });
+    Object.defineProperty(output, "clientHeight", { configurable: true, value: 300 });
+    viewport.append(output);
+    return output;
+  }
+
+  const oneFinger = (clientX: number, clientY: number) => ({ touches: [{ clientX, clientY }] });
+
+  const inputsThatScrollNoTranscript: Array<
+    [string, (viewport: HTMLElement, output: HTMLElement) => void]
+  > = [
+    [
+      "a wheel inside a tool output",
+      (_viewport, output) => {
+        fireEvent.wheel(output, { deltaY: -120 });
+      },
+    ],
+    [
+      "a finger inside a tool output",
+      (_viewport, output) => {
+        fireEvent.touchStart(output, oneFinger(10, 10));
+        fireEvent.touchMove(output, oneFinger(10, 60));
+      },
+    ],
+    [
+      "a page key inside a tool output",
+      (_viewport, output) => {
+        fireEvent.keyDown(output, { key: "PageUp" });
+      },
+    ],
+    [
+      "a sideways swipe",
+      viewport => {
+        fireEvent.wheel(viewport, { deltaX: -120, deltaY: -10 });
+      },
+    ],
+    [
+      "a sideways finger",
+      viewport => {
+        fireEvent.touchStart(viewport, oneFinger(10, 10));
+        fireEvent.touchMove(viewport, oneFinger(80, 20));
+      },
+    ],
+    [
+      "a pinch",
+      viewport => {
+        const two = (y: number) => ({
+          touches: [
+            { clientX: 10, clientY: 10 },
+            { clientX: 10, clientY: y },
+          ],
+        });
+        fireEvent.wheel(viewport, { deltaY: -120, ctrlKey: true });
+        fireEvent.touchStart(viewport, two(60));
+        fireEvent.touchMove(viewport, two(120));
+      },
+    ],
+  ];
+
+  // Invariant: input takes the transcript only when it moves the transcript. A tool output that
+  // scrolls, a sideways swipe and a pinch leave it at the end, so the answer stays in view.
+  it.each(inputsThatScrollNoTranscript)(
+    "Should keep following the end through %s",
+    async (_input, perform) => {
+      renderThreadState({ status: "success", messages: settlingTranscript("nested-input") });
+      expect(await screen.findByText("Message 0")).toBeInTheDocument();
+      const viewport = screen.getByTestId("chat-view");
+      primeViewportAtEnd(viewport);
+      fireEvent.scroll(viewport);
+
+      perform(viewport, appendScrollingOutput(viewport));
+
+      // The answer goes on below, and the transcript is still at its end.
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 3000 });
+      fireEvent.scroll(viewport);
+      expect(viewport.scrollTop).toBe(2_500);
+      expect(screen.getByTestId("scroll-to-bottom-pill")).toHaveAttribute("data-visible", "false");
+    }
+  );
+
+  // The output is at its top, so the browser gives the scroll to the transcript.
+  it.each<[string, (output: HTMLElement) => void]>([
+    [
+      "a wheel",
+      output => {
+        fireEvent.wheel(output, { deltaY: -120 });
+      },
+    ],
+    [
+      // The browser cancels the pointer as the finger starts to scroll.
+      "a finger",
+      output => {
+        fireEvent.touchStart(output, oneFinger(10, 10));
+        fireEvent.touchMove(output, oneFinger(10, 60));
+        fireEvent.pointerCancel(output, { pointerType: "touch" });
+      },
+    ],
+  ])(
+    "Should hand the viewport over when %s inside a tool output moves it",
+    async (_input, scroll) => {
+      renderThreadState({ status: "success", messages: settlingTranscript("chained-scroll") });
+      expect(await screen.findByText("Message 0")).toBeInTheDocument();
+      const viewport = screen.getByTestId("chat-view");
+      const output = appendScrollingOutput(viewport);
+      primeViewportAtEnd(viewport);
+      fireEvent.scroll(viewport);
+
+      scroll(output);
+      scrollViewportTo(viewport, 1_200);
+
+      expect(viewport.scrollTop).toBe(1_200);
+      expect(screen.getByTestId("scroll-to-bottom-pill")).toHaveAttribute("data-visible", "true");
+    }
+  );
+
+  // Invariant: a reader near the end learns that the answer went on below. Growth sends no scroll
+  // event, so only the size of the content can say it.
+  it("Should offer the way back when the content grows below a reader near the end", async () => {
+    const callbacks = new Set<() => void>();
+    const original = window.ResizeObserver;
+    window.ResizeObserver = class implements ResizeObserver {
+      private readonly notify: () => void;
+      constructor(callback: ResizeObserverCallback) {
+        this.notify = () => callback([], this);
+      }
+      observe() {
+        callbacks.add(this.notify);
+      }
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.notify);
+      }
+    };
+    onTestFinished(() => {
+      window.ResizeObserver = original;
+    });
+    renderThreadState({ status: "success", messages: settlingTranscript("grows-below") });
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
+    const viewport = screen.getByTestId("chat-view");
+    const pill = screen.getByTestId("scroll-to-bottom-pill");
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+    viewport.scrollTop = 1_480;
+    fireEvent.wheel(viewport, { deltaY: -20 });
+    fireEvent.scroll(viewport);
+    expect(pill).toHaveAttribute("data-visible", "false");
+
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 2600 });
+    act(() => {
+      for (const notify of callbacks) notify();
+    });
+
+    expect(viewport.scrollTop).toBe(1_480);
+    expect(pill).toHaveAttribute("data-visible", "true");
+  });
+
+  // Invariant: the browser scrolls a control that Tab focused into view, and the transcript leaves
+  // it there. Focus the app moves itself is not the reader, so it does not stop following.
+  it("Should leave a control that Tab focused in view, and pin focus the app moved", async () => {
+    renderThreadState({ status: "success", messages: settlingTranscript("tab-focus") });
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
+    const viewport = screen.getByTestId("chat-view");
+    const pill = screen.getByTestId("scroll-to-bottom-pill");
+    // The list keeps only the rows near the viewport, so each focus takes a mounted control.
+    const focusControl = () => fireEvent.focusIn(within(viewport).getAllByRole("button")[0]!);
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+
+    focusControl();
+    scrollViewportTo(viewport, 300);
+    expect(viewport.scrollTop).toBe(1_500);
+    expect(pill).toHaveAttribute("data-visible", "false");
+
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    focusControl();
+    scrollViewportTo(viewport, 300);
+    expect(viewport.scrollTop).toBe(300);
+    expect(pill).toHaveAttribute("data-visible", "true");
+  });
+
+  // Invariant: autoscroll goes on after the middle button is released, with no wheel event. It is
+  // the reader's until the next press; a middle press on a link opens the link instead.
+  it("Should let middle-button autoscroll leave the end and return to it", async () => {
+    renderThreadState({ status: "success", messages: settlingTranscript("autoscroll") });
+    expect(await screen.findByText("Message 0")).toBeInTheDocument();
+    const viewport = screen.getByTestId("chat-view");
+    const pill = screen.getByTestId("scroll-to-bottom-pill");
+    const link = document.createElement("a");
+    link.href = "https://example.com";
+    viewport.append(link);
+    const middlePress = (target: HTMLElement) => {
+      fireEvent.pointerDown(target, { button: 1, pointerType: "mouse" });
+      fireEvent.pointerUp(document, { button: 1, pointerType: "mouse" });
+    };
+    primeViewportAtEnd(viewport);
+    fireEvent.scroll(viewport);
+
+    middlePress(link);
+    scrollViewportTo(viewport, 1_200);
+    expect(viewport.scrollTop).toBe(1_500);
+
+    // The list keeps only the rows near the viewport, so the press takes a mounted one.
+    middlePress(within(viewport).getAllByText(/^Message \d+$/)[0]!);
+    scrollViewportTo(viewport, 1_200);
+    expect(viewport.scrollTop).toBe(1_200);
+    expect(pill).toHaveAttribute("data-visible", "true");
+
+    scrollViewportTo(viewport, 1_480);
+    expect(viewport.scrollTop).toBe(1_500);
+    expect(pill).toHaveAttribute("data-visible", "false");
+
+    // A press ends the autoscroll: the next move off the end is layout again.
+    fireEvent.pointerDown(document.body);
+    scrollViewportTo(viewport, 1_200);
+    expect(viewport.scrollTop).toBe(1_500);
+  });
+
   it("Should not apply a stale live-edge reconciliation after the reader scrolls away", async () => {
     const pendingFrames: FrameRequestCallback[] = [];
     const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => {
@@ -6316,6 +6687,101 @@ describe("SessionThread transcript states", () => {
 
     expect(await screen.findByText(/\/tmp\/anchor-1\.ts/)).toBeInTheDocument();
     expect(viewport.scrollTop).toBe(300);
+  });
+
+  // Invariant: what the reader opened belongs to the transcript, not to its mounted rows. The
+  // virtual window and a session switch both unmount the rows. Owner: the thread composition.
+  it("Should come back with the groups and tool outputs that the reader opened", async () => {
+    const user = userEvent.setup();
+    const messages = toReadonlyThreadMessages([
+      {
+        id: "assistant-kept-open",
+        role: "assistant",
+        parts: Array.from({ length: 4 }, (_, index) => ({
+          type: "tool-Read",
+          toolCallId: `kept-tool-${index + 1}`,
+          state: "output-available",
+          turn_id: "turn-kept-open",
+          timestamp: `2026-07-07T12:00:0${index}Z`,
+          input: { file_path: `/tmp/kept-${index + 1}.ts` },
+          output: { type: "tool_result", title: "Read", raw: { content: `kept-${index + 1}` } },
+        })) as unknown as SessionMessage["parts"],
+      } as SessionMessage,
+    ]);
+    const group = () => screen.findByRole("button", { name: /Read 4 files/ });
+    const triggers = () =>
+      screen
+        .getAllByTestId("tool-call-row")
+        .map(row => row.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    const openRows = () => triggers().map(trigger => trigger.getAttribute("aria-expanded"));
+    const queryClient = createQueryClient();
+
+    const first = renderThreadState({ status: "success", messages }, queryClient);
+    await user.click(await group());
+    await user.click(triggers()[1]!);
+    expect(openRows()).toEqual(["false", "true", "false", "false"]);
+    first.unmount();
+
+    const second = renderThreadState({ status: "success", messages }, queryClient);
+    expect(await group()).toHaveAttribute("aria-expanded", "true");
+    expect(openRows()).toEqual(["false", "true", "false", "false"]);
+    second.unmount();
+
+    // Another app start holds nothing: the transcript opens folded.
+    renderThreadState({ status: "success", messages });
+    expect(await group()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryAllByTestId("tool-call-row")).toHaveLength(0);
+  });
+
+  // Invariant: what the reader opened belongs to one call. The live line stays mounted while the
+  // calls change under it.
+  it("Should not open the details of a running call because the last call had them open", () => {
+    const queryClient = createQueryClient();
+    const liveRow = (toolCallId: string) => (
+      <QueryClientProvider client={queryClient}>
+        <TranscriptDisclosuresProvider sessionId={primarySessionFixture.id}>
+          <SessionLiveToolRowView
+            reducedMotion
+            onToggle={() => {}}
+            reveal={{
+              key: 1,
+              messageId: "live-message",
+              turnId: "live-turn",
+              partIndex: 0,
+              field: null,
+              toolCallId,
+              opensBody: true,
+            }}
+            row={{
+              kind: "live-tool",
+              id: "live-row",
+              expanded: false,
+              entries: [
+                {
+                  kind: "tool",
+                  id: toolCallId,
+                  toolCallId,
+                  toolName: "Bash",
+                  args: { command: `echo ${toolCallId}`, cwd: "/repo" },
+                  partIndex: 0,
+                  status: "running",
+                },
+              ],
+            }}
+          />
+        </TranscriptDisclosuresProvider>
+      </QueryClientProvider>
+    );
+    const raw = () => screen.getByTestId("tool-call-raw-toggle");
+    const { rerender } = render(liveRow("first-call"));
+    fireEvent.click(raw());
+    expect(raw()).toHaveAttribute("aria-expanded", "true");
+
+    rerender(liveRow("next-call"));
+    expect(raw()).toHaveAttribute("aria-expanded", "false");
+
+    rerender(liveRow("first-call"));
+    expect(raw()).toHaveAttribute("aria-expanded", "true");
   });
 
   it.each([false, true])(
@@ -9685,6 +10151,209 @@ describe("SessionThread composer attachments", () => {
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
 
+  // Invariant: an edited message keeps its files. Send waits for them, a lost file is named, and an
+  // edit that ended takes none. Owner: message edit state over the attachment adapter.
+  describe("files of an edited message", () => {
+    const bytesPath = (id: string) =>
+      `/api/workspaces/${fixtureWorkspaceId()}/sessions/${primarySessionFixture.id}/attachments/${id}/bytes`;
+    const pngBytes = () =>
+      new Response(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), {
+        headers: { "Content-Type": "image/png" },
+      });
+    const messageWithFiles = (id: string, text: string, files: { id: string; name: string }[]) =>
+      ({
+        id,
+        role: "user",
+        parts: [
+          { type: "text", text },
+          ...files.map(file => ({
+            type: "file" as const,
+            mediaType: file.name.endsWith(".png") ? "image/png" : "application/pdf",
+            url: `compozy://session-attachments/${file.id}`,
+            filename: file.name,
+          })),
+        ],
+      }) as SessionMessage;
+    const stubBytes = (answers: Record<string, () => Response | Promise<Response>>) => {
+      const baseFetch = createFetchMock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const pathname = getPathname(input);
+          const id = Object.keys(answers).find(key => pathname === bytesPath(key));
+          return id ? answers[id]!() : baseFetch(input, init);
+        })
+      );
+    };
+
+    it("Should bring the files back, hold Send until they are staged and name a lost one", async () => {
+      const shot = createDeferred<Response>();
+      stubBytes({
+        "att-shot": () => shot.promise,
+        "att-gone": () => jsonResponse({ error: "attachment not found" }, { status: 404 }),
+      });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-with-files", "What is wrong here?", [
+            { id: "att-shot", name: "shot.png" },
+            { id: "att-gone", name: "report.pdf" },
+          ]),
+        ]),
+        durableMessageIds: ["user-with-files"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      fireEvent.click(await screen.findByTestId("user-message-rewind"));
+
+      expect(await screen.findByText("Attaching the files of this message…")).toBeInTheDocument();
+      expect(composerText()).toBe("What is wrong here?");
+      expect(screen.getByTestId("composer-send-button")).toBeDisabled();
+
+      await act(async () => shot.resolve(pngBytes()));
+
+      const tile = await screen.findByTestId("composer-attachment-tile");
+      expect(tile).toHaveTextContent("shot.png");
+      await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
+      expect(await screen.findByTestId("composer-edit-missing-files")).toHaveTextContent(
+        "Couldn't attach report.pdf again."
+      );
+      expect(screen.queryByText("Attaching the files of this message…")).not.toBeInTheDocument();
+      expect(screen.getByTestId("composer-send-button")).toBeEnabled();
+    });
+
+    it("Should keep the edit while a file remains and end it with the last one", async () => {
+      stubBytes({ "att-shot": pngBytes });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-with-files", "What is wrong here?", [
+            { id: "att-shot", name: "shot.png" },
+          ]),
+        ]),
+        durableMessageIds: ["user-with-files"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      fireEvent.click(await screen.findByTestId("user-message-rewind"));
+      const send = screen.getByTestId("composer-send-button");
+      await screen.findByTestId("composer-attachment-tile");
+      await waitFor(() => expect(send).toBeEnabled());
+
+      await setComposerText("");
+      expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove shot.png" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+    });
+
+    it("Should stage only the files of the open edit when an earlier one ended first", async () => {
+      const first = createDeferred<Response>();
+      const second = createDeferred<Response>();
+      stubBytes({ "att-first": () => first.promise, "att-second": () => second.promise });
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          messageWithFiles("user-first", "First", [{ id: "att-first", name: "first.png" }]),
+          messageWithFiles("user-second", "Second", [{ id: "att-second", name: "second.png" }]),
+        ]),
+        durableMessageIds: ["user-first", "user-second"],
+        contextControl: <ComposerAuiProbe />,
+      });
+      const [editFirst, editSecond] = await screen.findAllByTestId("user-message-rewind");
+      fireEvent.click(editFirst!);
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel edit" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+      fireEvent.click(editSecond!);
+      await waitFor(() => expect(composerText()).toBe("Second"));
+
+      await act(async () => first.resolve(pngBytes()));
+      await act(async () => second.resolve(pngBytes()));
+
+      await waitFor(() => expect(screen.getByTestId("composer-send-button")).toBeEnabled());
+      expect(screen.getAllByTestId("composer-attachment-tile")).toHaveLength(1);
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("second.png");
+    });
+  });
+
+  // Invariant: a paste loses neither the text nor the files that the operator copied. The files of
+  // the clipboard that only repeat the text (a picture of the cells), and the text that only
+  // repeats the files (their names), stay out.
+  it.each<[string, string[], Record<string, string>, string, string[]]>([
+    [
+      "files with their names",
+      ["shot.png", "second.png"],
+      { "text/plain": "shot.png\n/work/second.png" },
+      "Read: ",
+      ["shot.png", "second.png"],
+    ],
+    [
+      "a copied image",
+      ["shot.png"],
+      {
+        "text/plain": "https://example.com/shot.png",
+        "text/html": '<meta charset="utf-8"><img src="https://example.com/shot.png">',
+      },
+      "Read: ",
+      ["shot.png"],
+    ],
+    [
+      "a message with a picture",
+      ["shot.png"],
+      {
+        "text/plain": "the header overlaps",
+        "text/html": '<p>the header overlaps</p><img src="https://example.com/shot.png">',
+      },
+      "Read: the header overlaps",
+      ["shot.png"],
+    ],
+    [
+      "spreadsheet cells with a picture of them",
+      ["cells.png"],
+      {
+        "text/plain": "Total 42",
+        "text/html": "<table><tr><td>Total</td><td>42</td></tr></table>",
+      },
+      "Read: Total 42",
+      [],
+    ],
+    [
+      "text beside a file",
+      ["shot.png"],
+      { "text/plain": "the header overlaps" },
+      "Read: the header overlaps",
+      ["shot.png"],
+    ],
+  ])(
+    "Should keep the text and the files of a paste of %s",
+    async (_label, fileNames, data, expectedText, expectedFiles) => {
+      // jsdom has no ClipboardEvent, and the editor reads its text paste from one.
+      vi.stubGlobal("ClipboardEvent", class ClipboardEventShim extends Event {});
+      renderComposer({ promptImageCapability: "supported" });
+      const editable = await findComposerEditable();
+      await setComposerText("Read: ");
+      await waitFor(() => expect(editable).toHaveTextContent("Read:"));
+      await placeComposerCursor("Read: ".length);
+
+      await act(async () => {
+        fireEvent.paste(editable, {
+          clipboardData: {
+            files: fileNames.map(name => pngFile(name)),
+            types: ["Files", ...Object.keys(data)],
+            getData: (type: string) => data[type] ?? "",
+          },
+        });
+      });
+
+      await waitFor(() => expect(composerText()).toBe(expectedText));
+      expect(
+        screen.queryAllByTestId("composer-attachment-tile").map(tile => tile.textContent)
+      ).toEqual(expectedFiles.map(name => expect.stringContaining(name)));
+    }
+  );
+
   it.each([
     ["close", false],
     ["escape", false],
@@ -9765,15 +10434,16 @@ describe("SessionThread composer attachments", () => {
     expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
   });
 
-  it("Should add a ready tile when an enabled drop contains a file", async () => {
+  it.each([
+    ["the transcript", "chat-view"],
+    ["the space around the composer", "composer-shell"],
+    ["the composer", "composer-input"],
+  ])("Should add a ready tile when an enabled drop lands on %s", async (_place, testId) => {
     renderComposer({ promptImageCapability: "supported" });
     await screen.findByTestId("composer-input");
-    const overlay = screen.getByTestId("composer-drop-overlay");
-    const dropRoot = overlay.parentElement;
-    if (!dropRoot) throw new Error("composer drop root is not mounted");
     const file = pngFile("dropped.png");
 
-    fireEvent.drop(dropRoot, {
+    fireEvent.drop(screen.getByTestId(testId), {
       dataTransfer: { dropEffect: "copy", files: [file], types: ["Files"] },
     });
 
@@ -9781,6 +10451,119 @@ describe("SessionThread composer attachments", () => {
     expect(tile).toHaveTextContent("dropped.png");
     await waitFor(() => expect(tile).toHaveAttribute("data-state", "ready"));
   });
+
+  it("Should end the drop hint when the drag leaves after the transcript changed under it", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+    const overlay = screen.getByTestId("composer-drop-overlay");
+    const dataTransfer = { dropEffect: "none", files: [], types: ["Files"] };
+
+    // The row under the pointer left the transcript, so its own dragleave never comes.
+    fireEvent.dragEnter(screen.getByTestId("chat-view"), { dataTransfer });
+    fireEvent.dragEnter(overlay, { dataTransfer });
+    expect(overlay).toHaveAttribute("aria-hidden", "false");
+    fireEvent.dragLeave(overlay, { dataTransfer });
+
+    expect(overlay).toHaveAttribute("aria-hidden", "true");
+
+    // It comes back over the element that it never left, so the browser sends no dragenter.
+    fireEvent.dragOver(screen.getByTestId("chat-view"), { dataTransfer });
+    expect(overlay).toHaveAttribute("aria-hidden", "false");
+  });
+
+  it("Should not attach an image that is dragged inside the conversation", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+    const transcript = screen.getByTestId("chat-view");
+    const types = ["text/html", "Files"];
+    const dataTransfer = {
+      dropEffect: "none",
+      files: [pngFile("answer.png")],
+      types,
+      setData: (type: string) => types.push(type),
+    };
+
+    fireEvent.dragStart(transcript, { dataTransfer });
+    fireEvent.dragEnter(transcript, { dataTransfer });
+    expect(screen.getByTestId("composer-drop-overlay")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.drop(transcript, { dataTransfer });
+
+    expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
+  });
+
+  /** A drop from the file manager. A folder has a `File` too, and only its entry tells it apart. */
+  function fileManagerTransfer(entries: { file: File; folder: boolean }[]) {
+    return {
+      dropEffect: "copy",
+      files: entries.map(entry => entry.file),
+      items: entries.map(({ file, folder }) => ({
+        kind: "file",
+        type: file.type,
+        getAsFile: () => file,
+        webkitGetAsEntry: () => ({ isDirectory: folder, isFile: !folder }),
+      })),
+      types: ["Files"],
+    };
+  }
+
+  it("Should refuse dropped folders once in a browser and attach the file beside them", async () => {
+    renderComposer({ promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+
+    fireEvent.drop(screen.getByTestId("chat-view"), {
+      dataTransfer: fileManagerTransfer([
+        { file: new File([], "assets"), folder: true },
+        { file: pngFile("dropped.png"), folder: false },
+        { file: new File([], "docs"), folder: true },
+      ]),
+    });
+
+    const tiles = await screen.findAllByTestId("composer-attachment-tile");
+    expect(tiles.map(tile => tile.textContent)).toEqual([expect.stringContaining("dropped.png")]);
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "A folder can't be attached. Drop its files, or type @ to mention a folder."
+    );
+    expect(composerText()).toBe("");
+  });
+
+  it("Should mention dropped folders in the desktop app", async () => {
+    stubWorkspaceRoots({ [fixtureWorkspaceId()]: "/repo" });
+    const paths: Record<string, string> = { assets: "/repo/assets", brand: "/work/brand" };
+    window.compozyShell = {
+      platform: "darwin",
+      files: { getDroppedFilePath: (file: File) => paths[file.name] ?? "" },
+    } as unknown as Window["compozyShell"];
+    onTestFinished(() => {
+      delete window.compozyShell;
+    });
+    renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
+    await screen.findByTestId("composer-input");
+
+    fireEvent.drop(screen.getByTestId("chat-view"), {
+      dataTransfer: fileManagerTransfer([
+        { file: new File([], "assets"), folder: true },
+        { file: new File([], "brand"), folder: true },
+      ]),
+    });
+
+    await waitFor(() => expect(composerText()).toBe("@assets/\n\n/work/brand "));
+    expect(screen.queryByTestId("composer-attachment-tile")).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  function stubWorkspaceRoots(roots: Record<string, string>) {
+    const base = createFetchMock();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
+        const root = id ? roots[decodeURIComponent(id)] : undefined;
+        return root
+          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
+          : base(input, init);
+      })
+    );
+  }
 
   function fileRowTransfer(reference: FileReference) {
     const data = new Map<string, string>();
@@ -9802,18 +10585,7 @@ describe("SessionThread composer attachments", () => {
   // resolve, or an absolute path when its file is outside the session's folder; never an
   // attachment, and never sent.
   it("Should mention a dropped row of the Files tree and write an outside file as its path", async () => {
-    const roots: Record<string, string> = { [fixtureWorkspaceId()]: "/repo", ws_other: "/other" };
-    const base = createFetchMock();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const id = /^\/api\/workspaces\/([^/]+)$/.exec(getPathname(input))?.[1];
-        const root = id ? roots[decodeURIComponent(id)] : undefined;
-        return root
-          ? jsonResponse({ workspace: { id, name: "Project", root_dir: root } })
-          : base(input, init);
-      })
-    );
+    stubWorkspaceRoots({ [fixtureWorkspaceId()]: "/repo", ws_other: "/other" });
     const sessionId = primarySessionFixture.id;
     sessionStore.trigger.composerDraftChanged({ sessionId, text: "Read these" });
     renderComposer({ isSessionRunning: false, promptImageCapability: "supported" });
@@ -10045,6 +10817,18 @@ describe("SessionThread composer attachments", () => {
       })
     ).toBe(true);
     expect(onAttach).toHaveBeenCalledTimes(2);
+    // Copied text with a picture brings both: the picture is staged and the default runs.
+    const picture = pngFile("header.png");
+    expect(
+      fireEvent.paste(input, {
+        clipboardData: {
+          files: [picture],
+          types: ["Files", "text/plain"],
+          getData: () => "the header overlaps",
+        },
+      })
+    ).toBe(true);
+    expect(onAttach).toHaveBeenLastCalledWith([picture]);
   });
 
   it("Should clear an active file drag when prompting becomes unavailable", async () => {
@@ -12124,6 +12908,7 @@ describe("SessionThread session messages", () => {
           }),
           inboundMessage("second", "Checked the queue."),
           wake("subagent", { kind: "subagent_wake", reason: "subagent_settled" }),
+          wake("children", { kind: "session_child", reason: "children_coalesced" }),
         ]),
       },
       clientWithPeers()
@@ -12132,6 +12917,7 @@ describe("SessionThread session messages", () => {
     expect(child).toHaveTextContent("Billing reviewer");
     expect(child).toHaveTextContent("Needs attention");
     expect(screen.getByTestId("session-subagent-wake")).toHaveTextContent("Subagent update");
+    expect(screen.getByTestId("session-children-wake")).toHaveTextContent("Child session updates");
     expect(screen.getAllByTestId("session-message-card")).toHaveLength(2);
     expect(screen.queryByText("Internal wake instructions")).not.toBeInTheDocument();
     expect(screen.queryByTestId("user-message-actions")).not.toBeInTheDocument();
@@ -12756,6 +13542,71 @@ describe("SessionThread composer mentions", () => {
     expect(await screen.findByRole("listbox", { name: "Mentions" })).toBeInTheDocument();
   });
 
+  // Invariant: one Escape does one thing. The key that closes a menu, or that an input method
+  // takes, never cancels the edit under it. Owner: composer key handling.
+  it.each([
+    ["@", "Look at @read", "composer-mention-menu"],
+    ["/", "/", "composer-command-menu"],
+  ] as const)(
+    "Should keep an edit and its files when Escape closes the %s menu",
+    async (_trigger, text, menuTestId) => {
+      onTestFinished(() => {
+        sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
+      });
+      vi.stubGlobal(
+        "fetch",
+        createMentionFetchMock({
+          files: [{ path: "README.md", name: "README.md", kind: "file" }],
+        })
+      );
+      const command = {
+        id: "frontend-qa",
+        token: "/frontend-qa",
+        label: "Frontend QA",
+        lane: "skill" as const,
+      };
+      renderThreadState({
+        status: "success",
+        messages: toReadonlyThreadMessages(sessionTranscriptFixture.slice(0, 2)),
+        durableMessageIds: ["transcript_user_001"],
+        contextControl: <ComposerAuiProbe />,
+        commandCatalog: {
+          standaloneSections: [{ id: "skills", label: "Skills", commands: [command] }],
+          inlineSkills: [command],
+        },
+      });
+      const edit = await screen.findByTestId("user-message-rewind");
+      await waitFor(() => expect(edit).toBeEnabled());
+      fireEvent.click(edit);
+      await screen.findByRole("button", { name: "Cancel edit" });
+      await act(async () => {
+        await requireComposerAui().composer.addAttachment(pngFile());
+      });
+      const editable = await findComposerEditable();
+      await setComposerText(text);
+      await waitFor(() => expect(screen.getByTestId(menuTestId)).toBeInTheDocument());
+
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape" });
+      });
+      await waitFor(() => expect(screen.queryByTestId(menuTestId)).not.toBeInTheDocument());
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape", isComposing: true, keyCode: 229 });
+      });
+      expect(screen.getByRole("button", { name: "Cancel edit" })).toBeInTheDocument();
+      expect(composerText()).toBe(text);
+      expect(screen.getByTestId("composer-attachment-tile")).toHaveTextContent("shot.png");
+
+      await act(async () => {
+        fireEvent.keyDown(editable, { key: "Escape" });
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Cancel edit" })).not.toBeInTheDocument()
+      );
+      expect(composerText()).toBe("");
+    }
+  );
+
   it("Should report each failing source in its own group", async () => {
     vi.stubGlobal("fetch", createMentionFetchMock({ filesStatus: 500, sessionsStatus: 500 }));
     renderComposer({});
@@ -12873,6 +13724,49 @@ describe("SessionThread composer mentions", () => {
     await press("ArrowDown");
     await waitFor(() => expect(highlighted()).toBe(0));
     expect(composerText()).toBe("@read");
+  });
+
+  it("Should scroll to the row of the arrow keys and stay still under the pointer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      createMentionFetchMock({
+        files: [
+          { path: "README.md", name: "README.md", kind: "file" },
+          { path: "docs/readme-notes.md", name: "readme-notes.md", kind: "file" },
+          { path: "docs/readme-old.md", name: "readme-old.md", kind: "file" },
+        ],
+        sessions: [],
+      })
+    );
+    renderComposer({});
+
+    const editable = await findComposerEditable();
+    await setComposerText("@read");
+    const menu = await screen.findByRole("listbox", { name: "Mentions" });
+    const first = await within(menu).findByRole("option", { name: /README\.md/ });
+    const middle = await within(menu).findByRole("option", { name: /readme-notes\.md/ });
+    const last = await within(menu).findByRole("option", { name: /readme-old\.md/ });
+    await waitFor(() => expect(first).toHaveAttribute("data-highlighted"));
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+
+    await act(async () => {
+      fireEvent.mouseMove(last);
+    });
+    await waitFor(() => expect(last).toHaveAttribute("data-highlighted"));
+    expect(scroll).not.toHaveBeenCalled();
+
+    // The arrow keys can go back to the row that the pointer left.
+    for (const [key, row] of [
+      ["ArrowUp", middle],
+      ["ArrowDown", last],
+    ] as const) {
+      await act(async () => {
+        fireEvent.keyDown(editable, { key });
+      });
+      await waitFor(() => expect(row).toHaveAttribute("data-highlighted"));
+      expect(scroll.mock.contexts.at(-1)).toBe(row);
+    }
   });
 
   // VC-04 / US-004.AC-3: the first load has nothing to pick, so the listbox
@@ -13459,6 +14353,27 @@ describe("useThreadScrollResume", () => {
     await frame();
     await frame();
     expect(viewport.scrollTop).toBe(150);
+  });
+
+  // Invariant: the hit test forces a layout, so it runs only for a reader whose place it keeps. The
+  // end needs none, and a streamed answer scrolls it on every line. A call count is the only
+  // observable here.
+  it("Should hit-test the reader's text only while the reader owns the viewport", () => {
+    const { viewport, store } = setupResume();
+    const hitTest = vi.fn(() => null);
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: hitTest });
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, "elementFromPoint");
+    });
+
+    viewport.scrollTop = 500;
+    fireEvent.scroll(viewport);
+    expect(hitTest).not.toHaveBeenCalled();
+
+    store.trigger.manualNavigationObserved({ awayFromEnd: true, direction: "up" });
+    viewport.scrollTop = 300;
+    fireEvent.scroll(viewport);
+    expect(hitTest).toHaveBeenCalledTimes(1);
   });
 
   it("Should let go of the resumed row when the controller moves the viewport", async () => {

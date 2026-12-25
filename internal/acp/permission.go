@@ -264,28 +264,39 @@ func (p permissionPolicy) resolveRequestPath(requestPath string, allowOutsideRoo
 		return "", fmt.Errorf("acp: resolve request path %q: %w", requestPath, err)
 	}
 
-	resolvedTarget, err := resolveExistingAwarePath(absTarget)
+	resolvedTarget, unresolvedLink, err := resolveExistingAwarePath(absTarget)
 	if err != nil {
 		return "", err
 	}
-	if !allowOutsideRoots && !p.isWithinAllowedRoot(resolvedTarget) {
+	if allowOutsideRoots {
+		return resolvedTarget, nil
+	}
+	if unresolvedLink {
+		return "", fmt.Errorf(
+			"%w: %s uses a symbolic link with a missing target",
+			ErrPathOutsideWorkspace,
+			requestPath,
+		)
+	}
+	if _, allowed := p.allowedRoot(resolvedTarget); !allowed {
 		return "", fmt.Errorf("%w: %s", ErrPathOutsideWorkspace, requestPath)
 	}
 
 	return resolvedTarget, nil
 }
 
-func (p permissionPolicy) isWithinAllowedRoot(target string) bool {
+// allowedRoot returns the approved root that contains a resolved path.
+func (p permissionPolicy) allowedRoot(target string) (string, bool) {
 	roots := p.roots
 	if len(roots) == 0 {
 		roots = []string{p.root}
 	}
 	for _, root := range roots {
 		if isWithinRoot(root, target) {
-			return true
+			return root, true
 		}
 	}
-	return false
+	return "", false
 }
 
 func (p permissionPolicy) resolvePathList(locations []acpsdk.ToolCallLocation) ([]string, error) {
@@ -311,47 +322,47 @@ func (p permissionPolicy) resolveRequestPathList(
 	return resolved, nil
 }
 
-func resolveExistingAwarePath(target string) (string, error) {
+// resolveExistingAwarePath resolves the links of the deepest existing part of target and keeps the
+// missing part as written. It also reports a symbolic link with a missing target: a write follows
+// that link, so the returned path does not show where the file would appear.
+func resolveExistingAwarePath(target string) (string, bool, error) {
 	cleanTarget := filepath.Clean(target)
-	if _, err := os.Stat(cleanTarget); err == nil {
-		resolved, resolveErr := filepath.EvalSymlinks(cleanTarget)
-		if resolveErr != nil {
-			return "", fmt.Errorf("acp: evaluate request path %q: %w", cleanTarget, resolveErr)
-		}
-		return filepath.Clean(resolved), nil
-	} else if !os.IsNotExist(err) {
-		return "", fmt.Errorf("acp: stat request path %q: %w", cleanTarget, err)
-	}
-
-	parent := filepath.Dir(cleanTarget)
-	existingParent, err := firstExistingAncestor(parent)
+	existing, unresolvedLink, err := firstExistingAncestor(cleanTarget)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	resolvedAncestor, err := filepath.EvalSymlinks(existingParent)
+	resolved, err := filepath.EvalSymlinks(existing)
 	if err != nil {
-		return "", fmt.Errorf("acp: evaluate ancestor %q: %w", existingParent, err)
+		return "", false, fmt.Errorf("acp: evaluate request path %q: %w", existing, err)
 	}
-	relativeParent, err := filepath.Rel(existingParent, parent)
+	missing, err := filepath.Rel(existing, cleanTarget)
 	if err != nil {
-		return "", fmt.Errorf("acp: resolve ancestor relationship for %q: %w", cleanTarget, err)
+		return "", false, fmt.Errorf("acp: resolve ancestor relationship for %q: %w", cleanTarget, err)
 	}
-	resolvedParent := filepath.Join(resolvedAncestor, relativeParent)
-	return filepath.Join(resolvedParent, filepath.Base(cleanTarget)), nil
+	return filepath.Join(resolved, missing), unresolvedLink, nil
 }
 
-func firstExistingAncestor(path string) (string, error) {
+// firstExistingAncestor returns the deepest existing part of path, and whether the walk to it
+// passed a symbolic link with a missing target.
+func firstExistingAncestor(path string) (string, bool, error) {
 	current := filepath.Clean(path)
+	unresolvedLink := false
 	for {
 		if _, err := os.Stat(current); err == nil {
-			return current, nil
+			return current, unresolvedLink, nil
 		} else if !os.IsNotExist(err) {
-			return "", fmt.Errorf("acp: stat ancestor %q: %w", current, err)
+			return "", false, fmt.Errorf("acp: stat request path %q: %w", current, err)
+		}
+		// Windows reports a directory junction as an irregular file.
+		if info, err := os.Lstat(current); err == nil {
+			unresolvedLink = unresolvedLink || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
+		} else if !os.IsNotExist(err) {
+			return "", false, fmt.Errorf("acp: inspect request path %q: %w", current, err)
 		}
 
 		next := filepath.Dir(current)
 		if next == current {
-			return "", fmt.Errorf("acp: no existing ancestor for %q", path)
+			return "", false, fmt.Errorf("acp: no existing ancestor for %q", path)
 		}
 		current = next
 	}

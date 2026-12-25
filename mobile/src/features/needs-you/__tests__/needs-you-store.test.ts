@@ -1,6 +1,7 @@
 import type { InteractionAnswerResult } from "@compozy/client-core";
+import { AppState, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
-import { ComputerApiError } from "@/data/api-error";
+import { ComputerApiError, SUSPENDED_CODE } from "@/data/api-error";
 import { createFixtureNeedsYou } from "@/data/fixture-needs-you";
 import { fixtureSession } from "@/data/fixtures";
 import {
@@ -55,6 +56,32 @@ function entryAt(store: NeedsYouStore, index: number): NeedsYouEntry {
 const refuse = (status: number, code: string) => async (): Promise<InteractionAnswerResult> => {
   throw new ComputerApiError({ status, code });
 };
+
+/** The store with a screen that shows it, in an app that is in the background. */
+async function storeInBackground(approve: NeedsYouApi["approve"]) {
+  const listeners = new Set<(status: AppStateStatus) => void>();
+  jest.replaceProperty(AppState, "currentState", "background");
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+    listeners.add(listener);
+    return { remove: () => listeners.delete(listener) } as unknown as NativeEventSubscription;
+  });
+  const { store } = await loadedStore(twoRequests, { approve });
+  const stop = store.subscribe(() => undefined);
+  await store.load();
+  const returnToApp = () => {
+    for (const listener of listeners) listener("active");
+  };
+  return { store, stop, returnToApp };
+}
+
+/** Resolves when the answer is with the computer. No step before it waits for a timer. */
+async function sent() {
+  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+}
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 describe("NeedsYouStore", () => {
   it("Should count the waiting requests down to 0 as the user answers (US-017.AC-2)", async () => {
@@ -139,13 +166,54 @@ describe("NeedsYouStore", () => {
     ["the session queue is full", async () => ({ outcome: "queue-full" }), "queue-full"],
     ["the computer is unreachable", refuse(0, "network"), "unreachable"],
     ["access is not confirmed", refuse(0, "access_unconfirmed"), "access-unconfirmed"],
-    ["the app went to the background", refuse(0, "suspended"), null],
   ])("Should keep the request answerable when %s", async (_name, approve, problem) => {
     const { store } = await loadedStore(twoRequests, { approve });
     await store.decide(entryAt(store, 0), "allow-once", pass);
 
     expect(entryAt(store, 0).phase).toEqual({ kind: "idle", problem });
     expect(store.getSnapshot().count).toBe(2);
+  });
+
+  it("Should send a decision again when the app returns from the background", async () => {
+    const approve = jest
+      .fn<Promise<InteractionAnswerResult>, []>()
+      .mockRejectedValueOnce(new ComputerApiError({ status: 0, code: SUSPENDED_CODE }))
+      .mockResolvedValueOnce({ outcome: "applied", decision: "allow-once" });
+    const { store, stop, returnToApp } = await storeInBackground(approve);
+    const decision = store.decide(entryAt(store, 0), "allow-once", pass);
+    await sent();
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(entryAt(store, 0).phase).toEqual({ kind: "sending", choice: "allow-once" });
+
+    returnToApp();
+    expect(await decision).toMatchObject({ kind: "settled", state: { kind: "answered" } });
+    expect(approve).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("Should say that the computer is unreachable when the second try also stops", async () => {
+    const approve = jest.fn(refuse(0, SUSPENDED_CODE));
+    const { store, stop, returnToApp } = await storeInBackground(approve);
+    const decision = store.decide(entryAt(store, 0), "allow-once", pass);
+    await sent();
+    returnToApp();
+
+    expect(await decision).toEqual({ kind: "idle", problem: "unreachable" });
+    expect(approve).toHaveBeenCalledTimes(2);
+    expect(store.getSnapshot().count).toBe(2);
+    stop();
+  });
+
+  it("Should not send a waiting decision after the store stops, such as at sign-out", async () => {
+    const approve = jest.fn(refuse(0, SUSPENDED_CODE));
+    const { store, stop, returnToApp } = await storeInBackground(approve);
+    const decision = store.decide(entryAt(store, 0), "allow-once", pass);
+    await sent();
+    stop();
+    returnToApp();
+
+    await decision;
+    expect(approve).toHaveBeenCalledTimes(1);
   });
 
   it("Should keep the written answer until the computer accepts it", async () => {
@@ -185,6 +253,36 @@ describe("NeedsYouStore", () => {
     // The computer is back and no longer lists the request.
     await store.load();
     expect(store.getSnapshot().entries).toHaveLength(0);
+  });
+
+  it("Should name an online computer that the phone could not read, and keep its requests", async () => {
+    const unread = { ...twoRequests[0]!, stale: true };
+    const { store } = await loadedStore([unread]);
+    expect(store.getSnapshot()).toMatchObject({
+      count: 2,
+      offlineComputers: [],
+      unreadComputers: [{ id: fixtureStudio.id, name: fixtureStudio.name }],
+    });
+  });
+
+  it("Should keep the requests when the first read after the return to the app fails", async () => {
+    // The data source forgot its answers in the background, so it lists no request.
+    const unread = { ...needsYouComputer(fixtureStudio), stale: true };
+    const list = jest
+      .fn<Promise<NeedsYouComputer[]>, []>()
+      .mockResolvedValueOnce(twoRequests)
+      .mockResolvedValueOnce([unread])
+      .mockResolvedValueOnce([needsYouComputer(fixtureStudio)]);
+    const { store } = await loadedStore(twoRequests, { list });
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({
+      count: 2,
+      unreadComputers: [{ id: fixtureStudio.id, name: fixtureStudio.name }],
+    });
+
+    // A read that works decides again.
+    await store.load();
+    expect(store.getSnapshot()).toMatchObject({ count: 0, entries: [], unreadComputers: [] });
   });
 
   it("Should not say that nothing waits before the first connection", async () => {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -16,6 +17,14 @@ import (
 )
 
 var appControlPipePattern = regexp.MustCompile(`^\\\\\.\\pipe\\compozyos-[a-f0-9]{64}$`)
+
+// appControlSocketPaths starts with the private folder of the desktop app, because the home can have
+// access for other users. An app from before that folder writes its files directly in the home.
+// Remove the second path in v0.10.0.
+func appControlSocketPaths(socketPath string) []string {
+	home, name := filepath.Split(socketPath)
+	return []string{filepath.Join(home, "app", name), socketPath}
+}
 
 func dialAppControl(ctx context.Context, path string) (net.Conn, error) {
 	return dialAppControlWithProcessInspector(ctx, path, procutil.InspectWindowsProcess)

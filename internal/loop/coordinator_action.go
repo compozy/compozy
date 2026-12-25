@@ -107,11 +107,7 @@ func actionMaterializationFailure(err error) error {
 	}
 	return newSafeActionFailureError(
 		reasonError(ReasonCodeActionMaterializationFailed, err, nil),
-		NewActionFailure(
-			string(ReasonCodeActionMaterializationFailed),
-			"an authored node value could not be materialized",
-			"fix the node template or its referenced data",
-		),
+		newMaterializationFailure(err),
 	)
 }
 

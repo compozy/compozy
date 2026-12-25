@@ -84,5 +84,5 @@ func (o *Observer) openHookRunStore(ctx context.Context, sessionID string) (Hook
 
 // Close flushes and closes the backing global registry.
 func (o *Observer) Close(ctx context.Context) error {
-	return o.registry.Close(ctx)
+	return errors.Join(o.ShutdownEventSummaries(ctx), o.registry.Close(ctx))
 }

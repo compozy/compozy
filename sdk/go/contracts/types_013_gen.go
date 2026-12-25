@@ -4,6 +4,73 @@ package contracts
 
 import "time"
 
+type Image struct {
+	URL   string `json:"url,omitempty"`
+	Token string `json:"token,omitempty"`
+	Emoji string `json:"emoji,omitempty"`
+}
+
+type IngressPayload struct {
+	SubjectKind                 string     `json:"subject_kind"`
+	SubjectID                   string     `json:"subject_id"`
+	ScopeKind                   string     `json:"scope_kind"`
+	WorkspaceID                 string     `json:"workspace_id,omitempty"`
+	URL                         string     `json:"url,omitempty"`
+	Reachability                string     `json:"reachability"`
+	EndpointGeneration          uint64     `json:"endpoint_generation"`
+	ConfirmedEndpointGeneration uint64     `json:"confirmed_endpoint_generation,omitempty"`
+	ConfirmedAt                 *time.Time `json:"confirmed_at,omitempty"`
+	EnablePath                  string     `json:"enable_path,omitempty"`
+}
+
+type InitializeCapabilities struct {
+	Provides              []string        `json:"provides"`
+	GrantedPermissions    []HostAPIMethod `json:"granted_permissions"`
+	GrantedResourceKinds  []string        `json:"granted_resource_kinds"`
+	GrantedResourceScopes []string        `json:"granted_resource_scopes"`
+}
+
+type InitializeExtension struct {
+	Name       string `json:"name"`
+	Version    string `json:"version"`
+	SourceTier string `json:"source_tier"`
+}
+
+type InitializeExtensionInfo struct {
+	Name       string `json:"name"`
+	Version    string `json:"version"`
+	SDKName    string `json:"sdk_name,omitempty"`
+	SDKVersion string `json:"sdk_version,omitempty"`
+}
+
+type InitializeMethods struct {
+	DaemonRequests    []string `json:"daemon_requests"`
+	ExtensionServices []string `json:"extension_services"`
+}
+
+type InitializeRequest struct {
+	ProtocolVersion          string                 `json:"protocol_version"`
+	SupportedProtocolVersion []string               `json:"supported_protocol_versions"`
+	CompozyVersion           string                 `json:"compozy_version"`
+	SessionNonce             string                 `json:"session_nonce"`
+	Extension                InitializeExtension    `json:"extension"`
+	Capabilities             InitializeCapabilities `json:"capabilities"`
+	Methods                  InitializeMethods      `json:"methods"`
+	Runtime                  InitializeRuntime      `json:"runtime"`
+}
+
+type InitializeResponse struct {
+	ProtocolVersion      string                  `json:"protocol_version"`
+	ExtensionInfo        InitializeExtensionInfo `json:"extension_info"`
+	AcceptedCapabilities AcceptedCapabilities    `json:"accepted_capabilities"`
+	ImplementedMethods   []string                `json:"implemented_methods"`
+	SupportedHookEvents  []string                `json:"supported_hook_events"`
+	HeartbeatSourceKinds []HeartbeatSourceKind   `json:"heartbeat_source_kinds,omitempty"`
+	WatchSourceKinds     []string                `json:"watch_source_kinds,omitempty"`
+	CmdPaletteViews      []string                `json:"cmd_palette_views,omitempty"`
+	Supports             InitializeSupports      `json:"supports"`
+}
+
 type InitializeRuntime struct {
 	HealthCheckIntervalMS int64 `json:"health_check_interval_ms"`
 	HealthCheckTimeoutMS  int64 `json:"health_check_timeout_ms"`
@@ -106,6 +173,7 @@ type Job struct {
 	Enabled             bool               `json:"enabled"`
 	Retry               RetryConfig        `json:"retry"`
 	FireLimit           FireLimitConfig    `json:"fire_limit"`
+	FailureLimit        int                `json:"failure_limit,omitempty"`
 	Source              JobSource          `json:"source"`
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
@@ -152,109 +220,19 @@ type JournalEntry struct {
 type LineageKind string
 
 type ListLogsParams struct {
-	WorkspaceID   string    `json:"workspace_id"`
-	SessionID     string    `json:"session_id,omitempty"`
-	AgentName     string    `json:"agent_name,omitempty"`
-	Type          string    `json:"type,omitempty"`
-	RunID         string    `json:"run,omitempty"`
-	ActorKind     string    `json:"actor_kind,omitempty"`
-	ActorID       string    `json:"actor_id,omitempty"`
-	Provider      string    `json:"provider,omitempty"`
-	Outcome       string    `json:"outcome,omitempty"`
-	Component     string    `json:"component,omitempty"`
-	ErrorOnly     bool      `json:"error_only,omitempty"`
-	AfterSequence int64     `json:"after_seq,omitempty"`
-	Since         time.Time `json:"since,omitzero"`
-	Limit         int       `json:"limit,omitempty"`
-}
-
-type LogEntry struct {
-	Source     string    `json:"source,omitempty"`
-	Line       int       `json:"line,omitempty"`
-	Column     int       `json:"column,omitempty"`
-	Stack      string    `json:"stack,omitempty"`
-	Seq        uint64    `json:"seq"`
-	Timestamp  time.Time `json:"timestamp"`
-	Kind       string    `json:"kind"`
-	Level      string    `json:"level,omitempty"`
-	Text       string    `json:"text,omitempty"`
-	Method     string    `json:"method,omitempty"`
-	URL        string    `json:"url,omitempty"`
-	Status     int       `json:"status,omitempty"`
-	Failed     bool      `json:"failed,omitempty"`
-	ErrorText  string    `json:"error_text,omitempty"`
-	DurationMS int64     `json:"duration_ms,omitempty"`
-}
-
-type LoginCompletedBy string
-
-type LoginImportAvailability string
-
-type LoopContext struct {
-	ExecutionID     string `json:"execution_id,omitempty"`
-	ProfileID       string `json:"profile_id,omitempty"`
-	LoopRunID       string `json:"loop_run_id,omitempty"`
-	ParentLoopRunID string `json:"parent_loop_run_id,omitempty"`
-	WorkspaceID     string `json:"workspace_id,omitempty"`
-	LoopName        string `json:"loop_name,omitempty"`
-	Generation      int    `json:"generation,omitempty"`
-	TaskID          string `json:"task_id,omitempty"`
-	RunID           string `json:"run_id,omitempty"`
-	RunKind         string `json:"run_kind,omitempty"`
-	NodeID          string `json:"node_id,omitempty"`
-	WorkflowID      string `json:"workflow_id,omitempty"`
-	AgentName       string `json:"agent_name,omitempty"`
-	SessionID       string `json:"session_id,omitempty"`
-	ActorKind       string `json:"actor_kind,omitempty"`
-	ActorID         string `json:"actor_id,omitempty"`
-	OriginKind      string `json:"origin_kind,omitempty"`
-	OriginRef       string `json:"origin_ref,omitempty"`
-}
-
-type LoopControlPatch struct {
-	Deny       bool   `json:"deny,omitempty"`
-	DenyReason string `json:"deny_reason,omitempty"`
-}
-
-type LoopExecutionClaimContext struct {
-	ProfileID   string `json:"profile_id"`
-	WorkspaceID string `json:"workspace_id"`
-	ExecutionID string `json:"execution_id"`
-	LoopRunID   string `json:"loop_run_id"`
-	LoopName    string `json:"loop_name"`
-	NodeID      string `json:"node_id"`
-	Kind        string `json:"kind"`
-	Attempt     int64  `json:"attempt"`
-	SessionID   string `json:"session_id,omitempty"`
-	AgentName   string `json:"agent_name,omitempty"`
-	ActorKind   string `json:"actor_kind"`
-	ActorID     string `json:"actor_id"`
-	OriginKind  string `json:"origin_kind"`
-	OriginRef   string `json:"origin_ref"`
-}
-
-type LoopExecutionClaimCriteria struct {
-	RequiredCapabilities []string `json:"required_capabilities,omitempty"`
-	PriorityMin          int      `json:"priority_min,omitzero"`
-}
-
-type LoopExecutionClaimedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	ProfileID   string    `json:"profile_id"`
-	WorkspaceID string    `json:"workspace_id"`
-	ExecutionID string    `json:"execution_id"`
-	LoopRunID   string    `json:"loop_run_id"`
-	LoopName    string    `json:"loop_name"`
-	NodeID      string    `json:"node_id"`
-	Kind        string    `json:"kind"`
-	Attempt     int64     `json:"attempt"`
-	SessionID   string    `json:"session_id,omitempty"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	OriginKind  string    `json:"origin_kind"`
-	OriginRef   string    `json:"origin_ref"`
-	ClaimedAt   time.Time `json:"claimed_at"`
-	LeaseUntil  time.Time `json:"lease_until"`
+	WorkspaceID    string    `json:"workspace_id"`
+	SessionID      string    `json:"session_id,omitempty"`
+	AgentName      string    `json:"agent_name,omitempty"`
+	Type           string    `json:"type,omitempty"`
+	RunID          string    `json:"run,omitempty"`
+	ActorKind      string    `json:"actor_kind,omitempty"`
+	ActorID        string    `json:"actor_id,omitempty"`
+	Provider       string    `json:"provider,omitempty"`
+	Outcome        string    `json:"outcome,omitempty"`
+	Component      string    `json:"component,omitempty"`
+	ErrorOnly      bool      `json:"error_only,omitempty"`
+	AfterSequence  int64     `json:"after_seq,omitempty"`
+	BeforeSequence int64     `json:"before_seq,omitempty"`
+	Since          time.Time `json:"since,omitzero"`
+	Limit          int       `json:"limit,omitempty"`
 }

@@ -85,6 +85,19 @@ func TestDotEnvParserSanitizesAndRepairsStructuredEntries(t *testing.T) {
 	})
 }
 
+func TestDotEnvParserIgnoresByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	parsed := parseDotEnvDocument(fileutil.UTF8ByteOrderMark + "FIRST_API_KEY=first\r\nSECOND_API_KEY=second\r\n")
+	if parsed.unsupported || parsed.needsRepair {
+		t.Fatalf("parseDotEnvDocument() = %#v, want clean parse", parsed)
+	}
+	want := map[string]string{"FIRST_API_KEY": "first", "SECOND_API_KEY": "second"}
+	if !reflect.DeepEqual(parsed.values, want) {
+		t.Fatalf("parsed values = %#v, want %#v", parsed.values, want)
+	}
+}
+
 func TestDotEnvFileTreatsMissingPathAsOptional(t *testing.T) {
 	t.Parallel()
 

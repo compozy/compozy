@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func TestExitPlan(t *testing.T) {
 		}
 		runner := &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 			switch strings.Join(call.args, " ") {
-			case "status --porcelain=v2 --branch -z":
+			case "status --porcelain=v2 --branch --untracked-files=normal -z":
 				return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/quiet\x00" +
 					"# branch.upstream origin/feature/quiet\x00# branch.ab +1 -0\x001 M. N... a.txt\x00")}
 			case "diff --numstat -z", "diff --cached --numstat -z":
@@ -261,10 +262,10 @@ func TestExitPlan(t *testing.T) {
 			}{
 				{name: "no unique commits", responses: []gitResponse{{stdout: []byte("0\n")}},
 					want: ExitCleanupEvidence{Safe: true, Source: "local", Summary: "No commits unique to this branch."}},
-				{name: "remote branch downgrade", responses: []gitResponse{{stdout: []byte("2\n")}, {stdout: []byte("origin/feature\n")}},
-					want: ExitCleanupEvidence{Safe: true, Source: "local", Downgraded: true, Summary: "Unique commits are already on a remote branch."}},
-				{name: "unique commits block", responses: []gitResponse{{stdout: []byte("2\n")}, {}},
-					want: ExitCleanupEvidence{Source: "local", Blocker: "2 commits exist nowhere else."}},
+				{name: "a remote branch that is two commits behind", responses: []gitResponse{{stdout: []byte("2\n")}, {stdout: []byte("origin/feature\n")}},
+					want: ExitCleanupEvidence{Source: "local", Blocker: "2 commits are not pushed yet."}},
+				{name: "one commit that no remote has", responses: []gitResponse{{stdout: []byte("1\n")}},
+					want: ExitCleanupEvidence{Source: "local", Blocker: "1 commit is not pushed yet."}},
 			} {
 				t.Run("Should report "+testCase.name, func(t *testing.T) {
 					t.Parallel()
@@ -304,37 +305,37 @@ func TestExitPlan(t *testing.T) {
 				name:  "current head absent from every remote",
 				forge: &ForgeStatus{Provider: "github", PRState: &merged, FetchedAt: &fetchedAt},
 				responses: []gitResponse{
-					{}, {stdout: []byte("1\n")}, {},
+					{}, {stdout: []byte("1\n")},
 				},
 				want: ExitCleanupEvidence{
 					ForgeState: "merged", Stale: true, Source: "local",
-					Blocker: "1 commits exist nowhere else.",
+					Blocker: "1 commit is not pushed yet.",
 				},
 			},
 			{
 				name:      "closed but not merged verdict",
 				forge:     &ForgeStatus{Provider: "github", PRState: &closed, FetchedAt: &fetchedAt},
-				responses: []gitResponse{{stdout: []byte("1\n")}, {}},
+				responses: []gitResponse{{stdout: []byte("1\n")}},
 				want: ExitCleanupEvidence{
-					ForgeState: "closed", Source: "local", Blocker: "1 commits exist nowhere else.",
+					ForgeState: "closed", Source: "local", Blocker: "1 commit is not pushed yet.",
 				},
 			},
 			{
 				name:      "merged verdict without a timestamp",
 				forge:     &ForgeStatus{Provider: "github", PRState: &merged},
-				responses: []gitResponse{{stdout: []byte("1\n")}, {}},
+				responses: []gitResponse{{stdout: []byte("1\n")}},
 				want: ExitCleanupEvidence{
 					ForgeState: "merged", Stale: true, Source: "local",
-					Blocker: "1 commits exist nowhere else.",
+					Blocker: "1 commit is not pushed yet.",
 				},
 			},
 			{
 				name:      "merged verdict with unreadable local commit time",
 				forge:     &ForgeStatus{Provider: "github", PRState: &merged, FetchedAt: &fetchedAt},
-				responses: []gitResponse{{err: context.Canceled}, {stdout: []byte("1\n")}, {}},
+				responses: []gitResponse{{err: context.Canceled}, {stdout: []byte("1\n")}},
 				want: ExitCleanupEvidence{
 					ForgeState: "merged", Stale: true, Source: "local",
-					Blocker: "1 commits exist nowhere else.",
+					Blocker: "1 commit is not pushed yet.",
 				},
 			},
 		} {
@@ -361,7 +362,7 @@ func TestExitPlan(t *testing.T) {
 		merged := "merged"
 		service := NewService(
 			newMemoryWorktreeStore(),
-			&recordingGitRunner{responses: []gitResponse{{stdout: []byte("1\n")}, {}}},
+			&recordingGitRunner{responses: []gitResponse{{stdout: []byte("1\n")}}},
 			WithClock(func() time.Time { return fetchedAt.Add(exitForgeFreshness) }),
 		)
 		got := service.exitCleanupEvidence(
@@ -371,7 +372,7 @@ func TestExitPlan(t *testing.T) {
 		)
 		want := ExitCleanupEvidence{
 			ForgeState: "merged", Stale: true, Source: "local",
-			Blocker: "1 commits exist nowhere else.",
+			Blocker: "1 commit is not pushed yet.",
 		}
 		if got != want {
 			t.Fatalf("cleanup = %#v, want %#v", got, want)
@@ -381,16 +382,53 @@ func TestExitPlan(t *testing.T) {
 	t.Run("Should resolve PR base from merge base then upstream then provider default", func(t *testing.T) {
 		t.Parallel()
 		statusWithUpstream := exitStatus(0, true, 0, 0)
+		const commit = "2f1c4d8e5a6b7c9d0e1f2a3b4c5d6e7f8091a2b3"
 		for _, testCase := range []struct {
 			name      string
 			status    *Status
 			forge     *ForgeCapabilities
+			baseRef   string
 			responses []gitResponse
 			want      string
 		}{
 			{
 				name: "recorded gh merge base", status: &statusWithUpstream,
-				responses: []gitResponse{{stdout: []byte("release\n")}}, want: "release",
+				responses: []gitResponse{{stdout: []byte("release\n")}, {stdout: []byte("refs/heads/release \n")}},
+				want:      "release",
+			},
+			{
+				name: "the branch of a recorded remote base", status: &Status{},
+				forge: &ForgeCapabilities{DefaultBranch: "develop"},
+				responses: []gitResponse{
+					{stdout: []byte("origin/release\n")},
+					{stdout: []byte("refs/remotes/origin/release \nrefs/remotes/origin/release/next \n")},
+				},
+				want: "release",
+			},
+			{
+				name: "the target of a recorded remote HEAD", status: &Status{},
+				responses: []gitResponse{
+					{stdout: []byte("origin/HEAD\n")},
+					{stdout: []byte("refs/remotes/origin/HEAD refs/remotes/origin/trunk\n")},
+				},
+				want: "trunk",
+			},
+			{
+				name: "a recorded branch that only the remote has", status: &Status{},
+				responses: []gitResponse{
+					{stdout: []byte("release\n")}, {stdout: []byte("refs/remotes/origin/release \n")},
+				},
+				want: "release",
+			},
+			{
+				name: "provider default for a recorded commit", status: &Status{},
+				forge:     &ForgeCapabilities{DefaultBranch: "develop"},
+				responses: []gitResponse{{stdout: []byte(commit + "\n")}, {}}, want: "develop",
+			},
+			{
+				name: "remote default for a commit without a provider", status: &Status{}, baseRef: commit,
+				responses: []gitResponse{{stdout: []byte(commit + "\n")}, {}, {}, {stdout: []byte("origin/trunk\n")}},
+				want:      "trunk",
 			},
 			{
 				name: "different upstream branch", status: &statusWithUpstream,
@@ -403,9 +441,13 @@ func TestExitPlan(t *testing.T) {
 		} {
 			t.Run("Should use "+testCase.name, func(t *testing.T) {
 				t.Parallel()
+				baseRef := testCase.baseRef
+				if baseRef == "" {
+					baseRef = "main"
+				}
 				service := NewService(newMemoryWorktreeStore(), &recordingGitRunner{responses: testCase.responses})
 				got := service.resolveExitBase(
-					t.Context(), Worktree{Path: "/repo", Branch: "feature", BaseRef: "main"},
+					t.Context(), Worktree{Path: "/repo", Branch: "feature", BaseRef: baseRef},
 					testCase.status, testCase.forge,
 				)
 				if got != testCase.want {
@@ -422,11 +464,11 @@ func TestExitPlan(t *testing.T) {
 			Branch: "feature/prefill", BaseRef: "main", State: StateReady,
 			CreatedAt: statusTestClock(), UpdatedAt: statusTestClock(),
 		}
-		newRunner := func() *recordingGitRunner {
+		newRunner := func(remote string) *recordingGitRunner {
 			return &recordingGitRunner{run: func(call gitInvocation) gitResponse {
 				command := strings.Join(call.args, " ")
 				switch command {
-				case "status --porcelain=v2 --branch -z":
+				case "status --porcelain=v2 --branch --untracked-files=normal -z":
 					return gitResponse{stdout: []byte("# branch.oid abc\x00# branch.head feature/prefill\x00" +
 						"# branch.upstream origin/feature/prefill\x00# branch.ab +0 -0\x00")}
 				case "diff --numstat -z",
@@ -434,14 +476,12 @@ func TestExitPlan(t *testing.T) {
 					"status --porcelain=v2 -z --untracked-files=all":
 					return gitResponse{}
 				case "remote get-url --all origin":
-					return gitResponse{stdout: []byte("git@github.com:acme/repo.git\n")}
+					return gitResponse{stdout: []byte(remote + "\n")}
 				case "config --get branch.feature/prefill.gh-merge-base":
 					return gitResponse{stdout: []byte("main\n")}
 				case "rev-list --count main..HEAD",
 					"rev-list --count HEAD --not --remotes --exclude=feature/prefill --branches":
 					return gitResponse{stdout: []byte("1\n")}
-				case "branch -r --list */feature/prefill":
-					return gitResponse{}
 				case "ls-tree -r -z main":
 					return gitResponse{stdout: []byte("100644 blob abc\t.github/pull_request_template.md\x00")}
 				case "show main:.github/pull_request_template.md":
@@ -464,7 +504,7 @@ func TestExitPlan(t *testing.T) {
 		}
 		provider := &recordingExitForge{capabilities: capabilities}
 		withForge := NewService(
-			newStore(), newRunner(), WithCapabilityGate(readyCapabilityGate()),
+			newStore(), newRunner("git@github.com:acme/repo.git"), WithCapabilityGate(readyCapabilityGate()),
 			WithForge(provider),
 		)
 		cold, err := withForge.ExitPlan(t.Context(), item.WorkspaceID, item.ID)
@@ -494,13 +534,21 @@ func TestExitPlan(t *testing.T) {
 			t.Fatalf("PR prefill = %#v, want branch title and base template", plan.PRPrefill)
 		}
 
-		withoutForge := NewService(newStore(), newRunner(), WithCapabilityGate(readyCapabilityGate()))
+		withoutForge := NewService(
+			newStore(), newRunner("git@github.com-work:acme/repo.git"), WithCapabilityGate(readyCapabilityGate()),
+		)
+		withoutForge.hosts.lookup = func(context.Context, string) (string, error) { return "github.com", nil }
 		plan, err = withoutForge.ExitPlan(t.Context(), item.WorkspaceID, item.ID)
 		if err != nil {
 			t.Fatalf("ExitPlan(without forge) error = %v", err)
 		}
 		if plan.PRPrefill != nil {
 			t.Fatalf("PR prefill without forge = %#v, want nil", plan.PRPrefill)
+		}
+		// The browser opens the forge of an SSH host alias. The plan keeps the remote that Git uses.
+		if plan.BrowserURL != "https://github.com/acme/repo/compare/main...feature%2Fprefill?expand=1" ||
+			!slices.Equal(plan.RemoteURLs, []string{"git@github.com-work:acme/repo.git"}) {
+			t.Fatalf("browser URL = %q, remotes = %q", plan.BrowserURL, plan.RemoteURLs)
 		}
 	})
 }

@@ -52,7 +52,7 @@ export const KeyboardNavigation: Story = {
   },
 };
 
-/** Loading — three disabled cards of the same shell while the value arrives. */
+/** Loading — the five disabled cards of the permission ladder while the value arrives. */
 export const Loading: Story = {
   args: {
     ariaLabel: "Permission mode",

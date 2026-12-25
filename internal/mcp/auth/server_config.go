@@ -98,24 +98,3 @@ func OAuthCapable(server compozyconfig.MCPServer) bool {
 func OAuthWithPluginHeaders(server compozyconfig.MCPServer) bool {
 	return server.AgentPlugin && len(server.Headers) > 0 && len(server.SecretHeaders) == 0
 }
-
-// ServerConfigsFromMCP returns auth service configs for every auth-enabled MCP
-// server in the supplied list.
-func ServerConfigsFromMCP(
-	ctx context.Context,
-	servers map[Target]compozyconfig.MCPServer,
-	resolveSecret SecretRefResolver,
-) ([]ServerConfig, error) {
-	configs := make([]ServerConfig, 0, len(servers))
-	for target, server := range servers {
-		if server.Auth.IsZero() {
-			continue
-		}
-		cfg, err := ServerConfigFromMCP(ctx, target, server, resolveSecret)
-		if err != nil {
-			return nil, err
-		}
-		configs = append(configs, cfg)
-	}
-	return configs, nil
-}

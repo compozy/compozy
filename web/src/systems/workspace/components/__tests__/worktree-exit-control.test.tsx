@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@compozy/i18n/react";
+import { TooltipProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionCreateProvider, createSessionCreateStore } from "@/systems/session";
 import { statusKeys } from "@/systems/status/lib/query-keys";
@@ -7,15 +8,20 @@ import { useWorktreeDetailContext } from "../../hooks/use-worktree-detail-contex
 import { workspaceKeys } from "../../lib/query-keys";
 import { buildWorktreeFixture } from "../../mocks/worktree-fixtures";
 import {
+  exitPlanCommitFixture,
   exitPlanNoRemoteFixture,
   exitPlanOpenPrFixture,
+  exitPlanPushFixture,
   exitPlanViewPrFixture,
   forgeCapabilitiesFixture,
 } from "../../mocks/worktree-exit-fixtures";
 import type { WorktreeExitPlanPayload } from "../../types";
+import { WorktreeCommitDialog } from "../worktree-commit-dialog";
+import { WorktreeDetailDialog } from "../worktree-detail-dialog";
 import { WorktreePrDialog } from "../worktree-pr-dialog";
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "@compozy/ui";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -88,10 +94,147 @@ function ColdWorktreeExit({ onPrepareError }: { onPrepareError?: (message: strin
           onAction={model.onAction}
         />
       ) : null}
+      {model.commitDialog ? <WorktreeCommitDialog {...model.commitDialog} /> : null}
       {model.prDialog ? <WorktreePrDialog {...model.prDialog} /> : null}
     </>
   );
 }
+
+describe("WorktreeDetailDialog", () => {
+  it("Should name the empty submodule folders with the command that fills them", () => {
+    const detail = (folders?: string[]) => (
+      <LocaleProvider locale="pt-BR">
+        <TooltipProvider>
+          <WorktreeDetailDialog
+            open
+            onOpenChange={vi.fn()}
+            model={{
+              worktree: buildWorktreeFixture({ empty_submodules: folders }),
+              status: undefined,
+              forgeStatus: undefined,
+              ladder: undefined,
+              state: "ready",
+              isRunning: false,
+              onAction: vi.fn(),
+              progress: undefined,
+              onDismissProgress: vi.fn(),
+            }}
+          />
+        </TooltipProvider>
+      </LocaleProvider>
+    );
+    const view = render(detail(["libs/shared", "vendor/sdk"]));
+
+    const notice = screen.getByRole("note");
+    expect(notice).toHaveTextContent("libs/shared e vendor/sdk");
+    expect(notice).toHaveTextContent("git submodule update --init --recursive");
+
+    view.rerender(detail());
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});
+
+function renderColdExit(plan: WorktreeExitPlanPayload) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  queryClient.setQueryData(workspaceKeys.list(), []);
+  queryClient.setQueryData(statusKeys.current(), {});
+  queryClient.setQueryData(workspaceKeys.worktrees("ws_cold"), {
+    worktrees: [buildWorktreeFixture({ id: "wt_cold", workspace_id: "ws_cold" })],
+    discovered: [],
+  });
+  queryClient.setQueryData(workspaceKeys.worktreeStatus("ws_cold", "wt_cold"), {
+    worktree_id: "wt_cold",
+    status: {},
+  });
+  queryClient.setQueryData(workspaceKeys.worktreeExit("ws_cold", "wt_cold"), {
+    ...plan,
+    worktree_id: "wt_cold",
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <SessionCreateProvider store={createSessionCreateStore()}>
+        <ColdWorktreeExit />
+      </SessionCreateProvider>
+    </QueryClientProvider>
+  );
+}
+
+// Invariant: a dialog keeps its text until the daemon accepts the action, and a refusal always
+// reaches the operator. The stream carries no frame for a refused action.
+describe("Refused exit actions", () => {
+  it("Should keep the commit message until the daemon accepts it", async () => {
+    let refuse!: (error: Error) => void;
+    vi.mocked(runWorktreeExitAction)
+      .mockReset()
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuse = reject;
+          })
+      )
+      .mockResolvedValueOnce("op-commit");
+    const user = userEvent.setup();
+    renderColdExit(exitPlanCommitFixture);
+
+    await user.click(screen.getByRole("button", { name: "Commit" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByRole("textbox"), "Retry failed payments");
+    await user.click(within(dialog).getByRole("button", { name: "Commit" }));
+    // The answer is still open, so Escape must not throw the message away.
+    await user.keyboard("{Escape}");
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Retry failed payments");
+
+    await act(async () => refuse(new Error("The worktree is busy")));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The worktree is busy");
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Retry failed payments");
+
+    await user.click(within(dialog).getByRole("button", { name: "Commit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(runWorktreeExitAction).toHaveBeenLastCalledWith("ws_cold", "wt_cold", {
+      action: "commit",
+      message: "Retry failed payments",
+    });
+  });
+
+  it("Should keep the pull request text when the daemon refuses it", async () => {
+    vi.mocked(prepareWorktreeExitPlan)
+      .mockReset()
+      .mockResolvedValue({ ...exitPlanOpenPrFixture, worktree_id: "wt_cold" });
+    vi.mocked(runWorktreeExitAction)
+      .mockReset()
+      .mockRejectedValueOnce(new Error("GitHub refused the pull request"));
+    const user = userEvent.setup();
+    renderColdExit(exitPlanOpenPrFixture);
+
+    await user.click(screen.getByRole("button", { name: "Open PR" }));
+    const title = await screen.findByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Retry failed payments");
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Open PR" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "GitHub refused the pull request"
+    );
+    expect(screen.getByLabelText("Title")).toHaveValue("Retry failed payments");
+  });
+
+  it("Should say why the daemon refused an action that has no dialog", async () => {
+    vi.mocked(runWorktreeExitAction)
+      .mockReset()
+      .mockRejectedValueOnce(new Error("The worktree is busy"));
+    const failure = vi.spyOn(toast, "error");
+    const user = userEvent.setup();
+    renderColdExit(exitPlanPushFixture);
+
+    await user.click(screen.getByRole("button", { name: "Push" }));
+    await waitFor(() => expect(failure).toHaveBeenCalledWith("The worktree is busy"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Push" })).toBeEnabled());
+    failure.mockRestore();
+  });
+});
 
 describe("PR action preparation", () => {
   it("Should translate GitHub actions in place and submit the unmodified PR draft", async () => {
@@ -122,6 +265,29 @@ describe("PR action preparation", () => {
       title: "Keep Open PR verbatim",
       body: exitPlanOpenPrFixture.pr_prefill?.body,
     });
+  });
+
+  it("Should keep the PR text after an outside press and close with Escape", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(
+      <WorktreePrDialog
+        open
+        onOpenChange={onOpenChange}
+        onSubmit={vi.fn()}
+        worktreeName="payments"
+        ladder={toWorktreeExitLadder(exitPlanOpenPrFixture)}
+      />
+    );
+    const title = screen.getByLabelText("Title");
+    await user.type(title, "Retry the failed payments");
+
+    await user.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(title).toHaveValue("Retry the failed payments");
+
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything());
   });
 
   it("Should resolve a cold native capability before opening the PR dialog", async () => {

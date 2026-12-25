@@ -23,7 +23,6 @@ import {
   AgentMark,
   agentAvatarAppearance,
   agentInstanceResumeBlocked,
-  agentNextWakeLine,
   agentPauseCopy,
   agentScopeLabel,
   type AgentInstanceCheckIn,
@@ -64,6 +63,8 @@ export interface AlwaysOnCompanionPanelViewProps {
   /** Optional container-rendered skill review rows (bound to live skill review queries). */
   skillReviewSlots?: ReactNode;
   jobs: readonly AutomationJob[];
+  /** The automation zone of the computer, which a schedule without a zone inherits. */
+  timeZone?: string;
   hasMoreJobs?: boolean;
   loadingMoreJobs?: boolean;
   onLoadMoreJobs?: () => void;
@@ -381,6 +382,7 @@ export function AlwaysOnCompanionPanelView({
   skillReviews = EMPTY_SKILL_REVIEWS,
   skillReviewSlots,
   jobs,
+  timeZone,
   hasMoreJobs = false,
   loadingMoreJobs = false,
   onLoadMoreJobs,
@@ -412,7 +414,6 @@ export function AlwaysOnCompanionPanelView({
   const badge = companionStateBadge(instance, pendingCount, archived, locale);
   const nonManualPause =
     !archived && instance.state === "paused" && instance.pause_reason !== "manual";
-  const ambientNextWake = agentNextWakeLine(instance, now?.getTime(), locale);
 
   return (
     <aside
@@ -458,17 +459,18 @@ export function AlwaysOnCompanionPanelView({
         />
 
         <CompanionSchedulesSection
-          ambientNextWake={ambientNextWake}
           canOpenSettings={canOpenSettings}
-          checksEnabled={instance.checks_enabled}
           hasMoreJobs={hasMoreJobs}
+          instance={instance}
           jobs={jobs}
           loadingMoreJobs={loadingMoreJobs}
+          now={now}
           onAddWatch={onOpenSettings}
           onLoadMoreJobs={onLoadMoreJobs}
           onPreviewJob={onPreviewJob}
           onToggleJob={onToggleJob}
           readOnly={effectiveReadOnly}
+          timeZone={timeZone}
         />
 
         <CompanionActivitySection checkIns={checkIns} />

@@ -49,3 +49,14 @@ GitHub authentication regression (2026-11-15, issue #1750):
 
 Validation for this change runs in CI only. HTTP/TLS owning suites and the marketplace HTTP/SQLite
 integration suite cover these boundaries; a live signed-in desktop walk remains unrun.
+
+Newer feed and short retries (untested):
+
+- Serve a local v3 feed with one valid entry, one entry with an unknown field, and one entry with an
+  unsupported `tier`. Refresh. The two usable entries are listed. `compozy marketplace sources list -o json`
+  and Settings → Marketplace name the refused entry and its reason. The source is not `degraded`.
+- Change the feed so that no entry is usable. Refresh. The source is `degraded` and keeps the last good list.
+- Stop the feed server and wait for the TTL. Open the Marketplace. Start the server again. A read after one
+  minute refreshes the source without an explicit refresh.
+- Add an unknown field to `catalog/v3/extensions.json` in a copy of the catalog and run
+  `go run ./cmd/compozy-catalog validate <copy>`. The command names the field and refuses the publication.

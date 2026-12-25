@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -17,9 +16,9 @@ import (
 )
 
 const (
-	sourceName          = "git"
-	defaultCloneTimeout = 30 * time.Second
-	archiveContentType  = "application/gzip"
+	sourceName         = "git"
+	cloneTimeout       = 10 * time.Minute
+	archiveContentType = "application/gzip"
 )
 
 type commandRunner func(context.Context, string, ...string) error
@@ -35,7 +34,6 @@ type Client struct {
 	output   func(context.Context, string, ...string) (string, error)
 	version  gitVersionProbe
 	resolver outboundpolicy.Resolver
-	timeout  time.Duration
 
 	maxUncompressedSize int64
 	maxFileCount        int
@@ -53,7 +51,6 @@ func NewClient(opts ...Option) *Client {
 		output:   runGitOutput,
 		version:  probeGitVersion,
 		resolver: net.DefaultResolver,
-		timeout:  defaultCloneTimeout,
 
 		maxUncompressedSize: registry.DefaultMaxDecompressedSize,
 		maxFileCount:        registry.DefaultMaxFileCount,
@@ -74,9 +71,6 @@ func NewClient(opts ...Option) *Client {
 	}
 	if client.resolver == nil {
 		client.resolver = net.DefaultResolver
-	}
-	if client.timeout <= 0 {
-		client.timeout = defaultCloneTimeout
 	}
 	if client.maxUncompressedSize <= 0 {
 		client.maxUncompressedSize = registry.DefaultMaxDecompressedSize
@@ -110,13 +104,6 @@ func withGitVersionProbe(probe gitVersionProbe) Option {
 func withRepositoryResolver(resolver outboundpolicy.Resolver) Option {
 	return func(client *Client) {
 		client.resolver = resolver
-	}
-}
-
-// WithTimeout overrides the clone timeout.
-func WithTimeout(timeout time.Duration) Option {
-	return func(client *Client) {
-		client.timeout = timeout
 	}
 }
 
@@ -196,7 +183,7 @@ func (c *Client) Close() error {
 }
 
 func cloneArgs(repository repositoryRef, addresses []netip.Addr, ref string, checkoutDir string) []string {
-	args := append(repositoryArgs(repository, addresses), "clone", "--depth", "1", "--single-branch")
+	args := append(repositoryArgs(repository, addresses), "clone", gitProgressFlag, "--depth", "1", "--single-branch")
 	if ref != "" {
 		args = append(args, "--branch", ref)
 	}
@@ -215,18 +202,6 @@ func repositoryArgs(repository repositoryRef, addresses []netip.Addr) []string {
 		"-c", "credential.interactive=false",
 		"-c", "core.hooksPath=" + os.DevNull,
 	}
-}
-
-func runGitCommand(ctx context.Context, executable string, args ...string) error {
-	command := exec.CommandContext(ctx, executable, args...)
-	command.Stdin = nil
-	command.Stdout = io.Discard
-	command.Stderr = io.Discard
-	command.Env = isolatedGitEnvironment()
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("run git: %w", err)
-	}
-	return nil
 }
 
 func removeCloneDirectory(path string) error {

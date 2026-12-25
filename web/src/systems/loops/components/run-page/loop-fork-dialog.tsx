@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { GitFork } from "@compozy/ui/icons";
 
-import { ConfirmDialog, Label, RadioCard, Textarea } from "@compozy/ui";
+import { ConfirmDialog, Label, RadioCardGroup, Textarea } from "@compozy/ui";
 
 import {
   initialRunInputs,
@@ -121,7 +121,7 @@ function LoopForkDialogForm({
       confirmLabel={m.loops_start_fork({}, { locale })}
       contentProps={{ "data-testid": "loop-fork-dialog", ...DIALOG_WIDTH }}
       description={forkDescriptionForLocale(locale)}
-      eyebrow={m.loops_run_2({}, { locale })}
+      eyebrow={m.loops_run_noun({}, { locale })}
       footNote={
         <>
           <GitFork aria-hidden="true" />
@@ -155,28 +155,30 @@ function LoopForkDialogForm({
       body={
         blocked ? null : (
           <>
-            <fieldset className="flex flex-col gap-1.5" data-testid="loop-fork-generation">
-              <legend className="eyebrow mb-1.5 text-subtle">
+            <div className="flex flex-col gap-1.5">
+              <span className="eyebrow text-subtle" id="loop-fork-generation-label">
                 {m.loops_round({}, { locale })}
-              </legend>
-              {generations.map(value => (
-                <RadioCard
-                  badge={
+              </span>
+              <RadioCardGroup
+                aria-labelledby="loop-fork-generation-label"
+                className="gap-1.5"
+                data-testid="loop-fork-generation"
+                disabled={isPending}
+                onValueChange={next => setGeneration(Number(next))}
+                options={generations.map(value => ({
+                  value: String(value),
+                  title: m.loops_round_value({ value }, { locale }),
+                  badge:
                     value === defaultGeneration ? (
                       <span className="font-mono text-mono-id text-faint">
                         {m.loops_inspected({}, { locale })}
                       </span>
-                    ) : undefined
-                  }
-                  data-testid={`loop-fork-generation-${value}`}
-                  disabled={isPending}
-                  key={value}
-                  onSelect={() => setGeneration(value)}
-                  selected={value === generation}
-                  title={m.loops_round_value({ value }, { locale })}
-                />
-              ))}
-            </fieldset>
+                    ) : undefined,
+                  "data-testid": `loop-fork-generation-${value}`,
+                }))}
+                value={generation === null ? null : String(generation)}
+              />
+            </div>
             {isReplay ? (
               <p className="rounded-md bg-info-tint px-3 py-2 text-form-hint leading-relaxed text-fg">
                 {m.loops_nothing_is_overridden_this_replays_the_round_as({}, { locale })}

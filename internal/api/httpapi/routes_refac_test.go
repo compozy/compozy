@@ -163,7 +163,7 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 	})
 
-	t.Run("Should compress a transcript only for a phone that accepts gzip", func(t *testing.T) {
+	t.Run("Should compress a transcript for each remote caller that accepts gzip", func(t *testing.T) {
 		t.Parallel()
 		text := strings.Repeat("One line of a long answer. ", 200)
 		manager := &stubSessionManager{
@@ -191,25 +191,27 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			t.Fatalf("phone transcript = HTTP %d %v %s, want the plain page", plain.Code, plain.Header(), plain.Body)
 		}
 		for _, reply := range []*httptest.ResponseRecorder{
-			read(desktop, path, "gzip"), read(phone, path, "gzip;q=0"),
+			read(desktop, path, ""), read(phone, path, "gzip;q=0"),
 		} {
 			if reply.Header().Get("Content-Encoding") != "" || reply.Body.String() != plain.Body.String() {
 				t.Fatalf("transcript = %v %s, want the plain page", reply.Header(), reply.Body)
 			}
 		}
-		compressed := read(phone, path, "gzip")
-		if compressed.Code != http.StatusOK || compressed.Header().Get("Content-Encoding") != "gzip" ||
-			compressed.Header().Get("Vary") != "Accept-Encoding" || compressed.Body.Len() >= plain.Body.Len()/2 {
-			t.Fatalf("compressed transcript = HTTP %d %v, %d bytes of %d",
-				compressed.Code, compressed.Header(), compressed.Body.Len(), plain.Body.Len())
-		}
-		reader, err := gzip.NewReader(compressed.Body)
-		if err != nil {
-			t.Fatalf("gzip.NewReader() error = %v", err)
-		}
-		decoded, err := io.ReadAll(reader)
-		if err != nil || string(decoded) != plain.Body.String() {
-			t.Fatalf("decoded transcript = %s, error %v, want the plain page", decoded, err)
+		for name, caller := range map[string]context.Context{"phone": phone, "desktop": desktop} {
+			compressed := read(caller, path, "gzip, deflate, br")
+			if compressed.Code != http.StatusOK || compressed.Header().Get("Content-Encoding") != "gzip" ||
+				compressed.Header().Get("Vary") != "Accept-Encoding" || compressed.Body.Len() >= plain.Body.Len()/2 {
+				t.Fatalf("%s: compressed transcript = HTTP %d %v, %d bytes of %d",
+					name, compressed.Code, compressed.Header(), compressed.Body.Len(), plain.Body.Len())
+			}
+			reader, err := gzip.NewReader(compressed.Body)
+			if err != nil {
+				t.Fatalf("%s: gzip.NewReader() error = %v", name, err)
+			}
+			decoded, err := io.ReadAll(reader)
+			if err != nil || string(decoded) != plain.Body.String() {
+				t.Fatalf("%s: decoded transcript = %s, error %v, want the plain page", name, decoded, err)
+			}
 		}
 		refused := read(phone, path+"?limit=x", "gzip")
 		if refused.Code != http.StatusBadRequest || refused.Header().Get("Content-Encoding") != "" {
@@ -217,10 +219,31 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should send a byte range of a JSON file without compression", func(t *testing.T) {
+		t.Parallel()
+		content := strings.Repeat(`{"line":"value"}`, 400)
+		router := gin.New()
+		router.Use(remoteCompression(nil))
+		router.GET("/file.json", func(c *gin.Context) {
+			c.Header("Content-Type", "application/json")
+			http.ServeContent(c.Writer, c.Request, "file.json", time.Time{}, strings.NewReader(content))
+		})
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/file.json", http.NoBody)
+		request.Header.Set("Accept-Encoding", "gzip")
+		request.Header.Set("Range", "bytes=16-4111")
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, request)
+		if reply.Code != http.StatusPartialContent || reply.Header().Get("Content-Encoding") != "" ||
+			reply.Body.String() != content[16:4112] {
+			t.Fatalf("range = HTTP %d %v, %d bytes, want the 4096 plain bytes",
+				reply.Code, reply.Header(), reply.Body.Len())
+		}
+	})
+
 	t.Run("Should deliver each compressed stream event before the next one", func(t *testing.T) {
 		t.Parallel()
 		router := gin.New()
-		router.Use(mobileCompression(nil))
+		router.Use(remoteCompression(nil))
 		next := make(chan struct{})
 		router.GET("/stream", func(c *gin.Context) {
 			writer, err := core.PrepareSSE(c)
@@ -240,9 +263,9 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 				}
 			}
 		})
-		phone := apitestutil.MobileRemoteRequestContext(t, remoteproto.ScopeSessions)
+		caller := apitestutil.RemoteRequestContext(t, remoteproto.ScopeSessions)
 		server := httptest.NewUnstartedServer(router)
-		server.Config.BaseContext = func(net.Listener) context.Context { return phone }
+		server.Config.BaseContext = func(net.Listener) context.Context { return caller }
 		server.Start()
 		t.Cleanup(server.Close)
 		// A lost flush blocks both sides, so the deadline turns it into a failure of this test.
@@ -290,6 +313,9 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 			http.MethodPost + " /api/cmd-palette/view-sessions/fixture/events":   remoteproto.ScopeSessions,
 			http.MethodDelete + " /api/cmd-palette/view-sessions/fixture":        remoteproto.ScopeSessions,
 			http.MethodPost + " /api/cmd-palette/views/fixture/open":             remoteproto.ScopeSettings,
+			http.MethodGet + " /api/sessions/agent-choices":                      remoteproto.ScopeSessions,
+			http.MethodGet + " /api/agents":                                      remoteproto.ScopeSettings,
+			http.MethodGet + " /api/agent-instances":                             remoteproto.ScopeSettings,
 		}
 		for route, want := range routes {
 			method, path, _ := strings.Cut(route, " ")

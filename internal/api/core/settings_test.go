@@ -2229,7 +2229,7 @@ func TestUpdateSettingsGeneralIdleReleaseAfter(t *testing.T) {
 		warning := resp.Header().Get("Warning")
 		if !strings.Contains(warning, "session_timeout is deprecated") ||
 			!strings.Contains(warning, "idle_release_after") ||
-			!strings.Contains(warning, "v0.5.0") {
+			!strings.Contains(warning, "v0.10.0") {
 			t.Fatalf("Warning = %q, want deprecation naming the replacement and removal release", warning)
 		}
 	})
@@ -4863,6 +4863,88 @@ func TestStreamSettingsObservabilityLogTailEmitsSSEEvent(t *testing.T) {
 	if got := resp.Header.Get("Content-Type"); got != "text/event-stream" {
 		t.Fatalf("Content-Type = %q, want text/event-stream", got)
 	}
+}
+
+// Invariant: a viewer that leaves during a read ends the tail, and the tail never reads its own warnings.
+func TestStreamSettingsObservabilityLogTailEndsWhenTheViewerLeaves(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should stop at the first failed write without a new log line", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newSettingsHandlerFixture(t, "api-core-http", &stubSettingsService{}, nil)
+		logPath := fixture.HomePaths.LogFile
+		if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+			t.Fatalf("WriteFile(log) error = %v", err)
+		}
+		daemonLog := &boundedDaemonLog{t: t, path: logPath}
+		fixture.Handlers.Logger = slog.New(slog.NewTextHandler(daemonLog, nil))
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		viewer := &leavingLogViewer{
+			ResponseRecorder: httptest.NewRecorder(),
+			opened:           func() { appendLine(t, logPath, "first line\nsecond line\nthird line\n") },
+			leave:            leave,
+		}
+
+		fixture.Engine.ServeHTTP(viewer, httptest.NewRequestWithContext(
+			ctx, http.MethodGet, "/api/settings/observability/log-tail", http.NoBody,
+		))
+
+		if body := viewer.Body.String(); !strings.Contains(body, "first line") {
+			t.Fatalf("stream body = %q, want the line before the viewer left", body)
+		}
+		if viewer.failedWrites != 1 || daemonLog.lines != 0 {
+			t.Fatalf(
+				"writes after the viewer left = %d and new log lines = %d, want 1 and 0",
+				viewer.failedWrites,
+				daemonLog.lines,
+			)
+		}
+	})
+}
+
+// leavingLogViewer accepts one frame and then fails like a closed connection, which also cancels its request.
+type leavingLogViewer struct {
+	*httptest.ResponseRecorder
+	opened       func()
+	leave        context.CancelFunc
+	accepted     bool
+	failedWrites int
+}
+
+func (v *leavingLogViewer) Flush() {
+	if v.opened != nil {
+		v.opened()
+		v.opened = nil
+	}
+	v.ResponseRecorder.Flush()
+}
+
+func (v *leavingLogViewer) Write(data []byte) (int, error) {
+	if v.accepted {
+		v.failedWrites++
+		v.leave()
+		return 0, errors.New("write tcp: broken pipe")
+	}
+	v.accepted = true
+	return v.ResponseRecorder.Write(data)
+}
+
+// boundedDaemonLog appends the daemon log to the file that the tail reads. The bound ends a tail that feeds itself.
+type boundedDaemonLog struct {
+	t     *testing.T
+	path  string
+	lines int
+}
+
+func (l *boundedDaemonLog) Write(line []byte) (int, error) {
+	l.t.Helper()
+	l.lines++
+	if l.lines <= 5 {
+		appendLine(l.t, l.path, string(line))
+	}
+	return len(line), nil
 }
 
 func mustJSON(t *testing.T, value any) []byte {

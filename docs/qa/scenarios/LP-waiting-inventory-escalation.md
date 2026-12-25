@@ -17,3 +17,8 @@ overlaps: LP-approval-link-journey; LP-durable-wait-restart
 ---
 
 acceptance-walk: Create timer, event, and approval waits, advance the isolated clock through authored escalation steps, and force three failed resume admissions before accepting a decision. Confirm inventory reason and step, one delivery per due effect, intervention after the third rejection, cancellation of later steps, and native, CLI, and HTTP parity.
+
+QA impact 2026-12-24: a live event that does not satisfy `expect` is not a failed admission. The wait stays parked and its failure count does not change. A broken timer or escalation of one run no longer stops the due waits of other runs. That node shows the attention reason `wait_intervention`. Walk one broken run beside one healthy timer.
+
+QA impact 2026-12-24: a screen reader names the two selects of the web inventory, Filter by loop and
+Filter by run. Not walked.

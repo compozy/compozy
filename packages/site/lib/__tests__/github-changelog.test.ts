@@ -139,17 +139,20 @@ describe("GitHub changelog boundary", () => {
     });
     expect(fetchMock).toHaveBeenCalledWith(
       "https://api.github.com/repos/compozy/compozy/releases?per_page=25",
-      expect.objectContaining({ method: "GET", cache: "no-store" })
+      expect.objectContaining({ method: "GET", next: { revalidate: 60 } })
     );
   });
 
-  it("shares one bounded recent-release lookup across distinct missing tags", async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse([]));
+  it("reads one cacheable list for every missing tag, so a stored page can use it", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse([]));
     vi.stubGlobal("fetch", fetchMock);
 
     expect(await loadChangelogReleaseByTag("v0.3.0-beta.99")).toEqual({ status: "missing" });
     expect(await loadChangelogReleaseByTag("v0.3.0-beta.98")).toEqual({ status: "missing" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // Next.js shares one cache entry between equal requests, and `no-store` breaks a stored page.
+    const [first, second] = fetchMock.mock.calls;
+    expect(second).toEqual(first);
+    expect(first?.[1]?.cache).toBeUndefined();
   });
 
   it("distinguishes an unavailable GitHub response from an absent release", async () => {

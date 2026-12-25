@@ -12,6 +12,7 @@ import (
 	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
@@ -70,6 +71,10 @@ func appControlPresence(
 	if ok && (appErr.code == appNotRunningCode || appErr.code == appControlUnavailableCode) {
 		return false, "", nil
 	}
+	// The app can run here, so report the refused file instead of a stopped app.
+	if isAppControlPermissionError(err) {
+		return false, "", err
+	}
 	return false, "", wrapCLIError("app: probe control channel", err)
 }
 
@@ -77,35 +82,12 @@ func callAppControl(ctx context.Context, socketPath string, method string, param
 	if ctx == nil {
 		return nil, cliErrorf("app control: context is required")
 	}
-	if _, err := os.Stat(socketPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, newAppCommandError(
-				appNotRunningCode,
-				"the CompozyOS desktop app is not running",
-				err,
-			)
-		}
-		return nil, wrapCLIError("app control: inspect socket", err)
-	}
-	token, err := readAppControlToken(socketPath)
-	if err != nil {
-		return nil, newAppCommandError(
-			appControlUnavailableCode,
-			"the CompozyOS desktop app control channel is unavailable",
-			err,
-		)
-	}
-
 	timeout := appControlTimeoutForMethod(method)
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	connection, err := dialAppControl(callCtx, socketPath)
+	connection, token, err := openAppControl(callCtx, socketPath)
 	if err != nil {
-		return nil, newAppCommandError(
-			appControlUnavailableCode,
-			"the CompozyOS desktop app control channel is unavailable",
-			err,
-		)
+		return nil, err
 	}
 	if deadline, ok := callCtx.Deadline(); ok {
 		if err := connection.SetDeadline(deadline); err != nil {
@@ -124,6 +106,59 @@ func callAppControl(ctx context.Context, socketPath string, method string, param
 		Params:        params,
 	}
 	return exchangeAppControl(connection, request)
+}
+
+// openAppControl connects to the first control channel that answers and reads the token beside it.
+func openAppControl(ctx context.Context, socketPath string) (net.Conn, string, error) {
+	var failure error
+	for _, candidate := range appControlSocketPaths(socketPath) {
+		connection, token, err := openAppControlAt(ctx, candidate)
+		if err == nil {
+			return connection, token, nil
+		}
+		// A refused or silent channel tells the operator more than a file that is absent.
+		if failure == nil || isAppNotRunningError(failure) {
+			failure = err
+		}
+	}
+	return nil, "", failure
+}
+
+func openAppControlAt(ctx context.Context, socketPath string) (net.Conn, string, error) {
+	if _, err := os.Stat(socketPath); err != nil {
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			return nil, "", newAppCommandError(
+				appNotRunningCode,
+				"the CompozyOS desktop app is not running",
+				err,
+			)
+		case errors.Is(err, os.ErrPermission):
+			return nil, "", newAppControlPermissionError(socketPath, err)
+		default:
+			return nil, "", wrapCLIError("app control: inspect socket", err)
+		}
+	}
+	token, err := readAppControlToken(socketPath)
+	if err != nil {
+		return nil, "", newAppCommandError(
+			appControlUnavailableCode,
+			"the CompozyOS desktop app control channel is unavailable",
+			err,
+		)
+	}
+	connection, err := dialAppControl(ctx, socketPath)
+	if errors.Is(err, fileutil.ErrNotPrivate) {
+		return nil, "", newAppControlPermissionError(socketPath, err)
+	}
+	if err != nil {
+		return nil, "", newAppCommandError(
+			appControlUnavailableCode,
+			"the CompozyOS desktop app control channel is unavailable",
+			err,
+		)
+	}
+	return connection, token, nil
 }
 
 func appControlTimeoutForMethod(method string) time.Duration {

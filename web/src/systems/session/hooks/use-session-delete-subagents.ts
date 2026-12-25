@@ -106,7 +106,7 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
     const targets = latest.entries.filter(entry => !done.has(entry.key) && !skip?.(entry));
     if (targets.length === 0 || latest.running) return [...latest.results];
     store.trigger.runStarted();
-    try {
+    const deleteTargets = async () => {
       const next = await runSubagentBatch(
         {
           verb: "delete",
@@ -128,9 +128,8 @@ export function useSessionDeleteSubagents(): SessionDeleteSubagents {
         new Set(removed.map(entry => entry.subagent.id))
       );
       return next;
-    } finally {
-      store.trigger.runSettled();
-    }
+    };
+    return deleteTargets().finally(() => store.trigger.runSettled());
   };
 
   const aroundSessions: SessionDeleteSubagents["aroundSessions"] = async (

@@ -4,7 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 import { CornerDownRight, Info } from "@compozy/ui/icons";
 
-import { ConfirmDialog, Eyebrow, Field, FieldLabel, Textarea } from "@compozy/ui";
+import { ConfirmDialog, Eyebrow, Field, FieldLabel, Textarea, useRelativeTick } from "@compozy/ui";
 
 import type { LoopControlAnswer } from "../../lib/loop-node-controls";
 import type { LoopNodeLifecycle } from "../../lib/loop-node-lifecycle";
@@ -47,6 +47,7 @@ function LoopNodeRerunDialogForm({
   onConfirm,
 }: OpenLoopNodeRerunDialogProps) {
   const locale = useLocale();
+  const now = useRelativeTick(`${node.lastEvidenceAt}|${node.nextAttemptAt}`);
 
   const [reason, setReason] = useState("");
   const disabled = Boolean(isPending);
@@ -76,7 +77,7 @@ function LoopNodeRerunDialogForm({
       icon={LOOP_NODE_VERB_ICONS.rerun}
       iconTone={LOOP_NODE_VERB_ICON_TONE.rerun}
       isPending={isPending}
-      note={loopNodeStateStrip(node, locale)}
+      note={loopNodeStateStrip(node, now, locale)}
       noteTone="info"
       onConfirm={() => onConfirm({ reason })}
       onOpenChange={onOpenChange}

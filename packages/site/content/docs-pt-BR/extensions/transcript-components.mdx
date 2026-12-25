@@ -199,40 +199,17 @@ links = Actions([Link("Open the issue", "https://linear.app/acme/issue/ENG-142")
 ```
 ````
 
-For a positional `Table`, pass column labels and rows in the same order. For example,
-`Table(["Stage", "Status"], [["Review", "Done"], ["Release", "Pending"]])`.
-Include one cell per column. Use a literal `null` for an empty cell. Pass an extra row as
-the third argument to display totals.
+Para um `Table` posicional, passe os rótulos das colunas e as linhas na mesma ordem. Por exemplo, `Table(["Stage", "Status"], [["Review", "Done"], ["Release", "Pending"]])`. Inclua uma célula por coluna. Use o literal `null` para uma célula vazia. Passe uma linha extra como terceiro argumento para exibir totais.
 
-For a keyed table, pass columns with `key` and `label`. Pass a `cells` object in each row.
-Use the column keys as the keys of `cells`. Use the same row format for totals.
+Para uma tabela com chaves, passe colunas com `key` e `label`. Passe um objeto `cells` em cada linha e use as chaves das colunas como chaves de `cells`. Use o mesmo formato de linha para os totais.
 
-Enabled extension components with `args` appear under `Ext_<Extension>_<Name>`. The daemon
-resolves each extension node once per message position and keeps its snapshot in the transcript.
-Use `Link(title, url)` and `Copy(title, text)` for agent-authored actions.
-Use public HTTPS URLs for images. The local daemon reads PNG, JPEG, WebP, and GIF files up to 10 MiB.
-The host needs no CORS configuration. Requests omit cookies and referrers. Private addresses and redirects to private addresses are blocked.
-For a transcript from a linked computer, the viewing computer's daemon must also have access to the image.
-If the daemon cannot load it, the client keeps the alternative text or avatar initials. The browser does not contact the host directly.
-The fence supports static composition. OpenUI queries, mutations, runtime actions, and state
-variables produce no output.
+Os componentes de extensões ativas que têm `args` aparecem como `Ext_<Extension>_<Name>`. O daemon resolve cada nó de extensão uma vez por posição na mensagem e mantém o snapshot na transcrição. Use `Link(title, url)` e `Copy(title, text)` para as ações que o agente escreve. Use URLs HTTPS públicas para as imagens. O daemon local lê arquivos PNG, JPEG, WebP e GIF de até 10 MiB. O host não precisa de configuração de CORS. As solicitações não enviam cookies nem referrers. Endereços privados e redirecionamentos para endereços privados são bloqueados. Em uma transcrição de um computador vinculado, o daemon do computador que a exibe também precisa ter acesso à imagem. Se o daemon não conseguir carregar a imagem, o cliente mantém o texto alternativo ou as iniciais do avatar. O navegador não acessa o host diretamente. O bloco de código aceita apenas composição estática. Consultas, mutações, ações de runtime e variáveis de estado do OpenUI não produzem saída.
 
-The session's library and resolver are available over HTTP and UDS at
-`GET /api/sessions/{session_id}/components/library` and
-`POST /api/sessions/{session_id}/components/resolve`. For a linked computer, prefix the route
-with `/c/{computer_id}` and use a link with `sessions:operate` access. The library response lists
-agent-callable extension components by `openui_name`, `id`, `title`, `args`, `live`, and `status`.
-Disabled extensions appear with `status: "extension_inactive"` in the descriptors. Their
-components are omitted from `library_schema`.
-On the local HTTP listener, browser apps can use both session routes from an origin on the
-app token's allowlist. A workspace agent needs access to User scope to call either route for a
-User session. A resolve request needs a single profile selection.
+A biblioteca e o resolver da sessão estão disponíveis por HTTP e UDS em `GET /api/sessions/{session_id}/components/library` e `POST /api/sessions/{session_id}/components/resolve`. Para um computador vinculado, adicione o prefixo `/c/{computer_id}` à rota e use um vínculo com acesso `sessions:operate`. A resposta da biblioteca lista os componentes de extensão que o agente pode chamar com `openui_name`, `id`, `title`, `args`, `live` e `status`. Extensões desativadas aparecem nos descritores com `status: "extension_inactive"`. Os componentes delas não entram em `library_schema`. No listener HTTP local, apps de navegador podem usar as duas rotas da sessão a partir de uma origem que está na lista de origens permitidas do token do app. Um agente de workspace precisa de acesso ao escopo do usuário para chamar qualquer uma das rotas em uma sessão desse escopo. Uma solicitação de resolve exige a seleção de um único perfil.
 
-## Update a visible component live
+## Atualize um componente visível em tempo real
 
-For a TypeScript extension, set `live = true` on the component declaration and provide
-`view.provider` along with `transcript.component_provider`. Request the `view/patch` permission
-when the component changes between operator events, for example from a timer or a subscription.
+Em uma extensão TypeScript, defina `live = true` na declaração do componente e forneça `view.provider` junto com `transcript.component_provider`. Solicite a permissão `view/patch` quando o componente mudar entre eventos do operador, por exemplo, por causa de um timer ou de uma assinatura.
 
 ```tsx
 import {

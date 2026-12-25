@@ -157,6 +157,7 @@ func (c *Client) GetPendingToolApproval(ctx context.Context, params GetPendingTo
 // GetPermissionRollupParams carries the path, query, and header parameters.
 type GetPermissionRollupParams struct {
 	Days        *string `url:"days"`
+	Tz          *string `url:"tz"`
 	Agent       *string `url:"agent"`
 	Unattended  *bool   `url:"unattended"`
 	Profile     *string `url:"profile"`
@@ -169,6 +170,9 @@ func (c *Client) GetPermissionRollup(ctx context.Context, params GetPermissionRo
 	query := url.Values{}
 	if params.Days != nil {
 		query.Set("days", *params.Days)
+	}
+	if params.Tz != nil {
+		query.Set("tz", *params.Tz)
 	}
 	if params.Agent != nil {
 		query.Set("agent", *params.Agent)
@@ -210,8 +214,7 @@ func (c *Client) GetProfile(ctx context.Context, params GetProfileParams) (*Prof
 
 // GetProfileSelectionsParams carries the path, query, and header parameters.
 type GetProfileSelectionsParams struct {
-	Scope       *string `url:"scope"`
-	WorkspaceID *string `url:"workspace_id"`
+	Scope *string `url:"scope"`
 }
 
 // GetProfileSelectionsFrame preserves each response payload; select its variant using the event name or HTTP status.
@@ -262,9 +265,6 @@ func (c *Client) GetProfileSelections(ctx context.Context, params GetProfileSele
 	query := url.Values{}
 	if params.Scope != nil {
 		query.Set("scope", *params.Scope)
-	}
-	if params.WorkspaceID != nil {
-		query.Set("workspace_id", *params.WorkspaceID)
 	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()

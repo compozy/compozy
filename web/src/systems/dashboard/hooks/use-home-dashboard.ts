@@ -46,6 +46,8 @@ export interface HomeDashboardModel {
   overviewErrorMessage: string | null;
   /** The overview and live sources report no work at all — the first-run read. */
   hasNoWork: boolean;
+  /** A read beside the overview reports work: Home is not a first run, whatever the overview says. */
+  hasSeenWork: boolean;
   needsYou: HomeNeedsYouModel;
   outcomes: HomeOutcomesModel;
   outcomesStatus: HomeSurfaceStatus;
@@ -133,6 +135,24 @@ function computeHasNoWork(
     finishedToday.sessions === 0 &&
     finishedToday.loopSteps === 0 &&
     finishedToday.failed === 0
+  );
+}
+
+function computeHasSeenWork(
+  workingNow: HomeWorkingNowModel,
+  needsYou: HomeNeedsYouModel,
+  outcomes: HomeOutcomesModel,
+  finishedToday: HomeFinishedTodayModel,
+  agents: HomeAgentsModel
+): boolean {
+  return (
+    workingNow.total > 0 ||
+    needsYou.total > 0 ||
+    outcomes.hasData ||
+    finishedToday.sessions > 0 ||
+    finishedToday.loopSteps > 0 ||
+    finishedToday.failed > 0 ||
+    agents.rows.some(row => row.sessions > 0)
   );
 }
 
@@ -239,6 +259,13 @@ export function useHomeDashboard({
     summaries.outcomes,
     summaries.finishedToday
   );
+  const hasSeenWork = computeHasSeenWork(
+    workingNow,
+    needsYou,
+    summaries.outcomes,
+    summaries.finishedToday,
+    agents
+  );
 
   return {
     scope,
@@ -252,6 +279,7 @@ export function useHomeDashboard({
     overviewStatus: overviewPresentation.status,
     overviewErrorMessage: overviewPresentation.errorMessage,
     hasNoWork,
+    hasSeenWork,
     needsYou,
     outcomes: summaries.outcomes,
     outcomesStatus: summaries.outcomesStatus,

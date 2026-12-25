@@ -142,7 +142,9 @@ func TestPermissionDispatchOrdering(t *testing.T) {
 					permission <- struct{}{}
 				}
 			}
-			New(WithLogger(slog.New(slog.NewTextHandler(logWriter, nil)))).configureAgentConnection(proc, handle, nil)
+			// The connection reports an unknown notification at the debug level.
+			logger := slog.New(slog.NewTextHandler(logWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			New(WithLogger(logger)).configureAgentConnection(proc, handle, nil)
 			write := func(message string) {
 				t.Helper()
 				if _, err := io.WriteString(handle.stdoutWriter, message+"\n"); err != nil {
@@ -326,6 +328,70 @@ func TestPermissionPolicyResolvePathContainment(t *testing.T) {
 		})
 		if !errors.Is(err, ErrPathOutsideWorkspace) {
 			t.Errorf("CreateTerminal(outside) error = %v, want ErrPathOutsideWorkspace", err)
+		}
+	})
+
+	// Invariant: a write never follows a link whose target does not exist, because that write creates the
+	// target. Owner: ACP tool host path policy. Canonical suite: TestPermissionPolicyResolvePathContainment.
+	t.Run("Should refuse a write through a link with a missing target", func(t *testing.T) {
+		t.Parallel()
+
+		root, outside := t.TempDir(), t.TempDir()
+		host, err := newLocalToolHost(t.Context(), root, compozyconfig.PermissionModeApproveAll, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(host.Close)
+		outsideFile := filepath.Join(outside, "startup")
+		if err := os.Symlink(outsideFile, filepath.Join(root, "notes.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "folder"), filepath.Join(root, "docs")); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"notes.md", filepath.Join("docs", "guide.md")} {
+			if err := host.WriteTextFile(t.Context(), path, "text"); !errors.Is(err, ErrPathOutsideWorkspace) {
+				t.Errorf("WriteTextFile(%s) error = %v, want ErrPathOutsideWorkspace", path, err)
+			}
+		}
+		entries, err := os.ReadDir(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Errorf("outside folder entries = %v, want none", entries)
+		}
+
+		host.permissions.nativeAgy = true
+		decision, pending := host.PermissionDecision(acpsdk.RequestPermissionRequest{ToolCall: acpsdk.ToolCallUpdate{
+			Kind:      new(acpsdk.ToolKindEdit),
+			Locations: []acpsdk.ToolCallLocation{{Path: "notes.md"}},
+		}})
+		if decision != decisionAllowOnce || pending {
+			t.Errorf("native Antigravity edit = %s, pending = %v, want it approved", decision, pending)
+		}
+	})
+
+	t.Run("Should not follow a link that appears after the path check", func(t *testing.T) {
+		t.Parallel()
+
+		root, outside := t.TempDir(), t.TempDir()
+		policy, err := newPermissionPolicy(compozyconfig.PermissionModeApproveAll, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resolved, err := policy.resolvePath("notes.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(outside, "startup"), filepath.Join(root, "notes.md")); err != nil {
+			t.Fatal(err)
+		}
+		if err := policy.writeFile(resolved, []byte("text")); err == nil {
+			t.Error("writeFile() error = nil, want a refused write")
+		}
+		if _, err := os.Lstat(filepath.Join(outside, "startup")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("Lstat(outside file) error = %v, want no file", err)
 		}
 	})
 }
@@ -748,6 +814,9 @@ func TestPermissionRuleDecisions(t *testing.T) {
 		if err := os.Symlink(outside, filepath.Join(root, "docs", "escape")); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Symlink(filepath.Join(outside, "new.md"), filepath.Join(root, "docs", "new.md")); err != nil {
+			t.Fatal(err)
+		}
 		policy, err := newPermissionPolicy(compozyconfig.PermissionModeApproveReads, root)
 		if err != nil {
 			t.Fatal(err)
@@ -762,6 +831,7 @@ func TestPermissionRuleDecisions(t *testing.T) {
 			{"all allowed", []string{"docs/a.md", "docs/b.md"}, decisionAllowOnce, false},
 			{"mixed locations", []string{"docs/a.md", "src/main.go"}, decisionPending, true},
 			{"symlink escape", []string{"docs/escape/secret.txt"}, decisionRejectOnce, false},
+			{"symlink with a missing target", []string{"docs/new.md"}, decisionRejectOnce, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				request := acpsdk.RequestPermissionRequest{

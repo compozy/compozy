@@ -18,6 +18,8 @@ import {
 import { selectionMembersLabel } from "../lib/session-selection-verbs";
 import type { SessionPayload } from "../types";
 import type { SessionLifecycleAction, SessionProcessChoice } from "./session-lifecycle-types";
+import type { SessionDeleteSubagents } from "./use-session-delete-subagents";
+import type { SessionDeleteTarget } from "./use-session-delete-target";
 import { sessionsRunningProcesses } from "../lib/session-processes";
 import { sessionComputerOf, sessionRowKeyFor } from "../lib/session-row-ref";
 
@@ -42,6 +44,33 @@ export function archiveTarget<T extends SessionPayload>(
 /** Trees mean the operator included children, even if this target's read found none. */
 export function descendantsOf(session: SessionPayload, trees?: SessionTrees) {
   return trees ? { descendants: trees.get(sessionRowKeyFor(session)) ?? [] } : {};
+}
+
+/** Rename and delete keep their dialog open while they run. */
+export function pendingDialogAction(
+  renaming: boolean,
+  deleting: boolean
+): "rename" | "delete" | null {
+  if (renaming) return "rename";
+  return deleting ? "delete" : null;
+}
+
+/** What the delete dialog shows of its target. Without a target the dialog is closed. */
+export function deleteDialogTarget(
+  target: SessionDeleteTarget | null,
+  results: readonly SessionBatchResult[],
+  subagents: Pick<SessionDeleteSubagents, "entries" | "results">
+) {
+  return {
+    open: target?.open ?? false,
+    sessions: target?.sessions,
+    results: target?.bulk ? results : undefined,
+    ...(subagents.entries.length > 0
+      ? { subagents: { entries: subagents.entries, results: subagents.results } }
+      : {}),
+    sideChats: target?.sideChats ?? false,
+    processCount: target?.processCount ?? 0,
+  };
 }
 
 /** Its root target's tree may have taken a covered target, even if that root then failed. */

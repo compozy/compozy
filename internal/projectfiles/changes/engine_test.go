@@ -2,6 +2,7 @@ package changes
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/fileutil"
 	"github.com/compozy/compozy/internal/projectfiles"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/worktree"
@@ -57,6 +59,33 @@ func write(t *testing.T, root projectfiles.Root, path, text string) {
 		t.Fatal(err)
 	}
 }
+
+// commitFile adds one commit with path on top of base and leaves HEAD detached there.
+func commitFile(t *testing.T, root projectfiles.Root, base, path string) {
+	t.Helper()
+	git(t, root, "switch", "--detach", base)
+	write(t, root, path, path+"\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-m", path)
+}
+
+// trackDefaultBranch records HEAD as the default branch that a fetch of remote read.
+func trackDefaultBranch(t *testing.T, root projectfiles.Root, remote string) {
+	t.Helper()
+	tracking := "refs/remotes/" + remote + "/"
+	git(t, root, "remote", "add", remote, "https://example.invalid/repo.git")
+	git(t, root, "update-ref", tracking+"trunk", "HEAD")
+	git(t, root, "symbolic-ref", tracking+"HEAD", tracking+"trunk")
+}
+
+func changedPaths(s Summary) []string {
+	paths := make([]string, 0, len(s.Files))
+	for _, file := range s.Files {
+		paths = append(paths, file.Path)
+	}
+	return paths
+}
+
 func summary(t *testing.T, e Engine, root projectfiles.Root, req Request) Summary {
 	t.Helper()
 	s, err := e.Summary(t.Context(), root, req)
@@ -865,7 +894,7 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 			{name: "time from the future", changed: fine, age: -time.Hour},
 			{name: "no change time", age: time.Hour},
 		} {
-			if got := settledBefore(tt.changed, tt.changed.Add(tt.age)); got != tt.settled {
+			if got := fileutil.SettledBefore(tt.changed, tt.changed.Add(tt.age)); got != tt.settled {
 				t.Errorf("%s: settled = %t, want %t", tt.name, got, tt.settled)
 			}
 		}
@@ -1019,6 +1048,136 @@ func TestEngineLimitsAndRaces(t *testing.T) {
 		if s.BaseSource != "worktree" || s.BaseRef != "main" {
 			t.Fatalf("worktree: %+v", s)
 		}
+		root.BaseRef = s.HeadSHA
+		bases, err := e.Bases(t.Context(), root, "", 200)
+		if err != nil || !bases.Resolvable || bases.Default != nil {
+			t.Fatalf("recorded commit: %v %+v, want a usable base without a name", err, bases)
+		}
+	})
+	for _, remote := range []string{"origin", "upstream"} {
+		t.Run("Should keep commits of the default branch out of a worktree review "+remote, func(t *testing.T) {
+			t.Parallel()
+			root, e := repo(t)
+			root.BaseRef = "main"
+			commitFile(t, root, "main", "foreign.go")
+			trackDefaultBranch(t, root, remote)
+			git(t, root, "switch", "-c", "feature", "main")
+			write(t, root, "own.go", "own\n")
+			git(t, root, "add", ".")
+			git(t, root, "commit", "-m", "own")
+			s := summary(t, e, root, Request{Scope: Branch})
+			if s.BaseRef != "main" || s.BaseSource != "worktree" || !slices.Equal(changedPaths(s), []string{"own.go"}) {
+				t.Fatalf("before the merge: %+v", s)
+			}
+
+			git(t, root, "merge", "--no-edit", remote+"/trunk")
+			s = summary(t, e, root, Request{Scope: Branch})
+			if s.BaseRef != remote+"/trunk" || s.BaseSource != "default_branch" ||
+				!slices.Equal(changedPaths(s), []string{"own.go"}) {
+				t.Fatalf("after the merge: %+v, want only own.go", s)
+			}
+			// The client sends the base of the summary with each detail request.
+			summary(t, e, root, Request{Scope: Branch, BaseRef: s.BaseRef, Revision: s.Revision})
+			bases, err := e.Bases(t.Context(), root, "", 200)
+			if err != nil || !bases.Resolvable || bases.Default == nil || bases.Default.Ref != s.BaseRef {
+				t.Fatalf("bases: %v %+v, want the base of the summary", err, bases)
+			}
+		})
+	}
+	t.Run("Should keep the parent of a stacked branch as base until the parent lands", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		root.BaseRef = "parent"
+		commitFile(t, root, "main", "foreign.go")
+		trackDefaultBranch(t, root, "origin")
+		git(t, root, "switch", "-c", "parent", "main")
+		write(t, root, "parent.go", "parent\n")
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-m", "parent")
+		git(t, root, "switch", "-c", "child")
+		write(t, root, "child.go", "child\n")
+		git(t, root, "add", ".")
+		git(t, root, "commit", "-m", "child")
+		git(t, root, "merge", "--no-edit", "origin/trunk")
+		s := summary(t, e, root, Request{Scope: Branch})
+		if s.BaseRef != "parent" || s.BaseSource != "worktree" || slices.Contains(changedPaths(s), "parent.go") {
+			t.Fatalf("stacked: %+v, want the parent as base", s)
+		}
+
+		git(t, root, "switch", "--detach", "origin/trunk")
+		git(t, root, "merge", "--no-ff", "--no-edit", "parent")
+		git(t, root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+		git(t, root, "switch", "child")
+		git(t, root, "merge", "--no-edit", "origin/trunk")
+		s = summary(t, e, root, Request{Scope: Branch})
+		if s.BaseRef != "origin/trunk" || !slices.Equal(changedPaths(s), []string{"child.go"}) {
+			t.Fatalf("landed parent: %+v, want only child.go", s)
+		}
+	})
+	t.Run("Should show every file of a repository without a commit as new", func(t *testing.T) {
+		t.Parallel()
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, e := projectfiles.Root{AbsPath: dir}, NewEngine()
+		git(t, root, "init", "-b", "main")
+		write(t, root, "staged.go", "staged\n")
+		git(t, root, "add", ".")
+		write(t, root, "untracked.go", "one\ntwo\n")
+		s := summary(t, e, root, Request{})
+		if s.Scope != Uncommitted || s.HeadBranch != "main" || s.HeadSHA != "" || s.BaseRef != "" ||
+			s.Totals.Additions != 3 || !slices.Equal(changedPaths(s), []string{"staged.go", "untracked.go"}) {
+			t.Fatalf("summary: %+v", s)
+		}
+		req := Request{Scope: s.Scope, Revision: s.Revision}
+		patches, err := e.Patches(t.Context(), root, req, []PatchTarget{{Path: "staged.go"}, {Path: "untracked.go"}})
+		if err != nil || len(patches) != 2 || !strings.Contains(patches[0].Patch, "+staged") ||
+			!strings.Contains(patches[1].Patch, "+two") {
+			t.Fatalf("patches: %v %+v", err, patches)
+		}
+		contents, err := e.Contents(t.Context(), root, req, PatchTarget{Path: "staged.go"})
+		if err != nil || contents.Old != nil || contents.New == nil || contents.New.Text != "staged\n" {
+			t.Fatalf("contents: %v %+v", err, contents)
+		}
+		if _, err := e.Summary(t.Context(), root, Request{Scope: Branch}); !errors.Is(err, ErrBaseNotFound) {
+			t.Fatalf("branch scope error = %v, want ErrBaseNotFound", err)
+		}
+		if bases, err := e.Bases(t.Context(), root, "", 200); err != nil || bases.Resolvable {
+			t.Fatalf("bases: %v %+v, want no usable base", err, bases)
+		}
+		git(t, root, "commit", "-m", "first")
+		if _, err := e.Summary(t.Context(), root, req); !errors.Is(err, ErrStale) {
+			t.Fatalf("error after the first commit = %v, want ErrStale", err)
+		}
+	})
+	t.Run("Should tell a folder without a repository from a failed Git read", func(t *testing.T) {
+		t.Parallel()
+		root, e := repo(t)
+		inner := e.runner
+		for command, read := range map[string]func() error{
+			"rev-parse":    func() error { _, err := e.Summary(t.Context(), root, Request{}); return err },
+			"for-each-ref": func() error { _, err := e.Bases(t.Context(), root, "", 200); return err },
+		} {
+			e.runner = failingChangesRunner{
+				StreamingGitRunner: inner,
+				cause:              context.DeadlineExceeded,
+				command:            command,
+			}
+			if err := read(); !errors.Is(err, ErrUnavailable) || !errors.Is(err, context.DeadlineExceeded) ||
+				errors.Is(err, ErrNotARepository) {
+				t.Fatalf("%s error = %v, want ErrUnavailable with the cause", command, err)
+			}
+		}
+
+		e.runner = translatedGitRunner{inner}
+		root.AbsPath = t.TempDir()
+		if _, err := e.Summary(t.Context(), root, Request{}); !errors.Is(err, ErrNotARepository) {
+			t.Fatalf("Summary(no repository) error = %v, want ErrNotARepository", err)
+		}
+		if _, err := e.Bases(t.Context(), root, "", 200); !errors.Is(err, ErrNotARepository) {
+			t.Fatalf("Bases(no repository) error = %v, want ErrNotARepository", err)
+		}
 	})
 	t.Run("Should discover drivers added between reads and preserve git state", func(t *testing.T) {
 		t.Parallel()
@@ -1150,9 +1309,11 @@ func (r *recordingReader) Read(
 	return r.Reader.Read(ctx, root, path, opts)
 }
 
+// failingChangesRunner fails one Git command, which is diff by default.
 type failingChangesRunner struct {
 	worktree.StreamingGitRunner
-	cause error
+	cause   error
+	command string
 }
 
 func (r failingChangesRunner) RunStreaming(
@@ -1161,10 +1322,26 @@ func (r failingChangesRunner) RunStreaming(
 	visit worktree.GitOutputHandler,
 	args ...string,
 ) ([]byte, []byte, error) {
-	if slices.Contains(args, "diff") {
+	if slices.Contains(args, cmp.Or(r.command, "diff")) {
 		return nil, nil, r.cause
 	}
 	return r.StreamingGitRunner.RunStreaming(ctx, root, visit, args...)
+}
+
+// translatedGitRunner replaces the English text of each Git error, as a translated Git does.
+type translatedGitRunner struct{ worktree.StreamingGitRunner }
+
+func (r translatedGitRunner) RunStreaming(
+	ctx context.Context,
+	root string,
+	visit worktree.GitOutputHandler,
+	args ...string,
+) ([]byte, []byte, error) {
+	out, stderr, err := r.StreamingGitRunner.RunStreaming(ctx, root, visit, args...)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = fmt.Errorf("fatal: não é um repositório git: %w", exit)
+	}
+	return out, stderr, err
 }
 
 type batchCountingRunner struct {

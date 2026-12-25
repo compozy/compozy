@@ -20,7 +20,7 @@ type httpExtendedServices struct {
 	appTokenAuth     AppTokenAuthenticator
 	appTokenLimiter  *remotehost.AuthFailureLimiter
 	appAccess        AppAccessPolicy
-	ingressLimiter   *ingress.RateLimiter
+	ingressLimiter   *ingress.DeliveryLimiter
 }
 
 // WithWindowManagerProvider injects the per-profile window managers.

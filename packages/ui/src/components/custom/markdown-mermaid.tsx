@@ -8,64 +8,57 @@ import { Button } from "../button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../collapsible";
 import { CodeBlock, CopyIconButton } from "./code-block";
 import { useResolvedCodeTheme } from "./hooks/use-code-block";
+import { useMermaidImage } from "./hooks/use-mermaid-image";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import { OverlayContainerContext } from "../hooks/use-overlay-container";
+import { Skeleton, SkeletonRegion } from "../skeleton";
 
-/** Renders Mermaid in a stable transcript frame while preserving source access and fallback. */
+/**
+ * Renders Mermaid in a stable transcript frame while preserving source access. A diagram that
+ * cannot be drawn is a plain code block: it has no frame to hold and nothing to enlarge.
+ */
 export function MarkdownMermaid({ code, streaming }: { code: string; streaming: boolean }) {
   const locale = useLocale();
   const theme = useResolvedCodeTheme("auto");
-  const [rendered, setRendered] = React.useState<{
-    code: string;
-    theme: string;
-    src: string;
-  } | null>(null);
-  const src =
-    !streaming && rendered?.code === code && rendered.theme === theme ? rendered.src : null;
-
-  React.useEffect(() => {
-    if (streaming) return;
-    let cancelled = false;
-    void import("../../lib/mermaid-renderer")
-      .then(({ renderMermaidImage }) => renderMermaidImage(code, theme))
-      .then(src => {
-        if (!cancelled) setRendered({ code, theme, src });
-      })
-      .catch(() => {
-        // Incomplete/invalid diagrams and unavailable chunks retain the readable source.
-        if (!cancelled) setRendered(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [code, theme, streaming]);
+  const { frameRef, image, showSource } = useMermaidImage(code, theme, streaming);
 
   const source = (
     <CodeBlock code={code} language="mermaid" caption="mermaid" copyable density="compact" />
   );
+  if (!streaming && image === null) {
+    return (
+      <div data-slot="markdown-mermaid" className="my-5">
+        {source}
+      </div>
+    );
+  }
   return (
     <div data-slot="markdown-mermaid" className="my-5">
       {/* Wheel input chains to the transcript: Chromium keeps overscroll-behavior on a scroll
           container even when it has nothing to scroll, so this frame must not contain it. */}
-      <div className="flex h-64 max-h-[40vh] items-center overflow-auto">
-        {src ? (
+      <div ref={frameRef} className="flex h-64 max-h-[40vh] items-center overflow-auto">
+        {image ? (
           <img
-            src={src}
+            src={image}
             alt={m.ui_controls_mermaid_diagram({}, { locale })}
             className="h-auto max-h-full w-auto max-w-1/2 object-contain"
-            onError={() => setRendered(null)}
+            onError={showSource}
           />
+        ) : image === undefined ? (
+          <SkeletonRegion className="h-full w-1/2">
+            <Skeleton className="size-full" />
+          </SkeletonRegion>
         ) : (
           <div className="w-full self-start">{source}</div>
         )}
       </div>
       <Collapsible>
         <div className="flex items-center gap-2">
-          <CollapsibleTrigger disabled={!src} render={<Button variant="ghost" size="sm" />}>
+          <CollapsibleTrigger disabled={!image} render={<Button variant="ghost" size="sm" />}>
             {m.ui_controls_view_source({}, { locale })}
           </CollapsibleTrigger>
           <CopyIconButton value={code} />
-          <MermaidFullscreen src={src} />
+          <MermaidFullscreen src={image ?? null} />
         </div>
         <CollapsibleContent>{source}</CollapsibleContent>
       </Collapsible>
@@ -183,6 +176,8 @@ function MermaidFullscreen({ src }: { src: string | null }) {
             tabIndex={0}
             className="flex min-h-0 touch-none items-center justify-center overflow-hidden cursor-grab outline-none focus-visible:shadow-focus-inset active:cursor-grabbing"
             onKeyDown={event => {
+              // Modified keys stay with the browser, app shortcuts, and page zoom.
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
               let x = 0;
               let y = 0;
               switch (event.key) {
@@ -203,8 +198,6 @@ function MermaidFullscreen({ src }: { src: string | null }) {
                   event.preventDefault();
                   return;
                 default: {
-                  // Modified keys stay with the browser, app shortcuts, and page zoom.
-                  if (event.ctrlKey || event.metaKey || event.altKey) return;
                   if (event.key === "+" || event.key === "=") zoomBy(ZOOM_STEP);
                   else if (event.key === "-") zoomBy(-ZOOM_STEP);
                   else if (event.key === "0") reset();

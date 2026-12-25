@@ -117,6 +117,20 @@ export const CheckInsEmpty: Story = {
   ),
 };
 
+/** The first read of the schedules: placeholders, and no claim that there are none. */
+export const CheckInsSchedulesLoading: Story = {
+  render: () => {
+    const model = checkInsModelFixture();
+    return (
+      <AgentCheckInsView
+        agent={agent}
+        model={{ ...model, schedules: { ...model.schedules, isLoading: true } }}
+        state="idle"
+      />
+    );
+  },
+};
+
 export const CheckInsNowhere: Story = {
   render: () => (
     <AgentCheckInsView
@@ -232,7 +246,11 @@ export const PermissionsOnDemand: Story = {
 export const PermissionsExtensionOwned: Story = {
   render: () => (
     <AgentPermissionsView
-      {...permissionsProps({ owner: "Release Kit", readOnly: true, rules: permissionRules })}
+      {...permissionsProps({
+        agent: { ...alwaysOnAgent, package_owned: true },
+        readOnly: true,
+        rules: permissionRules,
+      })}
     />
   ),
 };

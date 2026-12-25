@@ -179,14 +179,14 @@ function OsTabTrail({
   title: string;
 }) {
   return (
-    <span className="flex max-w-64 min-w-0 items-center gap-1">
+    <span className="min-w-0 wrap-anywhere whitespace-normal">
       {(crumbs ?? []).map(part => (
         <Fragment key={part.id}>
-          <span className="truncate">{part.label}</span>
-          <span aria-hidden="true">/</span>
+          {part.label}
+          <span aria-hidden="true"> / </span>
         </Fragment>
       ))}
-      <span className="truncate">{title}</span>
+      {title}
     </span>
   );
 }

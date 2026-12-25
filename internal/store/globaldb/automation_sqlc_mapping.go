@@ -125,6 +125,7 @@ func automationJobParams(job automation.Job) (sqlcgen.InsertAutomationJobParams,
 	}
 	return sqlcgen.InsertAutomationJobParams{
 		RequiredReads:       string(reads),
+		FailureLimit:        int64(job.FailureLimit),
 		TargetInstanceScope: job.TargetInstanceScope, ExpiresAt: nullableAutomationTime(job.ExpiresAt),
 		DeliveryMode: job.EffectiveDeliveryMode(), RespectQuietWindow: boolInt64(job.RespectsQuietWindow()),
 		GrantCeiling: job.GrantCeiling,
@@ -162,7 +163,7 @@ func automationJobUpdateParams(job automation.Job) (sqlcgen.UpdateAutomationJobP
 	return sqlcgen.UpdateAutomationJobParams{
 		TargetInstanceScope: insert.TargetInstanceScope, ExpiresAt: insert.ExpiresAt,
 		DeliveryMode: insert.DeliveryMode, RespectQuietWindow: insert.RespectQuietWindow,
-		RequiredReads: insert.RequiredReads, GrantCeiling: insert.GrantCeiling,
+		RequiredReads: insert.RequiredReads, FailureLimit: insert.FailureLimit, GrantCeiling: insert.GrantCeiling,
 		Scope: insert.Scope, Name: insert.Name, AgentName: insert.AgentName, WorkspaceID: insert.WorkspaceID,
 		Prompt: insert.Prompt, Schedule: insert.Schedule, Task: insert.Task, Enabled: insert.Enabled,
 		Retry: insert.Retry, FireLimit: insert.FireLimit, Source: insert.Source, TargetKind: insert.TargetKind,
@@ -180,6 +181,7 @@ func automationJobFromGenerated(row sqlcgen.AutomationJob) (automation.Job, erro
 	}
 	job := automation.Job{
 		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: expiry,
+		FailureLimit: int(row.FailureLimit),
 		GrantCeiling: row.GrantCeiling,
 		ID:           row.ID,
 		ProfileID:    row.ProfileID,
@@ -458,7 +460,7 @@ func automationJobFromHydrated(row sqlcgen.HydrateAutomationJobCatalogRow) (auto
 	return automationJobFromGenerated(sqlcgen.AutomationJob{
 		TargetInstanceScope: row.TargetInstanceScope, ExpiresAt: row.ExpiresAt,
 		RequiredReads: row.RequiredReads, DeliveryMode: row.DeliveryMode, RespectQuietWindow: row.RespectQuietWindow,
-		GrantCeiling: row.GrantCeiling, ProfileID: row.ProfileID,
+		FailureLimit: row.FailureLimit, GrantCeiling: row.GrantCeiling, ProfileID: row.ProfileID,
 		ID: row.ID, Scope: row.Scope, Name: row.Name, AgentName: row.AgentName,
 		WorkspaceID: row.WorkspaceID, Prompt: row.Prompt, Schedule: row.Schedule, Task: row.Task,
 		Enabled: enabled, Retry: row.Retry, FireLimit: row.FireLimit, Source: row.Source,

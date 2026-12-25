@@ -262,7 +262,7 @@ describe("Browser start controller", () => {
   it("explains a disconnected local desktop and removes the notice after recovery", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("compozyShell", { browser: { on: () => () => {} } });
-    const outage = /no connection to the daemon socket/;
+    const outage = /no connection to the CompozyOS socket/;
     try {
       const { client, props, status } = start();
       // The app needs a moment to connect after the page loads.
@@ -629,7 +629,7 @@ describe("Browser login import", () => {
     expect(dialog).toHaveTextContent("They replace the accounts in use there.");
     expect(within(dialog).getByText(notice)).toBeVisible();
     await user.click(within(dialog).getByRole("checkbox", { name: "Select all" }));
-    expect(within(dialog).queryByRole("button", { name: /^Import/ })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: /^Import/ })).toBeDisabled();
     fireEvent.change(within(dialog).getByRole("searchbox", { name: "Search sites" }), {
       target: { value: "SITE-4999." },
     });

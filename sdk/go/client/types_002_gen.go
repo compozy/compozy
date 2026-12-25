@@ -429,20 +429,3 @@ type AgentLoopExecutionContextPayload struct {
 	HandoffError  string                           `json:"handoff_error,omitempty"`
 	Limits        *ExecutionContextLimitsPayload   `json:"limits,omitzero"`
 }
-
-// AgentMCPServerInput is a daemon API value.
-type AgentMCPServerInput struct {
-	ReadOnlyTools      []string                      `json:"read_only_tools,omitempty"`
-	SecretHeaderValues map[string]string             `json:"secret_header_values,omitempty"`
-	SecretEnvValues    map[string]string             `json:"secret_env_values,omitempty"`
-	Name               string                        `json:"name"`
-	Reference          bool                          `json:"reference,omitzero"`
-	Transport          string                        `json:"transport,omitempty"`
-	Command            string                        `json:"command,omitempty"`
-	Args               []string                      `json:"args,omitempty"`
-	Env                map[string]string             `json:"env,omitempty"`
-	SecretEnv          map[string]string             `json:"secret_env,omitempty"`
-	URL                string                        `json:"url,omitempty"`
-	SecretHeaders      map[string]string             `json:"secret_headers,omitempty"`
-	Auth               *SettingsMCPAuthConfigPayload `json:"auth,omitzero"`
-}

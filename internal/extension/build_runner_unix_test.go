@@ -53,6 +53,58 @@ func TestOSBuildCommandRunnerCancellation(t *testing.T) {
 	})
 }
 
+// Invariant: a build that the daemon starts gets no daemon credential, and its failure text is bounded
+// and redacted.
+func TestOSBuildCommandRunnerKeepsCredentialsOut(t *testing.T) {
+	const providerKey = "sk-ant-api03-abcdefghijklmnopqrstuv"
+	t.Setenv("ANTHROPIC_API_KEY", providerKey)
+	t.Setenv("COMPOZY_VAULT_KEY", "vault-master-value")
+	t.Setenv("COMPOZY_INTERNAL_ACCOUNT_TOKEN", "account-handoff-value")
+	t.Setenv("COMPOZY_BIN", "/opt/compozy/bin/compozy")
+	script := `printf '%s|%s|%s|%s|%s' "${ANTHROPIC_API_KEY-unset}" "${COMPOZY_VAULT_KEY-unset}" ` +
+		`"${COMPOZY_INTERNAL_ACCOUNT_TOKEN-unset}" "$COMPOZY_BIN" "${PATH:+path}"`
+
+	t.Run("Should filter the environment of a daemon build", func(t *testing.T) {
+		output, err := (osBuildCommandRunner{}).Run(t.Context(), t.TempDir(), []string{"sh", "-c", script})
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if got, want := string(output.Stdout), "unset|unset|unset|/opt/compozy/bin/compozy|path"; got != want {
+			t.Fatalf("build environment = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should give a shell build the environment of the person except internal handoffs", func(t *testing.T) {
+		runner := osBuildCommandRunner{inheritEnv: true}
+		output, err := runner.Run(t.Context(), t.TempDir(), []string{"sh", "-c", script})
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		want := providerKey + "|vault-master-value|unset|/opt/compozy/bin/compozy|path"
+		if got := string(output.Stdout); got != want {
+			t.Fatalf("build environment = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should bound and redact the output in an error", func(t *testing.T) {
+		_, err := (osBuildCommandRunner{}).Run(t.Context(), t.TempDir(), []string{
+			"sh", "-c",
+			"echo first-line; yes filler | head -n 200000; echo 'key " + providerKey + "' >&2; echo last-line; exit 3",
+		})
+		if err == nil {
+			t.Fatal("Run() error = nil, want the exit status")
+		}
+		message := err.Error()
+		if len(message) > 3*buildCommandErrorTail || strings.Contains(message, "first-line") ||
+			!strings.Contains(message, "last-line") {
+			t.Fatalf("Run() error has %d bytes, want the bounded end of the output", len(message))
+		}
+		if strings.Contains(message, providerKey) {
+			t.Fatal("Run() error contains the provider key")
+		}
+	})
+}
+
 func waitForBuildRunnerChildPID(t *testing.T, path string) int {
 	t.Helper()
 

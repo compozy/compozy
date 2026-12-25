@@ -1,6 +1,7 @@
 package remotehost_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -8,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -43,6 +45,7 @@ type sessionFixture struct {
 	keys     map[remoteproto.DeviceID]*ecdsa.PrivateKey
 	snapshot remoteproto.SecuritySnapshot
 	report   func(remoteproto.ControlType, uint64, any)
+	logger   *slog.Logger
 }
 
 func newSessionFixture(t *testing.T, approval bool, report func(remoteproto.ControlType, uint64, any)) *sessionFixture {
@@ -110,7 +113,7 @@ func (f *sessionFixture) restart(t *testing.T, approval bool) {
 	t.Helper()
 	var err error
 	f.sessions, err = remotehost.NewSessions(t.Context(), f.store, f.identity, f.verifier, remotehost.SessionOptions{
-		Now: f.clock.Now, RequireApproval: approval, Report: f.report,
+		Now: f.clock.Now, RequireApproval: approval, Report: f.report, Logger: f.logger,
 	})
 	remoteOK(t, err)
 }
@@ -263,8 +266,11 @@ func TestRemoteSessionAdmission(t *testing.T) {
 		ctx, release, err := f.sessions.BeginRequest(t.Context(), principal, false)
 		remoteOK(t, err)
 		defer release()
-		router := httpapi.NewRemoteOperatorHandler(true)
-		for _, extra := range []string{"", "&remote_ticket=ticket"} {
+		var logs strings.Builder
+		router := httpapi.NewRemoteOperatorHandler(
+			true, httpapi.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+		)
+		for _, extra := range []string{"", "&remote_ticket=private-ticket"} {
 			reply := httptest.NewRecorder()
 			const path = "/api/browsers/catalog-stream?workspace_id=ws"
 			router.ServeHTTP(reply, httptest.NewRequestWithContext(ctx, http.MethodGet, path+extra, nil))
@@ -272,6 +278,13 @@ func TestRemoteSessionAdmission(t *testing.T) {
 			remoteContains(t, reply.Body.String(), `"code":"remote_scope_denied"`)
 			remoteContains(t, reply.Body.String(), `"scope":"browsers:read"`)
 		}
+		for _, fragment := range []string{
+			"level=WARN", "surface=remote", "path=/api/browsers/catalog-stream", "status=403",
+			"device_id=dev_member", "device_kind=desktop",
+		} {
+			remoteContains(t, logs.String(), fragment)
+		}
+		remoteEqual(t, false, strings.Contains(logs.String(), "private-ticket"))
 	})
 	t.Run("Should consume a signed grant exactly once", func(t *testing.T) {
 		t.Parallel()
@@ -283,6 +296,31 @@ func TestRemoteSessionAdmission(t *testing.T) {
 		remoteOK(t, err)
 		_, err = f.sessions.Mint(t.Context(), input)
 		remoteErrorIs(t, err, remotehost.ErrGrantReplay)
+	})
+	t.Run("Should log each new sign-in result one time and no credential", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		var output bytes.Buffer
+		f.logger = slog.New(slog.NewTextHandler(&output, nil))
+		f.restart(t, false)
+		_, err := f.sessions.ApplySnapshot(t.Context(), f.snapshot)
+		remoteOK(t, err)
+		for range 3 {
+			_, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+			remoteErrorIs(t, err, remotehost.ErrEntitlement)
+		}
+		remoteEqual(t, 1, strings.Count(output.String(), "msg=remote.mint"))
+		f.lease(t, 1)
+		input := f.input(t, "dev_member", remoteproto.ScopeSessions)
+		mint, err := f.sessions.Mint(t.Context(), input)
+		remoteOK(t, err)
+		remoteEqual(t, 2, strings.Count(output.String(), "msg=remote.mint"))
+		remoteContains(t, output.String(), "msg=remote.mint device_id=dev_member route=ssh result=ok")
+		for _, secret := range []string{mint.Credential, input.Grant, input.Proof.Token} {
+			if strings.Contains(output.String(), secret) {
+				t.Fatal("the log contains a credential of the sign-in")
+			}
+		}
 	})
 	t.Run("Should require an entitlement and match to the arrival listener", func(t *testing.T) {
 		t.Parallel()
@@ -363,6 +401,67 @@ func TestRemoteSessionAdmission(t *testing.T) {
 			remoteErrorIs(t, context.Cause(stream), remotehost.ErrDeviceRevoked)
 		}
 		_, err = f.authenticate(t, "dev_member", mint)
+		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
+	})
+	t.Run("Should admit and refuse requests while a host write waits for storage", func(t *testing.T) {
+		t.Parallel()
+		var gated *blockingRemoteStore
+		f := newSessionFixtureWithStore(t, false, nil, func(base remotehost.Store) remotehost.Store {
+			gated = &blockingRemoteStore{Store: base}
+			return gated
+		})
+		f.lease(t, 1)
+		admin, err := f.sessions.Mint(t.Context(), f.input(t, "dev_admin", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		member, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		revokedCaller, err := f.authenticate(t, "dev_member", member)
+		remoteOK(t, err)
+		entered, release := make(chan struct{}), make(chan struct{})
+		gated.setBeforeWrite(func(context.Context) error {
+			close(entered)
+			<-release
+			return nil
+		})
+		unblock := sync.OnceFunc(func() { close(release) })
+		var wg sync.WaitGroup
+		defer wg.Wait()
+		defer unblock()
+		revokeErr := make(chan error, 1)
+		wg.Go(func() {
+			_, err := f.sessions.RevokeDevice(t.Context(), "dev_member")
+			revokeErr <- err
+		})
+		<-entered
+		// The limit ends a deadlock. A host that waits for the write reaches it.
+		limit := time.AfterFunc(10*time.Second, unblock)
+		defer limit.Stop()
+
+		principal, err := f.authenticate(t, "dev_admin", admin)
+		remoteOK(t, err)
+		_, end, err := f.sessions.BeginRequest(t.Context(), principal, false)
+		remoteOK(t, err)
+		end()
+		_, _, err = f.sessions.BeginRequest(t.Context(), revokedCaller, false)
+		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
+		select {
+		case <-release:
+			t.Fatal("remote requests waited for the host write")
+		default:
+		}
+		unblock()
+		remoteOK(t, <-revokeErr)
+	})
+	t.Run("Should refuse a caller whose session ended after its authentication", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		f.lease(t, 1)
+		mint, err := f.sessions.Mint(t.Context(), f.input(t, "dev_member", remoteproto.ScopeSessions))
+		remoteOK(t, err)
+		principal, err := f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		remoteOK(t, f.sessions.RevokeSession(t.Context(), mint.SessionID))
+		_, _, err = f.sessions.BeginRequest(t.Context(), principal, false)
 		remoteErrorIs(t, err, remotehost.ErrDeviceRevoked)
 	})
 }

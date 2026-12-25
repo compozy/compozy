@@ -43,7 +43,7 @@ function RewindRecoveryAcknowledgeForm({
 
   return (
     <>
-      <div className="rounded-sm border border-line-soft bg-surface-1 px-2.5 py-1.5">
+      <div className="rounded-sm border border-line-soft bg-surface-2 px-2.5 py-1.5">
         <span className="block text-eyebrow text-subtle">
           {m.session_dialogs_affected_checkout({}, { locale })}
         </span>
@@ -114,7 +114,7 @@ function RewindRecoveryCliGuidance({ workspaceId }: { workspaceId?: string }) {
   const cliWorkspace = workspaceId?.trim() || "<workspace-id>";
   return (
     <div
-      className="flex flex-col gap-1.5 rounded-sm border border-line-soft bg-surface-1 px-2.5 py-2 text-form-hint text-muted-foreground"
+      className="flex flex-col gap-1.5 rounded-sm border border-line-soft bg-surface-2 px-2.5 py-2 text-form-hint text-muted-foreground"
       data-testid="rewind-recovery-cli-guidance"
     >
       <p>{m.session_dialogs_the_exact_affected_checkout_or_recovery_token_could({}, { locale })}</p>

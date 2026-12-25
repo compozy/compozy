@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { LayoutDashboard } from "../../../icons";
+import { LayoutDashboard, Play } from "../../../icons";
 import { Topbar, TopbarSlotProvider } from "../topbar";
+import { TopbarAction } from "../topbar-action";
 import { useTopbarSlot, useTopbarSlotValue, type TopbarSlotValue } from "../hooks/use-topbar-slot";
 
 function ProbeSlot({ slot, label }: { slot: TopbarSlotValue | null; label: string }) {
@@ -505,6 +506,19 @@ describe("Topbar", () => {
     expect(() => render(<Harness />)).not.toThrow();
     expect(screen.getByTestId("probe")).toHaveTextContent("ok");
   });
+});
+
+// Invariant: a head action keeps its full name at every width, also when it shows only its icon.
+it("Should name a head action once and forward it to its button", () => {
+  const onClick = vi.fn();
+  const { rerender } = render(<TopbarAction icon={<Play />} label="Run loop" onClick={onClick} />);
+  const action = screen.getByRole("button", { name: "Run loop" });
+  expect(action).toHaveAttribute("title", "Run loop");
+  fireEvent.click(action);
+  expect(onClick).toHaveBeenCalledTimes(1);
+
+  rerender(<TopbarAction disabled icon={<Play />} label="Run loop" onClick={onClick} />);
+  expect(screen.getByRole("button", { name: "Run loop" })).toBeDisabled();
 });
 
 // Invariant: bounded window titles expose the complete label on keyboard focus.

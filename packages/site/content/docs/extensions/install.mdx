@@ -384,13 +384,21 @@ The runtime activation is the commit point. If the new version is active but Com
 staging directory or backup, the result is still `status: "updated"` with an
 `extension_update_cleanup_failed` warning naming the residual path.
 
+### Folders without an owner
+
+At each start, CompozyOS compares the folders in `$COMPOZY_HOME/extensions` with the installed extensions.
+A folder without an installed extension, or a backup that matches no installed version, moves to
+`.compozy-orphan-<name>-<time>` in the same directory. CompozyOS deletes it after 30 days, and
+`compozy doctor` shows it until then. If you edited the files of an installed extension, its folder stays.
+These folders never stop the daemon start.
+
 ## Inspect the kit
 
-Use inventory to compare every resource shipped by the installed extension with the selected live
-instance projection:
+Use inventory to compare every resource shipped by the installed extension with the resources that are
+live in the selected profile:
 
 ```bash
-compozy extension inventory hello --workspace <workspace-id> --profile default -o json
+compozy extension inventory hello --profile default -o json
 ```
 
 Portable inventory preserves the detected `format` and ingest diagnostics even when every MCP
@@ -594,7 +602,8 @@ instance env bindings in the Vault, non-secret values included. At launch the su
 bound value as its env name, or the input default when nothing is bound. If a server also references
 the input, the server receives it as well.
 
-The daemon's own environment is never copied into the extension process. An input used only by the
+The extension process receives only the basic system variables and the
+[proxy and certificate variables](/docs/operations/networks) of the daemon. An input used only by the
 subprocess is satisfied by a stored value or a default, not by a daemon environment variable. An
 input that a server also consumes stays ready when only the daemon environment provides it, as
 before, but the extension process does not receive that value until one is stored for the instance.
@@ -768,16 +777,17 @@ Host API methods in `permissions.requires`, such as `resources/list`, `resources
 
 ## Troubleshooting
 
-| Symptom                                     | Cause                                                                             | Fix                                                                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `extension_unverified_policy_blocked`       | Live policy is off.                                                               | Review the source, then set `extensions.trust.allow_unverified` and reload. |
-| `extension_checksum_unverified`             | Consent missing on the request.                                                   | Add `--allow-unverified` (`--yes` for structured output).                   |
-| `extension_archive_digest_mismatch`         | Curated archive differs from the pinned bytes.                                    | Stop; refresh the catalog or wait for the entry to be corrected.            |
-| `extension_git_unavailable`                 | No `git` binary on the daemon host.                                               | Install `git` or install from another source.                               |
-| `extension_git_version_unsupported`         | The daemon host has Git older than 2.37.                                          | Install Git 2.37 or newer, then retry.                                      |
-| `extension_agent_plugin_schema_unsupported` | The package declares an unsupported Agent Plugins schema.                         | Publish a package using schema `1.0.0`.                                     |
-| Extension is `enabled` but not `active`     | Daemon offline, disabled, or activation failed.                                   | `compozy extension status <name>` and `compozy extension logs <name>`.      |
-| Daemon-required error on a marketplace verb | Search, install, update, remove, enable, status, and provenance are daemon-owned. | Start the daemon and retry.                                                 |
+| Symptom                                     | Cause                                                                                                                                  | Fix                                                                         |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `extension_unverified_policy_blocked`       | Live policy is off.                                                                                                                    | Review the source, then set `extensions.trust.allow_unverified` and reload. |
+| `extension_checksum_unverified`             | Consent missing on the request.                                                                                                        | Add `--allow-unverified` (`--yes` for structured output).                   |
+| `extension_archive_digest_mismatch`         | Curated archive differs from the pinned bytes.                                                                                         | Stop; refresh the catalog or wait for the entry to be corrected.            |
+| `extension_git_unavailable`                 | No `git` binary on the daemon host.                                                                                                    | Install `git` or install from another source.                               |
+| `extension_git_version_unsupported`         | The daemon host has Git older than 2.37.                                                                                               | Install Git 2.37 or newer, then retry.                                      |
+| `extension_agent_plugin_schema_unsupported` | The package declares an unsupported Agent Plugins schema.                                                                              | Publish a package using schema `1.0.0`.                                     |
+| `extension_activation_failed`               | The extension process did not start. The message gives the cause, such as a missing interpreter or a program built for another system. | Correct the cause, then run `compozy extension enable <name>`.              |
+| Extension is `enabled` but not `active`     | Daemon offline, disabled, or activation failed.                                                                                        | `compozy extension status <name>` and `compozy extension logs <name>`.      |
+| Daemon-required error on a marketplace verb | Search, install, update, remove, enable, status, and provenance are daemon-owned.                                                      | Start the daemon and retry.                                                 |
 
 Related references:
 

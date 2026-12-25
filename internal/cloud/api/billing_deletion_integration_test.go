@@ -5,6 +5,7 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -140,6 +141,41 @@ func TestCloudBillingDeletion(t *testing.T) {
 				cancellations,
 				refunds,
 			)
+		}
+	})
+
+	t.Run("Should finish a cancellation whose save failed after Stripe confirmed it", func(t *testing.T) {
+		// Safety Invariant 35. The retry repeats the same cancellation and refunds the last payment once.
+		t.Parallel()
+		f, stripe := newBillingFixture(t, nil)
+		owner := newBillingDevice(t, f, "cancel-save@example.test")
+		now := f.clock.Now()
+		sub := proStripeSub(now, "sub_cancel_save", owner.account)
+		sub.Invoices = []remotetest.StripeInvoice{
+			{ID: "in_cancel_save", Reason: "subscription_create", Price: sub.Price, PaidAt: now.AddDate(0, 0, -5)},
+		}
+		stripe.Put(sub)
+		deliverStripeEvent(t, f, "evt_cancel_save", stripeSubCreated, sub.ID)
+		f.db.Exec(t, "UPDATE %s.accounts SET state = 'deleting' WHERE id = $1", owner.account)
+		f.db.Exec(t, "ALTER TABLE %s.subscriptions ADD CONSTRAINT refuse_cancel CHECK (status <> 'canceled')")
+		if err := f.replica.App.Billing.CancelForDeletion(t.Context(), owner.account); err == nil {
+			t.Fatal("deletion accepted a cancellation that was not saved")
+		}
+		if cancellations, refunds := stripe.DeletionCalls(); len(cancellations) != 1 || len(refunds) != 0 {
+			t.Fatalf("calls before the retry = %v, refunds = %v", cancellations, refunds)
+		}
+		f.db.Exec(t, "ALTER TABLE %s.subscriptions DROP CONSTRAINT refuse_cancel")
+		for range 2 {
+			if err := f.replica.App.Billing.CancelForDeletion(t.Context(), owner.account); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if cancellations, refunds := stripe.DeletionCalls(); len(cancellations) != 2 || len(refunds) != 1 {
+			t.Fatalf("calls after the retry = %v, refunds = %v", cancellations, refunds)
+		}
+		row, err := f.replica.App.Store.BillingSubscription(t.Context(), sub.ID)
+		if err != nil || row.Status != "canceled" {
+			t.Fatalf("subscription after the retry = %+v: %v", row, err)
 		}
 	})
 
@@ -312,6 +348,7 @@ func TestTransactionalOperationsMail(t *testing.T) {
 	t.Parallel()
 	t.Run("Should send route notices in each recipient language with the UTC deadline", testRouteMailLanguages)
 	t.Run("Should use the account language for security alerts and the final deletion notice", testAccountMailLanguage)
+	t.Run("Should send each message once and hold no account lock while the provider answers", testMailClaims)
 	t.Run("Should deliver lifecycle notices on schedule without marketing consent (UT-140)", func(t *testing.T) {
 		t.Parallel()
 		resend := remotetest.StartResend(t)
@@ -370,6 +407,37 @@ func TestTransactionalOperationsMail(t *testing.T) {
 		assertAuthRow(t, f, "SELECT count(*) FROM accounts WHERE marketing_opt_in", 0)
 		assertLifecycleNotices(t, f, resend)
 	})
+}
+
+func testMailClaims(t *testing.T) {
+	t.Parallel()
+	resend := remotetest.StartResend(t)
+	f, _ := newBillingFixture(t, func(cfg *cloud.Config) { cfg.Email = resend.Client })
+	const address = "one-message@example.test"
+	owner := newBillingDevice(t, f, address)
+	// A second replica that runs during the send finds the message claimed and the account free.
+	second := func(run func(context.Context) error) func(remotetest.ResendMessage) {
+		return func(message remotetest.ResendMessage) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			if err := run(ctx); err != nil {
+				t.Errorf("second replica during %q: %v", message.Subject, err)
+			}
+		}
+	}
+	resend.SetOnSend(second(f.replica.App.Accounts.SweepAccountEmail))
+	if err := f.replica.App.Accounts.SweepAccountEmail(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOperationalMessage(t, resend, address, "New sign-in to CompozyOS on MacBook Pro (Lisbon, PT)",
+		f.replica.App.Issuer+"/account/sign-ins/", 1)
+	resend.SetOnSend(second(f.replica.App.RunOperationalMail))
+	f.db.Exec(t, "UPDATE %s.accounts SET pro_ended_at = $2 WHERE id = $1", owner.account, f.clock.Now())
+	if err := f.replica.App.RunOperationalMail(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOperationalMessage(t, resend, address, "Pro ended", "", 1)
+	assertAuthRow(t, f, "SELECT count(*) FROM cloud_email_claims", 0)
 }
 
 func testRouteMailLanguages(t *testing.T) {
@@ -438,8 +506,17 @@ func assertOperationalMessage(
 ) {
 	t.Helper()
 	count := 0
+	matches := func(message remotetest.ResendMessage) bool {
+		return message.Subject == subject && slices.Contains(message.Recipients, to)
+	}
+	if want > 0 {
+		// The background worker of the replica can have the claim when the test runs its own sweep.
+		testutil.Eventually(t, "message "+subject, 3*time.Second, func() bool {
+			return slices.ContainsFunc(resend.Messages(), matches)
+		})
+	}
 	for _, message := range resend.Messages() {
-		if message.Subject != subject || !slices.Contains(message.Recipients, to) {
+		if !matches(message) {
 			continue
 		}
 		if message.From != "no-reply@mail.compozy.com" || !strings.Contains(message.Text, text) {

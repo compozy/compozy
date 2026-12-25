@@ -3581,7 +3581,8 @@ func TestSessionCompactIntegration(t *testing.T) {
 // Invariant: session origin stamping from the CLI is opt-in this release: only --from-session auto (or an id)
 // stamps the daemon-validated sender origin; inside a managed session without the flag the prompt stays
 // operator input and stderr hints at --from-session auto; --from-session auto outside a session and
-// --in-reply-to without a calling session are refused. Owner: CLI integration (#760).
+// --in-reply-to without a calling session are refused. session new uses the same opt-in for the creator.
+// Owner: CLI integration (#760, #2336).
 func TestSessionPromptOriginIntegration(t *testing.T) {
 	t.Parallel()
 	t.Run("Should stamp the calling session origin only when --from-session opts in", func(t *testing.T) {
@@ -3609,6 +3610,30 @@ func TestSessionPromptOriginIntegration(t *testing.T) {
 				return sender.AgentName
 			default:
 				return ""
+			}
+		}
+		// "auto" names the sender as the parent. The operator stays the creator without the flag and with "none".
+		for _, creation := range []struct {
+			args       []string
+			wantParent string
+		}{
+			{},
+			{args: []string{"--from-session", "none"}},
+			{args: []string{"--from-session", "auto"}, wantParent: sender.ID},
+		} {
+			args := append(
+				[]string{"session", "new", "--agent", "coder", "--cwd", h.workspace, "-o", "json"},
+				creation.args...)
+			var record SessionRecord
+			if err := json.Unmarshal([]byte(mustExecuteRoot(t, inside, args...)), &record); err != nil {
+				t.Fatalf("json.Unmarshal(session new inside the sender) error = %v", err)
+			}
+			parent := ""
+			if record.Lineage != nil {
+				parent = record.Lineage.ParentSessionID
+			}
+			if parent != creation.wantParent {
+				t.Fatalf("session new %v parent = %q, want %q", creation.args, parent, creation.wantParent)
 			}
 		}
 		prompt := func(deps commandDeps, message string, extra ...string) string {
@@ -3742,6 +3767,10 @@ func TestSessionToolPageIntegration(t *testing.T) {
 	mustExecuteRoot(t, h.deps, "daemon", "start", "-o", "json")
 	mustExecuteRoot(t, h.deps, "workspace", "add", h.workspace, "--name", "alpha", "-o", "json")
 	created := createIntegrationSession(t, h, "tool-page", "alpha")
+	answer := mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, "Say this.")
+	if !strings.Contains(answer, "Say this.") || strings.Contains(answer, "Prompt Events") {
+		t.Fatalf("session prompt answer = %q, want the text of the agent without an event table", answer)
+	}
 	for _, msg := range []string{"__tool_call__", "__tool_result__"} {
 		mustExecuteRoot(t, h.deps, "session", "prompt", created.ID, msg, "-o", "json")
 	}

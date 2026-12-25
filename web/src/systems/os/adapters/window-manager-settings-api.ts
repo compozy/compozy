@@ -8,7 +8,12 @@ import * as m from "@compozy/i18n/messages/shell_commands";
  * section back, so the client never computes a binding outcome of its own
  * (ADR-006, US-022.AC-2).
  */
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import {
+  apiClient,
+  apiErrorMessage,
+  apiRequestFailed,
+  requireResponseData,
+} from "@/lib/api-client";
 
 import {
   parseSettingsWindowManagerSection,
@@ -114,11 +119,11 @@ function settingsError(response: Response, error: unknown, fallback: string) {
   const payload = error != null && typeof error === "object" ? error : {};
   const code =
     mutationCode(Reflect.get(payload, "code")) ?? mutationCode(Reflect.get(payload, "error"));
-  const message =
-    optionalText(Reflect.get(payload, "message")) ??
-    (code === "settings_stale" ? optionalText(Reflect.get(payload, "error")) : null);
+  // Other bodies have only internal text, so the fallback names the action that failed.
+  const readable = code !== null || optionalText(Reflect.get(payload, "message")) !== null;
+  const message = readable ? apiErrorMessage(payload) : undefined;
   return new WindowManagerSettingsError(
-    message ?? fallback,
+    message && message !== code ? message : fallback,
     response.status,
     code,
     optionalText(Reflect.get(payload, "owner")),

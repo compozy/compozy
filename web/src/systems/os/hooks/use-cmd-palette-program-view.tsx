@@ -407,7 +407,8 @@ export function useCmdPaletteProgramView({
         title,
         viewId,
         state.error,
-        retry
+        retry,
+        locale
       ),
       pendingConfirm,
       {

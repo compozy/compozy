@@ -21,6 +21,12 @@ func newSkillCommand(deps commandDeps) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := validateOutputFormat(cmd); err != nil {
+				return err
+			}
+			if err := validateComputerFlag(cmd); err != nil {
+				return err
+			}
 			return ensureSkillCLIUsesSupportedSurface(cmd, deps)
 		},
 	}

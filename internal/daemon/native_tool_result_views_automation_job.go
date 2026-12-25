@@ -25,6 +25,7 @@ type compactJobRecord struct {
 	WorkspaceID         string                             `json:"workspace_id,omitempty"`
 	Schedule            *automationpkg.ScheduleSpec        `json:"schedule,omitzero"`
 	Enabled             bool                               `json:"enabled"`
+	FailureLimit        int                                `json:"failure_limit,omitempty"`
 	Source              automationpkg.JobSource            `json:"source"`
 	NextRun             *time.Time                         `json:"next_run,omitempty"`
 	LastRun             *contract.AutomationLastRunPayload `json:"last_run,omitzero"`
@@ -51,6 +52,7 @@ func compactJob(p contract.JobPayload) compactJobRecord {
 		WorkspaceID:         p.WorkspaceID,
 		Schedule:            p.Schedule,
 		Enabled:             p.Enabled,
+		FailureLimit:        p.FailureLimit,
 		Source:              p.Source,
 		NextRun:             p.NextRun,
 		LastRun:             p.LastRun,

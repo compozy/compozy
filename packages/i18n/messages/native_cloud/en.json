@@ -64,9 +64,9 @@
     "native_cloud_signed_in": "You're signed in. Return to CompozyOS.",
     "native_cloud_verify_email": "Your {provider} account has no verified email. Verify one and try again.",
     "native_cloud_unavailable": "Compozy Cloud is temporarily unavailable.",
-    "native_cloud_retry_minute": "Too many attempts. Try again in {count} minutes.",
+    "native_cloud_retry_minute": "Too many attempts. Try again in {count} minute.",
     "native_cloud_retry_minutes": "Too many attempts. Try again in {count} minutes.",
-    "native_cloud_retry_second": "Too many requests. Try again in {count} seconds.",
+    "native_cloud_retry_second": "Too many requests. Try again in {count} second.",
     "native_cloud_retry_seconds": "Too many requests. Try again in {count} seconds.",
     "native_cloud_complimentary": "Pro · complimentary",
     "native_cloud_ends": "Ends",
@@ -88,5 +88,6 @@
     "native_cloud_new_login": "New sign-in on {device}",
     "native_cloud_revoke": "Revoke this device",
     "native_cloud_remove_login": "Sign in again to remove this device.",
+    "native_cloud_sign_in_notice_help": "This link works only with the Google sign-in of the account. If you sign in with GitHub or Apple, remove the device in Settings → Account in CompozyOS.",
     "native_cloud_hosted_count": "{used} of {limit} used"
 }

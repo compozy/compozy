@@ -139,6 +139,9 @@ Somente um operador pode definir estas chaves de `[browser]` no escopo do daemon
 | `vault_allowed_origins` | `[]`   | Se necessário, restrinja as origens de cada [política do Vault](/docs/browser/automation#login-handoff-and-vault). |
 | `cookie_import_enabled` | `true` | Permite que o operador importe e sincronize os logins do Chrome ou do Dia. `false` interrompe a sincronização.     |
 
+Nas abas transmitidas, o Chromium executa cada site em um processo próprio. Assim, um site incorporado não consegue ler a memória de outro site.
+Uma página com muitos sites incorporados usa mais memória. `max_browser_processes` conta um Chromium para cada perfil de navegador.
+
 As alterações em `executable_path` e `sandbox` entram em vigor na próxima inicialização do Chromium. Uma lista `vault_allowed_origins` vazia não impõe restrições adicionais. Cada segredo ainda exige uma política de origem explícita.
 
 A opção **Importação de logins do navegador** em **Perfis e logins** vale para todo o computador. Ela vem ativada por padrão.

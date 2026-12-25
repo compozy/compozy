@@ -235,7 +235,7 @@ func agyTodos(input map[string]any) ([]map[string]any, bool) {
 		default:
 			return nil, false
 		}
-		todos = append(todos, map[string]any{"content": title, "status": status})
+		todos = append(todos, map[string]any{contentField: title, "status": status})
 	}
 	return todos, true
 }
@@ -244,7 +244,7 @@ func agyEditPresentation(input, raw map[string]any, previousName string) (string
 	if input != nil {
 		return agyEditInput(input, raw, previousName), input
 	}
-	if content, ok := raw["content"].([]any); ok {
+	if content, ok := raw[contentField].([]any); ok {
 		for _, value := range content {
 			if diff, ok := value.(map[string]any); ok && diff["type"] == "diff" {
 				input = make(map[string]any)
@@ -264,7 +264,7 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 	agyCopyString(input, "file_path", "Path", "TargetFile")
 	agyCopyString(input, "old_string", "Target", "TargetContent")
 	agyCopyString(input, "new_string", "Replacement", "ReplacementContent")
-	agyCopyString(input, "content", "Content", "CodeContent")
+	agyCopyString(input, contentField, "Content", "CodeContent")
 	locations, ok := raw["locations"].([]any)
 	if ok && len(locations) > 0 {
 		location := agyToolObject(locations[0])
@@ -275,7 +275,7 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 			input["line"] = line
 		}
 	}
-	content, ok := raw["content"].([]any)
+	content, ok := raw[contentField].([]any)
 	if !ok {
 		content = nil
 	}
@@ -300,7 +300,7 @@ func agyEditInput(input, raw map[string]any, previousName string) string {
 	if _, exists := input["new_string"]; exists {
 		return agyEditToolName
 	}
-	if _, exists := input["content"]; exists || previousName == providerNativeToolIDWrite {
+	if _, exists := input[contentField]; exists || previousName == providerNativeToolIDWrite {
 		return providerNativeToolIDWrite
 	}
 	return agyEditToolName

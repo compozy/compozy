@@ -18,6 +18,7 @@ import { WorktreeExitControl } from "./worktree-exit-control";
 import { WorktreeMergedEvidence } from "./worktree-merged-evidence";
 import { WorktreePrDialog } from "./worktree-pr-dialog";
 import { WorktreeStatusStrip } from "./worktree-status-strip";
+import { WorktreeSubmoduleNotice } from "./worktree-submodule-notice";
 
 interface WorktreeDetailDialogProps {
   open: boolean;
@@ -33,6 +34,7 @@ function WorktreeDetailReady({
   worktree: NonNullable<WorktreeDetailModel["worktree"]>;
 }) {
   const { ladder } = model;
+  const emptySubmodules = worktree.empty_submodules ?? [];
   return (
     <div className="flex flex-col gap-4 px-5 py-4">
       <WorktreeDetailHeader
@@ -40,6 +42,7 @@ function WorktreeDetailReady({
         sessionTitle={model.sessionTitle}
         worktree={worktree}
       />
+      {emptySubmodules.length > 0 ? <WorktreeSubmoduleNotice folders={emptySubmodules} /> : null}
       {model.status ? (
         <WorktreeStatusStrip
           forge={ladder?.forge}

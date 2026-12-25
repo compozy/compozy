@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/account"
-	gocron "github.com/go-co-op/gocron/v2"
 )
 
 func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
@@ -21,14 +20,13 @@ func (s *Scheduler) buildSchedulePlan(job Job) (schedulePlan, error) {
 
 	switch job.Schedule.Mode {
 	case ScheduleModeCron:
-		cronImpl := gocron.NewDefaultCron(false)
-		expr := strings.TrimSpace(job.Schedule.Expr)
-		if err := cronImpl.IsValid(expr, resolveJobLocation(job.Schedule.Timezone, s.location), now); err != nil {
+		fires, err := newCronFires(job.Schedule.Expr, resolveJobLocation(job.Schedule.Timezone, s.location), now)
+		if err != nil {
 			return schedulePlan{}, fmt.Errorf("automation: validate cron schedule for job %q: %w", job.ID, err)
 		}
 		return schedulePlan{
 			register: true,
-			nextRun:  cronImpl.Next(now),
+			nextRun:  fires.next(now),
 		}, nil
 	case ScheduleModeEvery:
 		interval, err := time.ParseDuration(strings.TrimSpace(job.Schedule.Interval))
@@ -202,15 +200,23 @@ func (s *Scheduler) executeScheduledJob(ctx context.Context, jobID string) error
 		s.updateRegistrationState(job.ID, claimed.state)
 	}
 	if err != nil && s.store != nil {
-		runID := strings.TrimSpace(claimed.claim.RunID)
-		if run != nil && strings.TrimSpace(run.ID) != "" {
-			runID = run.ID
-		}
-		persistCtx1, cancelPersist1 := persistenceContext(ctx)
-		defer cancelPersist1()
-		if _, recordErr := s.store.RecordRunDeliveryError(persistCtx1, runID, err); recordErr != nil {
-			err = errors.Join(err, recordErr)
-		}
+		return s.recordDispatchFailure(ctx, claimed.claim.RunID, run, err)
+	}
+	return err
+}
+
+func (s *Scheduler) recordDispatchFailure(ctx context.Context, claimedRunID string, run *Run, err error) error {
+	runID := strings.TrimSpace(claimedRunID)
+	if run != nil && strings.TrimSpace(run.ID) != "" {
+		runID = run.ID
+	}
+	persistCtx, cancelPersist := persistenceContext(ctx)
+	defer cancelPersist()
+	if _, recordErr := s.store.RecordRunDeliveryError(persistCtx, runID, err); recordErr != nil {
+		return errors.Join(err, recordErr)
+	}
+	if run != nil && run.Status == RunFailed && s.afterFailedRun != nil {
+		s.afterFailedRun(ctx, runID)
 	}
 	return err
 }

@@ -102,7 +102,7 @@ export function CompanionBudgetSection({
         <div className="flex flex-wrap items-center justify-between gap-2 text-eyebrow text-subtle tabular-nums">
           <span>{secondary}</span>
           {budget.capUsd !== null || budget.capTokens !== null ? (
-            <span>{m.session_background_resets_00_00_utc({}, { locale })}</span>
+            <span>{m.session_background_resets_at_midnight({}, { locale })}</span>
           ) : null}
         </div>
       </div>

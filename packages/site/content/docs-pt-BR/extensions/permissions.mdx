@@ -33,7 +33,7 @@ ERROR permissions.requires[0]  unknown Host API permission
 
 Os dois SDKs exportam os nomes dos métodos como constantes tipadas. Assim, erros de digitação causam falhas antes de chegar ao daemon.
 
-Para manter a compatibilidade com os manifestos existentes, o carregador ainda aceita os métodos `tasks/*` e as permissões `task.read` e `task.write` descontinuados. Em seguida, descarta essas entradas e emite um aviso. A chamada de um método `tasks/*` descontinuado retorna `host_api_retired`. Consulte o [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0) e as [entradas descontinuadas do manifesto](/docs/extensions/manifest#retired-manifest-entries).
+Para manter a compatibilidade com os manifestos existentes, o carregador ainda aceita os métodos `tasks/*` e as permissões `task.read` e `task.write` descontinuados. Em seguida, descarta essas entradas e emite um aviso. A chamada de um método `tasks/*` descontinuado retorna `host_api_retired`. Consulte o [guia de migração para a v0.8.5](/docs/migration#loop-substrate-0-8-5) e as [entradas descontinuadas do manifesto](/docs/extensions/manifest#retired-manifest-entries).
 
 ## Áreas de consentimento derivadas
 
@@ -106,6 +106,8 @@ Em `sessions/archive`, `processes: "terminate"` também encerra as árvores de p
 A permissão `sessions:verdict` (`session.verdict`) é distinta de `sessions:write` (`session.write`). Ela permite consumir tokens em sessões isoladas de veredito.
 
 Leitura e escrita sempre têm áreas distintas. Assim, uma extensão de revisão somente leitura nunca solicita permissão para alterar dados. Os métodos de coleções paginadas (`loops/executions/list`, `automation/jobs`, `automation/triggers`) limitam o tamanho da resposta e incluem metadados de paginação. Leia o campo da coleção junto com os metadados da página. A resposta é um objeto que contém ambos.
+
+`logs/list` retorna um array com uma página de eventos. Sem `limit`, a página tem 200 eventos. O máximo é de 1.000 eventos. Uma página completa pode ter mais eventos para o mesmo filtro. Para ler eventos mais antigos, repita a chamada com os mesmos filtros e use em `before_seq` o menor `sequence` da página. Uma chamada com `after_seq` lê para a frente a partir do maior `sequence`.
 
 ## Limites por origem
 

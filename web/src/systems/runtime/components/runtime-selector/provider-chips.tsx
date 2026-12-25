@@ -6,6 +6,7 @@ import { type KeyboardEvent, type ReactNode } from "react";
 
 import {
   cn,
+  hasKeyModifier,
   KindIcon,
   providerKindIconRegistry,
   Tooltip,
@@ -180,7 +181,7 @@ export function ProviderChips({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (searching) return;
+    if (searching || hasKeyModifier(event)) return;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
       moveFocus(railFilter, 1);

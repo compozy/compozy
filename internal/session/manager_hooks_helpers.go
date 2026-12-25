@@ -74,11 +74,16 @@ func hookDispatchContext(ctx context.Context, manager *Manager, session *Session
 		})
 	}
 
-	writer, ok := session.recorderHandle().(hookspkg.HookRunWriter)
-	if !ok || writer == nil {
+	return session.HookRunContext(ctx)
+}
+
+// HookRunContext sends the records of the hooks that ctx dispatches to the open store of the session.
+// A stopped session has no open store. The hook runtime then uses its own sink.
+func (s *Session) HookRunContext(ctx context.Context) context.Context {
+	writer, ok := s.recorderHandle().(hookspkg.HookRunWriter)
+	if !ok {
 		return ctx
 	}
-
 	return hookspkg.WithHookRunWriter(ctx, writer)
 }
 

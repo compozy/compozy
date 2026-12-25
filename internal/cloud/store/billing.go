@@ -40,6 +40,11 @@ func (q *Queries) InsertStripeEvent(ctx context.Context, id, kind string, now ti
 	return count == 1, err
 }
 
+// StripeEventRecorded lets a repeated event stop before it costs a Stripe request.
+func (q *Queries) StripeEventRecorded(ctx context.Context, id string) (bool, error) {
+	return q.generated.StripeEventRecorded(ctx, id)
+}
+
 func (q *Queries) MarkStripeEventProcessed(ctx context.Context, id string, now time.Time) error {
 	return q.generated.MarkStripeEventProcessed(ctx, sqlcgen.MarkStripeEventProcessedParams{
 		EventID: id, ProcessedAt: timestamp(now),
@@ -49,6 +54,15 @@ func (q *Queries) MarkStripeEventProcessed(ctx context.Context, id string, now t
 func (q *Queries) BillingSubscription(ctx context.Context, id string) (plan.Subscription, error) {
 	row, err := q.generated.BillingSubscription(ctx, id)
 	return planSubscription(row), err
+}
+
+// BillingSubscriptionVersion also returns the time of the last change, so a caller that read the row without
+// a lock can find a later change.
+func (q *Queries) BillingSubscriptionVersion(
+	ctx context.Context, id string,
+) (plan.Subscription, time.Time, error) {
+	row, err := q.generated.BillingSubscription(ctx, id)
+	return planSubscription(row), row.UpdatedAt.Time, err
 }
 
 func (q *Queries) SaveStripeSubscription(ctx context.Context, s plan.Subscription, now time.Time) error {

@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/shell_commands";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { CmdPaletteArgument, ResolvedPaletteCommand } from "./cmd-palette-types";
 
 /**
@@ -104,6 +105,12 @@ export function validateArgValue(
   return "";
 }
 
+/** What the operator can correct now. The first letters of an option filter the list: no error. */
+function typedArgError(field: PaletteArgField, value: string, locale: Locale): string {
+  if (field.type === "dropdown" && filterArgOptions(field, value).length > 0) return "";
+  return validateArgValue(field, value, locale);
+}
+
 /** Typing or pasting into a field; validation is immediate so paste blocks too. */
 export function setArgValue(
   state: PaletteArgsState,
@@ -115,9 +122,7 @@ export function setArgValue(
     ...state,
     focusField: null,
     fields: state.fields.map(field =>
-      field.name === name
-        ? { ...field, value, error: validateArgValue(field, value, locale) }
-        : field
+      field.name === name ? { ...field, value, error: typedArgError(field, value, locale) } : field
     ),
   };
 }
@@ -146,7 +151,8 @@ export function submitArgs(
   const fields = state.fields.map(field => {
     const typeError = validateArgValue(field, field.value, locale);
     if (typeError !== "") return { ...field, error: typeError };
-    if (field.required && field.value.trim() === "") return { ...field, error: "required" };
+    if (field.required && field.value.trim() === "")
+      return { ...field, error: m.shell_commands_required({}, { locale }) };
     return { ...field, error: "" };
   });
   const blocked = fields.find(field => field.error !== "");
@@ -163,7 +169,7 @@ export function submitArgs(
 
 /** Options a dropdown offers for the value typed so far (US-015.AC-3). */
 export function filterArgOptions(field: PaletteArgField, query: string): readonly string[] {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (needle === "") return field.options;
-  return field.options.filter(option => option.toLowerCase().includes(needle));
+  return field.options.filter(option => searchTextIncludes(option, needle));
 }

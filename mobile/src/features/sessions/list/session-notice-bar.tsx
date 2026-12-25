@@ -17,7 +17,7 @@ import {
 } from "./session-notice-store";
 
 const VISIBLE_MS = 6_000;
-/** A screen reader needs time to reach "Undo". */
+/** A screen reader needs time to reach "Undo" or "Open". */
 const SCREEN_READER_MS = 20_000;
 /** The bar floats over the tab bar and the composer. */
 const BOTTOM_GAP = 64;
@@ -35,7 +35,17 @@ function noticeText(notice: SessionNoticeText, locale: Locale): string {
       return m.mobile_list_notice_later({}, { locale });
     case "forking":
       return m.mobile_list_notice_forking({}, { locale });
+    case "started":
+      return m.mobile_list_notice_started({}, { locale });
   }
+}
+
+/** The notice, with the action that its button offers. */
+function spokenNotice(notice: SessionNotice, locale: Locale): string {
+  const text = noticeText(notice, locale);
+  if (notice.onUndo) return m.mobile_list_undo_available({ notice: text }, { locale });
+  if (notice.onOpen) return m.mobile_list_open_available({ notice: text }, { locale });
+  return text;
 }
 
 /** Shows the notices of the session verbs over every screen. The root layout mounts it once. */
@@ -48,11 +58,7 @@ export function SessionNoticeHost() {
   useEffect(() => {
     if (!notice) return;
     // A new language does not say the notice again.
-    const locale = getLocale();
-    const text = noticeText(notice, locale);
-    AccessibilityInfo.announceForAccessibility(
-      notice.onUndo ? m.mobile_list_undo_available({ notice: text }, { locale }) : text
-    );
+    AccessibilityInfo.announceForAccessibility(spokenNotice(notice, getLocale()));
     if (notice.busy) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let left = false;
@@ -81,7 +87,8 @@ export function SessionNoticeHost() {
 }
 
 export function SessionNoticeBar({ notice, onClose }: { notice: SessionNotice; onClose?(): void }) {
-  const { busy = false, onUndo } = notice;
+  const { busy = false, onUndo, onOpen } = notice;
+  const onPress = onUndo ?? onOpen;
   const locale = useLocale();
   const ink = useThemeColor("background");
   return (
@@ -90,18 +97,18 @@ export function SessionNoticeBar({ notice, onClose }: { notice: SessionNotice; o
       <Text variant="meta" weight="medium" tone="inverse" className="shrink py-2.5">
         {noticeText(notice, locale)}
       </Text>
-      {onUndo && (
+      {onPress && (
         <Pressable
           accessibilityRole="button"
           hitSlop={{ left: 8, right: 16 }}
           className="min-h-11 min-w-11 items-center justify-center active:opacity-60"
           onPress={() => {
             onClose?.();
-            onUndo();
+            onPress();
           }}
         >
           <Text variant="meta" weight="semibold" tone="inverse" className="underline">
-            {m.mobile_list_undo({}, { locale })}
+            {onUndo ? m.mobile_list_undo({}, { locale }) : m.mobile_list_open({}, { locale })}
           </Text>
         </Pressable>
       )}

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,8 @@ import (
 	compozyupdate "github.com/compozy/compozy/internal/update"
 	"github.com/spf13/cobra"
 )
+
+const bootstrapBackupPrefix = ".compozy-bootstrap-backup-"
 
 type bootstrapProvisionRequest struct {
 	resolution    bootstrapResolution
@@ -60,6 +63,7 @@ func provisionBootstrapRuntime(cmd *cobra.Command, request *bootstrapProvisionRe
 	}); err != nil {
 		return err
 	}
+	retainedBackups := retainedBootstrapBackups(request.installedPath)
 	install, err := installBootstrapRuntime(request)
 	if err != nil {
 		return writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, err)
@@ -80,6 +84,12 @@ func provisionBootstrapRuntime(cmd *cobra.Command, request *bootstrapProvisionRe
 	}
 	if err := removeBootstrapBackup(install.backupPath); err != nil {
 		return writeBootstrapFailure(cmd, bootstrapPhaseProvision, bootstrapProbeUnavailable, err)
+	}
+	// This runtime replaces every copy that an earlier failed update kept for recovery.
+	for _, path := range retainedBackups {
+		if err := removeBootstrapBackup(path); err != nil {
+			slog.WarnContext(cmd.Context(), "cli: remove an older runtime recovery copy", "path", path, "error", err)
+		}
 	}
 	return writeBootstrapEvent(cmd, bootstrapEvent{
 		Type: bootstrapEventType, Phase: bootstrapPhaseProvision, Status: bootstrapStatusCompleted,
@@ -229,7 +239,26 @@ func bootstrapReplacementBackupPath(targetPath string) (string, error) {
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return "", wrapCLIError("cli: reserve desktop runtime backup path", err)
 	}
-	return filepath.Join(dir, ".compozy-bootstrap-backup-"+hex.EncodeToString(suffix[:])), nil
+	return filepath.Join(dir, bootstrapBackupPrefix+hex.EncodeToString(suffix[:])), nil
+}
+
+// retainedBootstrapBackups lists the recovery copies that earlier runs left beside the runtime.
+func retainedBootstrapBackups(installedPath string) []string {
+	dir := filepath.Dir(installedPath)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("cli: list older runtime recovery copies", "directory", dir, "error", err)
+		}
+		return nil
+	}
+	var paths []string
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.HasPrefix(entry.Name(), bootstrapBackupPrefix) {
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return paths
 }
 
 func cleanupBootstrapBackupAfterApplyFailure(applyErr error, targetPath string, backupPath string) error {

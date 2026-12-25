@@ -2,6 +2,7 @@ import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/skill";
 import {
   apiClient,
+  apiErrorMessage,
   apiRequestFailed,
   defaultApiErrorMessage,
   requireResponseData,
@@ -62,9 +63,8 @@ function exposeFailure(verb: string, name: string, status: number, error: unknow
   const body = isSkillExposeFailureResponse(error) ? error : undefined;
   const code = body?.error.code ?? "expose_failed";
   const message =
-    typeof body?.error.message === "string" && body.error.message.trim() !== ""
-      ? body.error.message
-      : `${verb === "expose" ? m.skill_failed_to_expose_skill_name({ name }, { locale: getLocale() }) : m.skill_failed_to_unexpose_skill_name({ name }, { locale: getLocale() })}: ${status}`;
+    apiErrorMessage(body) ??
+    `${verb === "expose" ? m.skill_failed_to_expose_skill_name({ name }, { locale: getLocale() }) : m.skill_failed_to_unexpose_skill_name({ name }, { locale: getLocale() })}: ${status}`;
   const results = Array.isArray(body?.results) ? body.results : [];
   throw new SkillExposeError(message, status, code, results, body?.rolled_back === true);
 }

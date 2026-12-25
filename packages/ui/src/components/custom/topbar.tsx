@@ -98,10 +98,17 @@ function TopbarIdentityOverflow({
   );
 }
 
-function TopbarIdentityCount({ count }: { count: React.ReactNode }) {
+function TopbarIdentityCount({ count, drillIn }: { count: React.ReactNode; drillIn: boolean }) {
   if (count === undefined || count === null) return null;
   return (
-    <span data-slot="topbar-count" className="font-mono text-mono-id tabular-nums text-faint">
+    <span
+      data-slot="topbar-count"
+      // The same 9px identity gap as at the root, where the row itself is spaced at 9px.
+      className={cn(
+        "shrink-0 font-mono text-mono-id tabular-nums text-faint",
+        drillIn && "pl-1.25"
+      )}
+    >
       {count}
     </span>
   );
@@ -142,10 +149,13 @@ function TopbarHiddenCrumbs({ hidden }: { hidden: readonly TopbarCrumb[] }) {
 
 function TopbarCrumbTrail({
   parents,
+  hasBack,
   leaf,
   titleRef,
 }: {
   parents: readonly TopbarCrumb[];
+  /** The Back button leads to the parent, so a narrow head shows only the page name. */
+  hasBack: boolean;
   leaf: React.ReactNode;
   titleRef?: React.Ref<HTMLHeadingElement>;
 }) {
@@ -158,30 +168,37 @@ function TopbarCrumbTrail({
       // Parent crumbs yield before the leaf title; the nav clips what cannot fit.
       className="flex min-w-0 items-center gap-0.5 overflow-hidden"
     >
-      {visible.map((crumb, index) => (
-        <React.Fragment key={crumb.id}>
-          {index > 0 ? (
-            <span aria-hidden="true" className={CRUMB_SEPARATOR_CLASS}>
-              /
-            </span>
-          ) : null}
-          <button
-            type="button"
-            data-slot="topbar-crumb"
-            onClick={crumb.onSelect}
-            className="max-w-[150px] shrink-[100] truncate rounded-sm px-1 py-px text-ws-name font-medium text-subtle hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring"
-          >
-            {crumb.label}
-          </button>
-          {index === 0 && hidden.length > 0 ? <TopbarHiddenCrumbs hidden={hidden} /> : null}
-        </React.Fragment>
-      ))}
       {visible.length > 0 ? (
-        <span aria-hidden="true" className={CRUMB_SEPARATOR_CLASS}>
-          /
-        </span>
+        <div
+          data-slot="topbar-parents"
+          // `contents` keeps the crumbs in the row of the nav, so each one can shrink.
+          className={cn("contents", hasBack && "@max-md/topbar:hidden")}
+        >
+          {visible.map((crumb, index) => (
+            <React.Fragment key={crumb.id}>
+              {index > 0 ? (
+                <span aria-hidden="true" className={CRUMB_SEPARATOR_CLASS}>
+                  /
+                </span>
+              ) : null}
+              <button
+                type="button"
+                data-slot="topbar-crumb"
+                onClick={crumb.onSelect}
+                // A smaller factor takes a fraction of a pixel from the leaf, which cuts its name.
+                className="max-w-[150px] shrink-[10000] truncate rounded-sm px-1 py-px text-ws-name font-medium text-subtle hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring"
+              >
+                {crumb.label}
+              </button>
+              {index === 0 && hidden.length > 0 ? <TopbarHiddenCrumbs hidden={hidden} /> : null}
+            </React.Fragment>
+          ))}
+          <span aria-hidden="true" className={CRUMB_SEPARATOR_CLASS}>
+            /
+          </span>
+        </div>
       ) : null}
-      <TopbarTitle titleRef={titleRef} className="pl-0.5">
+      <TopbarTitle titleRef={titleRef} className="pl-1">
         {leaf}
       </TopbarTitle>
     </nav>
@@ -240,7 +257,7 @@ function TopbarIdentity({
 
   // The ⋯ menu belongs to the identity; status chips and actions stay in the trail.
   const overflow = <TopbarIdentityOverflow drillIn={drillIn} overflow={slot?.overflow} />;
-  const count = <TopbarIdentityCount count={slot?.count} />;
+  const count = <TopbarIdentityCount count={slot?.count} drillIn={drillIn} />;
 
   if (drillIn) {
     return (
@@ -256,7 +273,12 @@ function TopbarIdentity({
             <ChevronLeft aria-hidden="true" className="size-4" />
           </button>
         ) : null}
-        <TopbarCrumbTrail leaf={leaf} parents={parents} titleRef={titleRef} />
+        <TopbarCrumbTrail
+          hasBack={Boolean(onBack)}
+          leaf={leaf}
+          parents={parents}
+          titleRef={titleRef}
+        />
         {count}
         {overflow}
       </div>
@@ -345,7 +367,8 @@ function TopbarTrail({ slot }: { slot: TopbarSlotValue | null }) {
         <span
           aria-hidden="true"
           data-slot="topbar-vsep"
-          className="h-3.5 w-px shrink-0 bg-line-strong"
+          // A narrow head has no room for the status, so the hairline would divide nothing.
+          className="h-3.5 w-px shrink-0 bg-line-strong @max-md/topbar:hidden"
         />
       ) : null}
       {slot.actions ? (

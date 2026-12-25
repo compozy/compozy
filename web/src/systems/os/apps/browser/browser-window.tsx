@@ -1,6 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/shell_apps";
-import { Button, Empty, Spinner } from "@compozy/ui";
+import { Button, Empty } from "@compozy/ui";
 import { FolderOpen } from "@compozy/ui/icons";
 import { hashKey } from "@tanstack/react-query";
 
@@ -8,6 +8,7 @@ import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import {
   BrowserShellContext,
   BrowserWindowApp,
+  BrowserWindowSkeleton,
   browserQueries,
   type BrowserScope,
 } from "@/systems/browser";
@@ -21,7 +22,7 @@ import { useBrowserWindowController } from "./hooks/use-browser-window-controlle
 
 export function BrowserWindow({ windowId }: { windowId: string }) {
   const { shell, ...props } = useBrowserWindowController(windowId);
-  if (props.loadingScope && !props.workspaceId) return <Spinner />;
+  if (props.loadingScope && !props.workspaceId) return <BrowserWindowSkeleton />;
   if (!props.workspaceId) {
     if (props.mode === "tab" && props.tabId) {
       return (
@@ -58,11 +59,12 @@ function BrowserTabProjectPicker({
   const picker = useBrowserTabProjectPicker(scope, tabId);
   const { workspace, selected, options, select, retryProjects, retryTabs } = picker;
   if (picker.loadingProjects)
-    return <Spinner aria-label={m.shell_apps_loading_projects({}, { locale })} />;
+    return <BrowserWindowSkeleton label={m.shell_apps_loading_projects({}, { locale })} />;
   if (workspace) {
     return <BrowserTabBinding key={workspace} windowId={windowId} workspace={workspace} />;
   }
-  if (picker.findingTab) return <Spinner aria-label={m.shell_apps_finding_tab({}, { locale })} />;
+  if (picker.findingTab)
+    return <BrowserWindowSkeleton page label={m.shell_apps_finding_tab({}, { locale })} />;
   if (retryProjects) {
     return (
       <Empty
@@ -97,7 +99,8 @@ function BrowserTabBinding({ windowId, workspace }: { windowId: string; workspac
   const locale = useLocale();
 
   const { failed, retry } = useBrowserTabBinding(windowId, workspace);
-  if (!failed) return <Spinner aria-label={m.shell_apps_opening_tab({}, { locale })} />;
+  if (!failed)
+    return <BrowserWindowSkeleton page label={m.shell_apps_opening_tab({}, { locale })} />;
   return (
     <Empty
       icon={FolderOpen}
@@ -111,7 +114,8 @@ function BrowserProjectPicker() {
   const locale = useLocale();
 
   const { isLoading, isError, refetch, workspaces, setActiveWorkspaceId } = useActiveWorkspace();
-  if (isLoading) return <Spinner aria-label={m.shell_apps_loading_projects({}, { locale })} />;
+  if (isLoading)
+    return <BrowserWindowSkeleton label={m.shell_apps_loading_projects({}, { locale })} />;
   return (
     <Empty
       icon={FolderOpen}

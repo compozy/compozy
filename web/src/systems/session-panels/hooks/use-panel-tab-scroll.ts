@@ -1,7 +1,7 @@
 import { useReducedMotionConfig } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
-import { panelScrollBounds, panelScrollEdges, SCROLL_EPSILON_PX } from "../lib/panel-scroll";
+import { panelScrollBounds, panelScrollEdges, SCROLL_EPSILON_PX } from "@/lib/panel-scroll";
 
 const FADE_CLEARANCE_PX = 24;
 const ACTIVE_TAB_SELECTOR =

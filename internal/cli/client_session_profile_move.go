@@ -15,7 +15,10 @@ func (c *daemonClient) MoveSessionToProfile(
 	if err != nil {
 		return MoveSessionToProfileResponse{}, err
 	}
-	if err := c.doJSON(ctx, http.MethodPost, path, nil, request, &response); err != nil {
+	// The daemon limits the move itself. The copy of the ignored files can need more than the unary budget.
+	if err := c.doJSONWithClient(
+		ctx, http.MethodPost, path, nil, request, &response, c.streamHTTPClient(),
+	); err != nil {
 		return MoveSessionToProfileResponse{}, err
 	}
 	return response, nil

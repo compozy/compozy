@@ -93,7 +93,7 @@ export interface MarkdownProps {
   className?: string;
 }
 
-/** Renders agent markdown with app primitives. Links open in the browser; images show alt text. */
+/** Renders agent markdown with app primitives. Web links open in the app; images show alt text. */
 export function Markdown({ children, className }: MarkdownProps) {
   const [last, setLast] = useState(() => growMarkdown(null, children));
   const parsed = last.source === children ? last : growMarkdown(last, children);

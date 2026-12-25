@@ -69,3 +69,21 @@ Walk:
    window appears after about 50 s, as before.
 4. Runtime update that changes the version: expect the reload log line and the new web bundle.
 
+QA impact 2026-12-24 (a window always shows the product or an action, walk pending):
+
+1. With the app open, run `compozy daemon stop`, then select View > Reload before the boot window
+   appears. The window shows an error page. Run `compozy daemon start`. The product must return in the
+   same window without another action.
+2. Update only the runtime to another version, so the window reloads once. Restart the daemon again on
+   that version. The page must stay, with its drafts, and `logs/desktop.log` must read `runtime
+   reconnected; product window refreshes its data`.
+3. End the page process four times in one minute. The app must open a new window three times. Then a
+   dialog must offer **Reopen window**, **Open logs** and **Quit CompozyOS**. **Open logs** opens the
+   folder and asks again. **Reopen window** opens the same page. After a daemon restart the page must
+   reload at most once.
+4. Stop the page process with `SIGSTOP`, click in the window and wait. A dialog must offer **Wait** and
+   **Reload**. Send `SIGCONT`. The dialog must close by itself, and the text in the composer must stay.
+5. Repeat the dialogs in Portuguese.
+
+`shell.spec.ts`, `runtime-health-monitor.test.ts`, `shell-routes.test.ts` and
+`crash-recovery-policy.test.ts` own the automated checks. The real sheets need a packaged app.

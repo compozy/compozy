@@ -42,7 +42,9 @@ func (d *Daemon) bootAppAccess(ctx context.Context, state *bootState) error {
 	}
 	state.deps.Ingress = manager
 	if host := state.runtimeWorkers.remote; host != nil {
-		host.SetWebhookHandler(httpapi.NewRemoteWebhookRoutes(state.deps.Automation, manager.AdmitDelivery, d.now))
+		host.SetWebhookHandler(
+			httpapi.NewRemoteWebhookRoutes(state.logger, state.deps.Automation, manager.AdmitDelivery, d.now),
+		)
 	}
 	return nil
 }

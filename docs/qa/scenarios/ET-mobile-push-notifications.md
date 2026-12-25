@@ -4,7 +4,7 @@ area: ET
 title: Receive end-to-end encrypted needs-you notifications on real phones
 persona: Iris
 journey: J-operate-from-phone
-expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
+expected: "On TestFlight and Play internal testing builds with production APNs and FCM, a needs-you event shows \"{computer} · {session title}\" and the request within 15 seconds on a locked phone, decrypted on the phone. The tap opens the exact card after app lock, from a cold start too. One notification per session updates in place, silently within 30 seconds. A resolved request removes its own notification only. While a desktop window shows the session, the notification waits 30 seconds, and an answer in that time sends nothing. Preferences and per-computer mute apply. The fallback texts show for an unattested phone and for preview `none`. The words of the app follow the language that the user selected in the app. No banner shows when the same session is open. The cloud never stores plaintext."
 entry_points: Lock screen and notification center (iOS NSE, Android FirebaseMessagingService); Settings → Notifications; [remote.push]; Android channels Needs you and Finished
 qa_status: untested
 bug_ids:
@@ -29,10 +29,12 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
 
 1. On each phone, allow notifications after sign-in. On the computer, `compozy remote status --json`
    shows `push.recipients` equal to the phone count and `unattested: 0`.
-2. Lock both phones. Trigger a permission request. Within 15 seconds each phone shows "{computer} ·
-   {session title}" and "Wants to run: …". On staging, use the recipe "Read push rows". The rows
-   hold routing IDs and states, and no title or body. IT-016 checks each byte that the cloud and
-   APNs receive.
+2. Lock both phones. Close the session on the desktop. Trigger a permission request. Within 15
+   seconds each phone shows "{computer} · {session title}" and "Wants to run: …". On staging, use
+   the recipe "Read push rows". The rows hold routing IDs and states, and no title or body. IT-016
+   checks each byte that the cloud and APNs receive. Then open the session on the desktop and keep
+   its window visible. Trigger a request and answer it on the desktop within 20 seconds: no phone
+   rings. Trigger one more request and do not answer it. Each phone rings after 30 seconds.
 3. Tap the notification. App lock asks for biometrics. The app opens the exact permission card.
    Swipe the app away from the app switcher and repeat: the cold start opens the same card. On
    Android, also leave the app with **Home**, run `adb shell am kill <package>`, and repeat: the app
@@ -40,9 +42,9 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
    **Force stop**. Android then blocks push until the next launch.
 4. Trigger three requests in one session within 30 seconds. One notification updates in place. The
    second and third make no sound or vibration.
-5. Trigger requests in two sessions, then answer one on the desktop. Only that session's
-   notification disappears (best effort when the OS wakes the app). Tap a stale notification:
-   "Already answered on the computer".
+5. Trigger requests in two sessions that no desktop window shows, then answer one on the desktop.
+   Only that session's notification disappears (best effort when the OS wakes the app). Tap a stale
+   notification: "Already answered on the computer".
 6. Keep the same session open in the foreground and trigger a request. No banner shows.
 7. In **Settings → Notifications**, turn **Finished** on. A finished turn of the default
    profile notifies. A finished turn of another profile does not, but its requests do. Turn **Needs
@@ -90,6 +92,18 @@ Walk (E2E-011, US-020–US-023, real push; Maestro covers only the simulator pat
     notification stays. Repeat, and answer both requests on the desktop: no notification of the app
     stays. Turn **Finished** on and finish a turn in two sessions: a tap on their group opens
     **Sessions**.
+21. Turn **Finished** on. Let a turn end in two sessions while each phone is locked. Open the app from
+    its icon and open one of the sessions. Its notification leaves the notification center, and the
+    other one stays.
+22. Trigger a request, turn on airplane mode on each phone, and answer the request on the desktop. Turn
+    airplane mode off and open the app from its icon. After **Needs you** loads, the notification of
+    the request is gone. The notification of a request that still waits stays.
+23. Restart the iPhone and unlock it. Do not open the app. Write down **LAST SEEN** of the phone from
+    `compozy remote devices list` on the computer. Trigger a request and wait two minutes. The
+    notification shows, and **LAST SEEN** is still the same. Then open the app: the sessions load.
+
+QA impact 2026-12-24: step 2 now has the 30 seconds of a session that a desktop window shows. Not
+walked.
 
 QA impact 2026-12-21: authored by the CompozyOS Mobile App spec (slice S11). Not walked. The walk
 needs a TestFlight build and a Play internal testing build from the release candidate, the staging
@@ -101,3 +115,5 @@ Step 19 came on 2026-12-22 with the Portuguese texts. Not walked.
 The link rules of the app changed on 2026-12-22. Steps 3, 16, and 17 prove that a tap still opens its
 card. Not walked.
 Step 20 came on 2026-12-23 with the groups of the app. Not walked.
+Steps 21 to 23 came on 2026-12-25. The app removes notifications that have no news, and a push that
+starts the app in the background opens no connection. Not walked. They need a new native build.

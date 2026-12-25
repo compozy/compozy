@@ -5,6 +5,7 @@ import * as m from "@compozy/i18n/messages/session_management";
  * models (`_uiux.md` S2). Pure: the container passes the computer registry lookup in, so rows get
  * the computer's mark without this module reading the registry.
  */
+import { apiErrorMessage } from "@/lib/api-client";
 import type {
   ComputerIconKind,
   ComputerPlatform,
@@ -132,11 +133,11 @@ function targetRow(
     status: statusOf(target.status),
     projectPath: target.project?.path ?? null,
     refusal: refused
-      ? target.refusal?.message ||
+      ? (apiErrorMessage(target.refusal) ??
         m.session_management_computer_name_cant_take_it(
           { computer_name: target.computer_name },
           { locale }
-        )
+        ))
       : null,
     permissionWarnings: (target.warnings ?? []).map(warning => ({
       code: warning.code,
@@ -229,6 +230,14 @@ export function sessionMovePullRequestLabel(
   )
     ? m.session_management_the_pull_request({}, { locale })
     : null;
+}
+
+/** The refusal that blocks the whole dialog, with its sentence in the language of the user. */
+export function sessionMoveSessionRefusal(
+  response: SessionMovePreflightResponse | undefined
+): NonNullable<SessionMovePreflightResponse["refusal"]> | null {
+  const refusal = response?.refusal;
+  return refusal ? { ...refusal, message: apiErrorMessage(refusal) ?? refusal.message } : null;
 }
 
 /** The session-level refusal codes that open the Pro or link prompt instead (`_uiux.md` S11). */

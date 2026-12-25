@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 
 	"github.com/compozy/compozy/internal/heartbeat"
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/soul"
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -111,8 +112,9 @@ func (h *BaseHandlers) sessionHealthPayloadForRoute(
 	payload.Escalated = new(info.StopEscalated)
 	badge := session.BadgeForHealth(info, health)
 	payload.Attention = sessionAttention(info)
-	// A degraded or hung runtime outranks the early stop, so the cause follows the badge.
-	if payload.Attention == session.EndedEarlyAttentionCode && badge != session.BadgeNeedsAttention {
+	// A degraded or hung runtime outranks a failed turn and an early stop, so the cause follows the badge.
+	if badge != session.BadgeNeedsAttention && (payload.Attention == session.EndedEarlyAttentionCode ||
+		payload.Attention == session.TurnFailedAttentionCode) {
 		payload.Attention = ""
 	}
 	return payload, badge, info, true
@@ -130,7 +132,7 @@ func (h *BaseHandlers) sessionPayloadWithOptionalHealth(
 		}
 		healthReader = h.SessionHealth
 	}
-	payload, err := sessionPayloadWithQueue(ctx, h.Sessions, info, healthReader)
+	payload, err := sessionPayloadWithQueue(ctx, h.Sessions, info, h.Config.Session.Spawn.MaxChildren, healthReader)
 	if err != nil {
 		return contract.SessionPayload{}, err
 	}
@@ -185,13 +187,13 @@ func (h *BaseHandlers) heartbeatWakeEvents(
 // SessionPayloadWithQueue adds the durable admission summary to a session detail.
 func SessionPayloadWithQueue(ctx context.Context, reader interface {
 	InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
-}, info *session.Info) (contract.SessionPayload, error) {
-	return sessionPayloadWithQueue(ctx, reader, info, nil)
+}, info *session.Info, spawnMaxChildren int) (contract.SessionPayload, error) {
+	return sessionPayloadWithQueue(ctx, reader, info, spawnMaxChildren, nil)
 }
 
 func sessionPayloadWithQueue(ctx context.Context, reader interface {
 	InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
-}, info *session.Info, healthReader SessionHealthReader) (contract.SessionPayload, error) {
+}, info *session.Info, spawnMaxChildren int, healthReader SessionHealthReader) (contract.SessionPayload, error) {
 	// A payload displays authority; it must not run live MCP discovery per session.
 	ctx = toolspkg.WithCachedMCPProjection(ctx)
 	if info != nil && (info.Lineage == nil || info.Lineage.EffectiveMCPServers == nil) {
@@ -205,10 +207,13 @@ func sessionPayloadWithQueue(ctx context.Context, reader interface {
 		PopulateSessionRelations(context.Context, *session.Info) error
 	}); ok {
 		if err := relations.PopulateSessionRelations(ctx, info); err != nil {
-			slog.WarnContext(ctx, "session detail relations unavailable", "session_id", info.ID, "error", err)
+			slog.Log(
+				ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn),
+				"session detail relations unavailable", "session_id", info.ID, "error", err,
+			)
 		}
 	}
-	payload := SessionPayloadFromInfo(info)
+	payload := SessionPayloadFromInfo(info, spawnMaxChildren)
 	queue, err := reader.InputQueueSummary(ctx, info.ID)
 	if err != nil {
 		return contract.SessionPayload{}, err

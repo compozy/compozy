@@ -55,7 +55,7 @@ Todas as rotas de inspeção de execuções estão disponíveis em HTTP e UDS e 
 Os agentes consultam tentativas pelo conjunto de ferramentas `compozy__loops`.
 
 - `compozy__loop_executions` — lista as tentativas filtradas por `run_id`, `node_id`, `kind`, `status`, `cursor` e `limit`
-- `compozy__loop_execution_result` — lê uma página de bytes em base64 (`run_id`, `execution_id`, `offset`, `limit`)
+- `compozy__loop_execution_result` — lê uma página de um resultado (`run_id`, `execution_id`, `offset`, `limit`, `encoding`). Com `encoding` igual a `text`, a página traz caracteres UTF-8 completos em `text`. Sem esse parâmetro, ela traz base64 em `data_base64`
 
 Extensões com `loop.read` chamam os métodos `loops/executions/list`, `loops/executions/get` e `loops/executions/result` da API do host. Cada chamada se limita ao perfil e ao workspace da instância da extensão.
 
@@ -73,7 +73,14 @@ Configure o limite de execuções ativas por workspace em `[loops]`, no arquivo 
 max_active_executions_per_workspace = 16
 ```
 
-O padrão é `16`. Use `0` para desativar o limite. O limite de um workspace de projeto vale para todos os perfis. O escopo do usuário (`@user`) é isento. Se uma camada de configuração omitir `loops.max_active_executions_per_workspace`, mas ainda tiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.9.0, o carregador usa a chave antiga nessa camada sem reescrever o arquivo.
+O padrão é `16`. Use `0` para desativar o limite. O limite de um workspace de projeto vale para todos os perfis. O escopo do usuário (`@user`) é isento. Se uma camada de configuração omitir `loops.max_active_executions_per_workspace`, mas ainda tiver a chave `task.orchestration.max_active_runs_per_workspace` anterior à v0.8.5, o carregador usa a chave antiga nessa camada sem reescrever o arquivo.
+
+O limite conta apenas os executores de nós e os segmentos de metas que trabalham:
+
+- Um coordenador planeja e finaliza a própria execução. Ele não ocupa uma vaga. Por isso, um projeto cheio não o impede de avançar.
+- Uma [meta que aguarda trabalho externo](/docs/loops/goals#goals-waiting-for-external-work) não ocupa uma vaga. Quando a espera termina, ela continua imediatamente. Nesse caso, o projeto pode ultrapassar o limite até que uma execução termine.
+
+Uma execução que não encontra vaga permanece em `queued` e começa quando houver uma vaga livre. O log do daemon registra essa espera uma única vez, com o ID da execução do nó, o ID da execução do Loop e o ID do workspace.
 
 Use `compozy scheduler` para pausar ou retomar as reivindicações de execução de Loops ou aguardar o fim das execuções ativas.
 
@@ -110,13 +117,13 @@ Quando uma atualização coloca um worker em quarentena por não conseguir ident
 
 ## Histórico arquivado de Tasks
 
-Atualizações de versões anteriores à v0.9.0 mantêm as 17 tabelas da família Task em um arquivo somente leitura. O sistema nunca executa as tarefas arquivadas. Exporte os registros offline em JSONL com dados sensíveis ocultos.
+Atualizações de versões anteriores à v0.8.5 mantêm as 17 tabelas da família Task em um arquivo somente leitura. O sistema nunca executa as tarefas arquivadas. Exporte os registros offline em JSONL com dados sensíveis ocultos.
 
 ```bash
 compozy tasks-archive export --out tasks.jsonl
 ```
 
-Consulte o esquema completo do arquivo, o procedimento de restauração e os substitutos das interfaces descontinuadas no [guia de migração para a v0.9.0](/docs/migration#loop-substrate-0-9-0).
+Consulte o esquema completo do arquivo, o procedimento de restauração e os substitutos das interfaces descontinuadas no [guia de migração para a v0.8.5](/docs/migration#loop-substrate-0-8-5).
 
 ## Páginas relacionadas
 

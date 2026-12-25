@@ -89,7 +89,8 @@ export function DateTimePicker({
   const slots = value ? dateTimePickerSlots(value, minuteStep, value) : [];
   // Intl captures the system time zone at construction. A new picker must read the current zone.
   const formatters = React.useMemo(() => {
-    const clock = { hour: "2-digit", minute: "2-digit" } as const;
+    // 24 hours in each language, like the time list and the schedule preview.
+    const clock = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
     return {
       time: new Intl.DateTimeFormat(locale, clock),
       zoned: new Intl.DateTimeFormat(locale, { ...clock, timeZoneName: "shortOffset" }),
@@ -180,7 +181,7 @@ export function DateTimePicker({
                         return (
                           <Button
                             aria-pressed={selected}
-                            className="w-full justify-center font-normal tabular-nums aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                            className="w-full justify-center font-normal text-muted-foreground tabular-nums hover:text-fg aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                             data-slot="date-time-picker-time"
                             disabled={closed}
                             key={slot.getTime()}
@@ -188,7 +189,7 @@ export function DateTimePicker({
                             ref={selected ? selectedSlotRef : undefined}
                             size="sm"
                             type="button"
-                            variant="quiet"
+                            variant="ghost"
                           >
                             {slotLabels[index]}
                           </Button>

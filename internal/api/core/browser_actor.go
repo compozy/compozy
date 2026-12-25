@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/compozy/compozy/internal/agentidentity"
@@ -9,6 +12,7 @@ import (
 	"github.com/compozy/compozy/internal/browser"
 	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/session"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	"github.com/gin-gonic/gin"
 )
@@ -18,6 +22,15 @@ const browserOperatorID = "operator"
 
 func browserDenied(code browser.ErrorCode) error {
 	return &browser.Error{Code: code, Message: "The caller cannot perform this browser operation."}
+}
+
+// browserCallerError answers permission_denied only for a refusal. It keeps each other error, so that a failed read
+// of the daemon does not look like a permission problem.
+func browserCallerError(status int, err error) error {
+	if status < http.StatusInternalServerError {
+		return browserDenied(browser.ErrorCodePermissionDenied)
+	}
+	return fmt.Errorf("resolve browser caller: %w", err)
 }
 
 func (h *BaseHandlers) browserActor(c *gin.Context, op string) (browser.Actor, error) {
@@ -71,13 +84,17 @@ func (h *BaseHandlers) browserActorScope(c *gin.Context, ws string) (browser.Act
 	if ws != "" && ws != userScopeWorkspaceRef && h.Workspaces != nil {
 		resolved, err := h.Workspaces.Resolve(c.Request.Context(), ws)
 		if err != nil {
-			return browser.Actor{}, browserDenied(browser.ErrorCodePermissionDenied)
+			return browser.Actor{}, browserCallerError(StatusForWorkspaceError(err), err)
 		}
 		ws = resolved.ID
 	}
 	resolved, err := h.resolveProfileMutationSelectionForWorkspace(c, ws)
 	if err != nil {
-		return browser.Actor{}, browserDenied(browser.ErrorCodePermissionDenied)
+		status := StatusForAgentIdentityError(err)
+		if isProfileDomainError(err) {
+			status, _ = profileErrorResponse(err)
+		}
+		return browser.Actor{}, browserCallerError(status, err)
 	}
 	return browser.Actor{ProfileID: resolved.Scope.ProfileID, WorkspaceID: ws}, nil
 }
@@ -109,9 +126,12 @@ func (h *BaseHandlers) browserAgentActor(
 	ws := a.WorkspaceID
 	caller, err := h.resolveAgentCallerForWorkspace(ctx, credentials, "browser."+op, ws)
 	if err != nil {
-		return a, browserDenied(browser.ErrorCodePermissionDenied)
+		return a, browserCallerError(StatusForAgentIdentityError(err), err)
 	}
 	run, err := h.Sessions.ActivePromptRun(ctx, caller.Session.ID)
+	if err != nil && !errors.Is(err, session.ErrPromptNotActive) {
+		return a, fmt.Errorf("read the active run of a browser caller: %w", err)
+	}
 	if err != nil || run.SessionID != caller.Session.ID || run.Generation <= 0 || run.RunID == "" ||
 		run.ProfileID != a.ProfileID ||
 		ws != "" && run.WorkspaceID != ws && (ws != userScopeWorkspaceRef || run.WorkspaceID != "") {
@@ -145,7 +165,9 @@ func (h *BaseHandlers) browserHumanActor(c *gin.Context, a browser.Actor) (brows
 		terminalpkg.Actor{Kind: terminalpkg.ActorKindHuman, ID: browserOperatorID, ProfileID: a.ProfileID},
 	)
 	if err != nil {
-		return a, browserDenied(browser.ErrorCodePermissionDenied)
+		terminalStatus, _, _ := terminalErrorStatusCode(err)
+		windowStatus, _ := windowManagerErrorStatus(err)
+		return a, browserCallerError(min(terminalStatus, windowStatus), err)
 	}
 	a.ID = human.ID
 	a.Kind = browser.ActorHuman

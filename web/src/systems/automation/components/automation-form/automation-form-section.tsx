@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { FormSection } from "@compozy/ui";
 
 interface AutomationFormSectionProps extends Omit<ComponentProps<typeof FormSection>, "title"> {
-  /** Position in the form; Only if appears for events and links and renumbers Does. */
+  /** Position in the form. Where it runs and Only if appear on demand and move the steps below them. */
   number: number;
   title: ReactNode;
 }

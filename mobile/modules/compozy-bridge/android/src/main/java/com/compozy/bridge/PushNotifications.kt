@@ -30,6 +30,8 @@ object PushNotifications {
   private const val SUMMARY_ID = 2
   private const val EXTRA_SEQ = "com.compozy.app.push.seq"
   private const val EXTRA_REQUEST = "com.compozy.app.push.request_id"
+  /** The [LINK_FIELDS] of the notification. */
+  private const val EXTRA_LINK = "com.compozy.app.push.link"
   /** The fields that the app needs to open the exact screen. They are IDs, never content. */
   private val LINK_FIELDS = listOf("event_id", "kind", "computer_id", "workspace_id", "session_id", "request_id")
   /** The kind in the link of a summary: `needs_you_list` or `finished_list`. */
@@ -89,9 +91,36 @@ object PushNotifications {
     if (requestId.isNullOrEmpty()) return
     val shown = current(context, tag) ?: return
     if (shown.extras.getString(EXTRA_REQUEST) != requestId) return
+    remove(context, tag, shown)
+  }
+
+  private fun remove(context: Context, tag: String, shown: Notification) {
     manager(context).cancel(tag, NOTIFICATION_ID)
     changes[tag] = Change(null, shown.extras.getLong(EXTRA_SEQ))
     removeEmptySummary(context, shown.group)
+  }
+
+  /** The [LINK_FIELDS] of each notification that shows now. */
+  @Synchronized
+  fun delivered(context: Context): List<Map<String, String>> =
+    shownTags(context).mapNotNull { tag -> current(context, tag)?.let { linkFields(it) } }
+
+  /** Removes the notifications of these events. A newer event of the same session stays. */
+  @Synchronized
+  fun dismissEvents(context: Context, eventIds: List<String>) {
+    for (tag in shownTags(context)) {
+      val shown = current(context, tag) ?: continue
+      val eventId = linkFields(shown)["event_id"] ?: continue
+      if (eventId in eventIds) remove(context, tag, shown)
+    }
+  }
+
+  private fun shownTags(context: Context): List<String> =
+    manager(context).activeNotifications.filter { it.id == NOTIFICATION_ID }.mapNotNull { it.tag }
+
+  private fun linkFields(shown: Notification): Map<String, String> {
+    val link = shown.extras.getBundle(EXTRA_LINK) ?: return emptyMap()
+    return LINK_FIELDS.mapNotNull { field -> link.getString(field)?.let { field to it } }.toMap()
   }
 
   /**
@@ -154,6 +183,7 @@ object PushNotifications {
     val extras = Bundle().apply {
       putLong(EXTRA_SEQ, seq)
       putString(EXTRA_REQUEST, data["request_id"])
+      putBundle(EXTRA_LINK, Bundle().apply { for (field in LINK_FIELDS) putString(field, data[field]) })
     }
     // The public version shows on a lock screen that hides private text.
     val publicVersion = base(context, channel, generic).build()

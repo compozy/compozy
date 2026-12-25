@@ -162,6 +162,7 @@ type hostAPILoopRunReader interface {
 type hostAPISessionManager interface {
 	Create(ctx context.Context, opts *session.CreateOpts) (*session.Session, error)
 	ListAll(ctx context.Context) ([]*session.Info, error)
+	ListForWorkspace(ctx context.Context, workspaceID string, scope store.ReadScope) ([]*session.Info, error)
 	Status(ctx context.Context, id string) (*session.Info, error)
 	Events(ctx context.Context, id string, query store.EventQuery) ([]store.SessionEvent, error)
 	Stop(ctx context.Context, id string) error

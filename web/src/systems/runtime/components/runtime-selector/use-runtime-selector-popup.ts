@@ -1,6 +1,6 @@
 import { useId, type ComponentProps, type KeyboardEvent, type RefObject } from "react";
 
-import type { Popover } from "@compozy/ui";
+import { isImeKey, type Popover } from "@compozy/ui";
 
 import type { RuntimeProviderOption } from "./types";
 import type { RuntimeSelectorController } from "./use-runtime-selector";
@@ -92,6 +92,7 @@ export function useRuntimeSelectorPopup({
   const anchor = () => triggerRef.current;
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(event)) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       controller.moveHighlight(1);

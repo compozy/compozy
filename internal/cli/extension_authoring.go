@@ -68,10 +68,11 @@ func newExtensionBuildCommand(deps commandDeps) *cobra.Command {
 				return err
 			}
 			result, err := extensionpkg.BuildBundle(cmd.Context(), extensionpkg.BuildRequest{
-				SourceDir: sourceDir,
-				OutputDir: outputDir,
-				BuildCmd:  buildCommand,
-				Timeout:   timeout,
+				SourceDir:  sourceDir,
+				OutputDir:  outputDir,
+				BuildCmd:   buildCommand,
+				Timeout:    timeout,
+				InheritEnv: true,
 			})
 			if err != nil {
 				return err

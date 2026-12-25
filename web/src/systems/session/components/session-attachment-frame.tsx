@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/composer";
 import { useLocale } from "@compozy/i18n/react";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 
 import { Button } from "@compozy/ui";
 
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import {
   SESSION_ATTACHMENT_IMAGE_MAX_HEIGHT,
   SESSION_ATTACHMENT_IMAGE_MAX_WIDTH,
+  sessionAttachmentImageSize,
 } from "../lib/session-attachment-geometry";
 
 import { SessionAttachmentImagePreview } from "./session-attachment-image-preview";
@@ -17,6 +18,54 @@ export interface SessionAttachmentFrameProps extends ComponentProps<"button"> {
   src: string;
   width?: number;
   height?: number;
+}
+
+/** What happened to the image of one address. `refocus` keeps the focus in the frame when it swaps. */
+interface ImageLoad {
+  src: string;
+  status: "failed" | "retrying";
+  refocus: boolean;
+}
+
+function focusOnMount(node: HTMLElement | null): void {
+  node?.focus({ preventScroll: true });
+}
+
+/** Takes the place of an image that did not load, at the size of its frame. */
+function FailedAttachmentFrame({
+  filename,
+  width,
+  height,
+  refocus,
+  onRetry,
+}: Pick<SessionAttachmentFrameProps, "filename" | "width" | "height"> & {
+  refocus: boolean;
+  onRetry: () => void;
+}) {
+  const locale = useLocale();
+  return (
+    <div
+      data-testid="user-message-attachment-failed"
+      title={filename}
+      style={sessionAttachmentImageSize(width, height)}
+      className="flex min-h-24 min-w-44 flex-col items-center justify-center gap-1 rounded-lg bg-surface-2 px-3 text-center"
+    >
+      <span className="w-full truncate text-small-body font-medium text-fg">{filename}</span>
+      <span className="text-micro text-muted-foreground">
+        {m.composer_couldnt_load_the_image({}, { locale })}
+      </span>
+      <Button
+        ref={refocus ? focusOnMount : undefined}
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-label={m.composer_retry_loading_filename({ filename }, { locale })}
+        onClick={onRetry}
+      >
+        {m.composer_retry({}, { locale })}
+      </Button>
+    </div>
+  );
 }
 
 /** Renders a transcript image as a preview button that preserves the session route. */
@@ -30,6 +79,20 @@ export function SessionAttachmentFrame({
   ...props
 }: SessionAttachmentFrameProps) {
   const locale = useLocale();
+  const [lastLoad, setLastLoad] = useState<ImageLoad | null>(null);
+  const load = lastLoad?.src === src ? lastLoad : null;
+
+  if (load?.status === "failed") {
+    return (
+      <FailedAttachmentFrame
+        filename={filename}
+        width={width}
+        height={height}
+        refocus={load.refocus}
+        onRetry={() => setLastLoad({ src, status: "retrying", refocus: true })}
+      />
+    );
+  }
 
   return (
     <SessionAttachmentImagePreview
@@ -37,6 +100,7 @@ export function SessionAttachmentFrame({
       source={src}
       trigger={
         <Button
+          ref={load?.refocus ? focusOnMount : undefined}
           type="button"
           variant="ghost"
           aria-label={m.composer_preview_filename({ filename }, { locale })}
@@ -54,6 +118,16 @@ export function SessionAttachmentFrame({
           <img
             src={src}
             alt={filename}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setLastLoad(null)}
+            onError={event =>
+              setLastLoad({
+                src,
+                status: "failed",
+                refocus: event.currentTarget.closest(":focus") !== null,
+              })
+            }
             {...(width && width > 0 ? { width } : {})}
             {...(height && height > 0 ? { height } : {})}
             style={{

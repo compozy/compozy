@@ -1247,6 +1247,7 @@ export type ProviderErrorDiagnostic = {
   next_action: string;
   occurrence_count: number;
   provider: string;
+  retry_at?: string | null;
 };
 
 export type ProviderUsageStreamEvent = {
@@ -1329,6 +1330,7 @@ export type SessionAttentionEventPayload = {
 };
 
 export type SessionCatalogEventPayload = {
+  activity_only?: boolean;
   execution_location_changed?: boolean;
   kind: string;
   name?: string;
@@ -2526,6 +2528,10 @@ export type StreamGlobalSessionData = {
      */
     limit?: number;
     /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
+    /**
      * Read one profile's rows by name
      */
     profile?: string;
@@ -2793,6 +2799,10 @@ export type StreamSessionData = {
      * Maximum entries per transcript snapshot or change batch
      */
     limit?: number;
+    /**
+     * inline keeps the image bytes in each tool output; reference replaces them with a tool_images list of {mime, bytes, digest} in the output, and is not available for raw frames
+     */
+    tool_images?: "inline" | "reference";
     /**
      * Read one profile's rows by name
      */

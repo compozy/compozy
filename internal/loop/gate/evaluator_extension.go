@@ -58,6 +58,9 @@ func (e *Evaluator) evaluateExtension(
 	}
 	result, err := e.tools.Call(ctx, in.ToolScope, req)
 	if err != nil {
+		if gateTimedOut(ctx) {
+			return timeoutResult(gate, criterion, err)
+		}
 		return CriterionResult{
 			ID:      criterion.ID,
 			Type:    criterion.Type,

@@ -141,6 +141,8 @@ Profile overrides, workspace overrides and agent writes cannot change them.
 | `cookie_import_enabled` | `true`  | Allow the operator to import and sync the logins of Chrome or Dia. `false` stops the sync.              |
 
 Changes to `executable_path` and `sandbox` apply at the next Chromium launch.
+On streamed tabs, Chromium runs each site in its own process, so an embedded site cannot read the memory of another site.
+A page with many embedded sites uses more memory. `max_browser_processes` counts one Chromium for each browser profile.
 An empty `vault_allowed_origins` list adds no restriction. Each secret still requires an explicit origin policy.
 
 **Browser login import** in **Profiles and sign-ins** applies to the entire computer. It is on by default.

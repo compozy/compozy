@@ -347,7 +347,7 @@ launch, and resolved values are registered with runtime secret redaction. Profil
 references must belong to the launching profile. Configuration and definition reads retain
 references, never resolved values. `compozy provider inspect codex -o json` reports presence and
 source; Settings → Providers → Technical details shows the same reference-only information.
-`compozy agent show <name> -o json` includes effective environment presence/source metadata.
+`compozy agent info <name> -o json` includes effective environment presence/source metadata.
 Saving unrelated agent settings preserves authored
 environment declarations, including declarations on fallback routes.
 Saving other provider settings preserves an omitted `session_env`; send an explicit empty table
@@ -512,6 +512,10 @@ or after you change that provider's configuration. If you sign in outside Compoz
 `Needs sign-in`, the next successful usage collection for that provider drops the stale result and checks
 the sign-in again once, so the provider turns `Ready` without a manual check or a daemon restart.
 
+A status command can renew the provider login while it runs. If you leave the page or stop the CLI during
+a check, the daemon stops waiting for the result and lets the command finish. The command has a limit of
+30 seconds.
+
 ### Recover from a provider refusal before acceptance
 
 When an agent declares a `fallback_chain` (see [agent definitions](/docs/agents/definitions)), a work
@@ -560,6 +564,7 @@ come back: CompozyOS retries the turn on its own with backoff for up to
 Only when that window ends, or for a rate-limit failure, does the failure end the affected turn while
 keeping the session available. After restoring authentication or waiting for the provider to recover,
 send another prompt in the same session. CompozyOS does not automatically retry rate-limited prompts.
+See [Wait for a provider limit to reset](#wait-for-a-provider-limit-to-reset).
 
 On a user session, a `session/prompt` rate-limit failure prescribes `handoff`. Native CLI authentication
 failures keep `login` guidance and recover the same conversation after sign-in. For a handoff: the error event's `provider_error.next_action` is `handoff` and its guidance names the continue
@@ -586,10 +591,34 @@ bind failures keep the pre-acceptance vocabulary above (`use_fallback`). Clients
 Error events include `provider_error` with `code` (`provider_auth_required` or
 `provider_rate_limited`), `provider`, `next_action`, and `guidance`. Authentication errors suggest `login` for native CLI auth,
 `bind_secret` for bound credentials, or `inspect` when the provider declares no auth. Rate limits
-suggest `retry`. The
+suggest `retry`. A rate limit also carries `retry_at` when the provider gives the time at which it
+accepts requests again. The
 `occurrence_count`, `first_seen_at`, and `last_seen_at` fields group occurrences of the same code
 within one provider process. Stored transcript events retain their original occurrence counts;
 a replacement process starts a new count. Older events may omit this object.
+
+### Wait for a provider limit to reset
+
+When a provider refuses a turn for a usage limit or a rate limit, it often gives the time at which it
+accepts requests again. The error in the session shows that time.
+
+Your prompts, messages from other sessions, commands, and Goal and Loop prompts always go to the
+provider, so their author sees the refusal at once. The wakes that CompozyOS writes by itself, such as
+monitor events and heartbeat wakes, wait for the reset time:
+
+- A wake that the provider refused before any work goes back to the queue.
+- A waiting wake shows **Waits for the provider until** and the time in the message box. Queue reads
+  report `held_reason: "provider_limit"` and `held_until`.
+- The wakes run after the reset time. They run earlier when a later turn on the same account and model
+  succeeds, or when you select another model or provider for the session.
+- If the provider refuses again after its reset time, the next wait takes at least one minute. It
+  doubles with each refusal, up to one hour.
+
+When the provider gives no reset time, nothing waits. The wait does not survive a daemon restart: the
+wakes stay in the queue, and the next refusal starts the wait again.
+
+An automation with a retry policy starts no attempt that would run before the reset time. It also
+starts no attempt when the provider needs a new sign-in. The run then fails with the provider error.
 
 ## Override a built-in provider
 
@@ -811,10 +840,10 @@ with them: `blackbox-ai`, `blackboxai`, `cline-cli`, `goose-cli`, `hermes-agent`
 `open-hands`, `openhands-cli`, `openclaw-cli`, `qoder-cli`, `minimax-ai`, `minimax-cn`, `mistralai`,
 and `mistral-ai`.
 
-Until v0.5.0, a reference to one of these IDs or aliases keeps resolving with the former built-in
+A reference to one of these IDs or aliases still resolves with the former built-in
 definition. That covers `defaults.provider`, a partial `[providers.<id>]` override, an agent's
 `provider:`, Loop and automation runtime defaults, and persisted sessions. The daemon logs one
-`provider.retired_builtin` warning per ID with `removed_in=v0.5.0` and a `replacement` field that
+`provider.retired_builtin` warning per ID with a `replacement` field that
 holds the former `[providers.<id>]` entry. The warning never echoes values you wrote. Its `action`
 field says to add the entry, or, when `config.toml` already has `[providers.<id>]` tables, to merge
 it into them: add each missing key or table and keep every value you already set. When your table
@@ -831,7 +860,7 @@ grep provider.retired_builtin "$COMPOZY_HOME/logs/compozy.log"
 
 Declaring `[providers.<id>]` with its own `command` makes the ID a plain custom provider and
 silences the warning. The Pi-backed IDs (`mistral`, `groq`, `minimax`) also need
-`harness = "pi_acp"`. In v0.5.0 the fallback is removed, and an undeclared reference fails like any
+`harness = "pi_acp"`. A later release removes the fallback. An undeclared reference then fails like any
 unknown provider (provider unavailable). Sessions and transcripts recorded with a retired provider
 stay readable either way.
 
@@ -924,6 +953,14 @@ command = "reviewer-acp --profile $HOME"
 
 Write literal values instead. Leading `NAME=value` tokens, by contrast, are kept as private
 environment for that subprocess; they are not expanded either.
+
+On Windows, a backslash outside quotes is a path separator. Quote a path that contains a space, a
+shell character such as `(`, or a network share. A TOML literal string needs no second escape:
+
+```toml
+[providers.reviewer]
+command = '"C:\Program Files\Reviewer\reviewer-acp.exe" --profile team'
+```
 
 ## Models and authentication
 

@@ -533,9 +533,9 @@ describe("GeneralSettingsPage", () => {
     });
     render(<GeneralSettingsPage />);
 
-    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
-      "America/Sao_Paulo (this machine)"
-    );
+    expect(
+      screen.getByRole("button", { name: "Your time zone America/Sao_Paulo (this machine)" })
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Not set. Agents use this machine’s time zone (America/Sao_Paulo) and scheduled automations use UTC, unless Automation sets a zone."
@@ -560,7 +560,7 @@ describe("GeneralSettingsPage", () => {
     });
     render(<GeneralSettingsPage />);
 
-    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(screen.getByRole("button", { name: "Your time zone Asia/Tokyo" }));
     await user.click(
       await screen.findByRole("option", {
         name: "Follow this machine’s time zone (America/Sao_Paulo)",
@@ -581,9 +581,9 @@ describe("GeneralSettingsPage", () => {
     pageState.envelope = { ...envelope, runtime };
     render(<GeneralSettingsPage />);
 
-    expect(screen.getByRole("button", { name: "Your time zone" })).toHaveTextContent(
-      "Asia/Tokyo (from Automation)"
-    );
+    expect(
+      screen.getByRole("button", { name: "Your time zone Asia/Tokyo (from Automation)" })
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         "Not set. Agents and scheduled automations use the Automation time zone (Asia/Tokyo)."
@@ -599,7 +599,7 @@ describe("GeneralSettingsPage", () => {
     });
     cleanup();
     render(<GeneralSettingsPage />);
-    await user.click(screen.getByRole("button", { name: "Your time zone" }));
+    await user.click(screen.getByRole("button", { name: "Your time zone Europe/Paris" }));
     await user.click(
       await screen.findByRole("option", { name: "Use default (Asia/Tokyo, from Automation)" })
     );

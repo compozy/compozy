@@ -1,6 +1,6 @@
 import { getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/web_core";
-import { apiClient, apiErrorCode, apiErrorMessage } from "@/lib/api-client";
+import { apiClient, apiErrorCode, defaultApiErrorMessage } from "@/lib/api-client";
 
 import type { ProviderUsageEnvelope, ProviderUsageRefreshRequest } from "../types";
 import { ProviderUsageApiError } from "./provider-usage-error";
@@ -80,7 +80,7 @@ async function settle(
   const { data, error, response } = result;
   if (!response.ok || error !== undefined) {
     throw new ProviderUsageApiError(
-      errorMessage(error) ?? `${fallback}: ${response.status}`,
+      defaultApiErrorMessage(fallback, response, error),
       response.status,
       errorCode(error)
     );
@@ -98,12 +98,6 @@ async function settle(
  * Usage errors are flat (`{error, code}`); profile errors nest them
  * (`{error: {code, message}}`).
  */
-function errorMessage(payload: unknown): string | undefined {
-  const nested = nestedError(payload);
-  if (nested) return apiErrorStringField(nested, "message");
-  return apiErrorMessage(payload);
-}
-
 function errorCode(payload: unknown): string | undefined {
   return apiErrorCode(nestedError(payload) ?? payload);
 }
@@ -112,11 +106,6 @@ function nestedError(payload: unknown): object | undefined {
   if (payload == null || typeof payload !== "object") return undefined;
   const candidate = Reflect.get(payload, "error");
   return candidate != null && typeof candidate === "object" ? candidate : undefined;
-}
-
-function apiErrorStringField(source: object, key: string): string | undefined {
-  const value = Reflect.get(source, key);
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 }
 
 function isEnvelope(payload: unknown): payload is ProviderUsageEnvelope {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ var (
 	errLaunchdKeepAlive          = errors.New("cli: launchd daemon exited after shutdown")
 	errServiceDaemonChanged      = cliErrorf("cli: the user service daemon changed before attachment. Retry bootstrap")
 	errServiceDidNotStart        = cliErrorf(
-		"cli: the user service did not start a daemon for this home. Check the service manager log",
+		"cli: the user service did not start a daemon for this home. Check logs/compozy.log in the CompozyOS home",
 	)
 )
 
@@ -34,6 +35,7 @@ type userService interface {
 	Registration(context.Context) (service.Registration, error)
 	MainPID(context.Context) (int, error)
 	Start(context.Context) error
+	Stop(context.Context) error
 }
 
 func (deps commandDeps) openUserService(paths config.HomePaths, executable string) (userService, error) {
@@ -106,6 +108,38 @@ func serviceVerb(
 				}
 			}})
 		}}
+}
+
+// startUserServiceDaemon starts or joins the daemon of the enabled user service. A detached daemon
+// beside that service would hold the home, and the service manager would not restart it. The second
+// result is false when this home has no enabled service.
+func startUserServiceDaemon(
+	ctx context.Context, deps commandDeps, paths config.HomePaths,
+) (DaemonStatus, bool, error) {
+	var registration service.Registration
+	manager, err := deps.openUserService(paths, os.Args[0])
+	if err == nil {
+		registration, err = manager.Registration(ctx)
+	}
+	if err != nil {
+		slog.WarnContext(ctx, "cli: read the user service registration", "error", err)
+		return DaemonStatus{}, false, nil
+	}
+	if !registration.Enabled {
+		return DaemonStatus{}, false, nil
+	}
+	pid, err := checkedServicePID(ctx, deps, paths, manager)
+	if err != nil {
+		return DaemonStatus{}, true, err
+	}
+	if pid == 0 {
+		if err := manager.Start(ctx); err != nil {
+			return DaemonStatus{}, true, serviceOperationError(err)
+		}
+	}
+	probe := bootstrapDaemonProbe{deps: deps, homePaths: paths}
+	status, err := waitForServiceDaemon(ctx, &probe, manager, deps.bootstrapAttachTimeout, nil)
+	return status, true, err
 }
 
 func (e *bootstrapExecution) attachUserService(probe *bootstrapDaemonProbe) (bool, error) {
@@ -238,7 +272,8 @@ func waitForServiceDaemon(
 	defer cancel()
 	boot := serviceBootWait{deadline: time.Now().Add(probe.deps.startTimeout)}
 	return pollUntil(ctx, timeout, probe.deps.pollInterval, nil,
-		"cli: the user service daemon did not become ready. Check 'compozy service status' and the service manager log",
+		"cli: the user service daemon did not become ready. "+
+			"Check 'compozy service status' and logs/compozy.log in the CompozyOS home",
 		func(ctx context.Context, _ pollEvent) (DaemonStatus, bool, error) {
 			pid, err := checkedServicePID(ctx, probe.deps, probe.homePaths, manager)
 			if ctx.Err() != nil {

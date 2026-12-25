@@ -62,7 +62,7 @@ func (e *TriggerEngine) hookCompletionEnvelope(
 
 	workspaceID := strings.TrimSpace(info.WorkspaceID)
 	return ActivationEnvelope{
-		Kind:        "hook." + strings.TrimSpace(record.HookName) + ".completed",
+		Kind:        hookCompletionEvent(record.HookName),
 		Scope:       scopeFromWorkspaceID(workspaceID),
 		WorkspaceID: workspaceID,
 		Source:      ActivationSourceHook,
@@ -161,7 +161,11 @@ func decodeWebhookSignature(signature string) ([]byte, error) {
 	return decoded, nil
 }
 
+// webhookDeliveryClaimActive reports whether a delivery ID still refuses a second use.
 func webhookDeliveryClaimActive(run Run, now time.Time, window time.Duration) bool {
+	if run.Status == RunScheduled || run.Status == RunRunning {
+		return true
+	}
 	if window <= 0 {
 		window = DefaultWebhookFreshnessWindow
 	}
@@ -177,14 +181,24 @@ func webhookDeliveryClaimActive(run Run, now time.Time, window time.Duration) bo
 	return claimedAt.Add(window).After(now.UTC())
 }
 
-func webhookDeliveryRunID(triggerID string, deliveryID string) string {
-	sum := sha256.Sum256([]byte(webhookDeliveryKey(triggerID, deliveryID)))
+func webhookDeliveryRunID(triggerID string, deliveryID string, sequence int) string {
+	sum := webhookDeliveryDigest(triggerID, deliveryID, sequence)
 	return "run_wbh_" + hex.EncodeToString(sum[:12])
 }
 
-func webhookDeliveryFireID(triggerID string, deliveryID string) string {
-	sum := sha256.Sum256([]byte(webhookDeliveryKey(triggerID, deliveryID)))
+func webhookDeliveryFireID(triggerID string, deliveryID string, sequence int) string {
+	sum := webhookDeliveryDigest(triggerID, deliveryID, sequence)
 	return "webhook:" + hex.EncodeToString(sum[:])
+}
+
+// webhookDeliveryDigest identifies one use of a delivery ID. The first use keeps the identity that
+// earlier releases stored.
+func webhookDeliveryDigest(triggerID string, deliveryID string, sequence int) [sha256.Size]byte {
+	key := webhookDeliveryKey(triggerID, deliveryID)
+	if sequence > 0 {
+		key += "\x00" + strconv.Itoa(sequence)
+	}
+	return sha256.Sum256([]byte(key))
 }
 
 func scopeFromWorkspaceID(workspaceID string) Scope {

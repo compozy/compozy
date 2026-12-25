@@ -1,8 +1,12 @@
 name: CompozyOS PR release note
 
+# Disabled. GitHub restricts `pull_request_target` on public repositories by default, so each push to
+# a pull request made a failed run here. To enable the workflow again, allow the event in an Actions
+# policy, restore this trigger and remove `if: false` from the job:
+#   pull_request_target:
+#     types: [opened, reopened, synchronize]
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -13,7 +17,6 @@ concurrency:
 jobs:
   dispatch:
     name: Dispatch signed PR event
-    # Temporarily disabled: keep the workflow file, but do not dispatch PR events.
     if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15

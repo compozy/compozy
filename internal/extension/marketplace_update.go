@@ -83,6 +83,9 @@ func marketplaceUpdateFailureDiagnostic(name string, cause error) *diagnosticcon
 	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
 		message = fmt.Sprintf("Extension %q update was interrupted.", strings.TrimSpace(name))
 	}
+	if activation, ok := errors.AsType[*ExtensionActivationError](cause); ok {
+		message = fmt.Sprintf("Extension %q could not be updated: %s", strings.TrimSpace(name), activation.Message)
+	}
 	item := diagnosticspkg.NewItem(diagnosticspkg.ItemSpec{
 		ID:            "extension-update-failed:" + strings.TrimSpace(name),
 		Code:          diagnosticcontract.CodeExtensionUpdateFailed,

@@ -299,6 +299,33 @@ func TestRingReplayContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should start a cut replay on the screen that its first switch leaves", func(t *testing.T) {
+		t.Parallel()
+		for name, tc := range map[string]struct{ discarded, retained, want string }{
+			"after a closed full-screen program": {
+				discarded: "\x1b[?1049h", retained: "frame\x1b[?25;1049l$ ", want: "\x1b[?1049h",
+			},
+			"before an open full-screen program": {
+				discarded: "\x1b[?1049l", retained: "history\n\x1b[?1049hframe", want: "\x1b[?1049l",
+			},
+			"inside a full-screen program": {
+				discarded: "\x1b[?1049h", retained: "frame\x1b[?25l", want: "\x1b[?1049h",
+			},
+		} {
+			ring := NewRing(len(tc.retained))
+			for _, output := range []string{tc.discarded, tc.retained} {
+				ring.SetModePreamble([]byte(output))
+				ring.Append([]byte(output))
+			}
+			replay := ring.ReplayFrom(0)
+			got := string(replay.Preamble)
+			last := max(strings.LastIndex(got, "\x1b[?1049h"), strings.LastIndex(got, "\x1b[?1049l"))
+			if !replay.Truncated || last < 0 || !strings.HasPrefix(got[last:], tc.want) {
+				t.Errorf("%s: preamble = %q, want the last screen switch %q", name, got, tc.want)
+			}
+		}
+	})
+
 	t.Run("Should preserve trusted redacted markers as typed replay segments [UT-073]", func(t *testing.T) {
 		t.Parallel()
 		ring := NewRing(256)

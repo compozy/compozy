@@ -103,7 +103,6 @@ export function LoadBalancingSection({
               checked={enabled}
               disabled={isPending}
               onCheckedChange={checked => onToggleEnabled(checked)}
-              size="sm"
             />
           }
           description={m.computers_adds_auto_to_run_on_so_new_sessions({}, { locale })}

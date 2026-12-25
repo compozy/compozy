@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerexec"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/subprocess"
@@ -88,8 +89,24 @@ func (s SourceStatus) HeldCauseUnchanged(preflightErr error) bool {
 	return strings.Contains(s.LastError, RedactString(preflightErr.Error()))
 }
 
-// DiscoveryPreflight checks the effective discovery prerequisites without starting it or writing state.
+// UsesProfileCredentials reports whether the discovery prerequisites depend on the profile.
+func (s *LiveProviderSource) UsesProfileCredentials() bool {
+	if s == nil || s.credentialSlots == nil {
+		return false
+	}
+	provider := s.providerSnapshot()
+	return provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret &&
+		len(provider.EffectiveCredentialSlots()) > 0
+}
+
+// DiscoveryPreflight checks the prerequisites of a discovery that does not depend on the profile.
 func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
+	return s.ProfileDiscoveryPreflight(ctx, "")
+}
+
+// ProfileDiscoveryPreflight checks the effective discovery prerequisites of one profile without
+// starting it or writing state.
+func (s *LiveProviderSource) ProfileDiscoveryPreflight(ctx context.Context, profileID string) error {
 	if s == nil {
 		return errors.New("model catalog: live provider source is required")
 	}
@@ -101,7 +118,7 @@ func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	env, err := s.discoveryEnv(ctx, provider)
+	env, err := s.discoveryEnv(ctx, provider, profileID)
 	if err != nil {
 		return err
 	}

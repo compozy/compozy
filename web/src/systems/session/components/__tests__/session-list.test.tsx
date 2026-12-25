@@ -84,6 +84,7 @@ import {
   sessionLabelViewKey,
 } from "../../lib/session-labels-view-state";
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
+import { startSessionDeparture } from "../../stores/session-departures-store";
 import { useSessionListView } from "../../hooks/use-session-list-view";
 import { SubagentDrawerContext } from "../../contexts/subagent-drawer-context";
 import { SessionWindowPhoneContext } from "../../contexts/session-window-phone-context";
@@ -592,7 +593,7 @@ describe("SessionList entry preloading", () => {
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
     expect(readPaths).toEqual([
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
-      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript`,
+      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript?tool_images=reference`,
     ]);
     expect(onSelect).not.toHaveBeenCalled();
 
@@ -649,7 +650,7 @@ describe("SessionList entry preloading", () => {
     expect(readPaths).toEqual([
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
       `/api/sessions/${session.id}?profile=${session.profile_name}&include_health=true`,
-      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript`,
+      `/api/workspaces/${workspace.id}/sessions/${session.id}/transcript?tool_images=reference`,
     ]);
     queryClient.clear();
   });
@@ -790,13 +791,13 @@ describe("SessionList selection", () => {
   });
 
   // Invariant: hovering a row swaps its compact time for the actions, so the row
-  // target itself still reveals the full timestamp to mouse users.
-  it("keeps the full timestamp on the row target while hover hides the compact time", () => {
+  // target itself still reveals the full title and timestamp to mouse users.
+  it("keeps the full title and timestamp on the row target while hover hides the compact time", () => {
     renderList();
     const running = sessions.find(session => session.id === "running")!;
     expect(screen.getByTestId("session-sidebar-session-running")).toHaveAttribute(
       "title",
-      formatAbsoluteTime(running.updated_at)
+      `Running work\n${formatAbsoluteTime(running.updated_at)}`
     );
   });
 
@@ -935,6 +936,25 @@ describe("SessionList selection", () => {
     expect(progress("other")).toBeInTheDocument();
     expect(progress("stopped")).not.toBeInTheDocument();
   });
+
+  // Invariant: single actions do not wait for each other. Only the row that works is locked, and
+  // its button can keep the focus, because a question about the row returns the focus to it.
+  it("Should lock only the row that works during a single action", async () => {
+    const user = userEvent.setup();
+    const { actions } = renderList({ actions: { pendingSessionIds: ["running"] } });
+    const working = screen.getByTestId("session-row-actions-running");
+    expect(working).toHaveAttribute("aria-disabled", "true");
+    expect(within(working).getByRole("status")).toBeInTheDocument();
+    working.focus();
+    expect(working).toHaveFocus();
+
+    const other = screen.getByTestId("session-row-actions-stopped");
+    expect(within(other).queryByRole("status")).not.toBeInTheDocument();
+    await user.click(other);
+    await user.click(await screen.findByTestId("session-row-archive-stopped"));
+    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(sessions[1]);
+  });
+
   it.each([{ ctrlKey: true }, { metaKey: true }])(
     "keeps editable filter shortcuts separate from bulk actions (%o)",
     modifier => {
@@ -1201,6 +1221,40 @@ describe("SessionList subagents", () => {
       "aria-expanded",
       "true"
     );
+  });
+
+  // Invariant: a row on its way out leaves at once and comes back when its request gives it up.
+  // The root of a thread stays while a child that the archive does not take still needs it.
+  it("Should take a leaving session off the list and keep the root of a remaining child", () => {
+    const parent = row("parent");
+    const child = row("child", { lineage: lineage("parent") });
+    renderList({ sessions: [parent, child, row("alone")] });
+    const shown = () =>
+      screen
+        .queryAllByTestId(/^session-sidebar-session-/)
+        .map(element => element.getAttribute("data-session-id"));
+    const leave = (...rows: SessionPayload[]) => {
+      let release = () => {};
+      act(() => {
+        release = startSessionDeparture("archive", rows);
+      });
+      return () => act(() => release());
+    };
+    const before = shown();
+    expect([...before].sort()).toEqual(["alone", "child", "parent"]);
+
+    const returnAlone = leave(row("alone"));
+    expect(shown()).not.toContain("alone");
+    returnAlone();
+    expect(shown()).toEqual(before);
+
+    const returnRoot = leave(parent);
+    expect(shown()).toEqual(before);
+    const returnChild = leave(child);
+    expect(shown()).toEqual(["alone"]);
+    returnChild();
+    returnRoot();
+    expect(shown()).toEqual(before);
   });
 
   it("UT-W18: a parent whose only child is the viewed subagent gets no child-session toggle", () => {
@@ -1959,6 +2013,10 @@ describe("SessionList subagents", () => {
     ).toEqual(["attention", "running", "failed", "done"]);
     const open = (title: string) =>
       within(branch).getByRole("button", { name: `Open ${title} · claude · Coder` });
+    expect(within(open("Subagent 3")).getByText("Subagent 3")).toHaveAttribute(
+      "title",
+      "Subagent 3"
+    );
     expect(open("Subagent 3")).toHaveAttribute("aria-description", "Working");
     expect(open("Subagent 4")).toHaveAttribute("aria-description", "Done");
     // Only a subagent that needs you says its state in words; the glyph says the rest.
@@ -3745,7 +3803,7 @@ describe("SessionList Pinned location and shelf", () => {
     vi.unstubAllGlobals();
   });
 
-  it("Should give pinned and regular rows one location line and include the available path in each tooltip", async () => {
+  it("Should give pinned and regular rows one location line and lead each tooltip with the full title and the path", async () => {
     const regular = { ...sessions[0]!, workspace_id: PROJECT, folder_id: "sf-releases" };
     renderList({ sessions: [regular], view: allProjects({ pinned: pinnedRead([pinned]) }) });
 
@@ -3758,7 +3816,7 @@ describe("SessionList Pinned location and shelf", () => {
       ])
     );
     const target = screen.getByTestId("session-sidebar-session-pinned");
-    expect(target.getAttribute("title")).toMatch(/^Clients › compozy › Releases\n/);
+    expect(target.getAttribute("title")).toMatch(/^Launch plan\nClients › compozy › Releases\n/);
     expect(target).toHaveAccessibleName(/in Clients › compozy › Releases/);
     expect(within(line).getByTestId("session-row-project-pinned")).toHaveTextContent("compozy");
     const regularLine = screen.getByTestId(`session-row-location-${regular.id}`);
@@ -3766,7 +3824,7 @@ describe("SessionList Pinned location and shelf", () => {
     expect(within(regularLine).getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
     const regularTarget = screen.getByTestId(`session-sidebar-session-${regular.id}`);
     expect(regularTarget).toHaveAccessibleName(/in compozy/);
-    expect(regularTarget.getAttribute("title")).toMatch(/^compozy\n/);
+    expect(regularTarget.getAttribute("title")).toMatch(/^Running work\ncompozy\n/);
   });
 
   it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {
@@ -3807,6 +3865,18 @@ describe("SessionList Pinned location and shelf", () => {
     const offlineTarget = screen.getByTestId("session-sidebar-session-remote");
     expect(offlineTarget).toHaveAccessibleName(/on devbox \(Offline\)/);
     expect(offlineTarget.getAttribute("title")).toContain("devbox (Offline)");
+    const previous = getLocalePreference();
+    try {
+      act(() => {
+        setLocalePreference("pt-BR");
+      });
+      expect(offlineTarget).toHaveAccessibleName(/devbox \(offline\)/);
+      expect(offlineTarget.getAttribute("title")).toContain("devbox (offline)");
+    } finally {
+      act(() => {
+        setLocalePreference(previous);
+      });
+    }
 
     // A project's own list implies the project: the session folder alone, or no line.
     update([], { ...view, pinned: pinnedRead([pinned]) });
@@ -6303,6 +6373,8 @@ describe("SessionList breadth and Group by", () => {
       view: { ...view, badgeOf, catalog: sessionListCatalogFixture({ failed: true, retry }) },
     });
     expect(screen.getByText("Couldn’t load sessions.")).toBeVisible();
+    // A list that nobody could read is not an empty one.
+    expect(screen.queryByText(/^No sessions/)).not.toBeInTheDocument();
     const buttons = screen.getAllByRole("button", { name: /Retry/ });
     expect(buttons).toHaveLength(1);
     await userEvent.setup().click(buttons[0]!);
@@ -7657,6 +7729,61 @@ describe("SessionList loading", () => {
     qc.clear();
   });
 
+  it("Should find a label without its accents and pick the spelling that was typed", async () => {
+    const user = userEvent.setup();
+    const label = (id: string, name: string, position: number) => ({
+      id,
+      name,
+      name_key: name.toLowerCase(),
+      color: "#10B981",
+      group_id: null,
+      position,
+      archived: false,
+    });
+    const catalog = {
+      revision: "c1",
+      groups: [],
+      labels: [label("l-accent", "Revisão", 0), label("l-plain", "Revisao", 1)],
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url = input instanceof Request ? input.url : String(input);
+      return new Response(JSON.stringify(url.includes("/api/session-labels") ? catalog : {}), {
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const targets = ["root-1", "root-2"].map(id => ({
+      ...primarySessionFixture,
+      id,
+      profile_name: "default",
+      label_root_id: id,
+      session_labels: [],
+    }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelPicker open onOpenChange={vi.fn()} targets={targets} />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    const box = (name: string) =>
+      within(screen.getByText(name).closest("label")!).getByRole("checkbox");
+    const search = await screen.findByRole("searchbox", { name: /Search labels/i });
+    await screen.findByText("Revisão");
+    await user.type(search, "revisao");
+
+    // An input method sends this Enter to accept its word, so it must not pick a label.
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+    expect(box("Revisao")).not.toBeChecked();
+
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(box("Revisao")).toBeChecked();
+    expect(box("Revisão")).not.toBeChecked();
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
+
   // UT-005: Bulk picker skips non-root descendants, refuses mixed-owner application, and retries only failed root.
   it("Should skip descendants, refuse mixed-owner bulk edits, and retry only failed roots (UT-005)", async () => {
     const user = userEvent.setup();
@@ -8024,13 +8151,13 @@ describe("Always-on unified session list (IT-006)", () => {
       }),
     });
 
-    const tabs = screen.getByTestId("session-sidebar-priority-tabs");
-    expect(within(tabs).getByRole("tab", { name: /Needs you/i })).toHaveAttribute(
-      "aria-selected",
+    const tabs = screen.getByRole("group", { name: "Priority views" });
+    expect(within(tabs).getByRole("button", { name: /Needs you/i })).toHaveAttribute(
+      "aria-pressed",
       "true"
     );
-    expect(within(tabs).getByRole("tab", { name: /Pinned/i })).toHaveAttribute(
-      "aria-selected",
+    expect(within(tabs).getByRole("button", { name: /Pinned/i })).toHaveAttribute(
+      "aria-pressed",
       "false"
     );
     // Deduplicated: ao-needs renders once (inside the Needs you tab, not duplicated in lower body).
@@ -8038,9 +8165,9 @@ describe("Always-on unified session list (IT-006)", () => {
     expect(screen.getByTestId("session-sidebar-session-quiet-1")).toBeInTheDocument();
 
     // Switching to Pinned hides Needs you rows and shows Pinned rows.
-    await user.click(within(tabs).getByRole("tab", { name: /Pinned/i }));
-    expect(within(tabs).getByRole("tab", { name: /Pinned/i })).toHaveAttribute(
-      "aria-selected",
+    await user.click(within(tabs).getByRole("button", { name: /Pinned/i }));
+    expect(within(tabs).getByRole("button", { name: /Pinned/i })).toHaveAttribute(
+      "aria-pressed",
       "true"
     );
     expect(screen.getByTestId("session-sidebar-session-pin-1")).toBeInTheDocument();
@@ -8749,7 +8876,7 @@ describe("Always-on drawer (#2471)", () => {
       renderList({ sessions: [], view: drawerView() });
       expect(
         await screen.findByRole("button", {
-          name: "Agentes sempre ativos, 4, recolhida, 1 pendência",
+          name: "Agentes sempre ativos, 4, recolhida, 1 precisa de você",
         })
       ).toBeInTheDocument();
     } finally {

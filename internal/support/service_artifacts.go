@@ -3,12 +3,6 @@ package support
 import (
 	"context"
 
-	"errors"
-
-	"os"
-
-	"strings"
-
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/version"
 )
@@ -44,10 +38,18 @@ func (b *Builder) addSnapshotArtifact(
 	if err := buildContextError(ctx); err != nil {
 		return err
 	}
-	if err := writer.addJSON(path, value, maxBytes, true, manifest); err != nil {
+	if rows, ok := value.(RowSnapshot); ok {
+		err = writer.addRows(ctx, path, rows, maxBytes, manifest)
+	} else {
+		err = writer.addJSON(path, value, maxBytes, true, manifest)
+	}
+	if contextErr := buildContextError(ctx); contextErr != nil {
+		return contextErr
+	}
+	if err != nil {
 		manifest.omit(path, diagnostics.RedactAndBound(err.Error(), 512))
 	}
-	return buildContextError(ctx)
+	return nil
 }
 
 func (b *Builder) addConfigArtifact(ctx context.Context, writer *bundleArchiveWriter, manifest *Manifest) error {
@@ -75,34 +77,6 @@ func (b *Builder) addConfigArtifact(ctx context.Context, writer *bundleArchiveWr
 	return buildContextError(ctx)
 }
 
-func (b *Builder) addLogTailArtifact(ctx context.Context, writer *bundleArchiveWriter, manifest *Manifest) error {
-	if err := buildContextError(ctx); err != nil {
-		return err
-	}
-	path := strings.TrimSpace(b.HomePaths.LogFile)
-	if path == "" {
-		manifest.omit("logs-tail.txt", "log file path unavailable")
-		return nil
-	}
-	data, truncated, err := readTail(ctx, path, b.logTailMaxBytes())
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			manifest.omit("logs-tail.txt", "log file not found")
-			return buildContextError(ctx)
-		}
-		manifest.omit("logs-tail.txt", diagnostics.RedactAndBound(err.Error(), 512))
-		return buildContextError(ctx)
-	}
-	if err := buildContextError(ctx); err != nil {
-		return err
-	}
-	redacted := []byte(diagnostics.RedactAndBound(string(data), int(b.logTailMaxBytes())))
-	if err := writer.addBytes("logs-tail.txt", redacted, truncated, redactionVersion, manifest); err != nil {
-		manifest.omit("logs-tail.txt", diagnostics.RedactAndBound(err.Error(), 512))
-	}
-	return buildContextError(ctx)
-}
-
 func (b *Builder) addVersionsArtifact(ctx context.Context, writer *bundleArchiveWriter, manifest *Manifest) error {
 	if err := buildContextError(ctx); err != nil {
 		return err
@@ -121,10 +95,10 @@ func (b *Builder) addHomeTreeArtifact(ctx context.Context, writer *bundleArchive
 	if err := buildContextError(ctx); err != nil {
 		return err
 	}
-	entries, err := collectHomeTree(
+	entries, truncated, err := collectHomeTree(
 		ctx,
 		b.HomePaths.HomeDir,
-		2000,
+		homeTreeMaxEntries,
 		BundlesDir(b.HomePaths),
 		b.HomePaths.SessionAttachmentsDir,
 		b.HomePaths.BackupsDir,
@@ -139,6 +113,10 @@ func (b *Builder) addHomeTreeArtifact(ctx context.Context, writer *bundleArchive
 	}
 	if err := writer.addJSON("home-tree.json", entries, b.artifactMaxBytes(), true, manifest); err != nil {
 		manifest.omit("home-tree.json", diagnostics.RedactAndBound(err.Error(), 512))
+		return buildContextError(ctx)
+	}
+	if artifact := manifest.artifact("home-tree.json"); artifact != nil && truncated {
+		artifact.Truncated = true
 	}
 	return buildContextError(ctx)
 }

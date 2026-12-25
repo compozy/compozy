@@ -169,10 +169,11 @@ func (n *daemonNativeTools) skillView(
 		}
 		return toolspkg.ToolResult{}, err
 	}
-	payload := map[string]any{
-		"skill":               skillViewPayloadWithoutExposure(skill),
-		nativeToolsContentKey: content,
+	payload, preview, err := skillViewDocument(req.ToolID, input, content)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
 	}
+	payload["skill"] = skillViewPayloadWithoutExposure(skill)
 	resourceScope := skill.ResourceScope.Normalize()
 	if resourceScope.Kind == resourceScopeUserKind || resourceScope.Kind == resourceScopeWorkspaceKind {
 		skillPayload, exposureErr := n.skillViewPayload(ctx, scope, input, skill)
@@ -192,7 +193,7 @@ func (n *daemonNativeTools) skillView(
 	if file != "" {
 		payload["file"] = file
 	}
-	return structuredResult(payload, "Skill content")
+	return structuredResult(payload, preview)
 }
 
 func skillViewResourceError(ctx context.Context, id toolspkg.ToolID, file string, err error) error {

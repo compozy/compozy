@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/compozy/compozy/internal/outboundpolicy"
 	"github.com/compozy/compozy/internal/registry/github"
+	"github.com/compozy/compozy/internal/registry/gitsrc"
 )
 
 func TestFetchGitHubMarketplace(t *testing.T) {
@@ -155,6 +157,10 @@ func TestFetchGitHubMarketplace(t *testing.T) {
 		{"Should classify insecure transport", outboundpolicy.ErrInsecureTransport, "network_blocked"},
 		{"Should classify DNS failure", &net.DNSError{Err: "private resolver details", Name: "private.test"}, "dns_failed"},
 		{"Should classify TLS verification failure", &tls.CertificateVerificationError{Err: errors.New("private certificate details")}, "tls_failed"},
+		{"Should classify a missing repository", fmt.Errorf("private Git output: %w", gitsrc.ErrRepositoryNotFound), "repository_not_found"},
+		{"Should classify a private repository", fmt.Errorf("private Git output: %w", gitsrc.ErrAuthenticationRequired), "authentication_required"},
+		{"Should classify an unknown revision", fmt.Errorf("private Git output: %w", gitsrc.ErrRefNotFound), "ref_not_found"},
+		{"Should classify a silent host", fmt.Errorf("private Git output: %w", gitsrc.ErrHostUnreachable), "host_unreachable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

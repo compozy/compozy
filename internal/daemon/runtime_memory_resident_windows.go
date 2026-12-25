@@ -25,10 +25,11 @@ type processMemoryCounters struct {
 	PrivateUsage            uintptr
 }
 
-func collectResidentMemory() (uint64, string, error) {
+func collectResidentMemory() (residentMemory, error) {
+	memory := residentMemory{kind: runtimeMemoryResidentKindCurrent}
 	process, err := windows.GetCurrentProcess()
 	if err != nil {
-		return 0, runtimeMemoryResidentKindCurrent, fmt.Errorf("get current process: %w", err)
+		return memory, fmt.Errorf("get current process: %w", err)
 	}
 	counters := processMemoryCounters{Size: uint32(unsafe.Sizeof(processMemoryCounters{}))}
 	result, _, callErr := getProcessMemoryInfo.Call(
@@ -37,7 +38,9 @@ func collectResidentMemory() (uint64, string, error) {
 		uintptr(counters.Size),
 	)
 	if result == 0 {
-		return 0, runtimeMemoryResidentKindCurrent, fmt.Errorf("get process memory info: %w", callErr)
+		return memory, fmt.Errorf("get process memory info: %w", callErr)
 	}
-	return uint64(counters.WorkingSetSize), runtimeMemoryResidentKindCurrent, nil
+	memory.bytes = uint64(counters.WorkingSetSize)
+	memory.peakBytes = uint64(counters.PeakWorkingSetSize)
+	return memory, nil
 }

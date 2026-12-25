@@ -722,6 +722,17 @@ func TestWorktreeInventoryLanguage(t *testing.T) {
 			t.Fatalf("inspection = %q, %v", got, err)
 		}
 	})
+	t.Run("Should name the empty submodule folders and the command that fills them", func(t *testing.T) {
+		t.Setenv("COMPOZY_LANG", cliPortuguese)
+		got, err := worktreeInspectBundle(WorktreeInspectRecord{Worktree: WorktreeRecord{
+			ID: "wt-1", Name: "payments", State: "ready", EmptySubmodules: []string{"libs/shared", "vendor/sdk"},
+		}}).human()
+		if err != nil || !strings.Contains(got, "Submódulos vazios") ||
+			!strings.Contains(got, "libs/shared, vendor/sdk") ||
+			!strings.Contains(got, "git submodule update --init --recursive") {
+			t.Fatalf("inspection = %q, %v", got, err)
+		}
+	})
 	t.Run("Should preserve unavailable counters and external Git diagnostics", func(t *testing.T) {
 		t.Setenv("COMPOZY_LANG", cliPortuguese)
 		status := worktreeStatusBundle(WorktreeStatusRecord{

@@ -79,7 +79,8 @@ export function createTerminalFrameConsumers(
   const output = new TerminalOutputConsumer({
     emulator,
     gapBuffer,
-    write: bytes => host.write(bytes),
+    reset: () => host.reset(),
+    write: data => host.write(data),
     replayTarget: () => host.replayTarget(),
     discardReplay: () => host.discardReplay(),
     finishReplay: () => host.finishReplay(),

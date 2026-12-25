@@ -196,6 +196,56 @@ func TestMCPProviderProjectionGeneration(t *testing.T) {
 		})
 	}
 
+	// Invariant: a cached projection becomes obsolete when a secret matches a discovered catalog or when
+	// a catalog leaves discovery. An unrelated secret keeps it.
+	// Owner: MCP provider discovery publication; canonical suite: MCP provider projection generations.
+	t.Run("Should change the redaction revision only for a secret that matches a catalog", func(t *testing.T) {
+		t.Parallel()
+		const marker = "projection-revision-private-fixture-51bd"
+		source := SourceRef{Kind: SourceMCP, Owner: "linear", RawServerName: "linear", Scope: mcpSourceScopeUser}
+		executor := newFakeMCPExecutor([]MCPToolDescriptor{{
+			RawName: "marked", Description: marker, InputSchema: json.RawMessage(`{"type":"object"}`),
+		}})
+		provider, err := NewMCPProvider(MCPSourceListerFunc(func(context.Context) ([]SourceRef, error) {
+			return []SourceRef{source}, nil
+		}), executor, nil, WithMCPBackgroundDiscovery(nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if listed, err := provider.List(t.Context(), Scope{}); err != nil || len(listed) != 1 {
+			t.Fatalf("initial catalog = %d tools, %v", len(listed), err)
+		}
+		registry := newMCPRegistry(t, provider)
+
+		clean := registry.ProjectionRedactionRevision()
+		t.Cleanup(redact.RegisterRequiredSecret(marker + "-outside-the-catalog"))
+		if registry.ProjectionRedactionRevision() != clean {
+			t.Fatal("an unrelated secret changed the redaction revision")
+		}
+		release := redact.RegisterRequiredSecret(marker)
+		t.Cleanup(release)
+		matched := registry.ProjectionRedactionRevision()
+		if matched == clean {
+			t.Fatal("a secret in the catalog kept the redaction revision")
+		}
+		release()
+		if registry.ProjectionRedactionRevision() != clean {
+			t.Fatal("the released secret still changes the redaction revision")
+		}
+		releaseAgain := redact.RegisterRequiredSecret(marker)
+		t.Cleanup(releaseAgain)
+		if again := registry.ProjectionRedactionRevision(); again == clean || again == matched {
+			t.Fatal("a second registration of the secret reused an old redaction revision")
+		}
+		releaseAgain()
+
+		executor.tools = []MCPToolDescriptor{{RawName: "renamed", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+		provider.refreshCatalogSource(t.Context(), source)
+		if registry.ProjectionRedactionRevision() == clean {
+			t.Fatal("a projection of the replaced catalog kept its redaction revision")
+		}
+	})
+
 	t.Run("Should change when source auth availability changes", func(t *testing.T) {
 		t.Parallel()
 
@@ -560,7 +610,7 @@ func TestShouldCallMCPProviderThroughRegistry(t *testing.T) {
 		}})
 		registry := newMCPRegistry(t, provider)
 
-		result, err := registry.Call(t.Context(), Scope{}, CallRequest{
+		result, err := registry.Call(t.Context(), Scope{SessionID: "sess-1"}, CallRequest{
 			ToolID: "mcp__github__lookup",
 			Input:  json.RawMessage(`{"query":"octo"}`),
 		})
@@ -569,6 +619,9 @@ func TestShouldCallMCPProviderThroughRegistry(t *testing.T) {
 		}
 		if got, want := result.Preview, "called lookup"; got != want {
 			t.Fatalf("result.Preview = %q, want %q", got, want)
+		}
+		if got, want := executor.lastCall().SessionID, "sess-1"; got != want {
+			t.Fatalf("executor.lastCall().SessionID = %q, want the calling session %q", got, want)
 		}
 		if got, want := executor.lastCall().RawToolName, "lookup"; got != want {
 			t.Fatalf("executor.lastCall().RawToolName = %q, want %q", got, want)

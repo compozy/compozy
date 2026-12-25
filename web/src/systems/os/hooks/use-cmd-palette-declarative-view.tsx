@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Blocks } from "@compozy/ui/icons";
 
-import { Button } from "@compozy/ui";
+import { Button, foldSearchText, searchTextIncludes } from "@compozy/ui";
 
 import { useActiveWorkspace } from "@/systems/workspace";
 
@@ -25,9 +25,11 @@ import type {
   CmdPaletteViewAction,
   CmdPaletteViewDetail,
   CmdPaletteViewEnvelope,
+  CmdPaletteViewGrid,
   CmdPaletteViewPayload,
   CmdPaletteViewRow,
 } from "../lib/cmd-palette-types";
+import { visibleGridTiles } from "../lib/cmd-palette-grid";
 import { cmdPaletteViewOptions } from "../lib/cmd-palette-query-options";
 import type { PaletteViewContent, PaletteViewDefinition } from "../lib/palette-view-registry";
 import {
@@ -216,24 +218,7 @@ export function contentForEnvelope(
         : emptyFrame(m.shell_commands_form_unavailable({}, { locale }), locale);
     case "grid":
       return envelope.payload.grid
-        ? bodyContent(
-            "grid",
-            <PaletteGridView
-              columns={envelope.payload.chrome?.columns}
-              empty={envelope.payload.empty}
-              filterLocally={input.filterLocally ?? hostFiltersLocally(envelope.payload.chrome)}
-              grid={envelope.payload.grid}
-              loading={envelope.payload.chrome?.is_loading}
-              query={input.query}
-              onAction={action => void runAction(action)}
-              onSelectionChange={input.setSelectedRow}
-            />,
-            chromeHeader(
-              envelope.payload,
-              paginationControl(envelope.payload, input.runHandler, locale)
-            ),
-            locale
-          )
+        ? gridContent(input, envelope.payload.grid, locale)
         : emptyFrame(m.shell_commands_grid_unavailable({}, { locale }), locale);
     default:
       return emptyFrame(
@@ -241,6 +226,35 @@ export function contentForEnvelope(
         locale
       );
   }
+}
+
+function gridContent(
+  input: Parameters<typeof contentForEnvelope>[0],
+  grid: CmdPaletteViewGrid,
+  locale: Locale
+): PaletteViewContent {
+  const { payload, title } = input.envelope;
+  const filterLocally = input.filterLocally ?? hostFiltersLocally(payload.chrome);
+  return {
+    ...bodyContent(
+      "grid",
+      <PaletteGridView
+        columns={payload.chrome?.columns}
+        empty={payload.empty}
+        filterLocally={filterLocally}
+        grid={grid}
+        label={title}
+        loading={payload.chrome?.is_loading}
+        query={input.query}
+        onAction={action => void input.runAction(action)}
+        onSelectionChange={input.setSelectedRow}
+      />,
+      chromeHeader(payload, paginationControl(payload, input.runHandler, locale)),
+      locale
+    ),
+    hasTiles: visibleGridTiles(grid, input.query, filterLocally).length > 0,
+    awaitingRows: payload.chrome?.is_loading === true,
+  };
 }
 
 function listContent(
@@ -291,6 +305,8 @@ function listContent(
       ) : null,
       paginationControl(payload, input.runHandler, locale)
     ),
+    hasFilters: (payload.chips?.length ?? 0) > 0,
+    awaitingRows: payload.chrome?.is_loading === true,
     empty: payload.chrome?.is_loading ? null : (
       <OsPaletteViewNote placement="empty">
         {payload.empty?.title ?? m.shell_commands_no_items_yet({}, { locale })}
@@ -341,6 +357,7 @@ function bodyContent(
 export function loadingFrame(label: string, locale: Locale = getLocale()): PaletteViewContent {
   return {
     ...emptyFrame(label, locale),
+    awaitingRows: true,
     empty: <OsPaletteRowsSkeleton count={5} label={label} />,
   };
 }
@@ -370,7 +387,7 @@ export function viewDefinition(
     icon: Blocks,
     placeholder:
       envelope?.payload.chrome?.search_placeholder ?? m.shell_commands_search_view({}, { locale }),
-    enterHint: "open",
+    enterHint: m.shell_commands_open_3({}, { locale }),
     description: source
       ? m.shell_commands_from({ value: envelope?.title ?? viewId, source }, { locale })
       : (envelope?.title ?? viewId),
@@ -378,12 +395,12 @@ export function viewDefinition(
 }
 
 function rowMatches(row: CmdPaletteViewRow, query: string, activeChip: string | null): boolean {
-  const normalized = query.trim().toLocaleLowerCase();
+  const normalized = foldSearchText(query.trim());
   const chipMatches = activeChip === null || row.keywords?.includes(activeChip);
   if (!chipMatches) return false;
   if (normalized === "") return true;
-  return [row.title, row.subtitle, ...(row.keywords ?? [])].some(value =>
-    value?.toLocaleLowerCase().includes(normalized)
+  return [row.title, row.subtitle, ...(row.keywords ?? [])].some(
+    value => value && searchTextIncludes(value, normalized)
   );
 }
 

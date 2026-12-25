@@ -100,6 +100,7 @@ A quiet check does not change the **Last activity** order.
 
    **Expected:** the same actions as the session's row in the list open: rename, copy its ID or
    title, continue or fork it, stop, archive, or delete it. Choosing one does not open the session.
+   An archived card leaves its column at once, and the confirmation offers **Undo**.
 
 5. Click a card.
 
@@ -210,7 +211,8 @@ The board selects cards the way the session list selects rows, and runs the same
 
    **Expected:** one toast reports the outcome. When some selected sessions do not take the action,
    it says how many were skipped and why, for example `2 skipped: 1 already archived, 1 child
-session follows its parent.`
+session follows its parent.` After an archive, the toast offers **Undo** for the sessions that it
+   archived.
 
 Rules worth knowing:
 
@@ -271,18 +273,18 @@ A new window starts at **All computers**.
 A card shows one status. In **Needs you** it is the reason you are needed; everywhere else it is the
 pull request signal that most needs attention.
 
-| Status            | Meaning                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Approval          | The agent is waiting for you to approve a tool call.                                        |
-| Input             | The agent asked you a question.                                                             |
-| Auth              | The provider needs you to sign in.                                                          |
-| Failed            | The session failed.                                                                         |
-| Checks failing    | At least one CI check failed on the PR head.                                                |
-| Changes requested | A reviewer requested changes.                                                               |
-| Conflicts         | The PR conflicts with its base branch.                                                      |
-| Ready to merge    | Open, not a draft, checks passing (or none), approved (or no review needed), and mergeable. |
-| Draft             | The PR is a draft.                                                                          |
-| Merged · Closed   | The PR is finished.                                                                         |
+| Status            | Meaning                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Approval          | The agent is waiting for you to approve a tool call.                                                                       |
+| Input             | The agent asked you a question.                                                                                            |
+| Auth              | The provider needs you to sign in.                                                                                         |
+| Failed            | The session failed.                                                                                                        |
+| Checks failing    | At least one CI check failed on the PR head. A canceled check does not count when a newer run of its workflow replaced it. |
+| Changes requested | A reviewer requested changes.                                                                                              |
+| Conflicts         | The PR conflicts with its base branch.                                                                                     |
+| Ready to merge    | Open, not a draft, checks passing (or none), approved (or no review needed), and mergeable.                                |
+| Draft             | The PR is a draft.                                                                                                         |
+| Merged · Closed   | The PR is finished.                                                                                                        |
 
 "Ready to merge" appears only when every one of those facts is known and fresh. If GitHub has not
 answered yet, or the last lookup failed, the card shows no status rather than guessing.

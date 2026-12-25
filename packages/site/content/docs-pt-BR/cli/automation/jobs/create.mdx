@@ -19,6 +19,7 @@ compozy automation jobs create [flags]
       --delivery-mode string        Modo de entrega da instância (check ou report_always)
       --enabled                     Criar a tarefa ativada ou desativada
       --expires-at string           Horário de expiração em RFC3339
+      --failure-limit int           Pausar a tarefa após esta quantidade de falhas seguidas (0 mantém a tarefa ativada) (padrão 5)
   -h, --help                        ajuda para create
       --ignore-quiet-window         Executar esta tarefa fora dos dias e horários ativos
       --loop string                 Nome do Loop. Escolha --loop ou --agent

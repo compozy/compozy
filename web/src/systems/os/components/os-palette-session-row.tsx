@@ -12,6 +12,7 @@ import {
 } from "@/systems/session";
 
 import { attentionOrderKey } from "../lib/attention-order";
+import { OsPaletteRowMark } from "./os-palette-row-mark";
 import { ProfileOwnerTag, type ProfileOwner } from "@/systems/profiles";
 import { AgentIdentityChip } from "@/systems/agent/components/agent-identity-mark";
 
@@ -43,9 +44,11 @@ export function OsPaletteSessionRow({ session, owner, workspaceLabel }: OsPalett
   const title = useSessionDisplayTitle(session);
   return (
     <>
-      <SessionBadgeGlyph badge={session.badge} waitingOn={waitingOn} />
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className="truncate text-small-body leading-none font-medium text-fg-strong">
+      <OsPaletteRowMark>
+        <SessionBadgeGlyph badge={session.badge} waitingOn={waitingOn} />
+      </OsPaletteRowMark>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-small-body leading-tight font-medium text-fg-strong">
           {title}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-eyebrow leading-snug text-subtle">

@@ -51,9 +51,6 @@ func DefaultWithHome(homePaths HomePaths) Config {
 			Soul:      DefaultSoulConfig(),
 			Heartbeat: DefaultHeartbeatConfig(),
 		},
-		Limits: LimitsConfig{
-			MaxConcurrentAgents: 20,
-		},
 		Session: defaultSessionConfig(),
 		Permissions: PermissionsConfig{
 			Mode: PermissionModeApproveAll,
@@ -65,6 +62,7 @@ func DefaultWithHome(homePaths HomePaths) Config {
 			},
 			Stdio:              DefaultMCPStdioConfig(),
 			StatusProbeTimeout: DefaultMCPStatusProbeTimeout,
+			ToolCallTimeout:    DefaultMCPToolCallTimeout,
 		},
 		Providers:     map[string]ProviderConfig{},
 		ModelCatalog:  DefaultModelCatalogConfig(),
@@ -108,9 +106,7 @@ func defaultObservabilityConfig() ObservabilityConfig {
 		RetentionDays:     7,
 		MaxGlobalBytes:    1 << 30,
 		AgentProbeTimeout: DefaultObservabilityAgentProbeTimeout,
-		Transcripts: ObservabilityTranscriptConfig{
-			Enabled: true, SegmentBytes: 1 << 20, MaxBytesPerSession: 256 << 20,
-		},
+		Transcripts:       defaultObservabilityTranscriptConfig(),
 		OTel: ObservabilityOTelConfig{
 			Protocol:       OTelProtocolHTTPProtobuf,
 			Traces:         true,
@@ -123,8 +119,12 @@ func defaultObservabilityConfig() ObservabilityConfig {
 	}
 }
 
+func defaultObservabilityTranscriptConfig() ObservabilityTranscriptConfig {
+	return ObservabilityTranscriptConfig{Enabled: true, SegmentBytes: 1 << 20, MaxBytesPerSession: 256 << 20}
+}
+
 func defaultLogConfig() LogConfig {
 	return LogConfig{
-		Level: configLogLevelInfo, MaxSizeMB: 10, MaxBackups: 5, MaxAgeDays: 30, CompressBackups: false,
+		Level: configLogLevelInfo, MaxSizeMB: 10, MaxBackups: 5, MaxAgeDays: 30, CompressBackups: true,
 	}
 }

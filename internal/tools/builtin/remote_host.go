@@ -110,6 +110,8 @@ const remoteStatusOutput = `{
 		"computer_id":{"type":"string"},
 		"name":{"type":"string"},
 		"enabled":{"type":"boolean"},
+		"diagnosis":{"type":"object","required":["code","message"],"additionalProperties":false,
+			"properties":{"code":{"type":"string"},"message":{"type":"string"}}},
 		"listener":{"type":"string"},
 		"direct":{"type":"object","required":["enabled"],"additionalProperties":false,
 			"properties":{"enabled":{"type":"boolean"},"addresses":{"type":"array","items":{"type":"string"}}}},
@@ -118,7 +120,8 @@ const remoteStatusOutput = `{
 				"enabled":{"type":"boolean"},
 				"state":{"type":"string"},
 				"hostname":{"type":["string","null"]},
-				"diagnosis":{"type":"string"}
+				"diagnosis":{"type":"string"},
+				"diagnosis_code":{"type":"string"}
 			}},
 		"entitlement":{"type":["object","null"],"required":["valid_until","plan"],"additionalProperties":false,
 			"properties":{"valid_until":{"type":"string","format":"date-time"},"plan":{"type":"string"}}},

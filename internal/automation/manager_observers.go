@@ -10,46 +10,6 @@ import (
 	"github.com/compozy/compozy/internal/session"
 )
 
-func (m *Manager) fireHookRecord(ctx context.Context, sessionID string, record hookspkg.HookRunRecord) error {
-	engine, runtimeCtx, ok := m.triggerRuntime()
-	if !ok {
-		return nil
-	}
-	mergedCtx, cancel := mergedRuntimeContext(ctx, runtimeCtx)
-	defer cancel()
-	_, err := engine.FireHookCompletion(mergedCtx, sessionID, record)
-	return err
-}
-
-func mergedRuntimeContext(parent context.Context, runtimeCtx context.Context) (context.Context, context.CancelFunc) {
-	if parent == nil {
-		if runtimeCtx == nil {
-			return nil, func() {}
-		}
-		return context.WithCancel(runtimeCtx)
-	}
-	if runtimeCtx == nil {
-		return parent, func() {}
-	}
-
-	mergedCtx, cancel := context.WithCancel(context.WithoutCancel(parent))
-	stopParent := context.AfterFunc(parent, cancel)
-	stopRuntime := context.AfterFunc(runtimeCtx, cancel)
-
-	if err := parent.Err(); err != nil {
-		cancel()
-	}
-	if err := runtimeCtx.Err(); err != nil {
-		cancel()
-	}
-
-	return mergedCtx, func() {
-		stopParent()
-		stopRuntime()
-		cancel()
-	}
-}
-
 func earliestNextFire(states []ScheduledJobState) (time.Time, bool) {
 	var (
 		next time.Time
@@ -73,13 +33,17 @@ type managerSessionObserver struct {
 
 func (o managerSessionObserver) OnSessionCreated(ctx context.Context, sess *session.Session) {
 	if o.manager != nil {
-		o.manager.fireSessionCreated(ctx, sess)
+		o.manager.fireSessionEvent(
+			ctx, sess, sessionEventCreated, "automation.manager.session_created_trigger_failed",
+		)
 	}
 }
 
 func (o managerSessionObserver) OnSessionStopped(ctx context.Context, sess *session.Session) {
 	if o.manager != nil {
-		o.manager.fireSessionStopped(ctx, sess)
+		o.manager.fireSessionEvent(
+			ctx, sess, sessionEventStopped, "automation.manager.session_stopped_trigger_failed",
+		)
 	}
 }
 
@@ -95,8 +59,8 @@ func (s managerHookTelemetrySink) WriteHookRecord(
 	sessionID string,
 	record hookspkg.HookRunRecord,
 ) error {
-	if s.manager == nil {
-		return nil
+	if s.manager != nil {
+		s.manager.fireHookRecord(ctx, sessionID, record)
 	}
-	return s.manager.fireHookRecord(ctx, sessionID, record)
+	return nil
 }

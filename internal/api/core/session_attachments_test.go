@@ -97,6 +97,56 @@ func TestSessionAttachmentHandlers(t *testing.T) {
 		}
 	})
 
+	// Invariant: an attachment address names its content, so a transcript row that mounts again does
+	// not download it again. A missing attachment is never cached.
+	t.Run("Should let a private cache keep the immutable bytes", func(t *testing.T) {
+		t.Parallel()
+		fixture := newSessionAttachmentFixture(t)
+		data := []byte("cached attachment")
+		ref, err := fixture.Store.Put(t.Context(), attachmentspkg.PutRequest{
+			WorkspaceID: "registry-workspace", SessionID: "sess-1", Name: "notes.txt", Data: data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		get := func(id, validator string) *httptest.ResponseRecorder {
+			t.Helper()
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				"/api/workspaces/workspace/sessions/sess-1/attachments/"+id+"/bytes",
+				http.NoBody,
+			)
+			if validator != "" {
+				request.Header.Set("If-None-Match", validator)
+			}
+			return serveSessionAttachmentRequest(t, fixture.Engine, request)
+		}
+
+		first := get(ref.ID, "")
+		tag := first.Header().Get("ETag")
+		if first.Code != http.StatusOK || !bytes.Equal(first.Body.Bytes(), data) || tag != `"`+ref.SHA256+`"` {
+			t.Fatalf("read = %d %q with ETag %q, want 200 %q with the digest", first.Code, first.Body, tag, data)
+		}
+		if got := first.Header().Get("Cache-Control"); got != "private, max-age=31536000, immutable" {
+			t.Fatalf("Cache-Control = %q, want a private immutable response", got)
+		}
+		if got := first.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
+		}
+		if same := get(ref.ID, tag); same.Code != http.StatusNotModified || same.Body.Len() != 0 {
+			t.Fatalf("read with the current validator = %d %q, want an empty 304", same.Code, same.Body)
+		}
+		if other := get(ref.ID, `"other"`); other.Code != http.StatusOK || !bytes.Equal(other.Body.Bytes(), data) {
+			t.Fatalf("read with another validator = %d %q, want 200 %q", other.Code, other.Body, data)
+		}
+		missing := get("att_"+strings.Repeat("0", 64), "")
+		if missing.Code != http.StatusNotFound || missing.Header().Get("Cache-Control") != "" {
+			t.Fatalf("missing read = %d with Cache-Control %q, want an uncached 404",
+				missing.Code, missing.Header().Get("Cache-Control"))
+		}
+	})
+
 	t.Run("Should reject an upload over the configured file ceiling", func(t *testing.T) {
 		t.Parallel()
 		fixture := newSessionAttachmentFixture(t)
@@ -300,6 +350,11 @@ func TestSessionAttachmentHandlers(t *testing.T) {
 				http.StatusNotFound,
 				readResponse.Body.String(),
 			)
+		}
+		var refusal contract.ErrorPayload
+		testutil.DecodeJSONResponse(t, readResponse, &refusal)
+		if refusal.Code != "attachment_not_found" {
+			t.Fatalf("read after delete code = %q, want attachment_not_found", refusal.Code)
 		}
 	})
 }

@@ -55,7 +55,10 @@ func (r *restartProgressRecorder) record(progress globaldb.MigrationProgress) {
 	}
 	r.lastWrite = now
 	var journal *RestartProgress
-	if !progress.Done {
+	if progress.Done {
+		// The next stage reports its first count at once, so observers do not keep the last one.
+		r.lastWrite = time.Time{}
+	} else {
 		journal = &RestartProgress{Stage: progress.Stage, Completed: progress.Completed, Total: progress.Total}
 	}
 	recorded, err := r.store.RecordProgress(r.operationID, journal)

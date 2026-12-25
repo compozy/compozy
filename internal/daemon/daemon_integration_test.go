@@ -2099,7 +2099,7 @@ body
 			windowObserver := newWindowManagerHookObserver(&bootState{
 				logger:         discardLogger(),
 				hookDispatcher: windowHookDispatcher,
-			})
+			}, store.DefaultProfileID)
 			type hookDelivery struct {
 				event  hookspkg.HookEvent
 				output string

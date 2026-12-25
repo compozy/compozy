@@ -99,6 +99,49 @@ func (g *ToolRuntimeRepo) UpdateProcessRecordState(ctx context.Context, update t
 	return nil
 }
 
+// SweepFinishedProcessRecords deletes one bounded batch of the finished records that are older than
+// cutoff. A running or interrupting record stays, because recovery still needs its process identity.
+func (g *ToolRuntimeRepo) SweepFinishedProcessRecords(
+	ctx context.Context,
+	cutoff time.Time,
+	limit int,
+) (int64, error) {
+	if err := g.checkReady(ctx, "sweep finished tool process records"); err != nil {
+		return 0, err
+	}
+	if cutoff.IsZero() {
+		return 0, errors.New("store: tool process retention cutoff is required")
+	}
+	if limit <= 0 {
+		return 0, errors.New("store: tool process retention limit must be positive")
+	}
+	cutoffValue := store.FormatTimestamp(cutoff)
+	expired, err := g.readQueries.HasFinishedToolProcessBefore(ctx, cutoffValue)
+	if err != nil {
+		return 0, fmt.Errorf("store: find expired tool process records: %w", err)
+	}
+	if expired == 0 {
+		return 0, nil
+	}
+	var deleted int64
+	err = g.writeBackground(
+		ctx,
+		"sweep finished tool process records",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			var deleteErr error
+			deleted, deleteErr = sqlcgen.New(tx).DeleteFinishedToolProcessesBefore(
+				ctx,
+				sqlcgen.DeleteFinishedToolProcessesBeforeParams{Cutoff: cutoffValue, BatchSize: int64(limit)},
+			)
+			return deleteErr
+		},
+	)
+	if err != nil {
+		return 0, fmt.Errorf("store: sweep finished tool process records: %w", err)
+	}
+	return deleted, nil
+}
+
 // ListProcessRecords returns process records matching the query.
 func (g *ToolRuntimeRepo) ListProcessRecords(
 	ctx context.Context,

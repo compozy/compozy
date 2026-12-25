@@ -259,6 +259,10 @@ describe("ProviderDetailDialog", () => {
     ).toBeVisible();
     const warning = /clears credential slots and unsaved keys from this draft/i;
     expect(screen.getByText(warning)).toBeVisible();
+    // An arrow key changes the mode at once, so the chosen card must carry the warning too.
+    expect(
+      screen.getByTestId("settings-providers-editor-auth-mode-bound_secret")
+    ).toHaveAccessibleDescription(warning);
     expect(
       screen.getByTestId("settings-providers-editor-auth-mode-native_cli")
     ).toHaveAccessibleDescription(warning);

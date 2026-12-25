@@ -12,9 +12,11 @@ func sessionMoveToProfileDescriptor() toolspkg.Descriptor {
 		"Copy a stopped user session into another profile and archive the original. The copy is a fork "+
 			"owned by target_profile (a profile name) that carries the conversation; the original keeps its "+
 			"profile and history. A worktree is released and its branch checked out again in a new worktree "+
-			"owned by the target profile. Refused for the calling session, a running, archived, or child "+
+			"owned by the target profile. Git-ignored files such as .env.local are copied to the new worktree. "+
+			"Folders named in session.move.ignored_regenerable, such as node_modules, are not copied. "+
+			"Refused for the calling session, a running, archived, or child "+
 			"session, live descendants, unarchived descendants outside its subagent archive family, or a worktree "+
-			"with uncommitted changes. "+
+			"with uncommitted changes or with more ignored files than a move can copy. "+
 			"Stopped subagents in its archive family are archived with the original. "+
 			"Archived, stopped descendants stay in the source profile. An agent session also "+
 			"needs permission to write to the target profile. Not session_move, which only places a session "+

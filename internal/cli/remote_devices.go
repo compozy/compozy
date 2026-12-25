@@ -18,11 +18,14 @@ func newRemoteDevicesCommand(deps commandDeps) *cobra.Command {
 	cmd.AddCommand(
 		remoteVerb(deps, "list", "List devices and local approvals", cobra.NoArgs, runRemoteDevices),
 		newRemoteDeviceScopesCommand(deps),
-		remoteVerb(
+		confirmedRemoteVerb(
 			deps,
 			"revoke <device>",
 			"Revoke a device on your account",
 			cobra.ExactArgs(1),
+			func(args []string) string {
+				return fmt.Sprintf(humanLabel("The device %s loses access to your account. Revoke it?"), args[0])
+			},
 			runRemoteDeviceRevoke,
 		),
 		remoteDeviceDecision(deps, "approve", true),

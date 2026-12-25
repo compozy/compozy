@@ -9,7 +9,7 @@ Copiar uma sessão parada para outro perfil e arquivar a original
 
 ### Sinopse
 
-Copie uma sessão de usuário parada para outro perfil e arquive a original. A cópia pertence ao perfil de destino e preserva a conversa. A original mantém seu perfil, histórico e uso anterior. A worktree é liberada e a branch ganha uma nova worktree no perfil de destino. O comando recusa sessões ativas, arquivadas ou filhas, descendentes ativos e descendentes não arquivados fora da família de arquivamento dos subagentes. Também recusa worktrees com alterações sem commit. Subagentes parados da família de arquivamento são arquivados junto com a original. Descendentes arquivados e parados ficam no perfil de origem. Para colocar a sessão em uma pasta, use session move.
+Copie uma sessão de usuário parada para outro perfil e arquive a original. A cópia pertence ao perfil de destino e preserva a conversa. A original mantém seu perfil, histórico e uso anterior. A worktree é liberada e a branch ganha uma nova worktree no perfil de destino. Arquivos ignorados pelo Git, como .env.local, são copiados para a nova worktree. As pastas indicadas em session.move.ignored_regenerable, como node_modules, não são copiadas. O comando recusa sessões ativas, arquivadas ou filhas, descendentes ativos e descendentes não arquivados fora da família de arquivamento dos subagentes. Também recusa worktrees com alterações sem commit ou com mais arquivos ignorados do que a mudança consegue copiar. Subagentes parados da família de arquivamento são arquivados junto com a original. Descendentes arquivados e parados ficam no perfil de origem. Para colocar a sessão em uma pasta, use session move.
 
 ```
 compozy session move-to-profile <id> <profile> [flags]

@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 func spawnDetachedLoggedProcess(
@@ -23,13 +24,9 @@ func spawnDetachedLoggedProcess(
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(req.LogPath), 0o755); err != nil {
-		return nil, fmt.Errorf("procutil: create log directory for %q: %w", req.LogPath, err)
-	}
-
-	logFile, err := os.OpenFile(req.LogPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logFile, err := OpenBoundedLog(req.LogPath)
 	if err != nil {
-		return nil, fmt.Errorf("procutil: open log %q: %w", req.LogPath, err)
+		return nil, err
 	}
 
 	logInfo, err := logFile.Stat()
@@ -52,14 +49,15 @@ func spawnDetachedLoggedProcess(
 		return nil, errors.Join(err, closeDetachedLaunchHandles(stdinFile, logFile, req.LogPath))
 	}
 
-	// CREATE_NEW_PROCESS_GROUP detaches the daemon from the parent CLI's
-	// process group so Ctrl+C events sent to the CLI are not forwarded to
-	// the daemon. Unix uses Setpgid: true for the same effect.
+	// CREATE_NEW_PROCESS_GROUP keeps Ctrl+C of the launcher away from the daemon.
+	// CREATE_NO_WINDOW gives the daemon its own console without a window, because
+	// Windows ends every process of a console that closes. Unix uses Setsid for
+	// both. HideWindow stays off: this launch also starts the desktop app.
 	process, err := startDetachedProcess(binary, launchArgv(binary, req.Args), &os.ProcAttr{
 		Env:   launchSandbox(req.Sandbox),
 		Files: []*os.File{stdinFile, logFile, logFile},
 		Sys: &syscall.SysProcAttr{
-			CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
+			CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.CREATE_NO_WINDOW,
 		},
 	})
 	if err != nil {

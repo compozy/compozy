@@ -38,6 +38,9 @@ func (d *Daemon) newDaemonMCPToolProvider(
 			return authorizeMCPAuthNetwork(ctx, state, cfg)
 		}),
 		mcppkg.WithAuthRenewalOnStatus(state.mcpAuthRenewal.schedule),
+		mcppkg.WithToolCallTimeout(state.cfg.MCP.ToolCallTimeout),
+		mcppkg.WithStdioSessionPool(state.mcpStdioPool),
+		mcppkg.WithRemoteSessionPool(state.mcpRemoteSessions),
 	}
 	if d != nil && d.getenv != nil {
 		options = append(options, mcppkg.WithSecretLookup(d.getenv))
@@ -49,9 +52,6 @@ func (d *Daemon) newDaemonMCPToolProvider(
 		state.mcpRuntimeHealth = mcppkg.NewRuntimeHealthRegistry()
 	}
 	options = append(options, mcppkg.WithRuntimeHealthRegistry(state.mcpRuntimeHealth))
-	if state.mcpStdioPool != nil {
-		options = append(options, mcppkg.WithStdioSessionPool(state.mcpStdioPool))
-	}
 	if store, ok := state.registry.(mcpauth.TokenStore); ok {
 		options = append(
 			options,

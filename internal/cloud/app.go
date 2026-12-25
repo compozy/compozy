@@ -105,7 +105,7 @@ func Open(ctx context.Context, cfg Config) (*App, error) {
 	a.router = api.NewRouter(db, a.Keys, a.Control.Ready, a.draining.Load, a.now)
 	a.router.Observe(metrics, a.reporter)
 	a.router.SetRevision(cfg.Revision)
-	a.router.UseSigningKeySource(a.currentSigningKeys)
+	a.router.UseSigningKeySource(a.currentSigningKeys, a.probeSigningKeys)
 	domain := cloudflare.ProductionDomain
 	if cfg.Auth != nil && cfg.Auth.HostedDomain != "" {
 		domain = cfg.Auth.HostedDomain
@@ -242,7 +242,7 @@ func (a *App) runBillingReconciliation(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := a.Billing.Reconcile(ctx); err != nil && ctx.Err() == nil {
-				a.logger.WarnContext(ctx, "Stripe subscription reconciliation failed")
+				a.logger.WarnContext(ctx, "Stripe subscription reconciliation failed", "cause", observe.ErrorClass(err))
 				a.reporter.Capture(ctx, "stripe_reconciliation", observe.Client{})
 			}
 		}
@@ -257,7 +257,8 @@ func (a *App) runComplimentaryReconciliation(ctx context.Context) {
 		err := a.Billing.ReconcileComplimentary(work)
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			a.logger.WarnContext(ctx, "Complimentary entitlement reconciliation failed")
+			a.logger.WarnContext(
+				ctx, "Complimentary entitlement reconciliation failed", "cause", observe.ErrorClass(err))
 		}
 		select {
 		case <-ctx.Done():
@@ -277,7 +278,7 @@ func (a *App) runStoreReconciliation(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := a.Billing.ReconcileStore(ctx); err != nil && ctx.Err() == nil {
-				a.logger.WarnContext(ctx, "Store subscription reconciliation failed")
+				a.logger.WarnContext(ctx, "Store subscription reconciliation failed", "cause", observe.ErrorClass(err))
 				a.reporter.Capture(ctx, "store_reconciliation", observe.Client{})
 			}
 		}
@@ -290,7 +291,7 @@ func (a *App) runStoreLapses(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if err := a.Billing.ReconcileStoreLapses(ctx); err != nil && ctx.Err() == nil {
-			a.logger.WarnContext(ctx, "Store subscription lapse failed")
+			a.logger.WarnContext(ctx, "Store subscription lapse failed", "cause", observe.ErrorClass(err))
 		}
 		select {
 		case <-ctx.Done():
@@ -306,7 +307,7 @@ func (a *App) runBillingJobs(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if err := a.Billing.RunBillingJobs(ctx); err != nil && ctx.Err() == nil {
-			a.logger.WarnContext(ctx, "Billing job run failed")
+			a.logger.WarnContext(ctx, "Billing job run failed", "cause", observe.ErrorClass(err))
 		}
 		select {
 		case <-ctx.Done():
@@ -337,7 +338,7 @@ func (a *App) runAuthCleanup(ctx context.Context) {
 			err := a.Auth.Sweep(job)
 			cancel()
 			if err != nil && ctx.Err() == nil {
-				a.logger.Warn("Cloud auth cleanup failed")
+				a.logger.WarnContext(ctx, "Cloud auth cleanup failed", "cause", observe.ErrorClass(err))
 			}
 		}
 	}
@@ -352,7 +353,7 @@ func (a *App) runRetention(ctx context.Context) {
 			a.Store.SweepDeletedAccounts(job, now))
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			a.logger.Warn("Cloud security event retention failed", "error", err)
+			a.logger.WarnContext(ctx, "Cloud security event retention failed", "cause", observe.ErrorClass(err))
 		}
 		timer := time.NewTimer(interval)
 		select {
@@ -372,7 +373,7 @@ func (a *App) runHostedTunnelSweep(ctx context.Context) {
 		err := errors.Join(a.tunnels.SweepHostedTunnels(work), a.tunnels.LogHostedTunnelCapacity(work))
 		cancel()
 		if err != nil && ctx.Err() == nil {
-			a.logger.WarnContext(ctx, "Hosted tunnel maintenance failed")
+			a.logger.WarnContext(ctx, "Hosted tunnel maintenance failed", "cause", observe.ErrorClass(err))
 			a.reporter.Capture(ctx, "hosted_tunnel_maintenance", observe.Client{})
 		}
 		select {
@@ -383,7 +384,15 @@ func (a *App) runHostedTunnelSweep(ctx context.Context) {
 	}
 }
 func (a *App) currentSigningKeys(ctx context.Context) (remoteproto.JWKS, error) {
-	retired, err := a.Store.RetiredSigningKeys(ctx)
+	return a.filterSigningKeys(a.Store.RetiredSigningKeys(ctx))
+}
+
+func (a *App) probeSigningKeys(ctx context.Context) error {
+	_, err := a.filterSigningKeys(a.Store.ProbeRetiredSigningKeys(ctx))
+	return err
+}
+
+func (a *App) filterSigningKeys(retired []string, err error) (remoteproto.JWKS, error) {
 	if err != nil {
 		return remoteproto.JWKS{}, err
 	}

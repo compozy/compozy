@@ -5,12 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
 var _ store.SessionStatusRowsReader = (*SessionRepo)(nil)
 var _ store.SessionFailureSummaryReader = (*SessionRepo)(nil)
+
+const sessionFailedWhere = "failure_kind IS NOT NULL AND failure_kind <> '' AND trim(failure_kind) <> ''"
 
 // SessionStatusRows omits histories, runtime options and authority projections.
 func (g *SessionRepo) SessionStatusRows(
@@ -73,7 +76,7 @@ func (g *SessionRepo) SessionFailureSummary(
 		return result, err
 	}
 	where, args := store.BuildClauses(store.ReadScopeClause("profile_id", scope))
-	where = append(where, "failure_kind IS NOT NULL AND failure_kind <> '' AND trim(failure_kind) <> ''")
+	where = append(where, sessionFailedWhere)
 	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return result, fmt.Errorf("store: begin failure summary: %w", err)
@@ -98,6 +101,7 @@ func (g *SessionRepo) SessionFailureSummary(
 	if result.Total == 0 {
 		return result, tx.Commit()
 	}
+	where = append(where, "trim(failure_kind) <> '"+string(store.FailureCanceled)+"'")
 	// dynamic-sql: select only the ten failure details within the same scoped snapshot.
 	rows, err = tx.QueryContext(
 		ctx,
@@ -153,4 +157,82 @@ func scanSessionFailureCounts(rows *sql.Rows) (result store.SessionFailureSummar
 		result.ByKind[kind] = count
 	}
 	return result, rows.Err()
+}
+
+// SessionFailuresSince implements store.SessionFailureSummaryReader.
+func (g *SessionRepo) SessionFailuresSince(
+	ctx context.Context, scope store.ReadScope, since time.Time,
+) (counts []store.SessionFailureCount, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("store: read session failures since %s: %w", store.FormatTimestamp(since), err)
+		}
+	}()
+	if err := g.checkReady(ctx, "recent session failures"); err != nil {
+		return nil, err
+	}
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	where, args := store.BuildClauses(store.ReadScopeClause("profile_id", scope))
+	// dynamic-sql: the failure window follows the caller's profile selection.
+	rows, err := g.readDB.QueryContext(ctx, store.AppendWhere(
+		"SELECT trim(failure_kind), COUNT(1), MAX(updated_at) FROM sessions",
+		append(where, sessionFailedWhere, "updated_at >= ?"),
+	)+" GROUP BY 1 ORDER BY 1", append(args, store.FormatTimestamp(since))...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var item store.SessionFailureCount
+		var last string
+		if err := rows.Scan(&item.Kind, &item.Count, &last); err != nil {
+			return nil, err
+		}
+		if item.LastAt, err = store.ParseTimestamp(last); err != nil {
+			return nil, err
+		}
+		counts = append(counts, item)
+	}
+	return counts, rows.Err()
+}
+
+// SessionUseSince implements store.SessionFailureSummaryReader.
+func (g *SessionRepo) SessionUseSince(
+	ctx context.Context, scope store.ReadScope, since time.Time,
+) (uses []store.SessionUse, err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("store: read session use since %s: %w", store.FormatTimestamp(since), err)
+		}
+	}()
+	if err := g.checkReady(ctx, "recent session use"); err != nil {
+		return nil, err
+	}
+	if err := scope.Validate(); err != nil {
+		return nil, err
+	}
+	where, args := store.BuildClauses(store.ReadScopeClause("profile_id", scope))
+	// dynamic-sql: the use window follows the caller's profile selection.
+	rows, err := g.readDB.QueryContext(ctx, store.AppendWhere(
+		"SELECT agent_name, provider, MAX(COALESCE(last_update_at, updated_at)) FROM sessions",
+		append(where, "COALESCE(last_update_at, updated_at) >= ?"),
+	)+" GROUP BY agent_name, provider ORDER BY agent_name, provider", append(args, store.FormatTimestamp(since))...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		var item store.SessionUse
+		var last string
+		if err := rows.Scan(&item.AgentName, &item.Provider, &last); err != nil {
+			return nil, err
+		}
+		if item.LastAt, err = store.ParseTimestamp(last); err != nil {
+			return nil, err
+		}
+		uses = append(uses, item)
+	}
+	return uses, rows.Err()
 }

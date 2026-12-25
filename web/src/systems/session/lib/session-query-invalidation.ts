@@ -1,6 +1,7 @@
 import type { InvalidateOptions, Query, QueryClient, QueryKey } from "@tanstack/react-query";
 
 import { queryKeyComputerId, type ComputerId } from "@/lib/computer-scope";
+import { rereadWithoutAbort } from "@/lib/reread-without-abort";
 import { PROFILE_AGGREGATE } from "@/systems/profiles";
 
 import { isSessionUnavailable } from "../adapters/session-api-errors";
@@ -85,15 +86,44 @@ export function invalidateSessionMutationQueries(
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
+  return invalidateSessionReads(
+    queryClient,
+    sessionMutationReads(workspaceId, [sessionId], computerId)
+  );
+}
+
+function sessionMutationReads(
+  workspaceId: string,
+  sessionIds: readonly string[],
+  computerId?: ComputerId
+): QueryKey[] {
   const keys = sessionKeys.forComputer(computerId);
-  return invalidateSessionReads(queryClient, [
-    keys.detail(workspaceId, sessionId),
-    // The profile-enforced by-id entries hold the same session under whichever
-    // lens read it. A mutation knows the session, not the lens, so it sweeps the
-    // whole family rather than guessing which one is on screen.
-    keys.byIdRoot(sessionId),
+  return [
+    ...sessionIds.flatMap(sessionId => [
+      keys.detail(workspaceId, sessionId),
+      // The profile-enforced by-id entries hold the same session under whichever
+      // lens read it. A mutation knows the session, not the lens, so it sweeps the
+      // whole family rather than guessing which one is on screen.
+      keys.byIdRoot(sessionId),
+    ]),
     ...sessionCatalogScopes(workspaceId, computerId),
-  ]);
+  ];
+}
+
+/**
+ * Rereads what a confirmed change touched, and settles only when each read on screen started after
+ * the change. A plain invalidation can join a read in progress that still has the old rows.
+ */
+export function rereadSessionMutationQueries(
+  queryClient: QueryClient,
+  workspaceId: string,
+  sessionIds: readonly string[],
+  computerId?: ComputerId
+): Promise<void> {
+  return rereadWithoutAbort(
+    queryClient,
+    sessionReadFilter(queryClient, sessionMutationReads(workspaceId, sessionIds, computerId))
+  );
 }
 
 // A Query belongs to one cache and includes the full computer, scope and filter identity.
@@ -188,12 +218,10 @@ export function invalidateSessionUsageQueries(
   computerId?: ComputerId
 ): Promise<void> {
   const keys = sessionKeys.forComputer(computerId);
-  return invalidateSessionReads(
-    queryClient,
-    [],
-    [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)],
-    { cancelRefetch: true }
-  );
+  const reads = [keys.usage(workspaceId, sessionId), keys.usageTurns(workspaceId, sessionId)];
+  return rereadWithoutAbort(queryClient, {
+    predicate: query => reads.some(key => sameSessionReadKey(query.queryKey, key)),
+  });
 }
 
 export function invalidateSessionMonitorsQueries(
@@ -202,12 +230,10 @@ export function invalidateSessionMonitorsQueries(
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
-  return invalidateSessionReads(
-    queryClient,
-    [],
-    [sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId)],
-    { cancelRefetch: true }
-  );
+  const monitors = sessionKeys.forComputer(computerId).monitors(workspaceId, sessionId);
+  return rereadWithoutAbort(queryClient, {
+    predicate: query => sameSessionReadKey(query.queryKey, monitors),
+  });
 }
 
 /** The session's process list and the operator's left-running aggregate it feeds. */
@@ -262,17 +288,25 @@ export function invalidateSessionReads(
   exact: readonly QueryKey[] = [],
   options?: InvalidateOptions
 ): Promise<void> {
-  // Resource/session identities differ near the tail; avoid traversing the
-  // shared workspace prefix for each unrelated retained read.
-  return queryClient.invalidateQueries(
-    {
-      predicate: query =>
-        (exact.some(key => sameSessionReadKey(query.queryKey, key)) ||
-          prefixes.some(key => queryKeyHasScope(query.queryKey, key))) &&
-        !isSettledForeignByIdRead(queryClient, query),
-    },
-    { cancelRefetch: false, ...options }
-  );
+  return queryClient.invalidateQueries(sessionReadFilter(queryClient, prefixes, exact), {
+    cancelRefetch: false,
+    ...options,
+  });
+}
+
+// Resource/session identities differ near the tail; avoid traversing the
+// shared workspace prefix for each unrelated retained read.
+function sessionReadFilter(
+  queryClient: QueryClient,
+  prefixes: readonly QueryKey[],
+  exact: readonly QueryKey[] = []
+) {
+  return {
+    predicate: (query: Query) =>
+      (exact.some(key => sameSessionReadKey(query.queryKey, key)) ||
+        prefixes.some(key => queryKeyHasScope(query.queryKey, key))) &&
+      !isSettledForeignByIdRead(queryClient, query),
+  };
 }
 
 function sameSessionReadKey(left: QueryKey, right: QueryKey): boolean {

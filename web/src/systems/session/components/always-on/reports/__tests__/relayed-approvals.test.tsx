@@ -1,4 +1,5 @@
 // Invariant: a relayed ask is answered on the session that asked, and only a main session relays.
+import { LocaleProvider } from "@compozy/i18n/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -88,6 +89,41 @@ describe("Relayed approvals", () => {
     await waitFor(() => expect(reads.approve).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.getByTestId("permission-allow-once")).toBeEnabled());
     expect(screen.queryByText(/You allowed/)).toBeNull();
+  });
+
+  it.each([
+    [
+      "en",
+      1,
+      "One request is waiting for you, from a session Triage Lead started. Nothing moves until you answer.",
+    ],
+    [
+      "en",
+      2,
+      "Two requests are waiting for you, from sessions Triage Lead started. Nothing moves until you answer.",
+    ],
+    [
+      "pt-BR",
+      1,
+      "Uma solicitação está aguardando você, de uma sessão que Triage Lead iniciou. Nada avança até você responder.",
+    ],
+    [
+      "pt-BR",
+      2,
+      "Duas solicitações estão aguardando você, de sessões que Triage Lead iniciou. Nada avança até você responder.",
+    ],
+  ] as const)("Should say in %s that %d asks wait", async (locale, count, sentence) => {
+    reads.pending.mockResolvedValue(
+      ["int-1", "int-2"].slice(0, count).map(id => ask({ interaction_id: id }))
+    );
+    const { container } = render(
+      <LocaleProvider locale={locale}>
+        <RelayedWaitingMarker sessionId="sess-main" workspaceId="ws-1" />
+      </LocaleProvider>,
+      { wrapper }
+    );
+
+    await waitFor(() => expect(container).toHaveTextContent(sentence));
   });
 
   it("Should leave this session's own asks to its own dock", async () => {

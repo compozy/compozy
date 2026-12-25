@@ -53,13 +53,13 @@ Antes de iniciar o processo, o driver ACP verifica os seguintes requisitos.
 - Cada diretório adicional não vazio deve ter um caminho absoluto e apontar para um diretório existente.
 - Após resolver os links simbólicos, o driver remove os diretórios adicionais duplicados.
 - O driver ignora diretórios adicionais iguais à raiz principal do workspace.
-- O modo de permissão deve ser `deny-all`, `approve-reads` ou `approve-all`.
+- O modo de permissão deve ser um dos [modos de permissão](/docs/sessions/permissions#permission-modes): `deny-all`, `approve-reads`, `approve-edits`, `auto` ou `approve-all`.
 
 ## Comandos de provider em delegações
 
 Para sessões filhas com limites criadas por `compozy spawn` ou `compozy__session_spawn`, prevalece o comando explícito do agente da sessão filha. Ao selecionar outro provider no runtime, o sistema usa o comando desse provider e descarta o comando do provider original.
 
-Uma sessão filha sem comando próprio herda o comando efetivo da sessão que a criou quando ambas usam o mesmo provider de CLI nativa, a mesma política de diretório do operador, o mesmo workspace e o mesmo perfil. As políticas de runtime e ambiente também precisam ser compatíveis. Por exemplo, uma sessão mãe vinculada à conta B delega para B mesmo quando o comando global aponta para a conta A. Uma sessão filha vinculada explicitamente à conta C continua usando C. Providers com segredo vinculado ou diretório isolado mantêm os próprios limites de autenticação.
+Uma sessão filha sem comando próprio herda o comando efetivo da sessão que a criou quando ambas usam o mesmo provider de CLI nativa, a mesma política de diretório do operador, o mesmo workspace e o mesmo perfil. As políticas de runtime e ambiente também precisam ser compatíveis. Por exemplo, uma sessão pai vinculada à conta B delega para B mesmo quando o comando global aponta para a conta A. Uma sessão filha vinculada explicitamente à conta C continua usando C. Providers com segredo vinculado ou diretório isolado mantêm os próprios limites de autenticação.
 
 O runtime em execução preserva uma cópia do comando resolvido. Após uma parada ou reinicialização do daemon, a retomada reavalia a linhagem de criação com a configuração atual do agente e do provider. Se a sessão criadora tiver sido excluída, a filha usa a própria configuração e registra `session.provider_route.creator_unavailable`. O sistema não persiste comandos brutos nem credenciais para preservar os dados da sessão excluída.
 
@@ -168,11 +168,13 @@ O CompozyOS aplica seu modo de permissão estático aos modos de sessão ACP qua
 
 Se o provider não anunciar um modo compatível com essa mediação, o CompozyOS usa o mapeamento estático abaixo.
 
-| Permissão do CompozyOS | Nomes dos modos ACP que o CompozyOS tenta usar                                                 |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `approve-all`          | `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
-| `approve-reads`        | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
-| `deny-all`             | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
+| Permissão do CompozyOS | Nomes dos modos ACP que o CompozyOS tenta usar                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `approve-all`          | `agent`, `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
+| `auto`                 | O modo de revisor do provider, depois os nomes de `approve-edits`                                       |
+| `approve-edits`        | `acceptEdits`, `accept-edits`, `workspace-write`, `accept_edits`, `auto_edit`                           |
+| `approve-reads`        | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
+| `deny-all`             | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
 
 Se nenhum modo informado corresponder, o CompozyOS ignora `session/set_mode` e mantém sua política de permissões para as requisições recebidas. As verificações de acesso ao sistema de arquivos usam a raiz principal do workspace como sandbox.
 
@@ -204,15 +206,23 @@ Falhas de inicialização seguem o mesmo fluxo de limpeza. Se a inicialização 
 
 ## Criação segura de sessões filhas por agentes
 
-Um agente ativo pode solicitar uma sessão filha por `compozy spawn`. Nessa modalidade, o CompozyOS valida a identidade de quem fez a chamada, exige TTL positivo e impede que a filha tenha a função de coordenador. As permissões da filha devem estar contidas nas da sessão mãe. A filha herda o workspace da mãe, a menos que `--workspace` indique outro com autorização da política de acesso a workspaces.
+Um agente ativo pode solicitar uma sessão filha por `compozy spawn`. Nessa modalidade, o CompozyOS valida a identidade de quem fez a chamada, exige TTL positivo e impede que a filha tenha a função de coordenador. As permissões da filha devem estar contidas nas da sessão pai. A filha herda o workspace da sessão pai, a menos que `--workspace` indique outro com autorização da política de acesso a workspaces.
 
 A solicitação pode substituir o provider, o modelo, o esforço de raciocínio e a velocidade do runtime da sessão filha. Os campos omitidos seguem os padrões do agente indicado e do workspace.
 
-A mesma solicitação pode herdar as permissões concedidas à sessão mãe, vincular a filha ao próprio worktree e enviar o primeiro prompt com acompanhamento de resposta.
+A mesma solicitação pode herdar as permissões concedidas à sessão pai, vincular a filha ao próprio worktree e enviar o primeiro prompt com acompanhamento de resposta.
 
-O CompozyOS registra essas sessões como `spawned`, com a linhagem da sessão mãe e da raiz, profundidade, função, TTL e metadados de permissão. A profundidade máxima é `1` e o limite padrão por sessão mãe é de `5` filhas. Quando a sessão mãe para ou o TTL expira, a limpeza libera qualquer concessão ativa de execução de Loop antes de parar a filha.
+O CompozyOS registra essas sessões como `spawned`, com a linhagem da sessão pai e da raiz, profundidade, função, TTL e metadados de permissão. A profundidade máxima é `1` e o limite padrão por sessão pai é de `5` filhas. Quando a sessão pai para ou o TTL expira, a limpeza libera qualquer concessão ativa de execução de Loop antes de parar a filha.
 
 Consulte [Criação segura de sessões](/docs/sessions/safe-spawn) para ver as flags do comando, as restrições e os hooks de ciclo de vida.
+
+## Primeira instalação de adaptadores pelo npm
+
+Para comandos de pacote com `npx`, o CompozyOS prepara o pacote antes de iniciar a negociação do Agent Client Protocol (ACP). A preparação tem um prazo próprio de cinco minutos, que inclui a espera por outra preparação. A inicialização do ACP mantém o prazo de 30 segundos. O sistema preserva o comando configurado, o seletor de versão do pacote, o diretório de trabalho e o ambiente. O seletor `@latest` continua acompanhando os lançamentos.
+
+Binários locais e comandos com `--no-install` mantêm a forma de busca do npm. A preparação usa as opções `--package` e `--call` do npm. O sistema aceita argumentos posicionais comuns, as opções `--package` e `-p` e a combinação de pacote com `--call`. Use `--option=value` para opções adicionais do npm. Opções desconhecidas com valor separado seguem sem preparação para preservar o comportamento dos comandos existentes.
+
+Se o pacote não for instalado ou não responder, siga [O pacote npm do provedor não inicia](/docs/operations/troubleshooting#the-npm-package-of-the-provider-does-not-start).
 
 ## Casos especiais
 
@@ -236,11 +246,3 @@ Consulte [Criação segura de sessões](/docs/sessions/safe-spawn) para ver as f
 - [Providers](/docs/agents/providers) lista os comandos dos providers integrados.
 - [Ciclo de vida da sessão](/docs/sessions/lifecycle) explica como uma sessão persistente do CompozyOS gerencia o processo criado.
 - [Criação segura de sessões](/docs/sessions/safe-spawn) descreve as sessões filhas iniciadas por agentes.
-
-### Primeira instalação de adaptadores pelo npm
-
-Para comandos de pacote com `npx`, o CompozyOS prepara o pacote antes de iniciar a negociação do Agent Client Protocol (ACP). A preparação tem um prazo próprio de cinco minutos, que inclui a espera por outra preparação. A inicialização do ACP mantém o prazo de 30 segundos. O sistema preserva o comando configurado, o seletor de versão do pacote, o diretório de trabalho e o ambiente. O seletor `@latest` continua acompanhando os lançamentos.
-
-Binários locais e comandos com `--no-install` mantêm a forma de busca do npm. A preparação usa as opções `--package` e `--call` do npm. O sistema aceita argumentos posicionais comuns, as opções `--package` e `-p` e a combinação de pacote com `--call`. Use `--option=value` para opções adicionais do npm. Opções desconhecidas com valor separado seguem sem preparação para preservar o comportamento dos comandos existentes.
-
-Uma instalação interrompida pode deixar um bloqueio do npm. Tente iniciar a sessão novamente. O npm pode recuperar o bloqueio abandonado dentro do prazo de preparação. Não exclua o cache do npm. Se a inicialização continuar excedendo o prazo, a falha da sessão e `compozy doctor` mostrarão instruções de recuperação. Execute o comando do adaptador configurado localmente para diagnosticar falhas no registro ou no sistema de arquivos. Depois, tente de novo. Não é preciso reiniciar o CompozyOS.

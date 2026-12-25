@@ -17,6 +17,7 @@ import type {
 } from "../lib/mcp-editor-model";
 
 import { MCPFieldLabel } from "./mcp-editor-fields";
+import { MCPLaunchFields } from "./mcp-editor-launch-section";
 
 export interface MCPEditorProcessSectionProps {
   draft: MCPDraft;
@@ -27,8 +28,8 @@ export interface MCPEditorProcessSectionProps {
 }
 
 /**
- * More options for a local program: ordered arguments, settings it reads, and the names of the
- * keys it needs (their values live in "Key it needs").
+ * More options for a local program: ordered arguments, settings it reads, the names of the keys it
+ * needs (their values live in "Key it needs"), its start folder and its home folder.
  *
  * Only stdio carries these — `toRequest` omits command, args, env, and secret_env entirely on a
  * remote definition — so the caller renders this only while the local transport is selected.
@@ -56,6 +57,7 @@ export function MCPEditorProcessSection({
         errors={errors.secretEnv}
         onChange={secretEnv => onChange(current => ({ ...current, secretEnv }))}
       />
+      <MCPLaunchFields draft={draft} onChange={onChange} />
     </div>
   );
 }
@@ -72,7 +74,9 @@ function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: strin
       <div className="flex flex-col gap-1.5" data-testid="settings-mcp-servers-editor-args-list">
         {args.map((arg, index) => (
           <div key={rowKeys.keys[index]} className="flex items-center gap-2">
-            <span className="w-5 text-center font-mono text-caption text-subtle">{index + 1}</span>
+            <span className="w-5 text-center font-mono text-form-hint text-subtle">
+              {index + 1}
+            </span>
             <Input
               className="flex-1 font-mono"
               aria-label={m.settings_mcp_argument_value({ value: String(index + 1) }, { locale })}
@@ -107,7 +111,7 @@ function ArgsEditor({ args, onChange }: { args: string[]; onChange: (next: strin
           type="button"
           variant="ghost"
           size="sm"
-          className="justify-self-start"
+          className="self-start"
           data-testid="settings-mcp-servers-editor-args-add"
           onClick={() => {
             rowKeys.append();
@@ -204,6 +208,7 @@ function EnvEditor({
           type="button"
           variant="ghost"
           size="sm"
+          className="self-start"
           data-testid="settings-mcp-servers-editor-env-add"
           onClick={() => {
             rowKeys.append();

@@ -11,7 +11,12 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  foldSearchText,
+  searchTextIncludes,
   SearchInput,
+  Skeleton,
+  SkeletonRegion,
+  SkeletonRows,
   Spinner,
   useVirtualList,
   VirtualList,
@@ -33,6 +38,12 @@ import {
   BrowserLoginImportFailureAlert,
   BrowserLoginSourceSelect,
 } from "./browser-login-import-consent";
+
+/** The list shows nine rows of 32 px. A longer list scrolls. */
+const LIST_ROW = 32;
+const LIST_ROWS = 9;
+/** Select all is one row, with the 8 px gap to the list. */
+const LIST_HEAD = LIST_ROW + 8;
 
 /** Limits an import to the sites that the operator selects. It closes when the import starts. */
 export function BrowserLoginImportSites({ login }: { login: BrowserLoginImport }) {
@@ -75,14 +86,7 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
         )}
       </Alert>
     );
-  if (!sites.items)
-    return (
-      <p role="status" className="flex items-center gap-2 text-small-body text-muted-foreground">
-        <Spinner aria-hidden className="size-3.5" />
-        {m.browser_login_import_loading_sites({}, { locale })}
-      </p>
-    );
-  if (!sites.items.length)
+  if (sites.items && !sites.items.length)
     return (
       <p className="text-small-body text-muted-foreground">
         {m.browser_login_import_empty({ browser: loginBrowserName(login.browser) }, { locale })}
@@ -91,15 +95,15 @@ function SitesBody({ login }: { login: BrowserLoginImport }) {
   return <SiteChoice login={login} items={sites.items} />;
 }
 
-function SiteChoice({ login, items }: { login: BrowserLoginImport; items: BrowserLoginSite[] }) {
+/**
+ * What the import copies and its actions. They stay in place while the list loads, so the dialog
+ * keeps its height and the focus stays on a control. `items` is absent until the list arrives.
+ */
+function SiteChoice({ login, items }: { login: BrowserLoginImport; items?: BrowserLoginSite[] }) {
   const locale = useLocale();
-  const [search, setSearch] = useState("");
   const [changed, setChanged] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const isSelected = (item: BrowserLoginSite) => changed.get(item.site) ?? item.selected;
-  const term = search.trim().toLowerCase();
-  const shown = term ? items.filter(({ site }) => site.toLowerCase().includes(term)) : items;
-  const shownSelected = shown.filter(isSelected).length;
-  const selected = items.flatMap(item => (isSelected(item) ? [item.site] : []));
+  const selected = (items ?? []).flatMap(item => (isSelected(item) ? [item.site] : []));
   function select(targets: readonly BrowserLoginSite[], value: boolean) {
     setChanged(previous => {
       const next = new Map(previous);
@@ -108,39 +112,14 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items: Browse
     });
   }
   const { failure } = login;
+  const browser = loginBrowserName(login.browser);
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-2">
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          aria-label={m.browser_login_import_search_sites({}, { locale })}
-          placeholder={m.browser_login_import_search_sites({}, { locale })}
-        />
-        {shown.length > 0 ? (
-          <>
-            <label className="flex h-8 items-center gap-2 border-b border-line-soft px-2 text-small-body font-medium text-fg">
-              <Checkbox
-                checked={shownSelected === shown.length}
-                indeterminate={shownSelected > 0 && shownSelected < shown.length}
-                disabled={login.busy}
-                onCheckedChange={checked => select(shown, checked === true)}
-              />
-              {m.browser_login_import_select_all({}, { locale })}
-            </label>
-            <SiteList
-              items={shown}
-              disabled={login.busy}
-              isSelected={isSelected}
-              onSelect={(item, value) => select([item], value)}
-            />
-          </>
-        ) : (
-          <p role="status" className="px-2 py-6 text-center text-small-body text-muted-foreground">
-            {m.browser_login_import_no_sites_found({}, { locale })}
-          </p>
-        )}
-      </div>
+      {items ? (
+        <SitePicker items={items} disabled={login.busy} isSelected={isSelected} onSelect={select} />
+      ) : (
+        <SitePickerSkeleton />
+      )}
       <BrowserLoginImportFailureAlert failure={failure} browser={login.browser} />
       <BrowserLoginImportConsent cover={{ kind: "sites" }} login={login} />
       <DialogFooter>
@@ -153,18 +132,106 @@ function SiteChoice({ login, items }: { login: BrowserLoginImport; items: Browse
         >
           {m.browser_cancel({}, { locale })}
         </Button>
-        {selected.length > 0 && canRetryImport(failure) && (
+        {canRetryImport(failure) && (
           <Button
             type="button"
             size="sm"
-            disabled={login.busy}
+            disabled={login.busy || selected.length === 0}
             onClick={() => void login.begin({ kind: "sites", sites: selected })}
           >
             {login.phase === "starting" && <Spinner aria-hidden className="size-3.5" />}
-            {importSitesText(selected.length, locale)}
+            {selected.length > 0
+              ? importSitesText(selected.length, locale)
+              : m.browser_login_import_import_from_chrome({ browser }, { locale })}
           </Button>
         )}
       </DialogFooter>
+    </>
+  );
+}
+
+/** A search keeps the height of the complete list, so the dialog does not move under the pointer. */
+function SitePicker({
+  items,
+  disabled,
+  isSelected,
+  onSelect,
+}: {
+  items: readonly BrowserLoginSite[];
+  disabled: boolean;
+  isSelected: (item: BrowserLoginSite) => boolean;
+  onSelect: (items: readonly BrowserLoginSite[], value: boolean) => void;
+}) {
+  const locale = useLocale();
+  const [search, setSearch] = useState("");
+  const term = foldSearchText(search.trim());
+  const shown = term ? items.filter(({ site }) => searchTextIncludes(site, term)) : items;
+  const shownSelected = shown.filter(isSelected).length;
+  const minHeight = LIST_HEAD + Math.min(items.length, LIST_ROWS) * LIST_ROW;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        aria-label={m.browser_login_import_search_sites({}, { locale })}
+        placeholder={m.browser_login_import_search_sites({}, { locale })}
+      />
+      <div className="flex min-w-0 flex-col gap-2" style={{ minHeight }}>
+        {shown.length > 0 ? (
+          <>
+            <label className="flex h-8 items-center gap-2 border-b border-line-soft px-2 text-small-body font-medium text-fg">
+              <Checkbox
+                checked={shownSelected === shown.length}
+                indeterminate={shownSelected > 0 && shownSelected < shown.length}
+                disabled={disabled}
+                onCheckedChange={checked => onSelect(shown, checked === true)}
+              />
+              {m.browser_login_import_select_all({}, { locale })}
+            </label>
+            <SiteList
+              items={shown}
+              disabled={disabled}
+              isSelected={isSelected}
+              onSelect={(item, value) => onSelect([item], value)}
+            />
+          </>
+        ) : (
+          <p role="status" className="m-auto text-center text-small-body text-muted-foreground">
+            {m.browser_login_import_no_sites_found({}, { locale })}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The shape of a full list, because a browser profile has more sites than the list shows at once. */
+function SitePickerSkeleton() {
+  const locale = useLocale();
+  return (
+    <SkeletonRegion
+      label={m.browser_login_import_loading_sites({}, { locale })}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <Skeleton className="h-search w-full" />
+      <SkeletonRows
+        rowClassName="h-8 flex-row items-center border-b border-line-soft px-2"
+        count={1}
+      >
+        <SiteSkeleton />
+      </SkeletonRows>
+      <SkeletonRows rowClassName="h-8 flex-row items-center px-2" count={LIST_ROWS}>
+        <SiteSkeleton />
+      </SkeletonRows>
+    </SkeletonRegion>
+  );
+}
+
+function SiteSkeleton() {
+  return (
+    <>
+      <Skeleton className="size-4 shrink-0 rounded-xs" />
+      <Skeleton className="h-3 w-36" />
     </>
   );
 }
@@ -181,7 +248,7 @@ function SiteList({
   onSelect: (item: BrowserLoginSite, value: boolean) => void;
 }) {
   const locale = useLocale();
-  const list = useVirtualList({ items, getKey: ({ site }) => site, estimateSize: () => 32 });
+  const list = useVirtualList({ items, getKey: ({ site }) => site, estimateSize: () => LIST_ROW });
   return (
     <VirtualList
       list={list}

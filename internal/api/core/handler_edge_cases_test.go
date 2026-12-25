@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -282,7 +283,7 @@ func TestConversionAndStatusHelpers(t *testing.T) {
 				SpawnRole:       session.SpawnRoleAutoTitle,
 			},
 		},
-	}, "ws_alpha", store.ReadScope{ProfileID: store.DefaultProfileID})
+	}, "ws_alpha", store.ReadScope{ProfileID: store.DefaultProfileID}, 0)
 	if len(sessions) != 1 || sessions[0].ID != "sess-1" {
 		t.Fatalf("SessionPayloadsForWorkspace() = %#v", sessions)
 	}
@@ -792,8 +793,38 @@ func TestBaseHandlersWorkspaceFilteringAndDefaults(t *testing.T) {
 			Config contract.ConfigRuntimeStatusPayload `json:"config"`
 		}
 		testutil.DecodeJSONResponse(t, errorRecorder, &errorPayload)
-		if errorPayload.Config.Status != "error" || errorPayload.Config.ApplyState != "unavailable" {
-			t.Fatalf("config status = %#v, want unavailable error", errorPayload.Config)
+		if errorPayload.Config.Status != "error" || errorPayload.Config.ApplyState != "unavailable" ||
+			errorPayload.Config.Validated ||
+			!strings.Contains(errorPayload.Config.ValidationError, "active config state unavailable") {
+			t.Fatalf("config status = %#v, want an unavailable error with its cause", errorPayload.Config)
+		}
+
+		// Invariant: doctor never reports a broken config file as valid.
+		doctorRecorder := performRequest(t, errorFixture.Engine, http.MethodGet, "/doctor?only=config", nil)
+		var doctorPayload contract.DoctorPayload
+		testutil.DecodeJSONResponse(t, doctorRecorder, &doctorPayload)
+		if len(doctorPayload.Items) != 1 || doctorPayload.Items[0].Severity != contract.SeverityError ||
+			doctorPayload.Items[0].SuggestedCommand != "compozy config validate" {
+			t.Fatalf("doctor config items = %#v, want the config error and its next command", doctorPayload.Items)
+		}
+	})
+
+	t.Run("Should warn about config that waits for a restart and refuse an unknown filter", func(t *testing.T) {
+		t.Parallel()
+
+		doctorRecorder := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=config", nil)
+		var doctorPayload contract.DoctorPayload
+		testutil.DecodeJSONResponse(t, doctorRecorder, &doctorPayload)
+		if len(doctorPayload.Items) != 1 || doctorPayload.Items[0].Code != contract.CodeConfigRestartRequired ||
+			doctorPayload.Items[0].SuggestedCommand != "compozy daemon restart" {
+			t.Fatalf("doctor config items = %#v, want the pending restart", doctorPayload.Items)
+		}
+
+		unknownRecorder := performRequest(t, fixture.Engine, http.MethodGet, "/doctor?only=providers", nil)
+		if unknownRecorder.Code != http.StatusBadRequest ||
+			!strings.Contains(unknownRecorder.Body.String(), "runtime.providers") {
+			t.Fatalf("unknown filter = %d %s, want 400 with the valid names",
+				unknownRecorder.Code, unknownRecorder.Body.String())
 		}
 	})
 
@@ -2032,9 +2063,10 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 
 		events := make(chan session.CatalogEvent, 3)
 		events <- session.CatalogEvent{
-			Kind:        session.CatalogEventUpserted,
-			WorkspaceID: "ws_beta",
-			SessionID:   "sess_beta",
+			Kind:         session.CatalogEventUpserted,
+			WorkspaceID:  "ws_beta",
+			SessionID:    "sess_beta",
+			TurnProgress: true,
 		}
 		events <- session.CatalogEvent{
 			Kind:        session.CatalogEventDeleted,
@@ -2095,6 +2127,9 @@ func TestBaseHandlersStreamSessionCatalog(t *testing.T) {
 		body := resp.Body.String()
 		if strings.Contains(body, `"source_session_id"`) {
 			t.Fatalf("direct attention included a source session: %s", body)
+		}
+		if strings.Count(body, `"activity_only"`) != 1 || !strings.Contains(body, `"activity_only":true`) {
+			t.Fatalf("only the wake of a running turn must say activity_only: %s", body)
 		}
 		for _, want := range []string{
 			"event: session_catalog_changed",
@@ -2435,6 +2470,58 @@ func TestBaseHandlersStreamAccountTransports(t *testing.T) {
 	}
 }
 
+// Invariant: an upgraded event stream sends heartbeat comments that a browser page can see, and a
+// heartbeat never mixes with the frame of an event.
+// Owner: shared HTTP/UDS handlers; canonical stream handler edge suite.
+func TestBaseHandlersEventStreamHeartbeat(t *testing.T) {
+	t.Parallel()
+	t.Run("Should send complete heartbeats between the events of an upgraded stream", func(t *testing.T) {
+		t.Parallel()
+		const total = 200
+		events := make(chan account.Event)
+		handlers := core.NewBaseHandlers(&core.BaseHandlerConfig{
+			EventStreamPingInterval: time.Millisecond,
+			Account: accountStreamStub{subscribe: func(string) (account.Subscription, error) {
+				return account.Subscription{Events: events, Close: func() {}}, nil
+			}},
+		})
+		router := gin.New()
+		router.GET("/account/stream", handlers.StreamAccount)
+		server := httptest.NewServer(router)
+		t.Cleanup(server.Close)
+		connection := dialEventStream(t, server.URL, "/account/stream")
+		if err := connection.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for index := range total {
+				select {
+				case events <- account.Event{ID: strconv.Itoa(index), Event: "account_changed"}:
+				case <-t.Context().Done():
+					return
+				}
+			}
+		}()
+
+		var received, heartbeats int
+		for received < total || heartbeats == 0 {
+			_, payload, err := connection.ReadMessage()
+			if err != nil {
+				t.Fatalf("read frame after %d events and %d heartbeats: %v", received, heartbeats, err)
+			}
+			switch frame := string(payload); {
+			case frame == ": heartbeat\n\n":
+				heartbeats++
+			case strings.HasPrefix(frame, fmt.Sprintf("id: %d\n", received)) &&
+				strings.Count(frame, "\n\n") == 1 && strings.HasSuffix(frame, "\n\n"):
+				received++
+			default:
+				t.Fatalf("frame after %d events = %q", received, frame)
+			}
+		}
+	})
+}
+
 // Invariant: explicit refresh distinguishes missing branches, unavailable providers and cached facts.
 // Owner: shared HTTP/UDS handlers; canonical session handler edge suite.
 func TestBaseHandlersRefreshSessionPullRequest(t *testing.T) {
@@ -2543,6 +2630,7 @@ func TestSessionPayloadOptionalRelations(t *testing.T) {
 				t.Context(),
 				reader,
 				&session.Info{ID: "detail", Name: "Detail"},
+				0,
 			)
 			if err != nil || payload.ID != "detail" || payload.Name != "Detail" || payload.Queue == nil ||
 				payload.Queue.Cap != 7 {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/compozy/compozy/internal/api/core"
@@ -22,6 +23,7 @@ import (
 	"github.com/compozy/compozy/internal/config"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
+	hookspkg "github.com/compozy/compozy/internal/hooks"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -60,7 +62,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 			{ID: "ws-archived", Name: "Archived", RootDir: t.TempDir(), ArchivedAt: &archivedAt},
 		},
 	}
-	resolver := daemonWorktreeWorkspaceResolver{resolver: stub, homePaths: homePaths}
+	resolver := &daemonWorktreeWorkspaceResolver{resolver: stub, homePaths: homePaths}
 
 	got, err := resolver.ResolveWorktreeWorkspace(t.Context(), resolved.ID, "")
 	if err != nil {
@@ -86,7 +88,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 			profileStub := &daemonWorktreeResolverStub{resolved: resolved, profiled: workspacepkg.ResolvedWorkspace{
 				ID: resolved.ID, Name: resolved.Name, RootDir: workspaceRoot, Config: profileConfig,
 			}}
-			profileResolver := daemonWorktreeWorkspaceResolver{resolver: profileStub, homePaths: homePaths,
+			profileResolver := &daemonWorktreeWorkspaceResolver{resolver: profileStub, homePaths: homePaths,
 				profileNames: loopProfileNameResolverStub{"profile-owner": "owner"}}
 			got, err := profileResolver.ResolveWorktreeWorkspace(t.Context(), resolved.ID, "profile-owner")
 			if err != nil || profileStub.profileName != "owner" || got.Root != workspaceRoot ||
@@ -126,7 +128,7 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 			profileStub := &daemonWorktreeResolverStub{
 				listed: []workspacepkg.Workspace{{ID: resolved.ID, Name: resolved.Name, RootDir: root}},
 			}
-			profileResolver := daemonWorktreeWorkspaceResolver{
+			profileResolver := &daemonWorktreeWorkspaceResolver{
 				resolver: profileStub, homePaths: paths,
 				trashProfiles: func(context.Context) ([]profilepkg.Profile, error) {
 					return []profilepkg.Profile{
@@ -153,12 +155,63 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 		},
 	)
 
-	empty := daemonWorktreeWorkspaceResolver{homePaths: homePaths}
+	empty := &daemonWorktreeWorkspaceResolver{homePaths: homePaths}
 	if _, err := empty.ResolveWorktreeWorkspace(t.Context(), "missing", ""); !errors.Is(
 		err, worktree.ErrNotFound,
 	) {
 		t.Fatalf("ResolveWorktreeWorkspace(nil) error = %v, want ErrNotFound", err)
 	}
+}
+
+func TestDaemonWorktreeHookDispatcher(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should let the profile of a discovered checkout refuse its removal", func(t *testing.T) {
+		t.Parallel()
+		var seen []hookspkg.WorktreePreRemovePayload
+		hooks := hookspkg.NewHooks(
+			hookspkg.WithLogger(discardLogger()),
+			hookspkg.WithNativeDeclarations([]hookspkg.HookDecl{{
+				Name: "keep-checkouts", Event: hookspkg.HookWorktreePreRemove, Mode: hookspkg.HookModeSync,
+				HookPlacement: &hookspkg.HookPlacement{ProfileID: "profile-marketing"},
+				ExecutorKind:  hookspkg.HookExecutorNative,
+			}}),
+			hookspkg.WithExecutorResolver(func(hookspkg.HookDecl) (hookspkg.Executor, error) {
+				return hookspkg.NewTypedNativeExecutor(func(
+					_ context.Context, _ hookspkg.RegisteredHook, payload hookspkg.WorktreePreRemovePayload,
+				) (hookspkg.WorktreeControlPatch, error) {
+					seen = append(seen, payload)
+					return hookspkg.WorktreeControlPatch{Deny: true, DenyReason: "kept for review"}, nil
+				}), nil
+			}),
+		)
+		t.Cleanup(hooks.Close)
+		if err := hooks.Rebuild(t.Context()); err != nil {
+			t.Fatalf("Rebuild() error = %v", err)
+		}
+		dispatcher := daemonWorktreeHookDispatcher{hooks: hooks}
+		for _, tc := range []struct {
+			profileID string
+			denied    bool
+		}{
+			{profileID: "profile-marketing", denied: true},
+			{profileID: store.DefaultProfileID},
+		} {
+			verdict, err := dispatcher.DispatchWorktreeHook(t.Context(), worktree.HookRequest{
+				Event: worktree.EventPreRemove,
+				Payload: worktree.HookPreRemovePayload{
+					Worktree:   worktree.HookWorktree{ProfileID: tc.profileID, WorkspaceID: "ws-1", Name: "stray"},
+					Discovered: true,
+				},
+			})
+			if err != nil || verdict.Denied != tc.denied {
+				t.Fatalf("DispatchWorktreeHook(%s) = %#v, %v, want denied %t", tc.profileID, verdict, err, tc.denied)
+			}
+		}
+		if len(seen) != 1 || !seen[0].Discovered || seen[0].Worktree.Name != "stray" {
+			t.Fatalf("pre-remove payloads = %#v, want one discovered checkout", seen)
+		}
+	})
 }
 
 func TestDaemonExecutionWorktreesResolveServiceAfterConsumerBoot(t *testing.T) {
@@ -445,6 +498,39 @@ type profileMoveWorktreeStub struct {
 	removes    int
 	createErrs []error
 	creates    []worktree.CreateOptions
+	ignored    worktree.IgnoredMoveInventory
+	filesErr   error
+	fileCalls  []string
+	// regenerable is the folder list that the last count or copy received.
+	regenerable []string
+}
+
+func (s *profileMoveWorktreeStub) MeasureKeptFiles(
+	_ context.Context, _, worktreeID string, regenerable []string,
+) (worktree.IgnoredMoveInventory, error) {
+	s.fileCalls, s.regenerable = append(s.fileCalls, "measure "+worktreeID), regenerable
+	return s.ignored, s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) KeepFiles(
+	_ context.Context, _, worktreeID, key string, regenerable []string,
+) error {
+	s.fileCalls, s.regenerable = append(s.fileCalls, "keep "+worktreeID+" "+key), regenerable
+	return s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) PlaceKeptFiles(_ context.Context, _, worktreeID, key string) error {
+	s.fileCalls = append(s.fileCalls, "place "+worktreeID+" "+key)
+	return s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) ListKeptFiles() ([]string, error) {
+	return []string{"wt-kept"}, s.filesErr
+}
+
+func (s *profileMoveWorktreeStub) DropKeptFiles(key string) error {
+	s.fileCalls = append(s.fileCalls, "drop "+key)
+	return s.filesErr
 }
 
 func (s *profileMoveWorktreeStub) Get(context.Context, string, string) (*worktree.Worktree, error) {
@@ -522,6 +608,79 @@ func TestDaemonProfileMoveWorktrees(t *testing.T) {
 		refusal, ok := errors.AsType[*session.ProfileMoveError](err)
 		if !ok || refusal.Reason != session.ProfileMoveRefusalWorktreeDirty || stub.removes != 1 {
 			t.Fatalf("release error = %v removals = %d, want one worktree_dirty refusal", err, stub.removes)
+		}
+	})
+
+	t.Run("Should refuse ignored files that a move cannot copy", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name    string
+			ignored worktree.IgnoredMoveInventory
+			err     error
+			want    []string
+		}{
+			{name: "within the limits", ignored: worktree.IgnoredMoveInventory{Count: 2, Bytes: worktree.KeptFilesMaxBytes}},
+			{
+				name:    "above the size limit",
+				ignored: worktree.IgnoredMoveInventory{Count: 3, Bytes: worktree.KeptFilesMaxBytes + 1},
+				want:    []string{"3 ignored paths", "10240 MiB", "session.move.ignored_regenerable"},
+			},
+			{
+				name:    "counted in part",
+				ignored: worktree.IgnoredMoveInventory{Count: 4, Bytes: 5 << 20, BytesPartial: true},
+				want:    []string{"4 ignored paths", "at least 5 MiB"},
+			},
+			{name: "unreadable", err: errors.New("permission denied"), want: []string{"permission denied"}},
+		} {
+			stub := &profileMoveWorktreeStub{ignored: tt.ignored, filesErr: tt.err}
+			err := resolverFor(stub).CheckProfileMoveFiles(t.Context(), "ws", "wt-src")
+			if !slices.Contains(stub.regenerable, "node_modules") {
+				t.Fatalf("%s: regenerable folders = %v, want the defaults", tt.name, stub.regenerable)
+			}
+			if len(tt.want) == 0 {
+				if err != nil {
+					t.Fatalf("%s: CheckProfileMoveFiles() error = %v", tt.name, err)
+				}
+				continue
+			}
+			refusal, ok := errors.AsType[*session.ProfileMoveError](err)
+			if !ok || refusal.Reason != session.ProfileMoveRefusalWorktreeIgnoredFiles {
+				t.Fatalf("%s: CheckProfileMoveFiles() error = %v, want worktree_ignored_files", tt.name, err)
+			}
+			for _, text := range tt.want {
+				if !strings.Contains(refusal.Message, text) {
+					t.Fatalf("%s: message = %q, want %q", tt.name, refusal.Message, text)
+				}
+			}
+		}
+	})
+
+	t.Run("Should keep, return and delete the ignored files under the key of the move", func(t *testing.T) {
+		t.Parallel()
+		state := &bootState{}
+		state.cfg.Session.Move.IgnoredRegenerable = []string{"cache"}
+		stub := &profileMoveWorktreeStub{}
+		resolver := daemonSessionWorktreeResolver{state: state, lookup: func() sessionWorktreeLookup { return stub }}
+		keys, listErr := resolver.ListProfileMoveFiles(t.Context())
+		if err := errors.Join(
+			listErr,
+			resolver.KeepProfileMoveFiles(t.Context(), "ws", "wt-src", "wt-target"),
+			resolver.PlaceProfileMoveFiles(t.Context(), "ws", "wt-target", "wt-target"),
+			resolver.DropProfileMoveFiles(t.Context(), "wt-target"),
+		); err != nil {
+			t.Fatalf("move files error = %v", err)
+		}
+		if want := []string{"keep wt-src wt-target", "place wt-target wt-target", "drop wt-target"}; !slices.Equal(
+			stub.fileCalls, want,
+		) || !slices.Equal(stub.regenerable, []string{"cache"}) || !slices.Equal(keys, []string{"wt-kept"}) {
+			t.Fatalf("calls = %v, regenerable %v, keys %v", stub.fileCalls, stub.regenerable, keys)
+		}
+		stub.filesErr = errors.New("no space left on device")
+		err := resolver.KeepProfileMoveFiles(t.Context(), "ws", "wt-src", "wt-target")
+		refusal, ok := errors.AsType[*session.ProfileMoveError](err)
+		if !ok || refusal.Reason != session.ProfileMoveRefusalWorktreeIgnoredFiles ||
+			!strings.Contains(refusal.Message, "no space left on device") {
+			t.Fatalf("KeepProfileMoveFiles() error = %v, want worktree_ignored_files with the cause", err)
 		}
 	})
 
@@ -1208,6 +1367,14 @@ func (s *subagentWorktreeServiceStub) ObserveForgeStatus(
 	return s.forge, s.forgeErr
 }
 
+// heldGitRunner answers every origin read only after the channel closes.
+type heldGitRunner chan struct{}
+
+func (r heldGitRunner) Run(context.Context, string, ...string) ([]byte, []byte, error) {
+	<-r
+	return []byte("https://forge.test/acme/project.git"), nil, nil
+}
+
 // Invariant: only a named non-default branch is snapshotted, and readiness fails closed.
 // Owner: daemon Git and forge adapters; canonical worktree composition suite.
 func TestSessionPullRequestAdapters(t *testing.T) {
@@ -1265,7 +1432,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		prs := worktree.NewPullRequestService(t.Context(), nil, nil, git, nil)
 		t.Cleanup(prs.Close)
-		adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+		adapter := sessionPullRequestAdapter{service: prs, resolver: &daemonWorktreeWorkspaceResolver{
 			resolver: stub, homePaths: testHomePaths(t),
 		}}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
@@ -1310,7 +1477,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		prs := worktree.NewPullRequestService(ctx, nil, nil, git, nil)
 		t.Cleanup(prs.Close)
-		adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+		adapter := sessionPullRequestAdapter{service: prs, resolver: &daemonWorktreeWorkspaceResolver{
 			resolver: stub, homePaths: testHomePaths(t),
 		}}
 		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
@@ -1345,6 +1512,54 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 	})
 
+	// Invariant: Git that does not answer delays a session list once for all its workspaces, and each
+	// workspace wakes its readers when the answer arrives.
+	t.Run("Should list sessions while Git still reads the origins of many workspaces", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			git := make(heldGitRunner)
+			var mu sync.Mutex
+			changed := make(map[string]bool)
+			prs := worktree.NewPullRequestService(t.Context(), nil, nil, git, func(workspaceID string) {
+				mu.Lock()
+				defer mu.Unlock()
+				changed[workspaceID] = true
+			}, worktree.WithDisplayWait(time.Second))
+			t.Cleanup(prs.Close)
+			stub := &daemonWorktreeRegistrationStub{registered: workspacepkg.Workspace{ID: "ws-a", RootDir: "/ws-a"}}
+			for _, id := range []string{"ws-a", "ws-b", "ws-c"} {
+				stub.listed = append(stub.listed, workspacepkg.Workspace{ID: id, RootDir: "/" + id})
+			}
+			adapter := sessionPullRequestAdapter{
+				service: prs, resolver: &daemonWorktreeWorkspaceResolver{resolver: stub},
+			}
+			started := time.Now()
+			keys, defaults := adapter.CatalogRepositories(t.Context(), store.ReadScope{AllProfiles: true}, nil)
+			if waited := time.Since(started); waited != time.Second || len(keys) != 0 ||
+				!slices.Equal(defaults["ws-c"], []string{"main", "master"}) {
+				t.Errorf("waited %s, keys = %v, defaults = %v", waited, keys, defaults)
+			}
+			topic := session.BranchKey{WorkspaceID: "ws-a", Branch: "topic"}
+			for _, views := range []map[session.BranchKey]session.PullRequestView{
+				adapter.PullRequests(t.Context(), []session.BranchKey{topic}),
+				adapter.PullRequestsWithRefresh(t.Context(), []session.BranchKey{topic}, nil),
+			} {
+				if lookup := views[topic].Lookup; lookup.State != session.LookupPending || lookup.Cause != "" {
+					t.Errorf("lookup before the origin is known = %#v, want pending", lookup)
+				}
+			}
+			close(git)
+			synctest.Wait()
+			mu.Lock()
+			woken := len(changed)
+			mu.Unlock()
+			keys, _ = adapter.CatalogRepositories(t.Context(), store.ReadScope{AllProfiles: true}, nil)
+			if woken != 3 || len(keys) != 3 || keys["ws-c"] != "forge.test/acme/project" {
+				t.Errorf("woken workspaces = %d, keys = %v", woken, keys)
+			}
+		})
+	})
+
 	// Invariant: local repository identity and substring paging cross branch slashes without forge access.
 	t.Run("Should search local branches across path separators", func(t *testing.T) {
 		t.Parallel()
@@ -1359,7 +1574,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			}
 		}
 		paths := testHomePaths(t)
-		resolver := daemonWorktreeWorkspaceResolver{
+		resolver := &daemonWorktreeWorkspaceResolver{
 			homePaths: paths,
 			resolver: &daemonWorktreeResolverStub{
 				resolved: workspacepkg.ResolvedWorkspace{
@@ -1430,7 +1645,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 				t.Fatal(err)
 			}
 			paths := testHomePaths(t)
-			resolver := daemonWorktreeWorkspaceResolver{homePaths: paths, resolver: &daemonWorktreeResolverStub{
+			resolver := &daemonWorktreeWorkspaceResolver{homePaths: paths, resolver: &daemonWorktreeResolverStub{
 				resolved: workspacepkg.ResolvedWorkspace{
 					ID:      "ws",
 					RootDir: root,
@@ -1568,6 +1783,18 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		}
 		if branch, err := reader.CurrentBranch(t.Context(), root); err != nil || branch != "" {
 			t.Fatalf("origin default=%q %v", branch, err)
+		}
+		for _, args := range [][]string{
+			{"symbolic-ref", "--delete", "refs/remotes/origin/HEAD"},
+			{"remote", "add", "upstream", "https://forge.test/acme/project.git"},
+			{"symbolic-ref", "refs/remotes/upstream/HEAD", "refs/remotes/upstream/topic"},
+		} {
+			if _, _, err := runner.Run(t.Context(), root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if branch, err := reader.CurrentBranch(t.Context(), root); err != nil || branch != "" {
+			t.Fatalf("default of another remote=%q %v", branch, err)
 		}
 		if branch, err := reader.CurrentBranch(t.Context(), t.TempDir()); err != nil || branch != "" {
 			t.Fatalf("nonrepo=%q %v", branch, err)

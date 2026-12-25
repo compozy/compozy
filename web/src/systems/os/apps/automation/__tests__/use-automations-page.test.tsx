@@ -419,7 +419,10 @@ describe("useAutomationsPage", () => {
 
     await act(async () => result.current.toggleEnabled(digest, false));
     await waitFor(() =>
-      expect(mocks.toast.error).toHaveBeenCalledWith("Couldn't turn off morning-digest. Try again.")
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "Couldn't turn off morning-digest. Try again.",
+        expect.anything()
+      )
     );
     expect(result.current.items.find(item => item.id === "morning-digest")?.enabled).toBe(true);
   });

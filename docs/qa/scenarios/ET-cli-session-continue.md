@@ -48,7 +48,7 @@ agents (acpmock or real Codex + Claude):
    `derivation`.
 6. The source's `max_sequence`, `epoch`, `generation`, runtime, and `meta.json` bytes are unchanged.
 7. `compozy logs --session <child> --type session.derived -o json` shows one event.
-8. Usage errors exit 2: no `--agent` (`cli: --agent is required`), `--route 2 --speed fast` (route/runtime
+8. Usage errors exit 2: no `--agent` (`error: --agent is required`), `--route 2 --speed fast` (route/runtime
    rule), `--expected-epoch 3` alone (fence rule). `--agent nope` prints
    `Error: agent_not_found: no agent named "nope"` and exits 1 (daemon errors print `<code>: <message>`).
 

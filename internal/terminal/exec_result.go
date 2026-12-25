@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	terminalpty "github.com/compozy/compozy/internal/terminal/pty"
 	"github.com/compozy/compozy/internal/toolruntime"
 )
 
@@ -61,7 +62,8 @@ func cleanupExecRun(ctx context.Context, run *execRun, cause error) error {
 		return cause
 	}
 	cleanupCtx, cancelCleanup := boundedCleanupContext(ctx, processCleanupTimeout)
-	cleanupErr := cleanupProcess(cleanupCtx, item.proc)
+	// TERM gives the command a grace period to release its locks and files before the kill.
+	cleanupErr := cleanupProcess(cleanupCtx, item.proc, terminalpty.SignalTERM)
 	if !run.lifecycleStarted {
 		item.manager.releaseWorktreeAfterExit(item.proc, item.worktreeRelease)
 	}

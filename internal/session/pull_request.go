@@ -117,14 +117,15 @@ func BoardColumnFor(badge Badge, prState PullRequestState) BoardColumn {
 	return BoardDone
 }
 
-// PullRequestRepositoryReader resolves current identities for linked work.
+// PullRequestRepositoryReader resolves current identities for writes of linked work.
 // A nil workspace list selects all readable workspaces. Missing keys never match.
 type PullRequestRepositoryReader interface {
 	RepositoryKeys(context.Context, store.ReadScope, []string) map[string]string
 }
 
-// pullRequestCatalogReader resolves identities and default branches from the same
-// workspace roots. A nil workspace list selects all, an empty list selects none.
+// pullRequestCatalogReader resolves the identities and default branches that lists show from the
+// same workspace roots. It can answer with the last known values. A nil workspace list selects
+// all, an empty list selects none.
 type pullRequestCatalogReader interface {
 	CatalogRepositories(context.Context, store.ReadScope, []string) (map[string]string, map[string][]string)
 }

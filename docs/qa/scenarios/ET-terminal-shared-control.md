@@ -35,8 +35,9 @@ Walk:
    workspace and profile; confirm every interactive surface accepts input immediately.
 2. Submit distinct newline-terminated markers from all participants while output is live; confirm every
    marker arrives once and whole, and the journal attributes each completed command to its sender.
-3. Keep an authorized agent bound to the same terminal and write through `compozy__terminal_write`; confirm
-   the write is accepted without claim, yield, takeover, or a terminal-scoped typing grant.
+3. Keep an authorized agent bound to the same terminal and write through `compozy__terminal_write`; approve
+   the call when the permission level of the agent asks, and confirm the write is accepted without claim,
+   yield, takeover, or a terminal-scoped typing grant.
 4. Resize from different interactive participants, answer one hidden input request from a participant
    other than its creator, send a signal, and close from another participant; confirm each mutation
    succeeds and every public read converges.

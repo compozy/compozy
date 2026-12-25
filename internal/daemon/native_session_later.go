@@ -108,7 +108,7 @@ func (n *daemonNativeTools) changeSessionLater(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeLaterToolError(req.ToolID, err)
 	}
-	payload := core.SessionPayloadFromInfo(info)
+	payload := core.SessionPayloadFromInfo(info, n.deps.Config.Session.Spawn.MaxChildren)
 	return sessionRecordViews.result(req.View, payload)
 }
 

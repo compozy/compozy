@@ -5,7 +5,16 @@ import Folder from "lucide-react-native/icons/folder";
 import Monitor from "lucide-react-native/icons/monitor";
 import { TextInput, View } from "react-native";
 
-import { Button, Chip, EmptyState, Icon, SectionHeader, Sheet, Text } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  Icon,
+  SectionHeader,
+  Sheet,
+  Text,
+  useAnnouncement,
+} from "@/components/ui";
 import type { SessionAgentOption, SessionProjectOption } from "@/data/sessions";
 import { useThemeColor } from "@/theme/use-theme-color";
 
@@ -240,6 +249,7 @@ function RecentProjects({
 
 function CreateError({ error }: { error: NewSessionError }) {
   const { title, detail } = newSessionErrorText(error, useLocale());
+  useAnnouncement([title, detail].filter(Boolean).join(" "));
   return (
     <View
       className="flex-row gap-2.5 rounded-xl bg-destructive-tint px-3.5 py-3"

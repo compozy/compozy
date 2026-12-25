@@ -1,5 +1,6 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState } from "react";
+import { foldSearchText } from "@compozy/ui";
 
 import { buildSessionListThreads } from "../lib/session-list-threads";
 import type { SessionPayload, WorkspaceFolderPayload } from "../types";
@@ -43,7 +44,7 @@ export function useSessionListSearch(
   const searchInputRef = useRef<HTMLInputElement>(null);
   const remoteSearch = view.search !== undefined;
   const activeSearch = view.search ?? local.filter;
-  const normalizedFilter = activeSearch.trim().toLocaleLowerCase();
+  const normalizedFilter = foldSearchText(activeSearch.trim());
   const listed = useSubagentContextSessions(
     sessions,
     revealedSession,

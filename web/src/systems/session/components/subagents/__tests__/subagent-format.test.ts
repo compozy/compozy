@@ -364,6 +364,29 @@ describe("subagent group (UT-W07)", () => {
     expect(subagentGroupSummary(failed).tone).toBe("failed");
   });
 
+  it.each([
+    ["en", 1, "1 subagent", "1 needs you · 1 done · 1 canceled · 1 interrupted"],
+    ["en", 2, "2 subagents", "2 need you · 2 done · 2 canceled · 2 interrupted"],
+    ["pt-BR", 1, "1 subagente", "1 precisa de você · 1 concluído · 1 cancelado · 1 interrompido"],
+    [
+      "pt-BR",
+      2,
+      "2 subagentes",
+      "2 precisam de você · 2 concluídos · 2 cancelados · 2 interrompidos",
+    ],
+  ] as const)("Should count in %s groups of %d", (locale, count, label, summary) => {
+    const group = (["waiting", "completed", "canceled", "interrupted"] as const).flatMap(status =>
+      Array.from({ length: count }, (_, index) => withStatus(status, `${status}-${index}`))
+    );
+
+    expect(subagentGroupSummary(group, locale).summary).toBe(summary);
+    expect(subagentGroupSummary(group.slice(0, count), locale).label).toBe(label);
+    expect(
+      subagentComposerSignal({ live: 3, total: 3, failed: 0, attention: count }, false, locale)
+        .ariaLabel
+    ).toContain(`, ${summary.split(" · ")[0]}`);
+  });
+
   it("Should add N needs you for a waiting member", () => {
     const group = [
       withStatus("running", "a"),

@@ -89,6 +89,8 @@ export interface SessionSearchResults {
   readonly failed: boolean;
   /** It failed because the search route does not take the request, so its index is not the reason. */
   readonly refused: boolean;
+  /** Asks the computers whose last request failed again. */
+  retry(): void;
 }
 
 /**
@@ -207,6 +209,9 @@ export function useSessionSearch({
     settled: ready.every(Boolean) && !failed,
     failed,
     refused,
+    retry: () => {
+      for (const query of queries) if (query.isError) void query.refetch();
+    },
   };
 }
 
@@ -373,7 +378,7 @@ function joinTruncation(
 
 export function joinAnswers(
   answers: readonly SourceAnswer[]
-): Omit<SessionSearchResults, "pending" | "stale" | "settled" | "failed" | "refused"> {
+): Omit<SessionSearchResults, "pending" | "stale" | "settled" | "failed" | "refused" | "retry"> {
   const sessions: SessionSearchSessionRow[] = [];
   const messages: SessionSearchMessageRow[] = [];
   const targets: SessionSearchTargetRow[] = [];

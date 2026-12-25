@@ -77,6 +77,9 @@ type WorktreePayload struct {
 	AgentActivity   string    `json:"agent_activity"`
 	CreatedAt       time.Time `json:"created_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
+
+	// EmptySubmodules lists the submodule folders that have files in the project folder and none in this worktree.
+	EmptySubmodules []string `json:"empty_submodules,omitempty"`
 }
 
 type DiscoveredWorktreePayload struct {

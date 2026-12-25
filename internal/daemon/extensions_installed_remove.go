@@ -191,7 +191,12 @@ func (s *daemonExtensionService) rollbackInstalledDetach(
 	if err := s.reloadExtensions(rollbackCtx, name); err != nil {
 		return errors.Join(cause, err)
 	}
-	return errors.Join(cause, s.rollbackExtensionMCPAllocations(rollbackCtx, allocations))
+	allocationCtx, cancelAllocation := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		extensionLifecycleRollbackTimeout,
+	)
+	defer cancelAllocation()
+	return errors.Join(cause, s.rollbackExtensionMCPAllocations(allocationCtx, allocations))
 }
 
 // Orphan removal retires all package reservations atomically rather than only the global cell.

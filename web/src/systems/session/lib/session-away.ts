@@ -1,5 +1,6 @@
 import { getLocale, type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/transcript_status";
+import { isSingular } from "@/lib/plural";
 import { heldPhrase } from "./session-pause";
 import { isLostWake, pickedProposal } from "./session-report";
 
@@ -112,16 +113,9 @@ function activityEvent(report: AgentInstanceReport, time: string, locale: Locale
           ),
     description:
       maybe > 0
-        ? m.transcript_status_maybe_detail1_may_have_changed_something(
-            {
-              maybe,
-              detail1:
-                maybe === 1
-                  ? m.transcript_status_call({}, { locale })
-                  : m.transcript_status_calls({}, { locale }),
-            },
-            { locale }
-          )
+        ? isSingular(maybe, locale)
+          ? m.transcript_status_calls_may_have_changed_something_one({ count: maybe }, { locale })
+          : m.transcript_status_calls_may_have_changed_something_other({ count: maybe }, { locale })
         : m.transcript_status_it_used_the_tools_you_approved_for_check({}, { locale }),
     time,
   };
@@ -326,12 +320,16 @@ export function deriveAwayDigest(
     headline,
     summary,
     paused: Boolean(pause),
-    stripLabel: m.transcript_status_heartbeats_while_you_were_away_length_needs_you(
+    stripLabel: m.transcript_status_heartbeats_while_you_were_away(
       {
-        length: needing.length,
-        length1: worth.length,
-        length2: wrong.length,
-        quiet_check_ins: away.quiet_check_ins,
+        needs_you: isSingular(needing.length, locale)
+          ? m.transcript_status_heartbeats_need_you_one({ count: needing.length }, { locale })
+          : m.transcript_status_heartbeats_need_you_other({ count: needing.length }, { locale }),
+        worth_knowing: isSingular(worth.length, locale)
+          ? m.transcript_status_heartbeats_worth_knowing_one({ count: worth.length }, { locale })
+          : m.transcript_status_heartbeats_worth_knowing_other({ count: worth.length }, { locale }),
+        failed: wrong.length,
+        quiet: away.quiet_check_ins,
       },
       { locale }
     ),

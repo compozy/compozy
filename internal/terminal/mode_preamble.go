@@ -6,7 +6,11 @@ import (
 	"strconv"
 )
 
-const modeSequenceCarryLimit = 128
+const (
+	modeSequenceCarryLimit = 128
+	enterAlternateScreen   = "\x1b[?1049h"
+	leaveAlternateScreen   = "\x1b[?1049l"
+)
 
 var replayableDECModeOrder = []int{1, 7, 25, 47, 1047, 1049, 1004, 2004}
 
@@ -104,7 +108,7 @@ func (t *modePreambleTracker) observeMode(mode int, on bool) {
 		t.mouseEncoding = activeMouseMode(mode, on)
 	default:
 		if replayableDECMode(mode) {
-			if mode == 47 || mode == 1047 || mode == 1049 {
+			if alternateScreenMode(mode) {
 				delete(t.decModes, 47)
 				delete(t.decModes, 1047)
 				delete(t.decModes, 1049)
@@ -120,6 +124,10 @@ func activeMouseMode(mode int, on bool) int {
 		return mode
 	}
 	return 0
+}
+
+func alternateScreenMode(mode int) bool {
+	return mode == 47 || mode == 1047 || mode == 1049
 }
 
 func replayableDECMode(mode int) bool {
@@ -153,4 +161,58 @@ func (t *modePreambleTracker) preamble() []byte {
 		}
 	}
 	return result
+}
+
+// replayPreambleLocked returns the reset and the modes that apply before the retained output. The
+// tracker knows the modes at the end of that output. The replay applies its own mode changes again,
+// but it must start on the screen that its first switch leaves. Otherwise the output of a closed
+// full-screen program covers the shell, or the shell history lands on the alternate screen.
+func (r *Ring) replayPreambleLocked() []byte {
+	preamble := make([]byte, 0, len(resetSequence)+len(r.preamble)+len(enterAlternateScreen))
+	preamble = append(preamble, resetSequence...)
+	preamble = append(preamble, r.preamble...)
+	enters, found := r.firstAlternateSwitchLocked()
+	if !found {
+		return preamble
+	}
+	if enters {
+		return append(preamble, leaveAlternateScreen...)
+	}
+	return append(preamble, enterAlternateScreen...)
+}
+
+func (r *Ring) firstAlternateSwitchLocked() (enters, found bool) {
+	for index := range r.segments {
+		if r.segments[index].kind != OutputSegmentBytes {
+			continue
+		}
+		if enters, found = firstAlternateSwitch(r.segments[index].retained()); found {
+			return enters, true
+		}
+	}
+	return false, false
+}
+
+// firstAlternateSwitch reports the direction of the first switch between the normal and the alternate
+// screen in data.
+func firstAlternateSwitch(data []byte) (enters, found bool) {
+	for {
+		_, params, more := bytes.Cut(data, []byte("\x1b[?"))
+		if !more {
+			return false, false
+		}
+		end := 0
+		for end < len(params) && (params[end] >= '0' && params[end] <= '9' || params[end] == ';') {
+			end++
+		}
+		data = params[end:]
+		if len(data) == 0 || data[0] != 'h' && data[0] != 'l' {
+			continue
+		}
+		for raw := range bytes.SplitSeq(params[:end], []byte{';'}) {
+			if mode, err := strconv.Atoi(string(raw)); err == nil && alternateScreenMode(mode) {
+				return data[0] == 'h', true
+			}
+		}
+	}
 }

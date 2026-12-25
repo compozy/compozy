@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -48,7 +47,7 @@ func (c *Client) Checkout(ctx context.Context, slug, ref string) (_ *Checkout, e
 	if ctx == nil {
 		return nil, errors.New("gitsrc: context is required")
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	ref = strings.TrimSpace(ref)
 	checkout, err := c.cloneRepository(ctx, slug, ref)
@@ -106,7 +105,7 @@ func (c *Client) cloneRepository(ctx context.Context, slug, ref string) (_ *Chec
 			err = errors.Join(err, checkout.Close())
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	switch {
 	case abbreviatedCommitPattern.MatchString(ref):
@@ -132,7 +131,7 @@ func (c *Client) fetchCommit(
 	}
 	commands := [][]string{
 		{"init", "--bare", "--object-format=" + objectFormat, "--", repositoryDir},
-		{"-C", repositoryDir, "fetch", "--depth", "1", "--no-tags", "--", repository.raw, commit},
+		{"-C", repositoryDir, "fetch", gitProgressFlag, "--depth", "1", "--no-tags", "--", repository.raw, commit},
 		{"-C", repositoryDir, "worktree", "add", "--detach", "--", checkout.Path, "FETCH_HEAD"},
 	}
 	for _, command := range commands {
@@ -142,18 +141,6 @@ func (c *Client) fetchCommit(
 		}
 	}
 	return nil
-}
-
-func runGitOutput(ctx context.Context, executable string, args ...string) (string, error) {
-	command := exec.CommandContext(ctx, executable, args...)
-	command.Stdin = nil
-	command.Stderr = io.Discard
-	command.Env = isolatedGitEnvironment()
-	output, err := command.Output()
-	if err != nil {
-		return "", fmt.Errorf("run git: %w", err)
-	}
-	return string(output), nil
 }
 
 func (c *Client) fetchAbbreviatedCommit(
@@ -170,6 +157,7 @@ func (c *Client) fetchAbbreviatedCommit(
 		append(
 			repositoryArgs(repository, addresses),
 			"clone",
+			gitProgressFlag,
 			"--bare",
 			"--",
 			repository.raw,

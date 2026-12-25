@@ -47,12 +47,19 @@ export function LoopStartBindingsPanel({
   const locale = useLocale();
 
   const counts = countLoopBindings(bindings.length, jobs, triggers);
+  const unknown = !isLoading && counts.total === 0 && Boolean(jobs?.error ?? triggers?.error);
   return (
     <LoopRailSection
       data-testid="loop-start-bindings"
-      // "Manual only" would be a claim about a read that has not answered yet.
+      // "Manual only" would be a claim about a read that has not answered, or that failed.
       gist={
-        isLoading ? <SkeletonText className="ml-auto w-24" /> : bindingsGist(counts.total, locale)
+        isLoading ? (
+          <SkeletonText className="ml-auto w-24" />
+        ) : unknown ? (
+          m.loops_couldnt_load({}, { locale })
+        ) : (
+          bindingsGist(counts.total, locale)
+        )
       }
       icon={<Zap aria-hidden="true" className="size-3.5" />}
       title={m.loops_automations_2({}, { locale })}
@@ -67,7 +74,7 @@ export function LoopStartBindingsPanel({
             {counts.total}
           </p>
         ) : null}
-        <LoopBindingsList bindings={bindings} isLoading={isLoading} />
+        {unknown ? null : <LoopBindingsList bindings={bindings} isLoading={isLoading} />}
         <LoopBindingsPageError pagination={jobs} />
         <LoopBindingsPageError pagination={triggers} />
         <LoopBindingsLoadMore jobs={jobs} triggers={triggers} />
@@ -153,7 +160,7 @@ function LoopBindingItem({ binding }: { binding: LoopBindingRow }) {
 function LoopBindingsPageError({ pagination }: { pagination?: LoopBindingPagination }) {
   if (!pagination?.error) return null;
   return (
-    <p className="border-t border-line-soft px-4 py-2 text-caption text-destructive" role="alert">
+    <p className="border-t border-line-soft px-4 py-2 text-form-hint text-destructive" role="alert">
       {pagination.error.message}
     </p>
   );

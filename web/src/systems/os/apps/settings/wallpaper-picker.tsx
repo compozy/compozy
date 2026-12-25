@@ -2,7 +2,7 @@ import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef } from "react";
 
-import { cn } from "@compozy/ui";
+import { cn, hasKeyModifier } from "@compozy/ui";
 
 import type { OsWallpaper } from "../../lib/os-types";
 
@@ -44,6 +44,7 @@ export function WallpaperPicker({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") {
       event.preventDefault();
       moveSelection(1);

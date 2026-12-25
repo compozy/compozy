@@ -11,7 +11,7 @@ func registryLogOperations() []OperationSpec {
 		Summary:     "List runtime logs",
 		Tags:        []string{specLogsKey},
 		Transports:  []Transport{TransportHTTP, TransportUDS},
-		Parameters:  withProfileScope(logFilterQueryParams()...),
+		Parameters:  withProfileScope(logListQueryParams()...),
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "OK", Body: contract.LogsListResponse{}},
 			{Status: 400, Description: specInvalidFilterDescription, Body: contract.ErrorPayload{}},

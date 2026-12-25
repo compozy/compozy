@@ -103,6 +103,11 @@ describe("sessionBoardCardStatus (UT-068)", () => {
         session({ badge: "needs-attention", board_column: "needs_you", attention: "ended_early" })
       )
     ).toEqual({ label: "Stopped early", tone: "attn" });
+    expect(
+      sessionBoardCardStatus(
+        session({ badge: "needs-attention", board_column: "needs_you", attention: "turn_failed" })
+      )
+    ).toEqual({ label: "Turn failed", tone: "attn" });
   });
 
   it("Should map the PR signal by precedence", () => {

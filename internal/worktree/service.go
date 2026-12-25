@@ -28,6 +28,8 @@ type WorkspaceResolver interface {
 
 type SessionGuard interface {
 	HasActiveSession(context.Context, string, string) (bool, error)
+	// ActiveSessionWorktrees returns the IDs of all worktrees that a live session owns.
+	ActiveSessionWorktrees(context.Context) (map[string]bool, error)
 }
 
 // BoundSessionGuard reports whether any unarchived session, live or stopped, still
@@ -56,6 +58,7 @@ type Service struct {
 	hooks               HookDispatcher
 	events              EventSink
 	forge               ForgeProvider
+	hosts               *sshHosts
 	forgeCapabilitiesMu sync.Mutex
 	forgeCapabilities   map[string]*ForgeCapabilities
 	config              config.WorktreesConfig
@@ -69,6 +72,7 @@ type Service struct {
 	cacheMu             sync.Mutex
 	discovery           map[string]discoveryCacheEntry
 	cacheEpoch          uint64
+	scans               *discoveryScans
 	catalogMu           sync.Mutex
 	catalog             *catalogBroadcaster
 	createMu            sync.Mutex
@@ -90,7 +94,9 @@ func NewService(store Store, runner GitRunner, opts ...Option) *Service {
 		store: store, runner: runner, capability: NewCapabilityGate(runner),
 		locks: NewRepositoryLocks(8), now: time.Now, newID: generateID, getenv: os.Getenv, environ: os.Environ,
 		usage:  newWorktreeUsageLocks(),
+		hosts:  newSSHHosts(),
 		logger: slog.Default(), discovery: make(map[string]discoveryCacheEntry),
+		scans:   newDiscoveryScans(),
 		catalog: newCatalogBroadcaster(), creates: make(map[string]*createOperation),
 		exits: make(map[string]*exitOperationControl),
 		trash: newTrashCollector(), renameCheckout: os.Rename,
@@ -146,7 +152,12 @@ func WithEvents(sink EventSink) Option {
 }
 
 func WithForge(provider ForgeProvider) Option {
-	return func(s *Service) { s.forge = provider }
+	return func(s *Service) {
+		s.forge = nil
+		if provider != nil {
+			s.forge = aliasForge{ForgeProvider: provider, hosts: s.hosts}
+		}
+	}
 }
 
 func WithLogger(logger *slog.Logger) Option {
@@ -231,6 +242,7 @@ func WithPullRequests(service *PullRequestService) Option {
 
 func (s *Service) Close() {
 	s.stopTrashCollector()
+	s.closeDiscoveryScans()
 	if s.pullRequests != nil {
 		s.pullRequests.Close()
 	}

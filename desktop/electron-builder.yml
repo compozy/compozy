@@ -40,7 +40,8 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    NSMicrophoneUsageDescription: CompozyOS uses the microphone only while you dictate into the composer.
+    NSCameraUsageDescription: CompozyOS uses the camera only for the websites that you allow in the Browser.
+    NSMicrophoneUsageDescription: CompozyOS uses the microphone while you dictate and for the websites that you allow in the Browser.
   icon: build/icon.icns
   notarize: false
   target:

@@ -22,13 +22,13 @@ func subprocessProcessEnv(env map[string]string) []string {
 
 // subprocessProcessEnvWith builds the hook environment from lookup, so tests need no process environment.
 func subprocessProcessEnvWith(env map[string]string, lookup func(string) (string, bool)) []string {
-	inherited := append(slices.Clone(subprocessEnvAllowlist), procutil.CATrustEnvKeys()...)
-	merged := make(map[string]string, len(inherited)+len(env))
-	for _, key := range inherited {
+	merged := make(map[string]string, len(subprocessEnvAllowlist)+len(env))
+	for _, key := range subprocessEnvAllowlist {
 		if value, ok := lookup(key); ok {
 			merged[key] = value
 		}
 	}
+	maps.Copy(merged, procutil.ChildNetworkEnv(lookup, env))
 	maps.Copy(merged, env)
 
 	keys := slices.Sorted(maps.Keys(merged))

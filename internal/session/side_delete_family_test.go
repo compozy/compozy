@@ -275,12 +275,11 @@ func TestDeleteSideFamily(t *testing.T) {
 			t.Fatal(err)
 		}
 		failure := errors.New("window unavailable")
-		h.manager.sessionWindowReconciler = sessionWindowReconcilerFunc(func(_ context.Context, _, _, id string) error {
-			if id == side.ID {
-				return failure
-			}
-			return nil
-		})
+		h.manager.sessionWindowReconciler = sessionWindowReconcilerFunc(
+			func(context.Context, []string) error { return failure },
+		)
+		h.manager.installDeletedSessionWorker(t.Context())
+		h.manager.StartDeletedSessionCleanup()
 		_, err := h.deleteSide(t, main, side, revision)
 		partial, ok := errors.AsType[*SideDeletePartialError](err)
 		if !ok || !errors.Is(err, failure) || partial.Phase != "post_commit_cleanup" ||

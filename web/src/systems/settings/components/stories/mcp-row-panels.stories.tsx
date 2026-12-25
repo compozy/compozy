@@ -90,7 +90,15 @@ export const Allow: Story = {
       <MCPAllowPanel
         server="github-local"
         reason="added"
-        launch={{ kind: "command", value: "github-mcp-server stdio --read-only" }}
+        launch={{
+          kind: "command",
+          value: "github-mcp-server stdio --read-only",
+          start: {
+            folder: "/work/platform",
+            home: "isolated",
+            home_folder: "/home/operator/.compozy/mcp/homes/compozy-mcp-3f2a",
+          },
+        }}
         onAllow={noop}
         onClose={noop}
       />

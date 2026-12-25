@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/web_chat";
 import { FolderLock, ShieldCheck } from "@compozy/ui/icons";
@@ -11,6 +11,8 @@ import {
   SessionToolCallRow,
   ThinkingBlock,
 } from "@/systems/session";
+import { DisclosureOwner } from "@/systems/session/contexts/transcript-disclosures-provider";
+import { useDisclosureChoice } from "@/systems/session/hooks/use-disclosure-choice";
 import {
   useOptionalSessionNavigationTarget,
   useRevealHold,
@@ -98,14 +100,16 @@ export function SessionWorkEntryView({
   if (entry.kind === "data") return <SessionWorkApprovalReceipt part={entry} />;
   if (entry.kind === "reasoning") {
     return (
-      <ThinkingBlock
-        thinking={entry.text}
-        defaultOpen={disclosed}
-        thinkingComplete={!isStreamingState(entry.state)}
-        partIndex={entry.partIndex}
-        revealOpen={hold.held}
-        onRevealRelease={hold.release}
-      />
+      <DisclosureOwner id={id}>
+        <ThinkingBlock
+          thinking={entry.text}
+          defaultOpen={disclosed}
+          thinkingComplete={!isStreamingState(entry.state)}
+          partIndex={entry.partIndex}
+          revealOpen={hold.held}
+          onRevealRelease={hold.release}
+        />
+      </DisclosureOwner>
     );
   }
   const automatic: SessionTimelineDataPart[] = [];
@@ -115,7 +119,7 @@ export function SessionWorkEntryView({
     else manual.push(part);
   }
   return (
-    <>
+    <DisclosureOwner id={id}>
       <SessionToolCallRow
         permissions={automatic}
         message={toolMessageFromPart(entry)}
@@ -136,30 +140,33 @@ export function SessionWorkEntryView({
       {components?.get(entry.toolCallId)?.map(part => (
         <SessionWorkComponent key={part.id} part={part} />
       ))}
-    </>
+    </DisclosureOwner>
   );
 }
 
 const railStep = "session-rail-step min-w-0 before:left-[13px]! after:left-[13px]!";
 
 function WorkDisclosure({
+  name,
   parts,
   audit,
   label,
   children,
 }: {
+  /** Tells this disclosure from the others of its message. */
+  name: string;
   parts: readonly SessionWorkEntry[] | readonly SessionTimelineDataPart[];
   audit: boolean;
   label: string;
   children: ReactNode;
 }) {
-  const [ownOpen, setOpen] = useState(false);
+  const [ownOpen, setOpen] = useDisclosureChoice(name);
   const id = useId();
   const hold = useRevealHold(
     id,
     reveal => reveal.partIndex !== null && parts.some(part => part.partIndex === reveal.partIndex)
   );
-  const open = ownOpen || hold.held;
+  const open = ownOpen === true || hold.held;
   return (
     <div data-testid={audit ? "turn-permissions-audit" : "internal-reads-disclosure"}>
       <TranscriptDisclosure
@@ -229,6 +236,7 @@ export function SessionWorkEntries({
       {internal.length ? (
         <div className={onRail ? railStep : undefined}>
           <WorkDisclosure
+            name={`${row.id}:internal`}
             parts={internal}
             audit={false}
             label={(internal.length === 1
@@ -245,6 +253,7 @@ export function SessionWorkEntries({
       {audit.length ? (
         <div className={onRail ? railStep : undefined}>
           <WorkDisclosure
+            name={`${row.id}:audit`}
             parts={audit}
             audit
             label={m.web_chat_turn_permissions_audit(

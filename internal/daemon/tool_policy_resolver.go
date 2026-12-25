@@ -148,17 +148,17 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	if info != nil {
 		resolvedScope = fillToolPolicyScopeFromSession(resolvedScope, info)
 	}
+	shell, err := r.sessionInfo(ctx, resolvedScope.ShellSessionID)
+	if err != nil {
+		return toolspkg.PolicyInputs{}, err
+	}
 	resolvedWorkspace, cfg, err := r.resolveWorkspaceConfig(ctx, resolvedScope)
 	if err != nil {
 		return toolspkg.PolicyInputs{}, err
 	}
-	inputs, err := nativeToolPolicyInputs(cfg)
+	inputs, err := r.configuredPolicyInputs(cfg)
 	if err != nil {
 		return toolspkg.PolicyInputs{}, err
-	}
-	inputs.ApprovalAvailable = r.approvalAvailable
-	if r.mcpResourceNames != nil {
-		inputs.MCPResourceNames = r.mcpResourceNames()
 	}
 	if err := r.applyScopedSourceGrants(ctx, &inputs, resolvedScope, resolvedWorkspace); err != nil {
 		return toolspkg.PolicyInputs{}, err
@@ -176,7 +176,7 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 		workspaceaccess.ActorKind(resolvedScope.ActorKind) != workspaceaccess.ActorDaemon {
 		if err := r.applyAgentToolPolicy(ctx, &inputs, resolvedScope.AgentName, resolvedWorkspace, cfg); err != nil {
 			if retainMissingAgentPolicy(&inputs, info, err) {
-				applySessionPermissionLevel(&inputs, info)
+				applySessionPermissionLevel(&inputs, info, shell)
 				return inputs, nil
 			}
 			return toolspkg.PolicyInputs{}, err
@@ -185,7 +185,7 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	if err := r.applyResolvedMCPReadAuthority(ctx, &inputs, info, resolvedScope, resolvedWorkspace, cfg); err != nil {
 		return inputs, err
 	}
-	applySessionPermissionLevel(&inputs, info)
+	applySessionPermissionLevel(&inputs, info, shell)
 	if info != nil && info.Type == session.SessionTypeTriage {
 		if err := r.resolveCheckInPolicy(ctx, &inputs, info, resolvedScope, resolvedWorkspace, cfg); err != nil {
 			return inputs, err
@@ -194,18 +194,16 @@ func (r *nativeToolPolicyResolver) Resolve(ctx context.Context, scope toolspkg.S
 	return inputs, nil
 }
 
-// applySessionPermissionLevel decides native tools at the level the session
-// actually runs at, which the provider gate also uses: an always-on default, a
-// narrowed delegation, or a degraded auto. Without it an undeclared always-on
-// agent would run native tools at the global mode while its provider asks at
-// approve-edits. Triage keeps its read-only level.
-func applySessionPermissionLevel(inputs *toolspkg.PolicyInputs, info *session.Info) {
-	if info == nil || info.Type == session.SessionTypeTriage {
-		return
+func (r *nativeToolPolicyResolver) configuredPolicyInputs(cfg *compozyconfig.Config) (toolspkg.PolicyInputs, error) {
+	inputs, err := nativeToolPolicyInputs(cfg)
+	if err != nil {
+		return toolspkg.PolicyInputs{}, err
 	}
-	if mode := strings.TrimSpace(info.EffectivePermissions); mode != "" {
-		inputs.SystemPermissionMode = nativeToolPermissionMode(compozyconfig.PermissionMode(mode))
+	inputs.ApprovalAvailable = r.approvalAvailable
+	if r.mcpResourceNames != nil {
+		inputs.MCPResourceNames = r.mcpResourceNames()
 	}
+	return inputs, nil
 }
 
 func (r *nativeToolPolicyResolver) applyMCPSourceGrants(

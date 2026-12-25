@@ -1,13 +1,12 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import type { useNavigate } from "@tanstack/react-router";
-import { Pill, formatRelativeTime, useTopbarSlot } from "@compozy/ui";
+import { Pill, useRelativeTick, useTopbarSlot } from "@compozy/ui";
 import { LoopRunControls, LoopRunOverflowMenu, LoopStatusMark } from "@/systems/loops";
-import { loopRunsTrail } from "../loop-window-crumbs";
+import { loopRunCrumbLabel, loopRunsTrail } from "../loop-window-crumbs";
 import type { useLoopRunDetail } from "../use-loop-run-detail";
 
 interface LoopRunTopbarNavigation {
-  runId: string;
   openLoops: () => void;
   openRuns: () => void;
   navigate: ReturnType<typeof useNavigate>;
@@ -18,17 +17,11 @@ interface LoopRunTopbarNavigation {
 /** Publishes run navigation, status, and controls into the owning window's top bar. */
 export function useLoopRunTopbar(
   { page, dialogs }: ReturnType<typeof useLoopRunDetail>,
-  { runId, openLoops, openRuns, navigate, bindingSearch }: LoopRunTopbarNavigation
+  { openLoops, openRuns, navigate, bindingSearch }: LoopRunTopbarNavigation
 ) {
   const locale = useLocale();
+  const now = useRelativeTick(page.run?.created_at ?? "");
   const loopName = page.run?.loop_name;
-  // The run id stays in About; the crumb names the run by when it started.
-  const runLabel = page.run
-    ? m.shell_apps_run_from(
-        { relativeTime: formatRelativeTime(page.run.created_at, undefined, locale) },
-        { locale }
-      )
-    : undefined;
   useTopbarSlot({
     ...loopRunsTrail(
       {
@@ -47,13 +40,13 @@ export function useLoopRunTopbar(
               },
         openLoops,
         openRuns,
-        runId,
-        runLabel,
+        runLabel: loopRunCrumbLabel(page.run, now, locale),
       },
       locale
     ),
     status: page.run ? (
-      <span className="flex items-center gap-2">
+      // A narrow head has room for the page name and the actions only.
+      <span className="flex items-center gap-2 @max-md/topbar:sr-only">
         <LoopStatusMark status={page.run.status} data-testid="loop-run-status-pill" />
         {page.run.historical ? (
           <Pill data-testid="loop-run-history-pill" size="xs" tone="neutral">

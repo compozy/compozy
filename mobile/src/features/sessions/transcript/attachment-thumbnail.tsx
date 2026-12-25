@@ -1,15 +1,16 @@
 import * as m from "@compozy/i18n/messages/mobile_transcript";
 import { useLocale } from "@compozy/i18n/react";
 import ImageOff from "lucide-react-native/icons/image-off";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
 
-import { Icon } from "@/components/ui";
+import { Icon, Text } from "@/components/ui";
 import type { AttachmentImage } from "@/data/sessions";
 
 import { SessionImage } from "../session-image";
 import { ImageViewer } from "./image-viewer";
 import type { TranscriptAttachment } from "./transcript-model";
+import { useAttachmentImage } from "./use-attachment-image";
 
 const HEIGHT = 160;
 const DEFAULT_RATIO = 4 / 3;
@@ -24,22 +25,12 @@ export interface AttachmentThumbnailProps {
 
 /**
  * An image that the user sent. The tile keeps the size of the image while its bytes load. A tap
- * opens it over the whole screen.
+ * opens it over the whole screen, or reads a failed one again.
  */
 export function AttachmentThumbnail({ attachment, load, onLongPress }: AttachmentThumbnailProps) {
   const locale = useLocale();
-  const [image, setImage] = useState<AttachmentImage | "failed" | null>(null);
+  const { image, retry } = useAttachmentImage(attachment.id, load);
   const [viewing, setViewing] = useState(false);
-  useEffect(() => {
-    let current = true;
-    load(attachment.id).then(
-      loaded => current && setImage(loaded),
-      () => current && setImage("failed")
-    );
-    return () => {
-      current = false;
-    };
-  }, [attachment.id, load]);
 
   const { name, width, height } = attachment;
   const label = m.mobile_transcript_image_name({ name }, { locale });
@@ -48,19 +39,33 @@ export function AttachmentThumbnail({ attachment, load, onLongPress }: Attachmen
   const tile =
     "items-center justify-center overflow-hidden rounded-lg border border-line-soft bg-surface-2";
   const size = { height: HEIGHT, aspectRatio: ratio };
-  if (image === null || image === "failed") {
+  if (image === null) {
     return (
       <View
         className={tile}
         style={size}
         accessible
         accessibilityRole="image"
-        accessibilityLabel={
-          image === "failed" ? m.mobile_transcript_image_missing({ name }, { locale }) : label
-        }
+        accessibilityLabel={label}
+      />
+    );
+  }
+  if (image === "failed") {
+    const again = m.mobile_transcript_retry({}, { locale });
+    return (
+      <Pressable
+        className={`${tile} gap-2 active:opacity-85`}
+        style={size}
+        accessibilityRole="button"
+        accessibilityLabel={`${m.mobile_transcript_image_missing({ name }, { locale })}. ${again}`}
+        onPress={retry}
+        onLongPress={onLongPress}
       >
-        {image === "failed" && <Icon icon={ImageOff} size={24} color="subtle" />}
-      </View>
+        <Icon icon={ImageOff} size={24} color="subtle" />
+        <Text variant="caption" weight="medium">
+          {again}
+        </Text>
+      </Pressable>
     );
   }
   return (

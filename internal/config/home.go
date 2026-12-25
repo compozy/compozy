@@ -56,6 +56,9 @@ const (
 	DaemonInfoName = "daemon.json"
 	// LogFileName is the structured daemon log filename.
 	LogFileName = "compozy.log"
+	// DaemonStdioLogFileName is the raw output filename of background daemon processes. They hold it for
+	// their lifetime, and such a handle on the structured log would prevent its rotation on Windows.
+	DaemonStdioLogFileName = "daemon-stdio.log"
 	// AppStateFileName is the desktop shell state filename.
 	AppStateFileName = "app.json"
 	// UpdateOperationFileName is the live host update journal filename.
@@ -93,6 +96,7 @@ type HomePaths struct {
 	ExtensionDataRoot     string
 	BinDir                string
 	LogFile               string
+	DaemonStdioLogFile    string
 	AppStateFile          string
 	UpdateOperationFile   string
 	UpdateOperationLock   string
@@ -265,6 +269,7 @@ func ResolveHomePathsFrom(homeDir string) (HomePaths, error) {
 		ExtensionDataRoot:     filepath.Join(root, ExtensionDataDirName),
 		BinDir:                filepath.Join(root, BinDirName),
 		LogFile:               filepath.Join(root, LogsDirName, LogFileName),
+		DaemonStdioLogFile:    filepath.Join(root, LogsDirName, DaemonStdioLogFileName),
 		AppStateFile:          filepath.Join(root, AppStateFileName),
 		UpdateOperationFile:   filepath.Join(root, UpdateOperationFileName),
 		UpdateOperationLock:   filepath.Join(root, UpdateOperationLockName),

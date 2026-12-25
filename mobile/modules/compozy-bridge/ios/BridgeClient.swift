@@ -1,5 +1,6 @@
 import Foundation
 import Mobilebridge
+import UIKit
 
 /// Issues computer grants with the native cloud session. Go calls it on its own threads and may
 /// start a second call for a computer while the first one still runs, so it keeps no state.
@@ -90,6 +91,24 @@ final class StreamForwarder: NSObject, MobilebridgeStreamSinkProtocol {
   }
 }
 
+/// One request to iOS to keep the app running after it leaves the screen. iOS can take the time back.
+@MainActor
+private final class BackgroundTime {
+  private var task = UIBackgroundTaskIdentifier.invalid
+
+  init() {
+    task = UIApplication.shared.beginBackgroundTask(withName: "compozy.bridge.drain") { [weak self] in
+      self?.end()
+    }
+  }
+
+  func end() {
+    guard task != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(task)
+    task = .invalid
+  }
+}
+
 /// Owns the gomobile client. It is created for the current device key and dropped on sign-out.
 /// The lock guards the two fields only. No Go call runs while the lock is held, except the
 /// constructor, because Go may call back into this type.
@@ -161,7 +180,28 @@ final class BridgeClientHolder: @unchecked Sendable {
     Self.close(open)
   }
 
-  func suspend() { lock.withLock { client }?.suspend() }
+  /// Go ends reads and streams at once and gives a write in progress, such as a prompt or an approval,
+  /// some seconds to finish. iOS stops the app soon after it leaves the screen, so the app asks for
+  /// that time.
+  func suspend() {
+    guard let active = lock.withLock({ client }) else { return }
+    active.suspend()
+    Task { @MainActor in
+      let time = BackgroundTime()
+      await Self.awaitDrain(active)
+      time.end()
+    }
+  }
+
+  /// The Go call blocks until the writes are complete, so it runs off the main thread.
+  private static func awaitDrain(_ client: MobilebridgeClient) async {
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+      DispatchQueue.global(qos: .userInitiated).async {
+        client.awaitDrain()
+        done.resume()
+      }
+    }
+  }
 
   func resume() { lock.withLock { client }?.resume() }
 

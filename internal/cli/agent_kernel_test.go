@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -428,6 +430,17 @@ func TestSpawnCommandMapsBoundedChildRequest(t *testing.T) {
 		}
 		if !strings.Contains(stdout, "feat/auth") || !strings.Contains(stdout, "spawn-prompt-sess-child") {
 			t.Fatalf("spawn output = %q, want worktree and first prompt rows", stdout)
+		}
+
+		brief := filepath.Join(t.TempDir(), "brief.md")
+		if err := os.WriteFile(brief, []byte("Implement auth.\n\nReport the branch.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = executeRootCommand(
+			t, deps, "spawn", "--agent", "general", "--ttl-seconds", "600", "--message-file", brief,
+		)
+		if err != nil || gotRequest.Prompt != "Implement auth.\n\nReport the branch." {
+			t.Fatalf("compozy spawn --message-file = %q, %v, want the text of the file", gotRequest.Prompt, err)
 		}
 
 		_, _, err = executeRootCommand(

@@ -6,8 +6,6 @@ import (
 	"fmt"
 
 	"strings"
-
-	"github.com/compozy/compozy/internal/session"
 )
 
 func (m *Manager) applyJobToRuntime(ctx context.Context, job Job) error {
@@ -95,48 +93,6 @@ func (m *Manager) triggerRuntime() (*TriggerEngine, context.Context, bool) {
 		return nil, nil, false
 	}
 	return m.triggers, m.runtimeCtx, true
-}
-
-func (m *Manager) fireSessionCreated(ctx context.Context, sess *session.Session) {
-	if sess == nil {
-		return
-	}
-	engine, runtimeCtx, ok := m.triggerRuntime()
-	if !ok {
-		return
-	}
-	mergedCtx, cancel := mergedRuntimeContext(ctx, runtimeCtx)
-	defer cancel()
-	if _, err := engine.FireSessionCreated(mergedCtx, sess); err != nil {
-		m.logger.Warn(
-			"automation.manager.session_created_trigger_failed",
-			"session_id",
-			strings.TrimSpace(sess.ID),
-			"error",
-			err,
-		)
-	}
-}
-
-func (m *Manager) fireSessionStopped(ctx context.Context, sess *session.Session) {
-	if sess == nil {
-		return
-	}
-	engine, runtimeCtx, ok := m.triggerRuntime()
-	if !ok {
-		return
-	}
-	mergedCtx, cancel := mergedRuntimeContext(ctx, runtimeCtx)
-	defer cancel()
-	if _, err := engine.FireSessionStopped(mergedCtx, sess); err != nil {
-		m.logger.Warn(
-			"automation.manager.session_stopped_trigger_failed",
-			"session_id",
-			strings.TrimSpace(sess.ID),
-			"error",
-			err,
-		)
-	}
 }
 
 func (m *Manager) cleanupCreatedJob(ctx context.Context, jobID string) error {

@@ -9,9 +9,45 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/browser/driver/headless"
+	"github.com/compozy/compozy/internal/ctxlock"
 )
 
+// blockedCount counts denied navigations. A denied request of a loaded page is only a failed request in the logs.
 func (t *liveTab) blockedCount() uint64 { t.mu.Lock(); defer t.mu.Unlock(); return t.blocked }
+
+func (t *liveTab) mainDocumentLocked(sid, resourceType, frame string) bool {
+	return sid == "" && resourceType == resourceDocument && (frame == "" || frame == t.media.mainFrameID)
+}
+
+// denyResponse stops the page after a request reached an address that the guard denies.
+func (t *liveTab) denyResponse(ctx context.Context, e CDPEvent, p pageEvent) error {
+	t.mu.Lock()
+	t.refused++
+	if t.mainDocumentLocked(e.SessionID, p.Type, p.FrameID) {
+		t.blocked++
+	}
+	key := t.requestKeyLocked(e, p.RequestID)
+	entry := t.requests[key].LogEntry
+	delete(t.requests, key)
+	t.mu.Unlock()
+	var logErr error
+	if t.logs != nil {
+		entry.Kind, entry.URL, entry.Status = logNetwork, p.Response.URL, p.Response.Status
+		entry.Failed, entry.ErrorText = true, loadBlocked
+		logErr = t.logs.Append(entry)
+	}
+	// Chromium stops only a complete page, not one frame of another renderer.
+	return errors.Join(logErr, t.withActivePage(ctx, 0, retrySameTab, func(work context.Context) error {
+		return t.driver.Call(work, "", 0, "Page.stopLoading", nil, nil)
+	}))
+}
+
+func (t *liveTab) blockedDocument() *TabLoadError {
+	if failure := t.snapshot().LoadError; failure != nil && failure.Code == loadBlocked {
+		return failure
+	}
+	return &TabLoadError{Code: loadBlocked}
+}
 
 func (t *liveTab) read(ctx context.Context, expression string, out any) error {
 	var reply evaluateReply
@@ -70,6 +106,9 @@ func (t *liveTab) navigationTarget(
 	target := historyTarget{url: r.URL}
 	if r.Reload {
 		target = t.stoppedPosition()
+		if target.url == "" && t.crashed() {
+			return t.crashedTarget(ctx, epoch, guard)
+		}
 		if target.url == "" {
 			return t.reloadTarget(ctx, epoch, guard)
 		}
@@ -308,9 +347,9 @@ type tabNavigation struct {
 	retryURL        string
 	published       navigationState
 	documentRequest string
-	command         displayMutex
+	command         ctxlock.Mutex
 	refresh         chan struct{}
-	save            displayMutex
+	save            ctxlock.Mutex
 	savedURL        string
 	savedTitle      string
 	titleSynced     bool // Display saves write the tab but skip the recent address.

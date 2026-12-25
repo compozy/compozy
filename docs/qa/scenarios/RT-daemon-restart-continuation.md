@@ -65,6 +65,13 @@ overlaps: RT-daemon-drain-admission; RT-subagent-restart
     and `ensure-main` reports a recovery error. Explicitly stopped, archived and paused controls
     stay stopped. `ensure-main` on a paused instance retains its existing main.
 
+12. Bind three interrupted sessions to one checkout, then move one of them to another worktree. Restart.
+    Verify that the two sessions that stayed continue. Restart again and verify that the log has no
+    `restart recovery withheld` line for the moved session (planned, not walked).
+13. Restart with many idle sessions. Verify one `session: restart continuation skipped` line with the
+    count of sessions and the reason `no_pending_interruption`. Restart again without new turns. Verify
+    that recovery does not read the complete history of these sessions again (planned, not walked).
+
 ## User service installation and restart
 
 Use a disposable Linux user with systemd and a disposable macOS login with launchd.
@@ -74,7 +81,22 @@ Use a disposable Linux user with systemd and a disposable macOS login with launc
 3. Record the service PID. Run `compozy daemon restart`. Check that the service manager reports a new PID.
 4. Repeat from Settings. Check that the restart operation reports the same new PID as the service manager.
 5. Apply a runtime update from Settings. Check that the update completes and the service manager owns the new PID.
-6. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
+6. Run `compozy daemon stop`, then `compozy daemon start`. Check that the service manager owns the new PID.
+7. Run `compozy service uninstall`. Check that the replacement daemon stops and the service file disappears.
+
+RT-daemon-log-evidence owns the log files and the reason of a failed start.
+
+### Stop and uninstall with a user service
+
+1. Install the service. Run `compozy daemon stop`. Verify that the process ends, that no new process starts in
+   30 seconds, and that the command names the start at the next login.
+2. Run `compozy daemon start`. Verify that the daemon runs again.
+3. Start a turn that needs more than 15 seconds to stop. Run `compozy daemon stop`. Verify that the command waits
+   for the daemon and does not report an early success.
+4. Run `compozy uninstall`. Verify that the process ends, that the service file disappears, that
+   `service_removed` is `true` in the JSON answer, and that the user data stays.
+5. Repeat step 4 with an invalid `config.toml`. Verify the same result.
+6. Install the service for home A. Run `compozy uninstall` in home B. Verify that the service of home A stays.
 
 ### Runtime update recovery from an older journal
 

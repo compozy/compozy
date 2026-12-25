@@ -201,6 +201,15 @@ describe("SettingsSkillSourcesSection", () => {
     const error = screen.getByTestId("settings-page-skills-sources-save-error");
     expect(error).toHaveTextContent('unknown skill source preset "cluade"');
     expect(error).toHaveTextContent("unknown_skill_source");
+    // One message for one error: the controls keep the state of the draft, and the code waits closed.
+    expect(screen.getAllByText(/unknown skill source preset/u)).toHaveLength(1);
+    expect(screen.getByTestId("settings-page-skills-sources-message")).toHaveTextContent(
+      "Unsaved changes"
+    );
+    expect(within(error).getByRole("button", { name: "Details" })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
     expect(screen.getByTestId("settings-page-skills-sources-save")).toBeEnabled();
   });
 

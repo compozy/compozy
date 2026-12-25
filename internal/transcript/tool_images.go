@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,11 +33,7 @@ var imageSignatures = []string{"iVBORw0KGgo", "/9j/", "R0lGOD", "UklGR"}
 // image block keeps its fields and its media type. The input stays unchanged, because a caller
 // can share it with other readers.
 func OmitToolImages(entries []Entry) []Entry {
-	result := slices.Clone(entries)
-	for i := range result {
-		result[i].Message.Parts = omitPartImages(result[i].Message.Parts)
-	}
-	return result
+	return mapEntryParts(entries, toolImageWalk{}.omitPart)
 }
 
 // OmitEventToolImages returns the stored content of one event without the bytes of inline images
@@ -47,14 +44,34 @@ func OmitEventToolImages(eventType, content string) string {
 		acp.EventTypeThought, store.ComponentBlockEvent:
 		return content
 	}
-	content, _ = omitTextImages(content, maxNestedToolJSON)
+	content, _ = toolImageWalk{}.omitText(content, maxNestedToolJSON)
 	return content
 }
 
-func omitPartImages(parts []UIMessagePart) []UIMessagePart {
+// toolImageWalk removes the bytes of the images in tool output. found, when set, receives each
+// image before its bytes go: the declared media type, which can be empty, and the base64 text.
+type toolImageWalk struct {
+	found func(mediaType, encoded string)
+}
+
+// imageBlock is the image that an object declares for the bytes inside it.
+type imageBlock struct {
+	mediaType string
+	declared  bool
+}
+
+func mapEntryParts(entries []Entry, edit func(UIMessagePart) (UIMessagePart, bool)) []Entry {
+	result := slices.Clone(entries)
+	for i := range result {
+		result[i].Message.Parts = mapParts(result[i].Message.Parts, edit)
+	}
+	return result
+}
+
+func mapParts(parts []UIMessagePart, edit func(UIMessagePart) (UIMessagePart, bool)) []UIMessagePart {
 	result := parts
 	for i := range parts {
-		next, changed := omitPartImage(parts[i])
+		next, changed := edit(parts[i])
 		if !changed {
 			continue
 		}
@@ -66,29 +83,29 @@ func omitPartImages(parts []UIMessagePart) []UIMessagePart {
 	return result
 }
 
-func omitPartImage(part UIMessagePart) (UIMessagePart, bool) {
+func (w toolImageWalk) omitPart(part UIMessagePart) (UIMessagePart, bool) {
 	var output, data, failure bool
-	part.Output, output = omitRawImages(part.Output)
-	part.ErrorText, failure = omitTextImages(part.ErrorText, maxNestedToolJSON)
+	part.Output, output = w.omitRaw(part.Output)
+	part.ErrorText, failure = w.omitText(part.ErrorText, maxNestedToolJSON)
 	// An event part can repeat the provider update of a tool call.
 	if part.Type == uiPartDataEvent || part.Type == uiPartDataPermission {
-		part.Data, data = omitRawImages(part.Data)
+		part.Data, data = w.omitRaw(part.Data)
 	}
 	return part, output || data || failure
 }
 
-func omitRawImages(raw json.RawMessage) (json.RawMessage, bool) {
+func (w toolImageWalk) omitRaw(raw json.RawMessage) (json.RawMessage, bool) {
 	if !mayHoldToolImage(string(raw)) {
 		return raw, false
 	}
-	if next, changed, ok := omitDocumentImages(raw, maxNestedToolJSON); ok && changed {
+	if next, changed, ok := w.omitDocument(raw, maxNestedToolJSON); ok && changed {
 		return next, true
 	}
 	return raw, false
 }
 
-// omitDocumentImages reports ok only when raw is exactly one JSON value.
-func omitDocumentImages(raw []byte, nested int) (result []byte, changed, ok bool) {
+// omitDocument reports ok only when raw is exactly one JSON value.
+func (w toolImageWalk) omitDocument(raw []byte, nested int) (result []byte, changed, ok bool) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var value any
@@ -98,7 +115,7 @@ func omitDocumentImages(raw []byte, nested int) (result []byte, changed, ok bool
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return nil, false, false
 	}
-	value, changed = omitValueImages(value, false, nested)
+	value, changed = w.omitValue(value, imageBlock{}, nested)
 	if !changed {
 		return raw, false, true
 	}
@@ -111,32 +128,34 @@ func omitDocumentImages(raw []byte, nested int) (result []byte, changed, ok bool
 	return bytes.TrimSuffix(encoded.Bytes(), []byte("\n")), true, true
 }
 
-// omitValueImages edits a decoded JSON value that only the caller owns. image reports that an
-// enclosing object declares an image.
-func omitValueImages(value any, image bool, nested int) (any, bool) {
+// omitValue edits a decoded JSON value that only the caller owns. enclosing is the image that the
+// object around value declares. The sorted keys give found one order for one value.
+func (w toolImageWalk) omitValue(value any, enclosing imageBlock, nested int) (any, bool) {
 	changed := false
 	switch typed := value.(type) {
 	case string:
-		return omitTextImages(typed, nested)
+		return w.omitText(typed, nested)
 	case []any:
 		for i, item := range typed {
-			next, itemChanged := omitValueImages(item, image, nested)
+			next, itemChanged := w.omitValue(item, enclosing, nested)
 			if itemChanged {
 				typed[i], changed = next, true
 			}
 		}
 	case map[string]any:
-		image = declaresImage(typed, image)
-		for key, item := range typed {
+		image := declaredImage(typed, enclosing)
+		for _, key := range slices.Sorted(maps.Keys(typed)) {
 			if isToolInputField(key) {
 				continue
 			}
+			item := typed[key]
 			text, isText := item.(string)
-			if isText && image && isImageBytesField(key) && text != "" && isBase64(text) {
+			if isText && image.declared && isImageBytesField(key) && text != "" && isBase64(text) {
+				w.report(image.mediaType, text)
 				typed[key], changed = "", true
 				continue
 			}
-			next, itemChanged := omitValueImages(item, image, nested)
+			next, itemChanged := w.omitValue(item, image, nested)
 			if itemChanged {
 				typed[key], changed = next, true
 			}
@@ -145,23 +164,48 @@ func omitValueImages(value any, image bool, nested int) (any, bool) {
 	return value, changed
 }
 
-// declaresImage reads the block shapes of the providers:
+func (w toolImageWalk) report(mediaType, encoded string) {
+	if w.found != nil {
+		w.found(mediaType, encoded)
+	}
+}
+
+// declaredImage reads the block shapes of the providers:
 //   - Claude: {type: image, source: {type: base64, media_type, data}} and {file: {type: image/png, base64}}
 //   - ACP and MCP: {type: image, mimeType, data} and {resource: {mimeType, blob}}
 //   - Gemini: {inlineData: {mimeType, data}}
 //
-// OpenAI shapes hold a data URI or an image signature, which omitTextImages finds without a block.
-func declaresImage(block map[string]any, enclosing bool) bool {
+// OpenAI shapes hold a data URI or an image signature, which omitText finds without a block.
+func declaredImage(block map[string]any, enclosing imageBlock) imageBlock {
+	mediaType := declaredMediaType(block)
+	isImage := strings.HasPrefix(mediaType, imageMIMEPrefix)
 	kind, isText := block["type"].(string)
-	if strings.Contains(strings.ToLower(kind), "image") {
-		return true
+	kind = strings.ToLower(kind)
+	switch {
+	case strings.Contains(kind, "image"):
+		if !isImage {
+			mediaType = ""
+			if strings.HasPrefix(kind, imageMIMEPrefix) {
+				mediaType = kind
+			}
+		}
+		return imageBlock{mediaType: mediaType, declared: true}
+	case mediaType != "":
+		return imageBlock{mediaType: mediaType, declared: isImage}
+	case !isText || kind == "" || kind == "base64":
+		return enclosing
+	default:
+		return imageBlock{}
 	}
+}
+
+func declaredMediaType(block map[string]any) string {
 	for _, key := range []string{"media_type", "mediaType", "mime_type", "mimeType"} {
 		if mime, ok := block[key].(string); ok && mime != "" {
-			return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), imageMIMEPrefix)
+			return strings.ToLower(strings.TrimSpace(mime))
 		}
 	}
-	return enclosing && (!isText || kind == "" || kind == "base64")
+	return ""
 }
 
 func isImageBytesField(key string) bool {
@@ -173,28 +217,29 @@ func isToolInputField(key string) bool {
 	return key == "tool_input" || key == "raw_input" || key == "rawInput"
 }
 
-func omitTextImages(text string, nested int) (string, bool) {
+func (w toolImageWalk) omitText(text string, nested int) (string, bool) {
 	if !mayHoldToolImage(text) {
 		return text, false
 	}
 	if size := encodedImageLength(text); size > 0 {
-		rest, _ := omitImageDataURIs(text[size:])
+		w.report("", text[:size])
+		rest, _ := w.omitDataURIs(text[size:])
 		return rest, true
 	}
 	trimmed := strings.TrimSpace(text)
 	if nested > 0 && (strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")) {
-		if next, changed, ok := omitDocumentImages([]byte(trimmed), nested-1); ok {
+		if next, changed, ok := w.omitDocument([]byte(trimmed), nested-1); ok {
 			if !changed {
 				return text, false
 			}
 			return string(next), true
 		}
 	}
-	return omitImageDataURIs(text)
+	return w.omitDataURIs(text)
 }
 
-// omitImageDataURIs keeps the media type of each data URI and drops the base64 text after it.
-func omitImageDataURIs(text string) (string, bool) {
+// omitDataURIs keeps the media type of each data URI and drops the base64 text after it.
+func (w toolImageWalk) omitDataURIs(text string) (string, bool) {
 	var kept strings.Builder
 	rest, changed := text, false
 	for {
@@ -208,6 +253,10 @@ func omitImageDataURIs(text string) (string, bool) {
 		if header, _, ok := strings.Cut(window, ","); ok && strings.HasSuffix(strings.ToLower(header), ";base64") {
 			end = start + len(header) + 1
 			size = base64Length(rest[end:])
+			if size > 0 {
+				mediaType, _, _ := strings.Cut(strings.ToLower(header[len("data:"):]), ";")
+				w.report(mediaType, rest[end:end+size])
+			}
 		}
 		kept.WriteString(rest[:end])
 		rest = rest[end+size:]

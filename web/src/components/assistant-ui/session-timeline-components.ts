@@ -142,10 +142,3 @@ export function attachComponents(
   }
   return attached;
 }
-
-/** Card lines a work row draws under its tool rows. */
-export function componentCount(components: SessionWorkComponents | undefined): number {
-  let count = 0;
-  for (const held of components?.values() ?? []) count += held.length;
-  return count;
-}

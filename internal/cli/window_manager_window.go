@@ -67,6 +67,7 @@ func newWindowListCommand(deps commandDeps) *cobra.Command {
 	}
 	cmd.Flags().
 		StringVar(&workspace, windowManagerWorkspaceFlag, "", "Override workspace (ID, name, or path)")
+	addWideTableFlag(cmd)
 	return cmd
 }
 

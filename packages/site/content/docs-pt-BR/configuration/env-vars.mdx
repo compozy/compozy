@@ -10,14 +10,14 @@ O CompozyOS lê um conjunto pequeno de variáveis de ambiente essenciais, fornec
 | Origem                                   | Aplicação                                                         | Precedência                                                                                                                                              |
 | ---------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ambiente do processo                     | Todos os comandos do CompozyOS e a inicialização do daemon.       | Ambiente de base.                                                                                                                                        |
-| `<workspace>/.env`                       | Carregamentos de configuração que incluem a raiz de um workspace. | Carregado antes de resolver `$COMPOZY_HOME`. Preserva as variáveis já definidas pelo carregador do processo.                                             |
+| `<workspace>/.env`                       | Carregamentos de configuração que incluem a raiz de um workspace. | Preserva as variáveis já definidas no processo. Um `COMPOZY_HOME` neste arquivo não muda o diretório de dados do daemon.                                 |
 | `config.toml`                            | Valores de configuração do runtime.                               | Usado na configuração do CompozyOS. Atualmente, `COMPOZY_CONFIG` e `COMPOZY_LOG_LEVEL` não permitem substituir esses valores.                            |
 | Variáveis fornecidas à sessão gerenciada | Subprocessos dos agentes.                                         | Parte do ambiente do daemon, define as variáveis de sessão do CompozyOS e `COMPOZY_BIN` e adiciona o diretório do binário do daemon ao início de `PATH`. |
 | Ambiente dos subprocessos de hooks       | Subprocessos de hooks.                                            | Parte de uma lista de variáveis permitidas do processo pai e aplica as substituições de `env` do hook.                                                   |
 
 ## PATH do daemon gerenciado pelo aplicativo para desktop
 
-No macOS e no Linux, o daemon iniciado pelo aplicativo para desktop obtém `PATH` do shell de login do operador antes de iniciar os serviços do runtime. O daemon importa apenas `PATH`. As outras variáveis do shell não substituem o ambiente do processo do aplicativo. Se o shell falhar ou exceder o tempo limite, a inicialização continua com `PATH` herdado e registra um aviso.
+No macOS e no Linux, o daemon iniciado pelo aplicativo para desktop obtém `PATH` do shell de login do operador antes de iniciar os serviços do runtime. O daemon importa apenas `PATH`. As outras variáveis do shell não substituem o ambiente do processo do aplicativo. Se o shell falhar ou exceder o tempo limite, a inicialização continua com `PATH` herdado e registra um aviso. Para definir um proxy ou um certificado no aplicativo, consulte [Redes e proxies](/docs/operations/networks).
 
 Esse comportamento só se aplica enquanto o registro persistente da instalação identificar o aplicativo para desktop como responsável pelo runtime. Um daemon iniciado ou instalado pelo operador mantém o ambiente do processo que o iniciou. No Windows, o daemon mantém o ambiente herdado do aplicativo.
 
@@ -25,10 +25,39 @@ Esse comportamento só se aplica enquanto o registro persistente da instalação
 
 | Variável                               | Tipo            | Padrão        | Valores válidos                                                      | Descrição                                                                                                                                                                                                                      |
 | -------------------------------------- | --------------- | ------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `COMPOZY_HOME`                         | caminho         | `~/.compozy`  | Caminho não vazio.                                                   | Substitui o diretório global de dados do CompozyOS. Se o arquivo `.env` do workspace definir essa variável, o valor poderá afetar a leitura da configuração desse workspace antes da resolução dos caminhos.                   |
+| `COMPOZY_HOME`                         | caminho         | `~/.compozy`  | Caminho não vazio.                                                   | Substitui o diretório global de dados do CompozyOS. Defina-a no ambiente do daemon e da CLI. O daemon [ignora um valor no `.env` de um workspace](/docs/workspaces/config-overlays#env-and-compozy_home).                      |
 | `COMPOZY_DEV_VERIFY_BOUNDARIES`        | string booleana | sem definição | `1`, `true` ou `yes` ativam a verificação dos limites entre pacotes. | Ativa a verificação dos limites de importação do daemon apenas durante o desenvolvimento.                                                                                                                                      |
 | `COMPOZY_MARKETPLACE_CATALOG_BASE_URL` | URL             | sem definição | URL absoluta `http`, `https` ou `file` local.                        | Substitui a fonte do catálogo apenas em tempo de execução. Os comandos de desenvolvimento apontam a variável para o catálogo da cópia de trabalho. O valor tem prioridade sobre `config.toml` e nunca é gravado nesse arquivo. |
 | `GITHUB_TOKEN`                         | string de token | sem definição | Token não vazio.                                                     | O cliente do registro do GitHub usa o token para acessar repositórios privados e obter limites de requisições mais altos.                                                                                                      |
+
+## Variáveis da CLI e de ambientes sem interface
+
+Defina estas variáveis no shell ou no serviço que inicia o comando. Se a descrição começa com "Daemon", a variável precisa estar no ambiente do daemon quando ele inicia.
+
+| Variável                  | Padrão        | Valores válidos                                         | Descrição                                                                                                                                                                        |
+| ------------------------- | ------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOZY_PROFILE`         | sem definição | Nome de um perfil.                                      | [Seleciona o perfil](/docs/profiles/selection) de um comando. A opção `--profile` tem prioridade.                                                                                |
+| `COMPOZY_WORKSPACE`       | sem definição | ID, nome registrado ou caminho de um projeto.           | [Seleciona o projeto](/docs/cli#workspace-inference-and-overrides) de um comando. A opção `--workspace` tem prioridade.                                                          |
+| `COMPOZY_LANG`            | inglês        | `pt-BR`. Qualquer outro valor usa inglês.               | Idioma do texto no terminal. Nomes de comandos, opções e saída estruturada não mudam.                                                                                            |
+| `COMPOZY_CLIENT_TIMEOUT`  | `30s`         | Duração de `5s` a `30m`.                                | Tempo que um comando espera pelo daemon. Tem prioridade sobre `[client].request_timeout`.                                                                                        |
+| `COMPOZY_ACCOUNT_TOKEN`   | sem definição | [Token de conta](/docs/account/tokens).                 | Daemon: entra na conta sem um navegador, para CI e servidores. O daemon remove a variável do próprio ambiente.                                                                   |
+| `COMPOZY_VAULT_KEY`       | sem definição | Chave de criptografia do Vault.                         | Daemon: substitui `vault.key`. Nesse caso, a chave não entra em um backup do diretório de dados. Consulte [Vault](/docs/configuration/vault).                                    |
+| `COMPOZY_MCP_SERVE_TOKEN` | sem definição | Segredo com alta entropia.                              | Bearer token de [`compozy mcp serve`](/docs/operations/mcp-serve) via HTTP. `--token-env` seleciona outra variável.                                                              |
+| `COMPOZY_MANAGED`         | sem definição | Nome do gerenciador de pacotes, por exemplo `homebrew`. | Informa ao CompozyOS que um gerenciador de pacotes controla a instalação. `compozy update`, `compozy uninstall` e `compozy config set`, `unset` e `edit` então não alteram nada. |
+| `COMPOZY_CLOUD_URL`       | Compozy Cloud | Origem HTTP ou HTTPS.                                   | Daemon: seleciona o serviço de staging. Apenas um [build do código-fonte](/docs/getting-started/installation#build-from-source) lê a variável.                                   |
+| `VISUAL`, `EDITOR`        | sem definição | Comando de um editor.                                   | `compozy config edit` usa `VISUAL` e depois `EDITOR`. `compozy loop edit` usa apenas `EDITOR`.                                                                                   |
+| `COMPOZY_WEB_DIST_DIR`    | sem definição | Diretório com um `index.html`.                          | Daemon: serve a interface web deste diretório. Apenas para o desenvolvimento do CompozyOS.                                                                                       |
+
+## Variáveis do instalador
+
+O [script de instalação](/docs/getting-started/installation#option-1-verified-binary-installer) lê estas variáveis. Cada opção do script tem prioridade sobre a variável dela.
+
+| Variável                 | Equivale a         | Descrição                                                                           |
+| ------------------------ | ------------------ | ----------------------------------------------------------------------------------- |
+| `COMPOZY_VERSION`        | `--version`        | Versão a instalar, por exemplo `v0.8.17`. O padrão é a versão estável mais recente. |
+| `COMPOZY_INSTALL_DIR`    | `--dir`            | Diretório do comando `compozy`.                                                     |
+| `COMPOZY_SKIP_BOOTSTRAP` | `--skip-bootstrap` | Instala apenas o comando. Um valor vazio e `0` não pulam a preparação inicial.      |
+| `COMPOZY_LANG`           | nenhuma            | Idioma das mensagens: `en` ou `pt-BR`.                                              |
 
 ## Variáveis de credenciais dos provedores
 
@@ -76,13 +105,16 @@ export COMPOZY_DEPLOY_WEBHOOK_SECRET="replace-with-secret"
 
 ## Variáveis que o CompozyOS fornece às sessões de agentes
 
-O ambiente inicial dos subprocessos dos agentes ACP gerenciados segue a opção `env_policy` do provedor. `filtered` herda o ambiente do daemon após remover variáveis que aparentam conter segredos. `isolated` mantém apenas uma lista fixa de variáveis operacionais permitidas. Depois, o CompozyOS aplica as alterações a seguir.
+O ambiente inicial dos subprocessos dos agentes ACP gerenciados segue a opção `env_policy` do provedor. `filtered` herda o ambiente do daemon após remover variáveis que aparentam conter segredos. `isolated` mantém apenas uma lista fixa de variáveis operacionais permitidas. Um nome aparenta conter um segredo quando contém uma palavra como `TOKEN`, `SECRET`, `PASSWORD`, `PASSPHRASE`, `CREDENTIAL`, `AUTH`, `COOKIE` ou `SESSION`, ou termina com `_KEY`, `_PAT` ou `_PWD`. Declare uma variável em `session_env` quando um agente precisar dela. Depois, o CompozyOS aplica as alterações a seguir.
 
 | Variável                       | Tipo              | Padrão                                                                                      | Valores válidos                                           | Descrição                                                                                                                   |
 | ------------------------------ | ----------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `COMPOZY_SESSION_ID`           | string            | definida para cada sessão gerenciada                                                        | ID da sessão.                                             | O CompozyOS fornece a variável ao processo do agente e `compozy whoami` lê o valor.                                         |
 | `COMPOZY_AGENT`                | string            | nome resolvido do agente                                                                    | Nome do agente.                                           | Fornecida como metadado de identidade do agente.                                                                            |
 | `COMPOZY_AGENT_NAME`           | string            | nome resolvido do agente                                                                    | Nome do agente.                                           | Fornecida como metadado de identidade do agente.                                                                            |
+| `COMPOZY_PROFILE_ID`           | string            | perfil da sessão                                                                            | ID do perfil.                                             | Identifica o perfil ao qual a sessão pertence.                                                                              |
+| `COMPOZY_WORKSPACE_ID`         | string            | projeto da sessão                                                                           | ID do workspace.                                          | Identifica o projeto da sessão.                                                                                             |
+| `COMPOZY_REASONING_EFFORT`     | string            | definida só quando a sessão seleciona um esforço                                            | Esforço de raciocínio do modelo.                          | Fornecida para ferramentas e diagnósticos que dependem do provedor.                                                         |
 | `COMPOZY_PROVIDER`             | string            | ID resolvido do provedor                                                                    | ID do provedor.                                           | Fornecida para ferramentas e diagnósticos que dependem do provedor.                                                         |
 | `COMPOZY_PROVIDER_HARNESS`     | string            | ambiente de execução identificado para o provedor                                           | `acp`, `pi_acp`.                                          | Fornecida para ferramentas e diagnósticos que dependem do provedor.                                                         |
 | `COMPOZY_PROVIDER_AUTH_MODE`   | string            | modo de autenticação resolvido do provedor                                                  | `native_cli`, `bound_secret`, `none`.                     | Indica se a autenticação usa a CLI nativa, um segredo vinculado pelo CompozyOS ou nenhuma credencial.                       |
@@ -108,13 +140,17 @@ Os subprocessos de hooks herdam apenas as variáveis permitidas do ambiente do d
 
 | Variável              | Tipo              | Padrão                  | Valores válidos                                          | Descrição                                                                                              |
 | --------------------- | ----------------- | ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `ALL_PROXY`           | URL               | herdada quando definida | URL do proxy sem senha.                                  | Proxy para programas que leem este nome.                                                               |
 | `COMSPEC`             | string            | herdada quando definida | Qualquer string.                                         | Ambiente do interpretador de comandos do Windows.                                                      |
 | `HOME`                | caminho           | herdada quando definida | Caminho.                                                 | Diretório pessoal do usuário.                                                                          |
+| `HTTPS_PROXY`         | URL               | herdada quando definida | URL do proxy sem senha.                                  | Proxy para endereços HTTPS.                                                                            |
+| `HTTP_PROXY`          | URL               | herdada quando definida | URL do proxy sem senha.                                  | Proxy para endereços HTTP.                                                                             |
 | `LANG`                | string            | herdada quando definida | String de localidade.                                    | Localidade.                                                                                            |
 | `LC_ALL`              | string            | herdada quando definida | String de localidade.                                    | Substituição da localidade.                                                                            |
 | `LC_CTYPE`            | string            | herdada quando definida | String de localidade.                                    | Localidade usada na classificação de caracteres.                                                       |
 | `LOGNAME`             | string            | herdada quando definida | Nome do usuário.                                         | Nome de login.                                                                                         |
 | `NODE_EXTRA_CA_CERTS` | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Certificados adicionais de autoridades certificadoras para processos filhos do Node.js.                |
+| `NO_PROXY`            | lista de hosts    | herdada quando definida | Hosts separados por vírgulas.                            | Hosts que dispensam o proxy.                                                                           |
 | `PATH`                | lista de caminhos | herdada quando definida | Lista de caminhos.                                       | Caminho de busca de executáveis para comandos de hooks.                                                |
 | `PATHEXT`             | string            | herdada quando definida | Lista de extensões do Windows.                           | Busca de extensões de executáveis no Windows.                                                          |
 | `REQUESTS_CA_BUNDLE`  | caminho           | herdada quando definida | Caminho de um pacote PEM.                                | Pacote de certificados de autoridades certificadoras para processos filhos Python que usam `requests`. |
@@ -131,9 +167,11 @@ Os subprocessos de hooks herdam apenas as variáveis permitidas do ambiente do d
 
 Valores explícitos de `env` do hook substituem valores herdados com a mesma chave.
 
-### Confiança em autoridades certificadoras nas redes com inspeção TLS
+### Variáveis de proxy e de certificados
 
-Em redes que assinam novamente o tráfego TLS, como Netskope, Zscaler e proxies corporativos, os processos filhos precisam confiar na autoridade certificadora da organização. Hooks, subprocessos de extensões, servidores MCP via stdio e execuções de provedores isolados herdam `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `SSL_CERT_DIR` e `SSL_CERT_FILE` quando essas variáveis estão definidas no ambiente do daemon. Os valores são caminhos de pacotes de certificados e não contêm segredos. As extensões só recebem valores não vazios. Se a definição de uma extensão, servidor MCP ou hook definir a mesma chave, esse valor substitui o herdado.
+Hooks, subprocessos de extensões, servidores MCP via stdio e execuções de provedores isolados herdam as variáveis de proxy e de certificados do daemon quando elas estão definidas e não estão vazias. Com um proxy, o CompozyOS adiciona `localhost`, `127.0.0.1` e `::1` a `NO_PROXY`. Um endereço de proxy com nome de usuário ou senha não é repassado. Uma definição que inclui a variável substitui o valor herdado.
+
+[Redes e proxies](/docs/operations/networks) mostra como definir essas variáveis para um shell, o serviço do usuário e o aplicativo para desktop. A página também lista os hosts que cada recurso usa.
 
 ## Variáveis que não substituem configurações
 

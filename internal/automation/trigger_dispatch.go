@@ -16,6 +16,23 @@ import (
 	"github.com/compozy/compozy/internal/vault"
 )
 
+// triggerDispatchOptions carries the parts of a dispatch that only one ingress path needs.
+type triggerDispatchOptions struct {
+	filter        bool
+	reservedRun   *Run
+	onRunRecorded func()
+	// onReserved receives the stored run of an agent-session target before its session starts.
+	onReserved func(Run)
+}
+
+// matchActivation validates one envelope and returns the enabled triggers that it starts.
+func (e *TriggerEngine) matchActivation(envelope ActivationEnvelope) ([]TriggerRegistration, error) {
+	if err := envelope.Validate("envelope"); err != nil {
+		return nil, err
+	}
+	return e.matchingRegistrations(envelope)
+}
+
 func (e *TriggerEngine) matchingRegistrations(envelope ActivationEnvelope) ([]TriggerRegistration, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -41,26 +58,14 @@ func (e *TriggerEngine) dispatchPreMatched(
 	envelope ActivationEnvelope,
 	registrations []TriggerRegistration,
 ) (TriggerResult, error) {
-	return e.dispatchMatches(ctx, envelope, registrations, false, nil, nil)
-}
-
-func (e *TriggerEngine) dispatchAfterFilter(
-	ctx context.Context,
-	envelope ActivationEnvelope,
-	registrations []TriggerRegistration,
-	reservedRun *Run,
-	onRunRecorded func(),
-) (TriggerResult, error) {
-	return e.dispatchMatches(ctx, envelope, registrations, true, reservedRun, onRunRecorded)
+	return e.dispatchMatches(ctx, envelope, registrations, triggerDispatchOptions{})
 }
 
 func (e *TriggerEngine) dispatchMatches(
 	ctx context.Context,
 	envelope ActivationEnvelope,
 	registrations []TriggerRegistration,
-	filterRegistrations bool,
-	reservedRun *Run,
-	onRunRecorded func(),
+	options triggerDispatchOptions,
 ) (TriggerResult, error) {
 	result := TriggerResult{
 		Runs: make([]Run, 0, len(registrations)),
@@ -71,22 +76,27 @@ func (e *TriggerEngine) dispatchMatches(
 		dispatchKind = DispatchKindExtension
 	}
 	for _, registration := range registrations {
-		if filterRegistrations && !registrationMatchesEnvelope(registration, envelope) {
+		if options.filter && !registrationMatchesEnvelope(registration, envelope) {
 			continue
 		}
 
 		result.Matched++
+		if envelope.Source == ActivationSourceHook && e.fireLimitHeld(registration.Trigger.ID) {
+			continue
+		}
 		run, err := e.dispatcher.Dispatch(ctx, DispatchRequest{
 			Kind:          dispatchKind,
 			Trigger:       new(registration.Trigger),
 			Envelope:      pointerToActivationEnvelope(envelope),
-			ReservedRun:   cloneRun(reservedRun),
-			onRunRecorded: onRunRecorded,
+			ReservedRun:   cloneRun(options.reservedRun),
+			onRunRecorded: options.onRunRecorded,
+			onReserved:    options.onReserved,
 		})
 		if run != nil {
 			result.Runs = append(result.Runs, *cloneRun(run))
 		}
 		if err != nil {
+			e.holdAfterFireLimit(registration.Trigger.ID, err)
 			errs = append(errs, err)
 		}
 	}
@@ -184,6 +194,7 @@ func (e *TriggerEngine) ensureUniqueWebhookLocked(registration TriggerRegistrati
 
 func (e *TriggerEngine) storeRegistrationLocked(registration TriggerRegistration) {
 	e.registrations[registration.Trigger.ID] = cloneTriggerRegistration(registration)
+	delete(e.fireLimitHolds, registration.Trigger.ID)
 	if webhookID := strings.TrimSpace(registration.Trigger.WebhookID); webhookID != "" {
 		e.webhookIndex[webhookID] = registration.Trigger.ID
 	}

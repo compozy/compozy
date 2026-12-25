@@ -30,6 +30,7 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
+	"github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
@@ -124,34 +125,53 @@ func TestSettingsRuntimeInstalledExtensionsPalette(t *testing.T) {
 	})
 }
 
-// Invariant: the general section reports the daemon status count without hydrating the session catalog.
+// Invariant: the general section reads live counts and one catalog count. It hydrates no session and builds
+// no health report, because a client that needs one setting of the section waits for it.
 func TestSettingsRuntimeGeneralStatus(t *testing.T) {
 	t.Parallel()
 	listErr := errors.New("full catalog read")
-	manager := &settingsStatusSummaryStub{fakeSessionManager: &fakeSessionManager{listAllErr: listErr}, total: 7}
-	surface := &settingsRuntimeSurface{sessions: manager, observer: &fakeObserver{}}
+	sessions := &fakeSessionManager{listAllErr: listErr}
+	catalog := &settingsSessionCounterStub{total: 7}
+	surface := &settingsRuntimeSurface{
+		sessions: sessions, sessionCatalog: catalog, observer: &settingsSummaryObserver{},
+	}
 	status, err := surface.GeneralRuntimeStatus(t.Context())
-	if err != nil || status.TotalSessions != 7 {
-		t.Fatalf("GeneralRuntimeStatus() = %+v, %v; want 7 sessions from the status summary", status, err)
+	if err != nil {
+		t.Fatalf("GeneralRuntimeStatus() error = %v", err)
 	}
-	manager.err = errors.New("summary failed")
-	if _, err := surface.GeneralRuntimeStatus(t.Context()); !errors.Is(err, manager.err) {
-		t.Fatalf("GeneralRuntimeStatus() error = %v, want wrapped %v", err, manager.err)
+	if status.TotalSessions != 7 || status.ActiveSessions != 3 || status.ActiveAgents != 2 ||
+		status.UptimeSeconds != 60 || status.Version != "1.2.3" {
+		t.Fatalf("GeneralRuntimeStatus() = %+v, want the catalog count and the live summary", status)
 	}
-	surface.sessions = manager.fakeSessionManager
+	catalog.err = errors.New("count failed")
+	if _, err := surface.GeneralRuntimeStatus(t.Context()); !errors.Is(err, catalog.err) {
+		t.Fatalf("GeneralRuntimeStatus() error = %v, want wrapped %v", err, catalog.err)
+	}
+	surface.sessionCatalog = nil
 	if _, err := surface.GeneralRuntimeStatus(t.Context()); !errors.Is(err, listErr) {
 		t.Fatalf("GeneralRuntimeStatus() fallback error = %v, want wrapped %v", err, listErr)
 	}
 }
 
-type settingsStatusSummaryStub struct {
-	*fakeSessionManager
-	total int
+type settingsSessionCounterStub struct {
+	total int64
 	err   error
 }
 
-func (s *settingsStatusSummaryStub) StatusSummary(context.Context) (store.SessionStatusSummary, error) {
-	return store.SessionStatusSummary{Total: s.total}, s.err
+func (s *settingsSessionCounterStub) CountSessions(context.Context) (int64, error) {
+	return s.total, s.err
+}
+
+type settingsSummaryObserver struct {
+	fakeObserver
+}
+
+func (*settingsSummaryObserver) Health(context.Context) (observe.Health, error) {
+	return observe.Health{}, errors.New("unexpected health report")
+}
+
+func (*settingsSummaryObserver) RuntimeSummary(context.Context) (observe.RuntimeSummary, error) {
+	return observe.RuntimeSummary{UptimeSeconds: 60, ActiveSessions: 3, ActiveAgents: 2, Version: "1.2.3"}, nil
 }
 
 type settingsExtensionListStub struct {
@@ -2607,11 +2627,14 @@ func TestSettingsUpdateControllerMutations(t *testing.T) {
 		installPath := filepath.Join(t.TempDir(), "compozy")
 		backupPath := filepath.Join(filepath.Dir(installPath), ".compozy.compozy-backup-123")
 		launches := 0
+		homePaths := testHomePaths(t)
 		d := &Daemon{
+			homePaths:  homePaths,
 			executable: func() (string, error) { return backupPath, nil },
 			startDetached: func(_ context.Context, req detachedStartRequest) (restartProcess, error) {
 				launches++
-				if req.binary != installPath || !slices.Contains(req.args, "update-coordinator") {
+				if req.binary != installPath || !slices.Contains(req.args, "update-coordinator") ||
+					req.logPath != homePaths.DaemonStdioLogFile {
 					t.Fatalf("detached launch = %#v, want coordinator from %q", req, installPath)
 				}
 				return restartProcessStub{pid: 9001}, nil

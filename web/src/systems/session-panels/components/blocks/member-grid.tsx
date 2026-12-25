@@ -1,7 +1,15 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
-import { Button, cn, Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import {
+  Button,
+  cn,
+  Eyebrow,
+  hasKeyModifier,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@compozy/ui";
 import { ArrowUpRight, Lock, Pin } from "@compozy/ui/icons";
 import { useState, type KeyboardEvent } from "react";
 
@@ -23,6 +31,7 @@ interface MemberGridProps {
 }
 
 function focusMemberCell(event: KeyboardEvent<HTMLButtonElement>) {
+  if (hasKeyModifier(event)) return;
   const button = event.currentTarget;
   const cells = Array.from(
     button

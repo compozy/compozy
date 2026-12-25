@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -37,9 +39,12 @@ const (
 	stdioPoolSecretSource    = "COMPOZY_MCP_STDIO_POOL_SECRET_SOURCE"
 	stdioPoolSecretValue     = "pool-secret-value-7f3a"
 	stdioPoolCrashMessage    = "crash"
+	stdioPoolHangMessage     = "hang"
 	stdioPoolSocketEnv       = "COMPOZY_MCP_STDIO_POOL_SOCKET"
 	stdioPoolSocketName      = "service.sock"
 	stdioPoolSocketFailure   = "fixture could not connect to its socket"
+	stdioPoolChildEnv        = "COMPOZY_MCP_STDIO_POOL_CHILD"
+	stdioPoolChildArg        = "--child"
 )
 
 func TestStdioSessionPool(t *testing.T) {
@@ -67,10 +72,11 @@ func TestStdioSessionPool(t *testing.T) {
 				ctx, cancelCall := executor.callContext(caller)
 				defer cancelCall()
 				time.Sleep(admissionDelay)
-				session.sem <- struct{}{}
 				session.inFlight++
 				lease := &stdioLease{pool: pool, session: session}
-				client := &managedMCPClient{release: lease.release}
+				client := &managedMCPClient{
+					release: lease.release, ping: func(context.Context) error { return nil },
+				}
 				rpc, cancelRPC := exchangeContext(ctx, client, 3*time.Second)
 				defer cancelRPC()
 				<-rpc.Done()
@@ -102,38 +108,43 @@ func TestStdioSessionPool(t *testing.T) {
 		})
 	})
 
-	// Invariant: tool calls charge response timeouts only after admission leaves a fair response window.
+	// Invariant: a tool call counts against the child only when its own limit ends and the child is silent.
 	// Owner: stdio executor and pool; canonical suite: TestStdioSessionPool.
 	for _, tc := range []struct {
 		name          string
 		callerTimeout time.Duration
-		admission     time.Duration
 		cancel        bool
+		ping          error
 		want          stdioExchangeOutcome
+		alive         bool
 	}{
-		{name: "Should count the executor deadline during a tool response", callerTimeout: 2 * time.Second,
-			want: stdioExchangeTimedOut},
+		{name: "Should count a tool limit when the child does not answer a ping", callerTimeout: 2 * time.Second,
+			ping: context.DeadlineExceeded, want: stdioExchangeTimedOut},
+		{name: "Should not count a slow tool when the child answers a ping", callerTimeout: 2 * time.Second,
+			want: stdioExchangeSucceeded, alive: true},
+		{name: "Should accept a refused ping as a sign of life", callerTimeout: 2 * time.Second,
+			ping: &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "unknown method"},
+			want: stdioExchangeSucceeded, alive: true},
 		{name: "Should exclude the caller deadline", callerTimeout: 100 * time.Millisecond},
 		{name: "Should exclude caller cancellation", callerTimeout: 2 * time.Second, cancel: true},
-		{name: "Should exclude time consumed by admission", callerTimeout: 2 * time.Second,
-			admission: 800 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				caller, cancel := context.WithTimeout(t.Context(), tc.callerTimeout)
 				defer cancel()
-				executor := &CallExecutor{timeout: time.Second}
-				ctx, release := executor.callContext(caller)
-				defer release()
-				time.Sleep(tc.admission)
-				client := &managedMCPClient{release: func(stdioExchangeOutcome) {}}
-				startedAt := time.Now()
+				ctx, budget := startToolCallBudget(caller, "slow-fixture", time.Second)
+				defer budget.stop()
+				client := &managedMCPClient{
+					release: func(stdioExchangeOutcome) {}, ping: func(context.Context) error { return tc.ping },
+				}
 				if tc.cancel {
 					cancel()
 				}
 				<-ctx.Done()
-				executor.observeToolExchange(ctx, client, startedAt, ctx.Err())
+				if alive := observeToolExchange(ctx, client, ctx.Err()); alive != tc.alive {
+					t.Fatalf("observeToolExchange() = %t, want %t", alive, tc.alive)
+				}
 				if client.exchange != tc.want {
 					t.Fatalf(
 						"tool exchange = %v, want %v, context cause %v",
@@ -145,6 +156,90 @@ func TestStdioSessionPool(t *testing.T) {
 			})
 		})
 	}
+
+	// Invariant: long tool calls hold the call slots only, so discovery continues and a call that cannot
+	// start names the reason. Owner: stdio pool admission; canonical suite: TestStdioSessionPool.
+	t.Run("Should report a busy server and still admit discovery", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			pool := &StdioSessionPool{cfg: normalizeStdioPoolConfig(StdioPoolConfig{})}
+			spec := mcpStdioSpec{
+				slot: "fixture", target: mcpauth.Target{ServerName: "busy-fixture"}, digest: "fixture-v1",
+			}
+			slot := &stdioSlot{target: spec.target}
+			session := &stdioSession{
+				slot: slot, digest: spec.digest, sem: make(chan struct{}, 1), ready: make(chan struct{}),
+			}
+			close(session.ready)
+			slot.current = session
+			pool.slots = map[string]*stdioSlot{spec.slot: slot}
+
+			running, err := pool.acquire(t.Context(), spec, time.Minute)
+			if err != nil {
+				t.Fatalf("acquire(first call) error = %v", err)
+			}
+			_, err = pool.acquire(t.Context(), spec, time.Minute)
+			requireReason(t, err, toolspkg.ReasonCallTimedOut)
+			busy, ok := errors.AsType[*toolspkg.ToolError](err)
+			if !ok || !strings.Contains(busy.PublicMessage, "did not start") ||
+				!strings.Contains(busy.PublicMessage, "max_concurrent_calls") {
+				t.Fatalf("busy error = %#v, want the call slot explanation", err)
+			}
+			for range stdioRetireAfterTimeouts {
+				discovery, err := pool.acquire(t.Context(), spec, 0)
+				if err != nil {
+					t.Fatalf("acquire(discovery) error = %v", err)
+				}
+				discovery.release(stdioExchangeTimedOut)
+			}
+			if got, err := pool.sessionFor(spec); err != nil || got != session {
+				t.Fatalf("sessionFor() = %p, %v, want the busy child kept", got, err)
+			}
+			running.release(stdioExchangeSucceeded)
+			next, err := pool.acquire(t.Context(), spec, time.Minute)
+			if err != nil {
+				t.Fatalf("acquire(after release) error = %v", err)
+			}
+			next.release(stdioExchangeSucceeded)
+		})
+	})
+
+	t.Run("Should keep a child that answers a ping after its tool calls reach their limit", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newStdioPoolFixture(t, StdioPoolConfig{}, nil)
+		descriptor := requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+		limited := fixture.server
+		limited.ToolTimeout = "50ms"
+		executor := fixture.executorFor(t, limited)
+		for range stdioRetireAfterTimeouts {
+			_, err := executor.CallTool(testContext(t), descriptor.Source, toolspkg.MCPToolCallRequest{
+				ToolID: descriptor.ID, RawToolName: descriptor.RawName,
+				Input: json.RawMessage(`{"message":"` + stdioPoolHangMessage + `"}`),
+			})
+			requireReason(t, err, toolspkg.ReasonCallTimedOut)
+		}
+		result := callMCPTool(t, fixture.executor, descriptor, json.RawMessage(`{"message":"still here"}`))
+		if result.Preview != "echo: still here" {
+			t.Fatalf("CallTool().Preview = %q, want echo: still here", result.Preview)
+		}
+		if got := fixture.launches(); got != 1 {
+			t.Fatalf("stdio launches = %d, want the slow child kept", got)
+		}
+	})
+
+	t.Run("Should name the start limit of a child that does not finish its start", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newStdioPoolFixture(t, StdioPoolConfig{ConnectTimeout: 50 * time.Millisecond}, map[string]string{
+			stdioPoolStartDelayEnv: "1s",
+		})
+		_, err := fixture.executor.ListTools(testContext(t), fixture.source())
+		requireReason(t, err, toolspkg.ReasonCallTimedOut)
+		if !strings.Contains(err.Error(), "[mcp.stdio].connect_timeout") {
+			t.Fatalf("start timeout error = %v, want the setting that changes the limit", err)
+		}
+	})
 
 	t.Run("Should keep an off server from starting for discovery or invocation", func(t *testing.T) {
 		t.Parallel()
@@ -336,7 +431,6 @@ func TestStdioSessionPool(t *testing.T) {
 		if strings.Contains(tail, stdioPoolSecretValue) || strings.Contains(tail, encodedSecret) {
 			t.Fatalf("StderrTail() = %q, leaked the resolved secret_env value after the request ended", tail)
 		}
-		fixture.requireNoHomes(t)
 	})
 
 	t.Run("Should launch a repaired definition without waiting out the old backoff", func(t *testing.T) {
@@ -428,30 +522,156 @@ func TestStdioSessionPool(t *testing.T) {
 		fixture.waitForHomes(t, 1)
 	})
 
-	t.Run("Should close idle children and remove their homes", func(t *testing.T) {
+	// Invariant: the home of an isolated server lives as long as its declaration, not as long as its child.
+	// Owner: stdio pool; canonical suite: TestStdioSessionPool.
+	t.Run("Should give the next child the home of an idle-closed child", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newStdioPoolFixture(t, StdioPoolConfig{IdleTimeout: 100 * time.Millisecond}, nil)
-		requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+		descriptor := requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+		signIn := filepath.Join(fixture.home(t), "config", "sign-in")
+		if err := os.WriteFile(signIn, []byte("kept"), 0o600); err != nil {
+			t.Fatalf("write fixture sign-in: %v", err)
+		}
 		fixture.waitForNoSession(t)
-		fixture.requireNoHomes(t)
+		callMCPTool(t, fixture.executor, descriptor, json.RawMessage(`{"message":"again"}`))
+		if got := fixture.launches(); got != 2 {
+			t.Fatalf("stdio launches = %d, want a second child", got)
+		}
+		if data, err := os.ReadFile(signIn); err != nil || string(data) != "kept" {
+			t.Fatalf("sign-in after the second launch = %q, %v", data, err)
+		}
+		fixture.waitForHomes(t, 1)
 	})
 
-	t.Run("Should stop children and remove homes on close", func(t *testing.T) {
+	t.Run("Should remove the home of a deleted server after its child ends", func(t *testing.T) {
 		t.Parallel()
 
 		fixture := newStdioPoolFixture(t, StdioPoolConfig{}, nil)
 		requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
-		fixture.waitForHomes(t, 1)
+		if err := fixture.pool.RemoveHome(fixture.target()); err != nil {
+			t.Fatalf("RemoveHome() error = %v", err)
+		}
+		fixture.waitForNoSession(t)
+		fixture.waitForHomes(t, 0)
+	})
+
+	t.Run("Should sweep only old homes without a declared server", func(t *testing.T) {
+		t.Parallel()
+
+		homesDir := t.TempDir()
+		pool, err := NewStdioSessionPool(StdioPoolConfig{Root: t.TempDir(), HomesDir: homesDir})
+		if err != nil {
+			t.Fatalf("NewStdioSessionPool() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := pool.Close(context.WithoutCancel(t.Context())); err != nil {
+				t.Errorf("Close() error = %v", err)
+			}
+		})
+		declared := userMCPExecutorTarget("declared")
+		old := time.Now().Add(-2 * stdioHomeRetention)
+		homes := make(map[string]string)
+		for name, usedAt := range map[string]time.Time{"declared": old, "deleted": old, "recent": time.Now()} {
+			home, err := stdioHomeDir(homesDir, userMCPExecutorTarget(name))
+			if err != nil {
+				t.Fatalf("stdioHomeDir(%s) error = %v", name, err)
+			}
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(home, usedAt, usedAt); err != nil {
+				t.Fatal(err)
+			}
+			homes[name] = home
+		}
+		if removed, err := pool.SweepOrphanHomes(); err != nil {
+			t.Fatalf("SweepOrphanHomes() = %d, %v", removed, err)
+		}
+		removed, err := pool.SweepUnusedHomes([]mcpauth.Target{declared})
+		if err != nil || removed != 1 {
+			t.Fatalf("SweepUnusedHomes() = %d, %v, want the old home of the deleted server", removed, err)
+		}
+		for name, home := range homes {
+			if _, err := os.Stat(home); (err != nil) != (name == "deleted") {
+				t.Fatalf("home %s after the sweep = %v", name, err)
+			}
+		}
+	})
+
+	t.Run("Should stop children on close", func(t *testing.T) {
+		t.Parallel()
+
+		fixture := newStdioPoolFixture(t, StdioPoolConfig{}, nil)
+		requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
 		if err := fixture.pool.Close(testContext(t)); err != nil {
 			t.Fatalf("Close() error = %v", err)
 		}
-		fixture.requireNoHomes(t)
+		fixture.waitForNoSession(t)
 		_, err := fixture.executor.ListTools(testContext(t), fixture.source())
 		if err == nil {
 			t.Fatal("ListTools() after Close error = nil, want closed pool")
 		}
 	})
+
+	// Invariant: the stop of a stdio server leaves no process that the server started.
+	// Owner: stdio launch; canonical suite: TestStdioSessionPool.
+	for _, tc := range []struct {
+		name string
+		stop func(*testing.T, *stdioPoolFixture)
+	}{
+		{
+			name: "Should stop the child that a pooled server leaves behind",
+			stop: func(t *testing.T, fixture *stdioPoolFixture) {
+				requireMCPDescriptor(t, fixture.executor, fixture.server.Name, "mcp__pooled__echo")
+				if err := fixture.pool.Close(testContext(t)); err != nil {
+					t.Fatalf("Close() error = %v", err)
+				}
+			},
+		},
+		{
+			name: "Should stop the child that a server for one call leaves behind",
+			stop: func(t *testing.T, fixture *stdioPoolFixture) {
+				executor := newTestMCPExecutor(t, fixture.server, WithSecretLookup(stdioPoolSecretLookup))
+				requireMCPDescriptor(t, executor, fixture.server.Name, "mcp__pooled__echo")
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("listen for the child: %v", err)
+			}
+			t.Cleanup(func() {
+				if err := listener.Close(); err != nil {
+					t.Errorf("close child listener: %v", err)
+				}
+			})
+			fixture := newStdioPoolFixture(t, StdioPoolConfig{}, map[string]string{
+				stdioPoolChildEnv: listener.Addr().String(),
+			})
+			tc.stop(t, fixture)
+
+			// The server waited for this connection before it served its first request.
+			child, err := listener.Accept()
+			if err != nil {
+				t.Fatalf("accept the child: %v", err)
+			}
+			t.Cleanup(func() {
+				if err := child.Close(); err != nil {
+					t.Errorf("close child connection: %v", err)
+				}
+			})
+			if err := child.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				t.Fatalf("set child deadline: %v", err)
+			}
+			if _, err := child.Read(make([]byte, 1)); errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatal("the child still runs after its server stopped")
+			}
+		})
+	}
 
 	t.Run("Should point package caches at the persistent pool root", func(t *testing.T) {
 		t.Parallel()
@@ -531,6 +751,14 @@ func TestMCPStdioPoolHelperProcess(t *testing.T) {
 		if os.Getenv(stdioPoolHelperEnv) != "1" {
 			return
 		}
+		if address := os.Getenv(stdioPoolChildEnv); address != "" {
+			if flag.Arg(0) == stdioPoolChildArg {
+				os.Exit(holdStdioPoolChild(t.Context(), address))
+			}
+			if err := startStdioPoolChild(t.Context()); err != nil {
+				os.Exit(26)
+			}
+		}
 		if path := os.Getenv(stdioPoolLaunchLogEnv); path != "" {
 			file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 			if err != nil {
@@ -570,15 +798,19 @@ func TestMCPStdioPoolHelperProcess(t *testing.T) {
 			}
 		}
 		server := newFakeSDKServer(
-			func(_ context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+			func(ctx context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
 				var input struct {
 					Message string `json:"message"`
 				}
 				if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
 					return nil, fmt.Errorf("decode echo input: %w", err)
 				}
-				if input.Message == stdioPoolCrashMessage {
+				switch input.Message {
+				case stdioPoolCrashMessage:
 					os.Exit(24)
+				case stdioPoolHangMessage:
+					<-ctx.Done()
+					return nil, ctx.Err()
 				}
 				return &mcpsdk.CallToolResult{
 					Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: "echo: " + input.Message}},
@@ -591,6 +823,38 @@ func TestMCPStdioPoolHelperProcess(t *testing.T) {
 		}
 		os.Exit(0)
 	})
+}
+
+// startStdioPoolChild starts a child that ignores the end of the input of its server. It returns
+// after the child connected to the test.
+func startStdioPoolChild(ctx context.Context) error {
+	child := exec.CommandContext(
+		ctx, os.Args[0], "-test.run=^TestMCPStdioPoolHelperProcess$", "--", stdioPoolChildArg,
+	)
+	stdout, err := child.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := child.Start(); err != nil {
+		return err
+	}
+	_, err = stdout.Read(make([]byte, 1))
+	return err
+}
+
+// holdStdioPoolChild keeps one connection open until the test closes it.
+func holdStdioPoolChild(ctx context.Context, address string) int {
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return 27
+	}
+	if _, err := os.Stdout.WriteString("+"); err != nil {
+		return 28
+	}
+	if _, err := conn.Read(make([]byte, 1)); err != nil {
+		return 0
+	}
+	return 29
 }
 
 type stdioPoolFixture struct {
@@ -704,10 +968,14 @@ func (f *stdioPoolFixture) homes(t *testing.T) []os.DirEntry {
 	return entries
 }
 
-func (f *stdioPoolFixture) requireNoHomes(t *testing.T) {
+func (f *stdioPoolFixture) home(t *testing.T) string {
 	t.Helper()
 
-	f.waitForHomes(t, 0)
+	home, err := stdioHomeDir(filepath.Join(f.root, "homes"), f.target())
+	if err != nil {
+		t.Fatalf("stdioHomeDir() error = %v", err)
+	}
+	return home
 }
 
 func (f *stdioPoolFixture) waitForHomes(t *testing.T, want int) {

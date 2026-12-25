@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 
-import { cn } from "@compozy/ui";
+import { cn, MetaLine } from "@compozy/ui";
 
 import type { SettingsRestartViewState } from "../lib/restart-presentation";
 import type { SettingsSectionSlug } from "../types";
@@ -74,7 +74,7 @@ export function SettingsPageScaffold({
         >
           {subhead ? (
             <div
-              className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line pb-3.5 text-form-label wrap-anywhere text-subtle"
+              className="min-w-0 border-b border-line pb-3.5 text-form-label wrap-anywhere text-subtle"
               data-testid={`${testId}-subhead`}
             >
               {subhead}
@@ -107,21 +107,18 @@ export function SettingsPageFrame({
     <SettingsPageScaffold
       subhead={
         hasSubhead ? (
-          <>
+          <MetaLine>
             {description ? (
-              <span className="max-w-settings-page-description">
-                <bdi>{description}</bdi>
-              </span>
+              <MetaLine.Item>
+                <bdi className="block max-w-settings-page-description">{description}</bdi>
+              </MetaLine.Item>
             ) : null}
-            {meta?.map((entry, index) => (
-              <span className="inline-flex min-w-0 items-center gap-2" key={entry.key}>
-                {description || index > 0 ? (
-                  <span aria-hidden="true" className="size-0.5 shrink-0 rounded-full bg-faint" />
-                ) : null}
-                <bdi className="min-w-0">{entry.content}</bdi>
-              </span>
+            {meta?.map(entry => (
+              <MetaLine.Item key={entry.key}>
+                <bdi className="block">{entry.content}</bdi>
+              </MetaLine.Item>
             ))}
-          </>
+          </MetaLine>
         ) : undefined
       }
       testId={`settings-page-${slug}`}

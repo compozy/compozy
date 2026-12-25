@@ -177,14 +177,13 @@ Review:
 
 Mantenha o estado “pendente” até alguém avaliar as evidências. Escrever um comando de teste na mensagem não informa seu resultado. Uma captura da primeira página não comprova o funcionamento da paginação. Uma sessão ociosa não significa que o patch foi aceito.
 
-Se o trabalho fizer parte de uma **execução de tarefa** do CompozyOS, o runtime pode associar a decisão de revisão a essa execução. O trabalho de uma sessão comum não gera automaticamente uma revisão de execução de tarefa. Para uma execução existente que já atingiu um estado final, um operador pode solicitar e inspecionar uma revisão.
+Se o trabalho fizer parte da **execução de um Loop** do CompozyOS, o runtime pode guardar a decisão de revisão junto com essa execução. O trabalho de uma sessão comum não cria uma execução por conta própria. Quando a execução espera em uma etapa de aprovação humana, um operador pode examiná-la e registrar a decisão.
 
 ```bash
-compozy task review request run_1234 --policy on_success \
-  --reason "Check filter preservation against the acceptance brief"
-compozy task review list --run run_1234 -o json
+compozy loop status --run-id run_1234 -o json
+compozy loop approve run_1234 --gate acceptance --decision request_changes
 ```
 
-Uma rejeição na revisão da execução pode enfileirar uma continuação vinculada. A [referência da etapa de revisão](/docs/autonomy/review-gate) documenta o envio, o vínculo do revisor e a idempotência. Descreva na decisão o comportamento que falta para dar à continuação um objetivo preciso.
+A decisão `request_changes` envia a execução para uma revisão e, em seguida, para a próxima geração. A [referência das etapas de aprovação](/docs/loops/running#approval-gates) lista cada decisão e o seu efeito. Coloque os critérios de aceitação no prompt da etapa para que a pessoa verifique o comportamento exato.
 
 O critério de conclusão dessa tarefa é simples. A URL filtrada da segunda página funciona, a verificação de regressão da camada responsável cobre o caso e as evidências correspondem ao patch em revisão. Você pode abrir a URL e examinar o resultado diretamente.

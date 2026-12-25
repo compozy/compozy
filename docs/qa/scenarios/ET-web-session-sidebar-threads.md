@@ -358,3 +358,8 @@ different child lists, each showing its own rows. Live walk pending.
 
 
 QA impact 2026-12-15 (session labels): Labeled root rows render inline `SessionLabelMarks` in `modelAccessory` on the third line (zero added lines, 16 px icon slots, dynamic names + `+N` and tag fallback down to 200 px) while child sessions, subagents, and context-only rows show no label marks or `Labels…` editor. Independent child-session and subagent branch toggles remain separate controls with intact counts and attention signals. Owning coverage: UT-001 (`session-list.test.tsx`), E2E-001 (`session-hardening.spec.ts`).
+
+2026-12-25 qa-impact (complete text on hover): the tooltip of a session row starts with the complete title, then shows the
+path, the computer, the date and the reason. Hover a row whose title does not fit, an always-on row, a subagent row, a
+card of the sessions board and an always-on card. Each one shows its complete title. With Português (Brasil), the tooltip
+of a session on a computer that is off ends the computer name with `(offline)`. Status stays `untested`.

@@ -12,7 +12,7 @@ and execution history in the daemon so the next agent starts with grounded state
 Carry a conversation to a different agent or runtime while keeping the original session intact:
 
 ```bash
-compozy session continue <session-id> --agent reviewer --prompt "Review the diff and list blocking issues." -o json
+compozy session continue <session-id> --agent reviewer --message "Review the diff and list blocking issues." -o json
 ```
 
 In the Web UI, use the composer's agent picker or **Continue with another agent…** on the session.

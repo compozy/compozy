@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -942,6 +943,100 @@ func TestCatalogSourceFetch(t *testing.T) {
 
 	t.Parallel()
 
+	// Invariant: a newer feed stays readable; the daemon leaves out only what it cannot use and names it.
+	// Owner: catalog ingestion. Canonical suite: TestCatalogSourceFetch.
+	t.Run("Should read a feed that is newer than this version", func(t *testing.T) {
+		t.Parallel()
+		entry := func(id, digit string, overrides map[string]any) map[string]any {
+			value := map[string]any{
+				"entry_id": id, "name": id, "description": "Fixture", "version": "1.0.0", "tier": "official",
+				"install_slug": "compozy/" + id, "artifact_url": "https://downloads.example.test/" + id + ".tar.gz",
+				"digest_sha256": strings.Repeat(digit, 64),
+			}
+			maps.Copy(value, overrides)
+			return value
+		}
+		kept := entry("kept", "a", map[string]any{"future_field": map[string]any{"value": true}})
+		newTier := entry("new-tier", "b", map[string]any{"tier": "partner"})
+		for _, test := range []struct {
+			name        string
+			entries     []map[string]any
+			wantSkipped []string
+			wantErr     bool
+		}{
+			{name: "Should ignore a field that this version does not know", entries: []map[string]any{kept}},
+			{
+				name: "Should leave out each entry that this version cannot use",
+				entries: []map[string]any{
+					newTier, kept, kept, entry("typed", "c", map[string]any{"version": 2}), entry("unbound", "d", nil),
+				},
+				wantSkipped: []string{"new-tier", "kept", "typed", "unbound"},
+			},
+			{name: "Should refuse a feed without a usable entry", entries: []map[string]any{newTier}, wantErr: true},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				t.Parallel()
+				feed, err := json.Marshal(map[string]any{
+					"manifest_version": ManifestVersion, "generated_at": "2026-09-13T00:00:00Z",
+					"entries": test.entries, "future_envelope": 1,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				compatibility, err := json.Marshal(map[string]any{
+					"feed_digest_sha256": fmt.Sprintf("%x", sha256.Sum256(feed)),
+					"minimum_versions": map[string]string{
+						strings.Repeat("a", 64): "0.5.0", strings.Repeat("b", 64): "", strings.Repeat("c", 64): "",
+					},
+					"future_requirement": []string{"anything"},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				root := t.TempDir()
+				if err := os.Mkdir(filepath.Join(root, "v3"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for name, raw := range map[string][]byte{"extensions.json": feed, "compatibility.json": compatibility} {
+					if err := os.WriteFile(filepath.Join(root, "v3", name), raw, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				source, err := NewDirectorySource((&url.URL{Scheme: "file", Path: root}).String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				document, err := source.Fetch(t.Context())
+				if test.wantErr {
+					if !errors.Is(err, ErrCatalogValidation) || !strings.Contains(err.Error(), "new-tier") {
+						t.Fatalf("Fetch() error = %v, want the refused entry", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(document.Entries) != 1 || document.Entries[0].EntryID != "kept" {
+					t.Fatalf("entries = %+v, want only the usable one", document.Entries)
+				}
+				details, err := ProjectEntry(document.Entries[0])
+				if err != nil || details.Extension.MinCompozyVersion != "0.5.0" {
+					t.Fatalf("usable entry = %+v, %v", details, err)
+				}
+				var skipped []string
+				for _, diagnostic := range document.Diagnostics {
+					if diagnostic.Code == "" || diagnostic.Message == "" {
+						t.Errorf("diagnostic without a reason: %+v", diagnostic)
+					}
+					skipped = append(skipped, diagnostic.Plugin)
+				}
+				if !slices.Equal(skipped, test.wantSkipped) {
+					t.Fatalf("skipped entries = %v, want %v", skipped, test.wantSkipped)
+				}
+			})
+		}
+	})
+
 	// Invariant: file sources cannot fall back to a retired root feed.
 	// Owner: directory source resolution; canonical suite: TestCatalogSourceFetch.
 	t.Run("Should reject a root-only directory without a v3 family", func(t *testing.T) {
@@ -1666,14 +1761,22 @@ func duplicateExtensionInstallSlugsJSON(t *testing.T) string {
 func TestCatalogPresetFetch(t *testing.T) {
 	t.Parallel()
 	valid := `{"manifest_version":3,"generated_at":"2026-09-13T00:00:00Z","entries":[{"name":"second","source":"github:Team/Second","description":"Second","default":"off"},{"name":"first","source":"github:team/first","description":"First","default":"on"}]}`
+	newer := strings.Replace(
+		valid,
+		`{"name":"first"`,
+		`{"name":"third","source":"github:team/third","description":"Third","default":"ask"},{"future_field":1,"name":"first"`,
+		1,
+	)
 	for _, test := range []struct {
 		name     string
+		skipped  int
 		body     string
 		missing  bool
 		wantErr  bool
 		tooLarge bool
 	}{
 		{name: "read ordered presets", body: valid},
+		{name: "leave out only a preset that this version cannot use", body: newer, skipped: 1},
 		{name: "reject a root-only preset feed", body: valid, missing: true, wantErr: true},
 		{name: "reject an obsolete preset version", body: strings.Replace(valid, `"manifest_version":3`, `"manifest_version":2`, 1), wantErr: true},
 		{name: "reject oversized presets", body: strings.Repeat(" ", int(defaultMaxResponseBytes)+1), wantErr: true, tooLarge: true},
@@ -1729,6 +1832,9 @@ func TestCatalogPresetFetch(t *testing.T) {
 					document.Entries[0].Source != "github:team/second" || document.Entries[1].Name != "first" ||
 					document.Entries[0].Default != "off" || document.Entries[1].Default != "on") {
 					t.Fatalf("preset order or policy changed: %+v", document)
+				}
+				if !test.wantErr && len(document.Diagnostics) != test.skipped {
+					t.Fatalf("preset diagnostics = %+v, want %d", document.Diagnostics, test.skipped)
 				}
 			})
 		}

@@ -151,9 +151,7 @@ function AutomationSuggestionActionButton({
 }: ComponentProps<typeof Button> & { isPending: boolean }) {
   return (
     <Button {...props} aria-busy={isPending} disabled={isPending || props.disabled}>
-      <span aria-hidden="true" className="inline-flex size-3 items-center justify-center">
-        {isPending ? <Spinner className="size-3" /> : null}
-      </span>
+      {isPending ? <Spinner aria-hidden="true" className="size-3" /> : null}
       {children}
     </Button>
   );

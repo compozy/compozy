@@ -52,6 +52,11 @@ func (t *liveTab) pageEvent(e CDPEvent) {
 	if e.SessionID != "" || len(e.Params) > 64<<10 {
 		return
 	}
+	if e.Method == rendererCrashed {
+		t.pageContext = 0
+		t.rendererStopped(t.media.life)
+		return
+	}
 	var event struct {
 		Context struct {
 			ID      int

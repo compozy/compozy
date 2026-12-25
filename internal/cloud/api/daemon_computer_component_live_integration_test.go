@@ -56,6 +56,11 @@ func remoteLiveComponentJourney(t *testing.T) {
 		t.Fatalf("remote component credential scopes = %v, want %v", granted, scopes)
 	}
 
+	// The agent switch works with the session scope while the agent definitions stay closed.
+	controller.uds(t, http.MethodGet, bridgeAPI(id, "/api/sessions/agent-choices"), nil).
+		expect(t, http.StatusOK, computerFixtureAgent)
+	expectSettingsScopeDenied(t, controller.uds(t, http.MethodGet, bridgeAPI(id, "/api/agents"), nil))
+
 	path := bridgeAPI(id, controllerSessions+"/"+sessionID)
 	blockID := resolveRemoteLiveComponent(t, controller, path)
 	live := controller.uds(t, http.MethodPost, path+"/components/"+blockID+"/live", nil)
@@ -72,12 +77,17 @@ func remoteLiveComponentJourney(t *testing.T) {
 	expectPanelStreamError(t, closed, http.StatusGone, "session_gone")
 
 	palette := bridgeAPI(id, "/api/cmd-palette/views/fixture/open")
-	denied := controller.uds(t, http.MethodPost, palette, contract.CmdPaletteViewSessionOpenRequest{})
+	expectSettingsScopeDenied(t,
+		controller.uds(t, http.MethodPost, palette, contract.CmdPaletteViewSessionOpenRequest{}))
+}
+
+func expectSettingsScopeDenied(t *testing.T, denied authReply) {
+	t.Helper()
 	problem := authJSON[contract.ErrorPayload](t, denied)
 	scope := problem.Details["scope"]
 	if denied.StatusCode != http.StatusForbidden || problem.Code != "remote_scope_denied" ||
 		scope != string(remoteproto.ScopeSettings) {
-		t.Fatalf("palette open returned HTTP %d, code %q, scope %q", denied.StatusCode, problem.Code, scope)
+		t.Fatalf("settings route returned HTTP %d, code %q, scope %q", denied.StatusCode, problem.Code, scope)
 	}
 }
 

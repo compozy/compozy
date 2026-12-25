@@ -21,6 +21,26 @@ export function isRenderedElement(element: Element): boolean {
   return element.isConnected && element.closest("[hidden]") === null;
 }
 
+/** Whether the element scrolls its own overflow: a tool payload's bounded body, a detail rail. */
+export function scrollsVertically(element: Element): boolean {
+  if (element.scrollHeight <= element.clientHeight + 1) return false;
+  const overflowY = getComputedStyle(element).overflowY;
+  return overflowY === "auto" || overflowY === "scroll";
+}
+
+/**
+ * Whether a box that scrolls its own overflow sits between the event target and `root`: input on
+ * the target scrolls that box first, and reaches `root` only once the box is at its edge.
+ */
+export function isInNestedScroller(target: EventTarget | null, root: Element): boolean {
+  let element = target instanceof Element ? target : null;
+  while (element !== null && element !== root) {
+    if (scrollsVertically(element)) return true;
+    element = element.parentElement;
+  }
+  return false;
+}
+
 interface ScrollRenderTracker {
   /** Whether the element was rendered when its latest scroll event was dispatched. */
   rendered: boolean;

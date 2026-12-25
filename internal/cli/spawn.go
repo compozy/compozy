@@ -137,8 +137,10 @@ func registerSpawnFlags(cmd *cobra.Command, flags *spawnCommandFlags) {
 	cmd.Flags().StringVar(&flags.baseRef, "base", "", "Base ref for --new-worktree")
 	cmd.Flags().StringVar(&flags.branch, "branch", "", "Branch name for --new-worktree")
 	cmd.Flags().StringVar(&flags.prompt, "prompt", "", "First prompt for the child; its answer wakes this session")
+	addMessageFileFlag(cmd)
 	cmd.Flags().StringVar(&flags.idempotencyKey, "idempotency-key", "", "Optional idempotency key")
 	cmd.MarkFlagsMutuallyExclusive("worktree", "new-worktree")
+	cmd.MarkFlagsMutuallyExclusive("prompt", messageFileFlagName)
 	mustMarkFlagRequired(cmd, "agent")
 	mustMarkFlagRequired(cmd, "ttl-seconds")
 }
@@ -151,6 +153,10 @@ func runSpawnCommand(deps commandDeps, flags *spawnCommandFlags) func(*cobra.Com
 			reasoningEffortFlagChanged: cmd.Flags().Changed("reasoning-effort"),
 			speedFlagChanged:           cmd.Flags().Changed("speed"),
 		})
+		if err != nil {
+			return err
+		}
+		request.Prompt, err = messageFromFile(cmd, request.Prompt)
 		if err != nil {
 			return err
 		}

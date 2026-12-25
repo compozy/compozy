@@ -297,7 +297,7 @@ func (m *Manager) submitAdmittedDirectPrompt(
 			return m.submitAdmittedBusyPrompt(ctx, session, req, mode, admissionReq)
 		}
 		if committed {
-			return SendPromptResult{}, m.promptDispatchIndeterminate(ctx, admission, err)
+			return SendPromptResult{}, m.failCommittedPrompt(ctx, admission, err, directPromptDropSummary(err))
 		}
 		return SendPromptResult{}, err
 	}

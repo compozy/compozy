@@ -24,3 +24,7 @@ QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Empty-state suppor
 
 At 360 px content width, check that both starter actions fit and tab to each one. Open each editor
 and verify the corresponding starting choice is selected.
+
+QA impact 2026-12-25: not walked. In Portuguese the title reads "Ainda não há automações em <perfil>".
+The labels of Create automation and Dismiss sit in the center of their buttons. A spinner shows before
+the label only while the daemon answers.

@@ -90,7 +90,9 @@ export function SessionListSubagentRow({
           selecting={rowSelection.selecting}
         />
         <span className="flex min-w-0 flex-col gap-1">
-          <span className="truncate">{subagent.title}</span>
+          <span className="truncate" title={subagent.title}>
+            {subagent.title}
+          </span>
           <SubagentRowWho
             display={display}
             subagent={subagent}

@@ -19,6 +19,8 @@ O controlador mantém a entrada enquanto o computador está offline. Ele prefere
 
 Se a negociação TLS pública da rota hospedada falhar e não houver outra rota funcional, `compozy computer status <id> --json` pode indicar `hosted_route_tls_failed` em `diagnosis.code`. No destino, confira a rota hospedada com `compozy remote status --json`.
 
+O controlador verifica em intervalos regulares o túnel aberto para um computador. Uma resposta lenta não encerra a conexão. O controlador encerra a conexão após duas verificações seguidas sem resposta quando o computador tem outra rota, e após três quando ele tem uma única rota. Depois de uma perda, ele tenta se conectar a cada segundo por 30 segundos. Em seguida, tenta com menos frequência, até uma vez por minuto. Uma nova lista de rotas não encerra uma conexão que funciona.
+
 Uma solicitação encaminhada só retorna `computer_offline` quando o controlador não tem um túnel aberto para o computador. Se o túnel continuar aberto e o computador demorar demais para responder, a solicitação retorna `computer_response_timeout`. Outras falhas retornam `computer_request_failed`. Um prompt pode aguardar até 5 minutos e 15 segundos enquanto o computador inicia o agente.
 
 ## Veja sessões de computadores vinculados
@@ -36,7 +38,17 @@ Consulte [Veja as sessões por computador](/docs/sessions#view-sessions-by-compu
 - Execute `compozy computer rename devbox "Build box"` para renomear um computador. A conta salva o novo nome primeiro para que todos os controladores e dispositivos o vejam. Se o Compozy Cloud recusar o nome, a entrada local mantém o nome anterior. Os nomes devem ter de 1 a 128 bytes, sem caracteres de controle. O nome `local` é reservado. Execute `compozy computer rename local "Studio"` para renomear este computador.
 - Execute `compozy computer remove devbox` para remover a entrada e as rotas deste controlador. Acrescente `--unlink` para desvincular o computador da conta e liberar a vaga. Os agentes já em execução nele continuam funcionando.
 
-Use `--computer local` para acessar o daemon local. Os comandos `account`, `computer`, `daemon`, `install`, `remote`, `service`, `uninstall` e `update` atuam na instalação local.
+Use `--computer local` para acessar o daemon local.
+
+Alguns comandos usam apenas os arquivos e a instalação deste computador. Eles recusam o nome de outro computador com `flag_not_applicable` e código de saída 2:
+
+- `account`, `app`, `computer`, `daemon`, `install`, `remote`, `service`, `tasks-archive`, `uninstall` e `update`.
+- `config`, exceto `config reload` e `config apply-history`.
+- `browser setup`, `provider auth login`, `provider inspect`, `skill create` e `vault key`.
+- `extension init`, `extension build`, `extension dev`, `extension publish`, `extension reload` e `extension validate`.
+- `completion`, `open`, `version` e `whoami`.
+
+Para mudar a configuração de outro computador, execute `compozy config` em um terminal nesse computador.
 
 ## Escolha automaticamente onde executar novas sessões
 
@@ -79,6 +91,8 @@ Use as mesmas rotas do operador para arquivos, Alterações, worktrees, Loops, t
 Para consultar as execuções de Loops no destino, use `GET /c/{computer_id}/api/loop-executions?all_workspaces=true` ou `GET /c/{computer_id}/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`. Se você enviar o cabeçalho `X-Compozy-Claim-Token`, receberá `400 claim_token_not_remote`.
 
 O túnel retorna `404 route_not_remote` para rotas de conta, registro de computadores, núcleo dos agentes e vinculação ou desvinculação de computadores. Um segundo prefixo `/c/{computer_id}` retorna `403 remote_bridge_not_transitive`.
+
+A resposta de outro computador não pode agir como uma página do controlador. A ponte remove cabeçalhos de cookies, redirecionamentos e acesso entre origens, e o navegador abre um documento recebido sem executar scripts. Um redirecionamento feito pelo computador retorna `computer_request_failed`. Um upload pode continuar enquanto chegarem dados pelo menos a cada 30 segundos.
 
 Para chamadas de ferramentas do operador, consulte `descriptor.remote_scope` no catálogo. Invoque uma ferramenta com essa permissão por `POST /c/{computer_id}/api/tools/{id}/invoke`. Use `workspace_id` para selecionar o workspace de destino. Uma chamada remota com `session_id`, `agent_name`, `turn_id` ou `approval_token` retorna `400 remote_caller_override_forbidden`.
 

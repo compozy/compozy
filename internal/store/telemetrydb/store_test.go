@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -279,6 +280,102 @@ func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
 		collision.Summary = "mutated"
 		if errs := db.WriteOutbox(ctx, []store.EventSummary{collision}); len(errs) != 1 || errs[0] == nil {
 			t.Fatalf("WriteOutbox(collision) = %v, want collision error", errs)
+		}
+	})
+}
+
+// Invariant: the planner always sees the ledger as a large table, whatever an earlier version measured.
+// Owner: the telemetry store. Canonical suite: this file.
+func TestTelemetryPlannerStatistics(t *testing.T) {
+	t.Parallel()
+
+	statistics := func(t *testing.T, db *Store) map[string]string {
+		t.Helper()
+		rows, err := db.readDB.QueryContext(t.Context(), `SELECT i.name, COALESCE(s.stat, '')
+			FROM sqlite_schema AS i LEFT JOIN sqlite_stat1 AS s ON s.tbl = i.tbl_name AND s.idx = i.name
+			WHERE i.type = 'index' AND i.tbl_name = 'event_summaries'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		found := make(map[string]string)
+		for rows.Next() {
+			var index, stat string
+			if err := rows.Scan(&index, &stat); err != nil {
+				t.Fatal(err)
+			}
+			found[index] = stat
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+
+	t.Run("Should describe each ledger index in a new database", func(t *testing.T) {
+		t.Parallel()
+		db, err := Open(t.Context(), filepath.Join(t.TempDir(), "telemetry.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		found := statistics(t, db)
+		if len(found) == 0 {
+			t.Fatal("the ledger has no index")
+		}
+		for index, stat := range found {
+			if stat == "" {
+				t.Errorf("index %s has no planner statistics; add it to eventSummaryStatistics", index)
+			}
+		}
+	})
+
+	t.Run("Should replace the measured statistics of an earlier version", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		path := filepath.Join(t.TempDir(), "telemetry.db")
+		db, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := statistics(t, db)
+		if err := db.Write(ctx, []store.EventSummary{{
+			ID: "only", ProfileID: "p1", WorkspaceID: "ws1", SessionID: "sess-1",
+			Type: "settings.changed", Timestamp: time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC),
+		}}, func(context.Context) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.DB().ExecContext(ctx, "ANALYZE"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		reopened, err := Open(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		if got := statistics(t, reopened); !maps.Equal(got, want) {
+			t.Fatalf("planner statistics after reopen = %v, want %v", got, want)
+		}
+		var samples, rows int
+		if err := reopened.readDB.QueryRowContext(ctx, `SELECT
+			(SELECT COUNT(*) FROM sqlite_stat4 WHERE tbl = 'event_summaries'),
+			(SELECT COUNT(*) FROM event_summaries WHERE id = 'only')`).Scan(&samples, &rows); err != nil {
+			t.Fatal(err)
+		}
+		if samples != 0 || rows != 1 {
+			t.Fatalf("measured samples = %d and ledger rows = %d, want 0 and 1", samples, rows)
 		}
 	})
 }

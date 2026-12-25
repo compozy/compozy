@@ -4,6 +4,7 @@ import { useLocale } from "@compozy/i18n/react";
 import {
   Alert,
   AlertActions,
+  AlertDescription,
   AlertTitle,
   Button,
   Checkbox,
@@ -116,7 +117,9 @@ export function BrowserLoginMacosNotice({ browser: id }: { browser: string }) {
   return (
     <Alert variant="info" role="note">
       <Info aria-hidden />
-      <AlertTitle>{m.browser_login_import_macos_notice({ browser }, { locale })}</AlertTitle>
+      <AlertDescription>
+        {m.browser_login_import_macos_notice({ browser }, { locale })}
+      </AlertDescription>
     </Alert>
   );
 }

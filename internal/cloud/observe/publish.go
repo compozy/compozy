@@ -76,16 +76,33 @@ func (p *Publisher) Publish(ctx context.Context, at time.Time, samples []Sample)
 	req.Header.Set("X-Prometheus-Remote-Write-Version", "0.1.0")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return errors.New("send remote-write request to Grafana Cloud")
+		return remoteWriteStatus(0)
 	}
 	defer func() {
 		_, err := io.Copy(io.Discard, resp.Body)
 		retErr = errors.Join(retErr, err, resp.Body.Close())
 	}()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("remote-write request to Grafana Cloud returned HTTP %d", resp.StatusCode)
+		return remoteWriteStatus(resp.StatusCode)
 	}
 	return nil
+}
+
+// remoteWriteStatus is a refused export. A status of zero means that no answer arrived.
+type remoteWriteStatus int
+
+func (s remoteWriteStatus) Error() string {
+	if s == 0 {
+		return "send remote-write request to Grafana Cloud"
+	}
+	return fmt.Sprintf("remote-write request to Grafana Cloud returned HTTP %d", int(s))
+}
+
+func (s remoteWriteStatus) ErrorClass() string {
+	if s == 0 {
+		return "grafana_unreachable"
+	}
+	return fmt.Sprintf("grafana_%d", int(s))
 }
 
 func wireBytes(dst []byte, field protowire.Number, value []byte) []byte {

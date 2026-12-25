@@ -116,7 +116,7 @@ enum Keychain {
     else { return }
     var marker = directory.appendingPathComponent("compozy-bridge-installed")
     guard !files.fileExists(atPath: marker.path) else { return }
-    for account in [StoredSession.account, StorageKey.account] { delete(account) }
+    for account in [StoredSession.account, StorageKey.account, SignOutMark.account] { delete(account) }
     DeviceKey.delete()
     PushKey.delete()
     AppLocale.delete()

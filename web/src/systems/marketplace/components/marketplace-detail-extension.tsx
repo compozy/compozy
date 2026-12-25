@@ -135,6 +135,7 @@ function MarketplaceExtensionAboutCard({
       defaultOpen={defaultOpen}
       icon={FileText}
       summary={version ?? undefined}
+      summaryWhenClosed
       title={m.marketplace_about({}, { locale })}
     >
       <div className="px-3.5">

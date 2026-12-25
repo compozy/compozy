@@ -3,6 +3,7 @@ package session
 import (
 	"strings"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	shellquote "github.com/kballard/go-shellquote"
 )
 
@@ -12,7 +13,7 @@ func splitCommand(command string) (string, []string) {
 		return "", nil
 	}
 
-	parts, err := shellquote.Split(trimmed)
+	parts, err := compozyconfig.SplitCommand(trimmed)
 	if err != nil || len(parts) == 0 {
 		return trimmed, nil
 	}

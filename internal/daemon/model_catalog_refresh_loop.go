@@ -171,7 +171,7 @@ func (r *modelCatalogRuntime) refreshDynamicSourcesInBackground() {
 
 // RetryProviderLiveFailures rechecks prior catalog failures in the authenticated profile's active scopes.
 func (r *modelCatalogRuntime) RetryProviderLiveFailures(profileID, providerID string, before time.Time) {
-	if r == nil || r.workers == nil {
+	if r == nil {
 		return
 	}
 	target := modelCatalogRefreshTarget{
@@ -179,6 +179,18 @@ func (r *modelCatalogRuntime) RetryProviderLiveFailures(profileID, providerID st
 		providerID: providerID,
 	}
 	if r.targetPreflighter(target) == nil {
+		return
+	}
+	r.refreshProfileLiveSource(profileID, modelcatalog.RefreshOptions{
+		ProviderID:        providerID,
+		SourceID:          target.sourceID,
+		RetryFailedBefore: before,
+	})
+}
+
+// refreshProfileLiveSource runs one refresh in the background for each active scope of the profile.
+func (r *modelCatalogRuntime) refreshProfileLiveSource(profileID string, opts modelcatalog.RefreshOptions) {
+	if r.workers == nil {
 		return
 	}
 	complete, admitted := r.workers.Begin()
@@ -199,12 +211,9 @@ func (r *modelCatalogRuntime) RetryProviderLiveFailures(profileID, providerID st
 			if executionContext.ProfileID != profileID {
 				continue
 			}
-			if _, err := r.Refresh(r.ctx, modelcatalog.RefreshOptions{
-				ProviderID:        providerID,
-				SourceID:          target.sourceID,
-				ExecutionContext:  executionContext,
-				RetryFailedBefore: before,
-			}); err != nil {
+			scoped := opts
+			scoped.ExecutionContext = executionContext
+			if _, err := r.Refresh(r.ctx, scoped); err != nil {
 				// Refresh logs source failures and maintains the resulting retry schedule.
 				continue
 			}
@@ -229,7 +238,7 @@ func (r *modelCatalogRuntime) dueRefreshTargets(
 		switch {
 		case scheduled:
 			due = append(due, target)
-		case len(held) > 0 && holds != nil && holds.causeChanged(target, held):
+		case len(held) > 0 && holds != nil && holds.causeChanged(target, executionContext.ProfileID, held):
 			due = append(due, target)
 		}
 	}

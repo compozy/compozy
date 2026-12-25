@@ -18,7 +18,7 @@ import * as m from "@compozy/i18n/messages/transcript_status";
 // answer come only from the typed fields.
 
 import type { PromptOriginPayload, SessionInputPayload } from "../types";
-import { isRecord, partTurnId, stringField } from "./timeline-message-parts";
+import { isRecord, stringField } from "./timeline-message-parts";
 
 export const SESSION_MESSAGE_PART_NAME = "data-compozy-session-message";
 export const SESSION_PROMPT_TOOL_NAME = "compozy__session_prompt";
@@ -410,86 +410,7 @@ export function sessionPromptMessageText(args: unknown): string {
   return isRecord(args.arguments) ? (stringField(args.arguments, "message") ?? "") : "";
 }
 
-interface ThreadMessageShape {
-  id?: string;
-  role?: string;
-  metadata?: unknown;
-  content?: unknown;
-}
-
-const repliesByMessages = new WeakMap<object, ReadonlyMap<string, SessionReplyOutcome>>();
-
-/**
- * Reply outcomes keyed by watch id over the loaded thread messages, so a sent
- * card resolves "Waiting for reply" when its reply card exists. Cached per
- * message list identity.
- */
-export function sessionReplyOutcomes(
-  messages: readonly ThreadMessageShape[]
-): ReadonlyMap<string, SessionReplyOutcome> {
-  const cached = repliesByMessages.get(messages);
-  if (cached) return cached;
-  const outcomes = new Map<string, SessionReplyOutcome>();
-  for (const message of messages) {
-    const reply = sessionReplyMeta(message.metadata);
-    if (reply) outcomes.set(reply.watchId, reply.outcome);
-  }
-  repliesByMessages.set(messages, outcomes);
-  return outcomes;
-}
-
 /** Providers can reuse a call id in later turns. A legacy part falls back to its own message. */
 export function sessionSendKey(turnId: string | undefined, toolCallId: string): string {
   return JSON.stringify([turnId, toolCallId]);
-}
-
-/** Which message draws a call's "Sent to" card, and the message the call sent. */
-export interface SessionSentCardOwner {
-  messageId: string;
-  /** The sent message from the call's arguments in any message that holds them; `""` when none does. */
-  text: string;
-}
-
-const sentCardOwnersByMessages = new WeakMap<object, ReadonlyMap<string, SessionSentCardOwner>>();
-
-/**
- * Each call's "Sent to" card owner, by turn and tool call id. A call whose events straddle a transcript
- * split (a queued prompt recorded mid-call) leaves a part in both messages; the later one
- * carries the result, so it alone draws the card, reading the arguments from whichever message
- * holds them. Cached per message list identity.
- */
-export function sessionSentCardOwners(
-  messages: readonly ThreadMessageShape[]
-): ReadonlyMap<string, SessionSentCardOwner> {
-  const cached = sentCardOwnersByMessages.get(messages);
-  if (cached) return cached;
-  const owners = new Map<string, SessionSentCardOwner>();
-  const texts = new Map<string, string>();
-  for (const message of messages) {
-    if (typeof message.id !== "string" || !Array.isArray(message.content)) continue;
-    for (const part of message.content) {
-      if (!isRecord(part) || typeof part.type !== "string") continue;
-      if (part.type === "tool-call") {
-        const toolCallId = stringField(part, "toolCallId");
-        const text = sessionPromptMessageText(part.args);
-        if (toolCallId && text !== "")
-          texts.set(sessionSendKey(partTurnId(part, message.id), toolCallId), text);
-        continue;
-      }
-      // The thread carries a data part as `{ type: "data", name }` without the `data-` prefix.
-      const name = part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : part.type;
-      const sent = sessionSentMessagePart(name, part.data);
-      if (sent && sent.toolCallId !== "") {
-        owners.set(sessionSendKey(partTurnId(part, message.id), sent.toolCallId), {
-          messageId: message.id,
-          text: "",
-        });
-      }
-    }
-  }
-  for (const [key, owner] of owners) {
-    owners.set(key, { ...owner, text: texts.get(key) ?? "" });
-  }
-  sentCardOwnersByMessages.set(messages, owners);
-  return owners;
 }

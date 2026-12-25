@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 
+	loggerpkg "github.com/compozy/compozy/internal/logger"
 	"github.com/compozy/compozy/internal/store"
 )
 
@@ -118,6 +120,9 @@ func (m *Manager) inventorySessionInfo(
 	if row, ok := rows[id]; ok {
 		info.InstanceID = row.InstanceID
 		info.TranscriptEpoch = row.TranscriptEpoch
+		// The archive time and the annotation live only in the catalog.
+		info.ArchivedAt = cloneTimePointer(row.ArchivedAt)
+		info.Annotation = row.Annotation
 		if row.Attention != nil {
 			applyAttentionToInfo(info, *row.Attention)
 		} else if err := m.hydrateSessionInfoAttention(ctx, info); err != nil {
@@ -135,7 +140,10 @@ func (m *Manager) inventorySessionInfo(
 			var err error
 			root, err = m.resolveWorkspaceRoot(ctx, meta.WorkspaceID)
 			if err != nil {
-				m.logger.Warn("session: resolve workspace root for metadata failed", "session_id", id, "error", err)
+				m.logger.Log(
+					ctx, loggerpkg.ErrorLevel(err, slog.LevelWarn),
+					"session: resolve workspace root for metadata failed", "session_id", id, "error", err,
+				)
 			}
 			roots[meta.WorkspaceID] = root
 		}

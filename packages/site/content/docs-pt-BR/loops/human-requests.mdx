@@ -94,7 +94,7 @@ Adicione `review` a uma ação se os parâmetros resolvidos exigirem aprovação
 ```yaml
 - id: publish
   class: action
-  kind: compozy__release_publish
+  kind: ext__acme__publish
   params:
     tag: "{{ .inputs.tag }}"
   produces:

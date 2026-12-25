@@ -215,7 +215,7 @@ func (p *hostedPhone) startTurn(t *testing.T, sessionPath, message, key string, 
 func (p *hostedPhone) createSession(t *testing.T, workspace, name string) string {
 	t.Helper()
 	reply := p.request(t, http.MethodPost, controllerSessions, map[string]any{
-		"workspace": workspace, "agent_name": phoneFixtureAgent, "name": name,
+		"workspace": workspace, "agent_name": phoneFixtureAgent, "name": name, "idempotency_key": name,
 	})
 	reply.expect(t, http.StatusCreated, name)
 	created := authJSON[contract.SessionResponse](t, reply).Session

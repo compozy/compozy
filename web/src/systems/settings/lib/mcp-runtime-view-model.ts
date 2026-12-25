@@ -1,5 +1,6 @@
 import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/settings_mcp";
+import { foldSearchText, searchTextIncludes } from "@compozy/ui";
 import type { RuntimeMCPServer, RuntimeMCPSnapshot, SettingsMCPServerEntry } from "../types";
 import { deriveMCPManagementFilter } from "./mcp-management-target";
 
@@ -48,9 +49,9 @@ export function runtimeServerKey(server: RuntimeMCPServer): string {
 }
 
 export function matchesMCPQuery(values: ReadonlyArray<string | undefined>, query: string): boolean {
-  const normalized = query.trim().toLowerCase();
+  const normalized = foldSearchText(query.trim());
   if (normalized === "") return true;
-  return values.some(value => value?.toLowerCase().includes(normalized));
+  return values.some(value => value && searchTextIncludes(value, normalized));
 }
 
 /** A runtime is offered (filter pill and group) when it has servers or a file it couldn't read. */

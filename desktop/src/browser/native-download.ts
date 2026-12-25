@@ -13,10 +13,54 @@ import { copyFile } from "node:fs/promises";
 import { basename, extname, join, win32 } from "node:path";
 import { app, shell, type DownloadItem, type WebContents } from "electron";
 
+import { downloadRetry } from "./download-retry";
+import { quarantine } from "./quarantine";
+
 // Only the product window that received the opaque ID can reveal a completed file.
 const completed = new WeakMap<WebContents, Map<string, string>>();
 
 const completedLimit = 128;
+
+interface RunningDownload {
+  cancel: () => void;
+  abandon: () => void;
+}
+
+const running = new WeakMap<WebContents, Map<string, RunningDownload>>();
+
+let report: (error: unknown) => void = () => undefined;
+
+/** Gets each failure that the list of downloads cannot explain. */
+export function onDownloadError(handler: (error: unknown) => void) {
+  report = handler;
+}
+
+function runningStore(product: WebContents) {
+  const known = running.get(product);
+  if (known) return known;
+  const store = new Map<string, RunningDownload>();
+  running.set(product, store);
+  product.once("destroyed", () => {
+    for (const download of store.values()) download.abandon();
+  });
+  return store;
+}
+
+/** Stops a download at the request of the operator. */
+export function cancelBrowserDownload(product: WebContents, id: string) {
+  const download = running.get(product)?.get(id);
+  if (!download) throw new Error("This download is unavailable.");
+  download.cancel();
+}
+
+async function markFile(path: string) {
+  try {
+    await quarantine(path);
+  } catch (error) {
+    report(error);
+    throw error;
+  }
+}
 
 interface KeptFile {
   path: string;
@@ -57,6 +101,7 @@ export async function saveKeptDownload(product: WebContents, id: string) {
   try {
     target = reserveDownload(kept.name);
     await copyFile(kept.path, target.path);
+    await markFile(target.path);
   } catch (error) {
     files.set(id, kept);
     if (target) remove(target.path);
@@ -142,7 +187,7 @@ export function saveBrowserDownload(
   const id = randomUUID();
   const name = downloadName(item.getFilename());
   let file: Pick<ReturnType<typeof reserveDownload>, "path" | "discard"> | undefined;
-  const notify = (state: "progressing" | "completed" | "kept" | "failed") => {
+  const notify = (state: "progressing" | "kept" | "failed" | "cancelled") => {
     if (product.isDestroyed() || product.mainFrame.origin !== origin) return;
     product.send("browser:download", {
       tab_id: tabId,
@@ -153,8 +198,8 @@ export function saveBrowserDownload(
       total: Math.max(0, item.getTotalBytes()),
     });
   };
-  const fail = () => {
-    notify("failed");
+  const fail = (state: "failed" | "cancelled" = "failed") => {
+    notify(state);
     try {
       file?.discard();
     } catch {
@@ -172,27 +217,31 @@ export function saveBrowserDownload(
     return false;
   }
   const path = file.path;
+  const retry = downloadRetry(item);
+  let cancelled = false;
   let lastUpdate = Date.now();
   const updated = (_event: Electron.Event, state: "progressing" | "interrupted") => {
-    // An interrupted update needs a decision before Electron can emit done.
-    if (state === "interrupted") {
-      if (item.canResume()) item.resume();
-      else item.cancel();
-      return;
-    }
+    // An interrupted download waits for a decision, and Electron emits no done until then.
+    if (state === "interrupted") return retry.interrupted();
     const now = Date.now();
     if (now - lastUpdate < 250) return;
     lastUpdate = now;
     notify("progressing");
   };
+  const downloads = runningStore(product);
+  downloads.set(id, {
+    cancel() {
+      cancelled = true;
+      item.cancel();
+    },
+    abandon: retry.abandon,
+  });
   item.on("updated", updated);
   item.once("done", (_event, state) => {
+    downloads.delete(id);
+    retry.stop();
     item.off("updated", updated);
-    if (state !== "completed") return fail();
-    if (!keep) {
-      rememberFile(product, id, path);
-      return notify("completed");
-    }
+    if (state !== "completed") return fail(cancelled ? "cancelled" : "failed");
     const saved = (target: string) => {
       rememberFile(product, id, target);
       if (product.isDestroyed() || product.mainFrame.origin !== origin) return;
@@ -206,6 +255,20 @@ export function saveBrowserDownload(
         total: size,
       });
     };
+    if (!keep) {
+      // The operator could open a file without its mark, so that file does not stay.
+      void markFile(path)
+        .then(
+          () => saved(path),
+          () => {
+            remove(path);
+            notify("failed");
+          }
+        )
+        // The system error contains the name of the file, and the log must not have it.
+        .catch(() => report(new Error("Could not list a completed download.")));
+      return;
+    }
     if (product.isDestroyed() || privatePage?.isDestroyed()) return remove(path);
     const { files } = keptStore(product);
     files.set(id, { path, name, saved });

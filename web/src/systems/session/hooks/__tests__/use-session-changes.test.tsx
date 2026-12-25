@@ -11,7 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { DiffViewerHandle } from "@compozy/ui";
 
@@ -145,16 +145,20 @@ function contextPatch(path: string): string {
   ].join("\n");
 }
 
-function mockPatches() {
+function mockPatches({ staleRevision }: { staleRevision?: string } = {}) {
   vi.mocked(getSessionChangePatches).mockImplementation(
-    async (_request, targets: readonly SessionChangeTarget[]) =>
-      ({
+    async (request, targets: readonly SessionChangeTarget[]) => {
+      if (request.revision === staleRevision) {
+        throw new SessionChangesApiError("changes moved", 409, "changes_stale");
+      }
+      return {
         patches: targets.map(target => ({
           path: target.path,
           fingerprint: `f:${target.path}`,
           patch: contextPatch(target.path),
         })),
-      }) as Awaited<ReturnType<typeof getSessionChangePatches>>
+      } as Awaited<ReturnType<typeof getSessionChangePatches>>;
+    }
   );
 }
 
@@ -177,6 +181,18 @@ function expandControls(path: string): number {
   const header = document.querySelector(`[data-testid="changes-file-header"][data-path="${path}"]`);
   const host = header?.closest("diffs-container");
   return host?.shadowRoot?.querySelectorAll("[data-expand-button]").length ?? 0;
+}
+
+/** jsdom has no layout, so the diff list gets a height that keeps two loaded files in its window. */
+function giveDiffListHeight() {
+  const measure = Element.prototype.getBoundingClientRect;
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element
+  ) {
+    const list = this.parentElement?.getAttribute("data-testid") === "changes-diff-list";
+    return list ? new DOMRect(0, 0, 800, 800) : measure.call(this);
+  });
+  onTestFinished(() => spy.mockRestore());
 }
 
 /** Reports the Changes tab as narrower than its split breakpoint; other observers stay idle. */
@@ -717,6 +733,75 @@ describe("SessionChangesTab", () => {
     fireEvent.keyDown(screen.getByTestId("session-changes-tab"), { altKey: true, code: "KeyS" });
     expect(reviewPreference(sessionId)?.diffMode).toBeUndefined();
     expect(viewer).toHaveAttribute("data-mode", "unified");
+  });
+
+  // Invariant: a refresh loads the patches that can be different. A commit moves HEAD and the
+  // summary revision, not the diff of a file against the merge base.
+  it("Should keep the diff of an unchanged file when a commit moves the revision", async () => {
+    giveDiffListHeight();
+    vi.mocked(getSessionChanges)
+      .mockResolvedValueOnce(changesSummary(["a.go"]))
+      .mockResolvedValue(
+        changesSummary(["a.go", "b.go"], {
+          head: { branch: "feat/x", sha: "99aa00bb11cc" },
+          revision: "sha256:r2",
+        })
+      );
+    mockPatches();
+    renderChangesTab("sess-commit-refresh");
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+
+    fireEvent.click(screen.getByTestId("changes-refresh"));
+    await waitFor(() => expect(expandControls("b.go")).toBeGreaterThan(0));
+    const requested = vi
+      .mocked(getSessionChangePatches)
+      .mock.calls.flatMap(([, targets]) => targets.map(target => target.path));
+    expect(requested).toEqual(["a.go", "b.go"]);
+  });
+
+  // Invariant: a diff on screen belongs to the comparison that the header names. The cached summary
+  // of another scope draws at once, and the diff of the old scope does not wait under it.
+  it("Should drop the diff of the previous scope while the new one loads", async () => {
+    const sessionId = "sess-scope-switch";
+    const showScope = (scope: "branch" | "uncommitted") =>
+      sessionRightRegionStore.trigger.reviewPreferenceChanged({ sessionId, patch: { scope } });
+    showScope("branch");
+    vi.mocked(getSessionChanges).mockImplementation(async request =>
+      request.scope === "uncommitted"
+        ? changesSummary(["a.go"], {
+            scope: "uncommitted",
+            base: { ref: "", source: "", merge_base_sha: "c2d1da2e4f00" },
+            revision: "sha256:u1",
+          })
+        : changesSummary(["a.go"])
+    );
+    mockPatches();
+    renderChangesTab(sessionId);
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+    act(() => showScope("uncommitted"));
+    await waitFor(() => expect(getSessionChangePatches).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+
+    vi.mocked(getSessionChangePatches).mockReturnValue(new Promise(() => undefined));
+    act(() => showScope("branch"));
+    await waitFor(() => expect(getSessionChangePatches).toHaveBeenCalledTimes(3));
+    expect(await screen.findByTestId("changes-file-header")).toHaveAttribute("data-path", "a.go");
+    expect(expandControls("a.go")).toBe(0);
+  });
+
+  // US-010.AC-3. Invariant: one stale read heals by itself. The files that failed are read again
+  // under the fresh summary, never under the revision that was refused.
+  it("Should draw a file whose first read was stale without a refresh warning", async () => {
+    vi.mocked(getSessionChanges)
+      .mockResolvedValueOnce(changesSummary(["a.go"]))
+      .mockResolvedValue(changesSummary(["a.go"], { revision: "sha256:r2" }));
+    mockPatches({ staleRevision: "sha256:r1" });
+    renderChangesTab("sess-stale-heals");
+
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+    expect(screen.queryByTestId("changes-refresh-failed")).not.toBeInTheDocument();
+    expect(getSessionChanges).toHaveBeenCalledTimes(2);
+    expect(getSessionChangePatches).toHaveBeenCalledTimes(2);
   });
 
   // US-007.EC-5. Invariant: when the daemon refuses a file's full contents as too large, the

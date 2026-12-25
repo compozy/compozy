@@ -14,30 +14,61 @@ import (
 func TestFlowQueueShouldBoundDropAndDemoteAck(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should deliver ATTACHED before a cumulative gap from an oversized initial replay", func(t *testing.T) {
+	t.Run("Should deliver a whole replay before the cumulative gap of live overflow", func(t *testing.T) {
 		t.Parallel()
 		for _, flow := range []Flow{FlowAck, FlowDrop} {
 			t.Run(string(flow), func(t *testing.T) {
 				t.Parallel()
-				// Delay the delivery worker until replay has filled the queue.
+				// Delay the delivery worker until live output has filled the queue.
 				queue := &Queue{
 					flow: flow, now: time.Now, slowAfter: time.Hour,
 					wake: make(chan struct{}, 1), out: make(chan Frame), done: make(chan struct{}),
 				}
-				queue.Enqueue(Frame{Op: ServerOpAttached, Payload: []byte(`{"seq":"0"}`)}, 0)
-				queue.Enqueue(Frame{Op: ServerOpOutput, Payload: make([]byte, AckPendingLimit+1)}, AckPendingLimit+1)
-				queue.Enqueue(
-					Frame{Op: ServerOpOutput, Seq: AckPendingLimit + 1, Payload: make([]byte, AckPendingLimit+1)},
-					2*(AckPendingLimit+1),
-				)
+				const replayEnd = 2 * (AckPendingLimit + 1)
+				queue.EnqueueReplay(Frame{Op: ServerOpAttached, Payload: []byte(`{"seq":"0"}`)}, replayEnd)
+				for _, seq := range []uint64{0, AckPendingLimit + 1} {
+					queue.EnqueueReplay(
+						Frame{
+							Op:      ServerOpOutput,
+							Seq:     seq,
+							Payload: make([]byte, AckPendingLimit+1),
+						},
+						seq+AckPendingLimit+1,
+					)
+				}
+				if queue.Flow() != flow || queue.PendingBytes() != 0 {
+					t.Fatalf(
+						"flow/pending after the replay = %q/%d, want %q/0",
+						queue.Flow(),
+						queue.PendingBytes(),
+						flow,
+					)
+				}
+				for _, seq := range []uint64{replayEnd, replayEnd + AckPendingLimit + 1} {
+					queue.Enqueue(
+						Frame{
+							Op:      ServerOpOutput,
+							Seq:     seq,
+							Payload: make([]byte, AckPendingLimit+1),
+						},
+						seq+AckPendingLimit+1,
+					)
+				}
 				go queue.deliver()
 				t.Cleanup(queue.Close)
 				if frame := receiveFrame(t, queue); frame.Op != ServerOpAttached {
 					t.Fatalf("first opcode = 0x%02x, want ATTACHED", frame.Op)
 				}
+				for _, seq := range []uint64{0, AckPendingLimit + 1} {
+					frame := receiveFrame(t, queue)
+					if frame.Op != ServerOpOutput || frame.Seq != seq || len(frame.Payload) != AckPendingLimit+1 {
+						t.Fatalf("replay frame = 0x%02x at %d with %d bytes, want output at %d",
+							frame.Op, frame.Seq, len(frame.Payload), seq)
+					}
+				}
 				frame := receiveFrame(t, queue)
 				if frame.Op != ServerOpGap {
-					t.Fatalf("second opcode = 0x%02x, want GAP", frame.Op)
+					t.Fatalf("opcode after the replay = 0x%02x, want GAP", frame.Op)
 				}
 				var gap struct {
 					From    string `json:"from_seq"`
@@ -47,9 +78,9 @@ func TestFlowQueueShouldBoundDropAndDemoteAck(t *testing.T) {
 				if err := json.Unmarshal(frame.Payload, &gap); err != nil {
 					t.Fatalf("decode cumulative GAP: %v", err)
 				}
-				if gap.From != "0" || gap.To != strconv.Itoa(2*(AckPendingLimit+1)) ||
-					gap.Dropped != 2*(AckPendingLimit+1) {
-					t.Fatalf("cumulative GAP = %#v, want full replay range and byte count", gap)
+				if gap.From != strconv.Itoa(replayEnd) || gap.To != strconv.Itoa(2*replayEnd) ||
+					gap.Dropped != replayEnd {
+					t.Fatalf("cumulative GAP = %#v, want the full live range and byte count", gap)
 				}
 			})
 		}
@@ -149,6 +180,30 @@ func TestFlowQueueShouldBoundDropAndDemoteAck(t *testing.T) {
 			}
 		case <-time.After(time.Second):
 			t.Fatal("in-flight frame was not delivered")
+		}
+	})
+
+	t.Run("Should credit an ACK to the replay before live output", func(t *testing.T) {
+		t.Parallel()
+		queue := NewQueue(QueueOptions{Flow: FlowAck})
+		t.Cleanup(queue.Close)
+		const size = 32 << 10
+		queue.EnqueueReplay(Frame{Op: ServerOpOutput, Payload: make([]byte, size)}, size)
+		queue.Enqueue(Frame{Op: ServerOpOutput, Seq: size, Payload: make([]byte, size)}, 2*size)
+		receiveFrame(t, queue)
+		receiveFrame(t, queue)
+		waitForQueueState(t, func() bool {
+			queue.mu.Lock()
+			defer queue.mu.Unlock()
+			return queue.deliveredReplay == size && queue.deliveredAck == size
+		}, "delivered replay and live credit to be recorded")
+		queue.Ack(size)
+		if pending := queue.PendingBytes(); pending != size {
+			t.Fatalf("PendingBytes() after the replay ACK = %d, want %d", pending, size)
+		}
+		queue.Ack(size)
+		if pending := queue.PendingBytes(); pending != 0 {
+			t.Fatalf("PendingBytes() after the live ACK = %d, want 0", pending)
 		}
 	})
 

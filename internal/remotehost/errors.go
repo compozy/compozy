@@ -60,6 +60,16 @@ var (
 		"The security snapshot is pending.",
 		nil,
 	}
+	// ErrTunnelLimit refuses a caller while too many tunnels of its source or of the listener wait for a sign-in.
+	ErrTunnelLimit = &Failure{
+		http.StatusTooManyRequests,
+		"remote_tunnel_limit",
+		"Too many connections wait for a sign-in. Try again in one minute.",
+		nil,
+	}
+	errInvalidMint = &Failure{
+		http.StatusBadRequest, invalidRemoteRequestCode, "The mint request is invalid.", nil,
+	}
 	ErrRouteMismatch = &Failure{
 		http.StatusForbidden,
 		"route_mismatch",

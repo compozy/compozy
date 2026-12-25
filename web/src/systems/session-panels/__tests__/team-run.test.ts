@@ -14,7 +14,7 @@ import { pendingNeeds, type NeedEntry } from "../lib/team-run/needs";
 import { partContent } from "../lib/team-run/part-content";
 import { partKey } from "../lib/team-run/parts";
 import { stateSentence, type PendingNeeds } from "../lib/team-run/state-sentence";
-import { stateCounts } from "../lib/team-run/team-sentence";
+import { stateCounts, teamSentence } from "../lib/team-run/team-sentence";
 import { toTeamRun } from "../lib/team-run/to-team-run";
 import type { TeamRun, TeamTabId } from "../lib/team-run/types";
 import { workStateLegend } from "../lib/team-run/work-state";
@@ -671,6 +671,13 @@ describe("counts of members and tasks", () => {
     ["more tasks", () => tasks(2), "paradas, disponíveis, finalizadas, encerradas sem relatório"],
   ])("Should use the form of %s in Portuguese", (_case, read, text) => {
     expect(read()).toBe(text);
+  });
+
+  it.each([
+    [1, "No máximo 1 trabalhou ao mesmo tempo."],
+    [2, "No máximo 2 trabalharam ao mesmo tempo."],
+  ])("Should tell in Portuguese that at most %d worked at one time", (most, sentence) => {
+    expect(teamSentence(runWith({ api: "working" }), most, 0, "pt-BR")).toContain(sentence);
   });
 });
 

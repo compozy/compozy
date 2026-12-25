@@ -2,6 +2,12 @@ import { type Locale, getLocale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/session_subagents";
 import type { StateGlyphState } from "@compozy/ui";
 import { markdownLineToPlainText } from "../../lib/markdown-plain-text";
+import {
+  subagentCountLabel,
+  subagentsNeedYouLabel,
+  subagentStateCountsLabel,
+  type SubagentStateCounts,
+} from "./subagent-count-copy";
 import type { SubagentView } from "./types";
 import {
   type SubagentDotSignal,
@@ -244,8 +250,6 @@ export interface SubagentGroupSummary {
   settled: boolean;
 }
 
-const plural = (count: number, one: string, many = `${one}s`) => (count === 1 ? one : many);
-
 /**
  * Group copy (UT-W07): `3 subagents` and `2 working · 1 needs you · 1 done ·
  * 1 failed`. Tone is `failed` when any failed, else `live` while any is live.
@@ -254,7 +258,14 @@ export function subagentGroupSummary(
   subagents: readonly SubagentView[],
   locale: Locale = getLocale()
 ): SubagentGroupSummary {
-  const counts = { working: 0, waiting: 0, done: 0, failed: 0, canceled: 0, interrupted: 0 };
+  const counts: SubagentStateCounts = {
+    working: 0,
+    waiting: 0,
+    done: 0,
+    failed: 0,
+    canceled: 0,
+    interrupted: 0,
+  };
   for (const subagent of subagents) {
     const { glyph } = subagentDisplay(subagent, undefined, locale);
     if (glyph === "attention") counts.waiting += 1;
@@ -264,28 +275,10 @@ export function subagentGroupSummary(
       counts[subagent.status === "canceled" ? "canceled" : "interrupted"] += 1;
     else counts.working += 1;
   }
-  const parts = [
-    counts.working > 0
-      ? m.session_subagents_working_working({ working: counts.working }, { locale })
-      : null,
-    counts.waiting > 0
-      ? m.session_subagents_waiting_needs_you({ waiting: counts.waiting }, { locale })
-      : null,
-    counts.done > 0 ? m.session_subagents_done_done({ done: counts.done }, { locale }) : null,
-    counts.failed > 0
-      ? m.session_subagents_failed_failed({ failed: counts.failed }, { locale })
-      : null,
-    counts.canceled > 0
-      ? m.session_subagents_canceled_canceled({ canceled: counts.canceled }, { locale })
-      : null,
-    counts.interrupted > 0
-      ? m.session_subagents_interrupted_interrupted({ interrupted: counts.interrupted }, { locale })
-      : null,
-  ].filter((part): part is string => part !== null);
   const live = counts.working + counts.waiting > 0;
   return {
-    label: `${subagents.length} ${plural(subagents.length, m.session_subagents_subagent({}, { locale }))}`,
-    summary: parts.join(" · "),
+    label: subagentCountLabel(subagents.length, locale),
+    summary: subagentStateCountsLabel(counts, locale),
     tone: counts.failed > 0 ? "failed" : live ? "live" : "settled",
     settled: !live,
   };
@@ -427,12 +420,8 @@ export function subagentChipState(
       glyph,
       text: `${live}/${total}`,
       // COPY.md "Subagent Terms" fixes this label; the attention glyph carries "needs you".
-      ariaLabel: m.session_subagents_running_total(
-        {
-          live,
-          total,
-          unit: plural(total, m.session_subagents_subagent({}, { locale })),
-        },
+      ariaLabel: m.session_subagents_running_of_subagents(
+        { live, subagents: subagentCountLabel(total, locale) },
         { locale }
       ),
     };
@@ -440,12 +429,8 @@ export function subagentChipState(
   return {
     glyph,
     text: String(total),
-    ariaLabel: m.session_subagents_failed_total(
-      {
-        total,
-        unit: plural(total, m.session_subagents_subagent({}, { locale })),
-        failed,
-      },
+    ariaLabel: m.session_subagents_subagents_with_failures(
+      { subagents: subagentCountLabel(total, locale), failed },
       { locale }
     ),
   };
@@ -485,8 +470,7 @@ export function subagentComposerSignal(
       ariaLabel: failed ? m.session_subagents_subagents_couldnt_load({}, { locale }) : idle,
     };
   }
-  const needsYou =
-    attention > 0 ? m.session_subagents_attention_needs_you({ attention }, { locale }) : "";
+  const needsYou = attention > 0 ? `, ${subagentsNeedYouLabel(attention, locale)}` : "";
   return {
     state: attention > 0 ? "attention" : "running",
     dot: subagentDot(attention > 0 ? "waiting" : "running"),

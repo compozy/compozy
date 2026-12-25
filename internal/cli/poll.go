@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -55,11 +56,11 @@ func pollUntil[T any](
 
 	for {
 		if err := pollCtx.Err(); err != nil {
-			return zero, wrapCLIError(timeoutMessage, err)
+			return zero, pollEndError(timeoutMessage, err)
 		}
 		select {
 		case <-pollCtx.Done():
-			return zero, wrapCLIError(timeoutMessage, pollCtx.Err())
+			return zero, pollEndError(timeoutMessage, pollCtx.Err())
 		case <-interrupt:
 			interrupt = nil
 			value, done, err := step(pollCtx, pollEventInterrupt)
@@ -73,4 +74,18 @@ func pollUntil[T any](
 			}
 		}
 	}
+}
+
+// pollEndError keeps the timeout text for a timeout. Ctrl-C ends the same wait.
+func pollEndError(timeoutMessage string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return stoppedByUserError(err)
+	}
+	return wrapCLIError(timeoutMessage, err)
+}
+
+func stoppedByUserError(cause error) error {
+	return &cliContextError{cause: cause, render: func(format OutputFormat) string {
+		return format.label("cli: stopped by the user")
+	}}
 }

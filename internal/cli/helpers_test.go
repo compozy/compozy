@@ -3359,6 +3359,14 @@ func mustJSON(t *testing.T, value any) json.RawMessage {
 	return payload
 }
 
+// endStream ends a followed stream after its last event. A stream that only closes starts again.
+func endStream(err error) error {
+	if err != nil {
+		return err
+	}
+	return errStopSSE
+}
+
 func (s *stubClient) SearchSessionTranscript(
 	ctx context.Context,
 	id string,

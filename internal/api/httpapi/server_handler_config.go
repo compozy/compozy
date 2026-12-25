@@ -11,6 +11,7 @@ func (s *Server) handlerConfig(staticFS fs.FS) *handlerConfig {
 	config.sessionChanges = s.sessionChanges
 	config.componentImages = s.componentImages
 	config.telemetryStatus = s.telemetryStatus
+	config.heldSources = s.heldSources
 	config.ingress = s.ingress
 	config.migrationNotices = s.migrationNotices
 	config.staticFS = staticFS

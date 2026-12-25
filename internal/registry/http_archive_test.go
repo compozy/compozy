@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/compozy/compozy/internal/outboundpolicy"
 )
@@ -156,6 +158,40 @@ func TestHTTPArchiveDownloader(t *testing.T) {
 		}
 	})
 
+	t.Run("Should finish an archive that takes longer than the limit of its connection", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const archive = "curated archive"
+			client := &http.Client{
+				Timeout: httpArchiveConnectTimeout,
+				Transport: httpArchiveRoundTripper(func(request *http.Request) (*http.Response, error) {
+					response := archiveResponse(request, http.StatusOK, "application/gzip", "")
+					response.ContentLength = int64(len(archive))
+					response.Body = io.NopCloser(&slowHTTPArchive{
+						request: request, content: strings.NewReader(archive), pause: httpArchiveConnectTimeout / 2,
+					})
+					return response, nil
+				}),
+			}
+			downloader, err := NewHTTPArchiveDownloader(
+				"https://artifacts.example.test/archive.tar.gz",
+				"1.0.0",
+				client,
+			)
+			if err != nil {
+				t.Fatalf("NewHTTPArchiveDownloader() error = %v", err)
+			}
+			result, err := downloader.Download(t.Context(), "compozy/artifact", DownloadOpts{})
+			if err != nil {
+				t.Fatalf("Download() error = %v", err)
+			}
+			payload, readErr := io.ReadAll(result.Reader)
+			if err := errors.Join(readErr, result.Reader.Close()); err != nil || string(payload) != archive {
+				t.Fatalf("Download() payload = %q, %v, want %q", payload, err, archive)
+			}
+		})
+	})
+
 	t.Run("Should preserve drain and close failures for rejected responses", func(t *testing.T) {
 		t.Parallel()
 
@@ -212,6 +248,22 @@ func redirectArchiveResponse(request *http.Request, destination string) *http.Re
 	response := archiveResponse(request, http.StatusFound, "text/plain", "")
 	response.Header.Set("Location", destination)
 	return response
+}
+
+// slowHTTPArchive gives one byte after each pause. As a real connection, it stops with its request.
+type slowHTTPArchive struct {
+	request *http.Request
+	content io.Reader
+	pause   time.Duration
+}
+
+func (r *slowHTTPArchive) Read(destination []byte) (int, error) {
+	select {
+	case <-time.After(r.pause):
+		return r.content.Read(destination[:1])
+	case <-r.request.Context().Done():
+		return 0, r.request.Context().Err()
+	}
 }
 
 type scriptedHTTPArchiveBody struct {

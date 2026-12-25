@@ -36,6 +36,7 @@ func TestCloudDeviceGrant(t *testing.T) {
 		}
 		notice := callAuth(t, f.replica, http.MethodGet, "/account/sign-ins/0", nil, nil, headers)
 		notice.expect(t, http.StatusNotFound, "Este aviso de login não está disponível.")
+		notice.expect(t, http.StatusNotFound, "Se você entra com GitHub ou Apple, remova o dispositivo")
 		notice.expect(t, http.StatusNotFound, `data-error-code="sign_in_notice_not_found"`)
 		f.request(t, http.MethodGet, activatePath, nil).expect(t, http.StatusOK, "Sign in to CompozyOS")
 	})

@@ -62,6 +62,23 @@ describe("loopNodeCardRows", () => {
     ).toEqual([{ key: "on_error", label: "on_error", value: "allow_fail", destructive: true }]);
   });
 
+  it("Should name a gate by its kind after its declared values and drop the kind on a full card", () => {
+    const gate = raw({
+      id: "review",
+      class: "control",
+      kind: "gate",
+      criteria: [{ id: "legal", type: "human" }],
+      verdict_policy: "all",
+      expires: { after: "24h" },
+    });
+    const rows = loopNodeCardRows(gate);
+    expect(rows.map(row => row.key)).toEqual(["criteria", "verdict", "expires", "kind"]);
+    expect(rows.at(-1)).toEqual({ key: "kind", label: "kind", value: "gate" });
+    expect(
+      loopNodeCardRows({ ...gate, on_error: { route: "escalate" } }).map(row => row.key)
+    ).toEqual(["criteria", "verdict", "expires", "on_error"]);
+  });
+
   it("Should summarize wait mode, expect.required, and expiry from declared params", () => {
     expect(
       loopNodeCardRows(

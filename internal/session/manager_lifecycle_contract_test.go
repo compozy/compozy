@@ -2765,6 +2765,77 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		})
 	}
 
+	// Invariant: one stop that cannot settle never hides the stops after it, and the caller learns which
+	// sessions they are.
+	t.Run("Should try every pending stop and name each session that cannot settle", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		var fail atomic.Bool
+		fail.Store(true)
+		handler := &stopGoalHandler{stop: func(context.Context, *Info) error {
+			if fail.Load() {
+				return errors.New("Goal cancellation unavailable")
+			}
+			return nil
+		}}
+		h.manager.SetGoalCommandHandler(handler)
+		var unsettled []string
+		for range 2 {
+			active := createSession(t, h)
+			if err := h.manager.Stop(t.Context(), active.ID); !errors.Is(err, ErrRecoveryPersistence) {
+				t.Fatalf("Stop() error = %v, want an unsettled stop", err)
+			}
+			h.manager.removeActive(active.ID)
+			unsettled = append(unsettled, active.ID)
+		}
+		manager := newManagerWithHarness(t, h, WithGoalCommandHandler(handler))
+		cleanupTestManager(t, manager)
+
+		err := manager.RecoverPendingStops(t.Context())
+		recovery, ok := errors.AsType[*RecoveryError](err)
+		if !ok {
+			t.Fatalf("RecoverPendingStops() error = %v, want the sessions that did not settle", err)
+		}
+		var named []string
+		for _, failure := range recovery.Failures {
+			if failure.Cause != RecoveryCauseStopPending {
+				t.Errorf("cause of %s = %q, want %q", failure.SessionID, failure.Cause, RecoveryCauseStopPending)
+			}
+			named = append(named, failure.SessionID)
+		}
+		slices.Sort(named)
+		slices.Sort(unsettled)
+		if !slices.Equal(named, unsettled) {
+			t.Fatalf("unsettled sessions = %v, want %v", named, unsettled)
+		}
+		fail.Store(false)
+		for _, id := range unsettled {
+			if err := manager.Stop(t.Context(), id); err != nil {
+				t.Fatalf("retry Goal cancellation: %v", err)
+			}
+		}
+	})
+
+	// Invariant: doctor reads the sessions that the last start held back, not the sessions that recovered
+	// or that the operator deleted since.
+	t.Run("Should list a held session until it runs again or is deleted", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		running := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, running.ID) })
+		if err := os.MkdirAll(filepath.Join(h.homePaths.SessionsDir, "sess-held"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{running.ID, "sess-deleted", "sess-held"} {
+			h.manager.RecordRecoveryFailure(NewRecoveryFailure(id, h.workspaceID, store.ErrSchemaAhead))
+		}
+		failures := h.manager.RecoveryFailures()
+		if len(failures) != 1 || failures[0].SessionID != "sess-held" ||
+			failures[0].Cause != RecoveryCauseSchemaAhead {
+			t.Fatalf("RecoveryFailures() = %+v, want only the held session", failures)
+		}
+	})
+
 	t.Run("Should defer the terminal event until its recovery receipt is durable", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -4455,21 +4526,33 @@ type terminalWriteFailingRecorder struct {
 	fail        *atomic.Bool
 	writeErr    error
 	afterCommit bool
+	// once makes the failure transient: the next write of the event succeeds.
+	once bool
+}
+
+func (r *terminalWriteFailingRecorder) failing(eventType string) bool {
+	want := r.eventType
+	if want == "" {
+		want = EventTypeSessionStopped
+	}
+	if eventType != want {
+		return false
+	}
+	if r.once {
+		return r.fail.Swap(false)
+	}
+	return r.fail.Load()
 }
 
 func (r *terminalWriteFailingRecorder) AppendEventIfAbsent(
 	ctx context.Context,
 	event store.SessionEvent,
 ) (store.SessionEvent, bool, error) {
-	eventType := r.eventType
-	if eventType == "" {
-		eventType = EventTypeSessionStopped
-	}
-	if event.Type == eventType && r.fail.Load() && !r.afterCommit {
+	if !r.afterCommit && r.failing(event.Type) {
 		return store.SessionEvent{}, false, r.writeErr
 	}
 	persisted, inserted, err := r.EventRecorder.(idempotentSessionEventAppender).AppendEventIfAbsent(ctx, event)
-	if event.Type == eventType && r.fail.Load() {
+	if r.afterCommit && r.failing(event.Type) {
 		return persisted, inserted, errors.Join(err, r.writeErr)
 	}
 	return persisted, inserted, err

@@ -4,6 +4,8 @@ import { Trash2 } from "@compozy/ui/icons";
 
 import { ConfirmDialog } from "@compozy/ui";
 
+import { inlineMessage } from "@/lib/inline-message";
+
 import type { SettingsMCPServerEntry } from "../types";
 
 import { SettingsSourceBadge } from "./settings-source-badge";
@@ -47,10 +49,12 @@ export function MCPServerDeleteDialog({
       note={
         target && next ? (
           <span data-testid="settings-mcp-servers-delete-shadowed">
-            <SettingsSourceBadge source={next} />
-            {m.settings_mcp_also_has_a({}, { locale })}{" "}
-            <span className="font-mono">{target.name}</span>
-            {m.settings_mcp_server_that_one_takes_over_after_you_remove({}, { locale })}
+            {inlineMessage(
+              (source, name) =>
+                m.settings_mcp_source_also_has_name_server({ source, name }, { locale }),
+              <SettingsSourceBadge source={next} />,
+              <span className="font-mono">{target.name}</span>
+            )}
           </span>
         ) : undefined
       }

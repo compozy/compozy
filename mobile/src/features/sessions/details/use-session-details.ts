@@ -11,6 +11,7 @@ import { useNow } from "@/lib/use-now";
 
 import { contextReading } from "../composer/context-usage";
 import { discardImage } from "../composer/prepare-image";
+import { useFreshSessionsList } from "../list/use-sessions-list";
 import { SessionStore } from "../session-store";
 import { openSessionStore } from "./open-sessions";
 import { sessionDetails } from "./session-details-model";
@@ -49,6 +50,8 @@ export function useSessionDetails(ref: SessionRef, onClosed: () => void) {
       onClosed,
     }
   );
+  // The sheet shows the state of the child sessions from the list.
+  useFreshSessionsList();
   const moment = { live, turnRunning: summary?.turn_running ?? false };
   const usage = useSessionRead(ref, moment, readUsage);
   const changes = useSessionRead(ref, moment, readChanges);

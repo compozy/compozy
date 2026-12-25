@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 
+import { isToolImagePayload } from "@compozy/client-core";
 import { CopyIconButton, Eyebrow, cn } from "@compozy/ui";
 
 import type { Locale } from "@compozy/i18n";
@@ -10,6 +11,8 @@ import { readTerminalEnvelope } from "../../lib/session-terminal-tools";
 import type { UIMessage } from "../../types";
 import { getToolLabel } from "../../lib/tool-labels";
 import { toolVisualKind } from "../../lib/session-tool-visual-state";
+import { payloadOverflows } from "../../lib/session-payload-truncation";
+import { DisclosureOwner } from "../../contexts/transcript-disclosures-provider";
 import { DetailPayload } from "./detail-payload";
 import { TranscriptToolIcon } from "./tool-icon";
 
@@ -109,7 +112,17 @@ function ParameterGrid({
           <dt className={cn("min-w-0 wrap-anywhere text-subtle", !localize && "font-mono")}>
             {field.label}
           </dt>
-          <dd className={cn(codeBody, "tabular-nums")}>{field.value}</dd>
+          <dd className={cn(codeBody, "tabular-nums")}>
+            {payloadOverflows(field.value) ? (
+              <DetailPayload
+                text={field.value}
+                downloadName={`${field.key}.txt`}
+                className={codeBody}
+              />
+            ) : (
+              field.value
+            )}
+          </dd>
         </Fragment>
       ))}
     </dl>
@@ -200,9 +213,11 @@ function extractStructuredPayload(message: UIMessage) {
   const result = message.toolResult;
   const raw = readTerminalEnvelope(result?.rawOutput);
   const text = result?.stdout ?? result?.content;
-  const value =
+  const output =
     raw.structuredContent ??
     (text ? parseResult(text) : Object.keys(raw).length > 0 ? raw : undefined);
+  // Images show under the row. Their emptied blocks are no result to read.
+  const value = result?.images && isToolImagePayload(output) ? undefined : output;
   const record = isObject(value) ? value : {};
   const tools = record.tools ?? record.results ?? value;
   const steps = record.steps ?? message.toolInput?.steps;
@@ -240,7 +255,7 @@ function StructuredOutputPanel({
       <div className={cn(panelHeader, "justify-between")}>
         <Eyebrow>{m.transcript_tools_result({}, { locale })}</Eyebrow>
         <CopyIconButton
-          value={displayValue(value)}
+          value={() => displayValue(value)}
           copyLabel={m.transcript_tools_copy_output({}, { locale })}
         />
       </div>
@@ -278,11 +293,14 @@ export function StructuredToolContent({ message }: { message: UIMessage }) {
       {model.steps ? <ResultList items={model.steps} steps /> : null}
       {model.searchTools ? <ResultList items={model.searchTools} steps={false} /> : null}
       {model.showOutput ? (
-        <StructuredOutputPanel
-          value={model.value}
-          localize={model.localize}
-          downloadName={`${message.toolName ?? "tool"}-output.txt`}
-        />
+        // A result field can have the name of a parameter.
+        <DisclosureOwner id="result">
+          <StructuredOutputPanel
+            value={model.value}
+            localize={model.localize}
+            downloadName={`${message.toolName ?? "tool"}-output.txt`}
+          />
+        </DisclosureOwner>
       ) : null}
     </>
   );

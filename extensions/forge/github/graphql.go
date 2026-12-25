@@ -62,7 +62,7 @@ type graphContexts struct {
 	TotalCount                 int
 	CheckRunCountsByState      []graphCount
 	StatusContextCountsByState []graphCount
-	Nodes                      []struct{ Name, Conclusion, Status, Context, State string }
+	Nodes                      []graphCheckNode
 	PageInfo                   struct {
 		HasNextPage bool
 		EndCursor   string
@@ -122,7 +122,7 @@ func (p *Provider) graphRequest(
 	source := forgeCallSource(ctx)
 	operation := ""
 	switch query {
-	case checksQuery:
+	case checksQuery, workflowChecksQuery:
 		operation = "checks"
 	case reviewsQuery:
 		operation = "reviews"
@@ -264,7 +264,8 @@ func graphReviewsUnsupported(err error) bool {
 	return ok && (apiErr.status == http.StatusNotFound || apiErr.status == http.StatusNotImplemented)
 }
 
-// readGraphChecks pages the head's check contexts only as far as naming its failures needs.
+// readGraphChecks pages the head's check contexts only as far as naming its failures needs. A canceled check can
+// belong to a run that a newer run replaced, so it needs one more read.
 func (p *Provider) readGraphChecks(
 	ctx context.Context,
 	repo repository,
@@ -273,24 +274,23 @@ func (p *Provider) readGraphChecks(
 	var checks *extensioncontract.ForgeChecks
 	var cursor *string
 	for range maxCheckPages {
-		variables := graphPageVariables(repo, cursor)
-		variables["oid"] = head
-		result, err := p.graphRequest(ctx, token, checksQuery, variables)
+		contexts, err := p.readCheckPage(ctx, repo, head, token, checksQuery, cursor)
 		if err != nil {
 			return nil, err
 		}
-		object := result.Data.Repository.Object
-		if object == nil || object.OID != head {
-			return nil, errors.New("github forge: checks head mismatch")
-		}
-		if object.StatusCheckRollup == nil {
+		if contexts == nil {
 			return &extensioncontract.ForgeChecks{State: graphFactsNone, FailedNames: []string{}}, nil
 		}
-		contexts := object.StatusCheckRollup.Contexts
 		if checks == nil {
-			checks = aggregateGraphChecks(contexts)
+			if hasCanceledChecks(contexts) {
+				current, err := p.currentGraphChecks(ctx, repo, head, token, contexts)
+				if err != nil || current != nil {
+					return current, err
+				}
+			}
+			checks = aggregateGraphChecks(*contexts)
 		}
-		appendFailedNames(checks, contexts)
+		appendFailedNames(checks, *contexts)
 		wanted := min(checks.Failed, extensioncontract.MaxForgeFailedNames)
 		if checks.State == graphChecksUnknown || len(checks.FailedNames) >= wanted ||
 			!contexts.PageInfo.HasNextPage || contexts.PageInfo.EndCursor == "" {

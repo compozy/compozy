@@ -51,7 +51,7 @@ export function OsLanguageComboboxList({
 
   return (
     <>
-      <CommandList className="max-h-none" aria-label={m.shell_language_label({}, { locale })}>
+      <CommandList className="max-h-none" label={m.shell_language_label({}, { locale })}>
         <CommandEmpty>{m.shell_language_empty({}, { locale })}</CommandEmpty>
         <CommandSelectGroup>
           {explicitOptions.map(option => {

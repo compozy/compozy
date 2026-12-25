@@ -1,6 +1,6 @@
 ---
 title: "Automações por evento (gatilhos)"
-description: "Configure gatilhos de automação do CompozyOS para eventos do runtime, com condições, templates de mensagens, mapeamento de entradas de Loops e resultados da última execução."
+description: "Configure gatilhos de automação para eventos do runtime do CompozyOS, com condições, templates de mensagens, entradas de Loops e resultados da última execução."
 ---
 
 Na interface web, uma automação por evento aparece em **Início → Quando algo acontece** ou, para webhooks, **Quando outro app chama um link**. O nome canônico na CLI, na API, nas ferramentas nativas e no `config.toml` é **trigger**, que chamamos de gatilho nesta página. Para criar o primeiro passo a passo, consulte [Reaja a falhas de sessão](/docs/automation/react-when-a-session-fails).
@@ -36,7 +36,7 @@ Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos
 | `target_kind`                | Não                          | `agent`, `loop` ou o valor experimental `agent_instance`. Se você omitir o destino, o padrão será `agent`, salvo se houver `loop_target`.                                                                           |
 | `event`                      | Sim                          | Nome do evento que deve corresponder. Os eventos internos aparecem abaixo. Eventos de extensões usam `ext.*`.                                                                                                       |
 | `agent` / `agent_name`       | Destinos de agente           | Agente a executar quando houver correspondência. Após remover os espaços nas extremidades, o nome deve corresponder a `^[a-z][a-z0-9_-]{0,105}$` (máximo de 106 caracteres). Deixe em branco para destinos de Loop. |
-| `prompt`                     | Destinos de agente           | Template de Go `text/template` processado com o envelope de ativação. Deixe em branco para destinos de Loop.                                                                                                        |
+| `prompt`                     | Destinos de agente           | Template de Go `text/template` processado com o envelope de ativação. Obrigatório para `agent` e opcional para `agent_instance`. Deixe em branco para destinos de Loop.                                             |
 | `loop_target`                | Destinos de Loop             | Seleciona `workspace_id`, `loop_name`, `inputs` estáticas, `input_command` opcional executado no disparo e `input_mapping` opcional do evento.                                                                      |
 | `filter`                     | Não                          | Condições de correspondência exata nos campos do envelope.                                                                                                                                                          |
 | `enabled`                    | Não                          | O padrão é `true` para definições lidas da configuração.                                                                                                                                                            |
@@ -47,7 +47,7 @@ Cada gatilho inclui a execução mais recente em `last_run` no mesmo formato dos
 
 ## Envie um evento à verificação de um agente sempre ativo
 
-O destino experimental `agent_instance` identifica um agente sempre ativo existente por `agent_name` e `target_instance_scope`. O escopo precisa coincidir com o do gatilho, ou seja, o próprio `workspace_id` ou `global` para um gatilho global. Jobs agendados não aceitam esse destino.
+O destino experimental `agent_instance` identifica um agente sempre ativo existente por `agent_name` e `target_instance_scope`. O escopo precisa coincidir com o do gatilho, ou seja, o próprio `workspace_id` ou `global` para um gatilho global. O `prompt` é uma instrução opcional para a verificação. Jobs agendados aceitam o mesmo destino. Consulte [verificações agendadas](/docs/automation/schedules#schedule-a-check-for-an-always-on-agent).
 
 ```bash
 compozy automation triggers create --name deploy-failed --event webhook \
@@ -59,7 +59,7 @@ As interfaces de criação por HTTP, UDS e ferramentas nativas aceitam `target_k
 
 A entrega registra o evento e conclui a execução da automação sem iniciar um turno da sessão principal. A verificação somente leitura segue o prompt do operador e trata os valores do evento após a substituição como dados não confiáveis. As propostas exibem os IDs do evento, do gatilho e da execução. Cabe ao operador escolher uma proposta. Para trabalho imediato sem supervisão, use o destino comum `agent`.
 
-Eventos em rajada são agrupados de acordo com o intervalo mínimo entre verificações. Eventos recebidos durante pausas e horários de silêncio ficam pendentes. O sistema mantém os 200 mais recentes e conta os anteriores omitidos. Cada verificação lê até 20 eventos e 8 KiB, com limite de 2 KiB por resumo. Verificações bem-sucedidas consomem apenas o lote admitido. Verificações canceladas ou com falha o preservam. O sistema coleta eventos mesmo com `context.include: []`. A execução identifica verificações desativadas ou sem suporte. Se a instância não existir, a execução falhará com `trigger_target_instance_not_found` e o gatilho continuará ativo.
+Eventos em rajada são agrupados de acordo com o intervalo mínimo entre verificações. Eventos recebidos durante pausas e horários de silêncio ficam pendentes. O sistema mantém os 200 mais recentes e conta os anteriores omitidos. Cada verificação lê até 20 eventos e 8 KiB, com limite de 2 KiB por resumo. Verificações bem-sucedidas consomem apenas o lote admitido. Verificações canceladas ou com falha o preservam. Um evento que espera o fim do horário de silêncio inicia uma verificação no primeiro minuto permitido. Quando a sessão principal está ocupada, a verificação é repetida após `agents.heartbeat.min_interval`. O sistema coleta eventos mesmo com `context.include: []`. A execução identifica verificações desativadas ou sem suporte. Se a instância não existir, a execução falhará com `trigger_target_instance_not_found` e o gatilho continuará ativo.
 
 ## Use um Loop como destino de um evento
 
@@ -114,6 +114,10 @@ O CompozyOS armazena os eventos dos gatilhos como strings. O runtime atual emite
 | `ext.*`                      | API de gatilhos de extensões          | Permitir que uma extensão publique sua própria família de eventos de automação.  |
 
 O nome do evento precisa pertencer a uma dessas famílias. O CompozyOS recusa qualquer outro nome na criação porque nenhum produtor dispararia a ativação. Um gatilho para um evento desconhecido ficaria ativo sem nunca disparar. Após o prefixo `ext.`, os nomes de extensões têm formato livre. Eventos de conclusão de hooks exigem o nome do hook entre `hook.` e `.completed`. O sistema recusa espaços nas extremidades, inclusive junto à parte interna dos delimitadores do hook. O sufixo de extensão aceita texto livre, portanto valores como `ext. release` são válidos.
+
+A origem do evento não espera o gatilho. Uma sessão pode parar, e um hook pode terminar, enquanto o agente do gatilho ainda trabalha.
+
+Um gatilho pode iniciar a si mesmo de novo. Por exemplo, um gatilho em `session.stopped` sem filtro também corresponde à sessão que ele iniciou. O CompozyOS encerra essa cadeia após duas execuções, pois hooks e gatilhos compartilham um limite de [profundidade de disparo](/docs/hooks/declaration). Adicione um filtro para que o gatilho corresponda apenas às sessões desejadas.
 
 ## Correspondência e filtros
 

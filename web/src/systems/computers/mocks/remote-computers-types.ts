@@ -343,6 +343,8 @@ export interface LocalComputerFixture {
   localRunAgents: boolean;
   activeLocalSessions: number;
   remoteEnabled: boolean;
+  /** The reason that remote access is on but did not start. */
+  remoteError?: string;
   hostedRouteEnabled: boolean;
   hostedRouteState: HostedRouteState;
   hostedUrl: string;

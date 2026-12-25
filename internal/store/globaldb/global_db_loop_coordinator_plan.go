@@ -95,16 +95,22 @@ func normalizeCoordinatorPlanMutation(
 	if err := mutation.Actor.Validate(); err != nil {
 		return looppkg.CoordinatorPlanMutation{}, fmt.Errorf("%w: %w", execution.ErrValidation, err)
 	}
+	if mutation.TokensUsed < 0 {
+		return looppkg.CoordinatorPlanMutation{}, fmt.Errorf(
+			"%w: coordinator tokens used must not be negative", execution.ErrValidation,
+		)
+	}
 	at := mutation.At
 	if at.IsZero() {
 		at = defaultNow
 	}
 	plan := mutation.Plan.Normalize()
 	return looppkg.CoordinatorPlanMutation{
-		Fence: fence,
-		Plan:  plan,
-		Actor: mutation.Actor,
-		At:    at.UTC(),
+		Fence:      fence,
+		Plan:       plan,
+		TokensUsed: mutation.TokensUsed,
+		Actor:      mutation.Actor,
+		At:         at.UTC(),
 	}, nil
 }
 
@@ -227,7 +233,9 @@ func finalizeCoordinatorGenerationWithExecutor(
 	if err := ensureCoordinatorPlanCellsWithExecutor(ctx, exec, &mutation.Plan, loopRunID, mutation.At); err != nil {
 		return coordinatorBoundaryState{}, err
 	}
-	if err := completeCoordinatorExecutionWithExecutor(ctx, exec, current, mutation.At); err != nil {
+	if err := completeCoordinatorExecutionWithExecutor(
+		ctx, exec, current, mutation.TokensUsed, mutation.At,
+	); err != nil {
 		return coordinatorBoundaryState{}, err
 	}
 	snapshot := mutation.Plan.Snapshot
@@ -277,11 +285,13 @@ func completeCoordinatorExecutionWithExecutor(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	current *execution.Execution,
+	tokensUsed int64,
 	now time.Time,
 ) error {
 	affected, err := sqlcgen.New(exec).CompleteCoordinatorExecution(ctx, sqlcgen.CompleteCoordinatorExecutionParams{
 		EndedAt:        nullableExecTime(now),
 		ResultJson:     nullableExecRawJSON(execution.CoordinatorCompletedResult()),
+		TokensUsed:     tokensUsed,
 		ID:             current.ID,
 		ClaimTokenHash: nullableExecString(current.ClaimTokenHash),
 	})

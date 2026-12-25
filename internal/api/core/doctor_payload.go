@@ -2,11 +2,16 @@ package core
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/doctor"
+	observepkg "github.com/compozy/compozy/internal/observe"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -19,22 +24,7 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 		return contract.DoctorPayload{}, err
 	}
 	loadSessions := h.doctorSessionLoader()
-	if err := registry.Register(&doctor.ProbeFunc{
-		ProbeID:       "runtime.status",
-		ProbeCategory: contract.CategoryDaemon,
-		RunFunc: func(ctx context.Context, _ *doctor.ProbeEnv) ([]contract.DiagnosticItem, error) {
-			status, err := h.statusPayloadWithAggregate(ctx, "",
-				func(ctx context.Context) (contract.SessionAggregatePayload, error) {
-					infos, err := loadSessions(ctx)
-					return aggregateSessionInfos(infos), err
-				}, true,
-			)
-			if err != nil {
-				return nil, err
-			}
-			return diagnosticItemsFromStatus(&status, false), nil
-		},
-	}); err != nil {
+	if err := h.registerStatusDoctorProbe(registry, loadSessions); err != nil {
 		return contract.DoctorPayload{}, err
 	}
 	if err := h.registerProviderDoctorProbes(registry, loadSessions); err != nil {
@@ -58,7 +48,7 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 			return contract.DoctorPayload{}, err
 		}
 	}
-	if err := h.registerSessionMetadataDoctorProbe(registry); err != nil {
+	if err := h.registerSessionRecordDoctorProbes(registry); err != nil {
 		return contract.DoctorPayload{}, err
 	}
 	if h.DeadEntities != nil && h.Workspaces != nil {
@@ -86,10 +76,35 @@ func (h *BaseHandlers) doctorPayload(ctx context.Context, opts doctor.RunOptions
 		SchemaVersion: contract.StatusSchemaVersion,
 		GeneratedAt:   generatedAt,
 		DurationMS:    max(generatedAt.Sub(start).Milliseconds(), 0),
-		Status:        diagnosticStatus(items),
-		Summary:       doctorSummary(items),
+		Status:        doctor.Status(items),
+		Summary:       doctor.Summary(items),
 		Items:         items,
 	}, nil
+}
+
+func (h *BaseHandlers) registerStatusDoctorProbe(registry *doctor.Registry,
+	loadSessions func(context.Context) ([]*session.Info, error)) error {
+	return registry.Register(&doctor.ProbeFunc{
+		ProbeID:       "runtime.status",
+		ProbeCategory: contract.CategoryDaemon,
+		ProbeItemCategories: []string{
+			contract.CategoryConfig, contract.CategoryTask, contract.CategoryExtension, contract.CategoryMCP,
+		},
+		RunFunc: func(ctx context.Context, _ *doctor.ProbeEnv) ([]contract.DiagnosticItem, error) {
+			status, err := h.statusPayloadWith(ctx, "",
+				func(ctx context.Context) (contract.SessionAggregatePayload, error) {
+					infos, err := loadSessions(ctx)
+					return aggregateSessionInfos(infos), err
+				},
+				func(context.Context, *observepkg.Health) ([]contract.ProviderStatusPayload, error) { return nil, nil },
+				true,
+			)
+			if err != nil {
+				return nil, err
+			}
+			return diagnosticItemsFromStatus(&status, false), nil
+		},
+	})
 }
 
 func (h *BaseHandlers) registerProviderDoctorProbes(registry *doctor.Registry,
@@ -98,7 +113,14 @@ func (h *BaseHandlers) registerProviderDoctorProbes(registry *doctor.Registry,
 		ProbeID:       "runtime.providers",
 		ProbeCategory: contract.CategoryProvider,
 		RunFunc: func(ctx context.Context, _ *doctor.ProbeEnv) ([]contract.DiagnosticItem, error) {
-			providers, err := h.providerStatusPayloads(ctx)
+			var health observepkg.Health
+			if h.Observer != nil {
+				var err error
+				if health, err = h.Observer.Health(ctx); err != nil {
+					return nil, fmt.Errorf("api: collect observer health: %w", err)
+				}
+			}
+			providers, err := h.providerStatusPayloads(ctx, &health)
 			if err != nil {
 				return nil, err
 			}
@@ -133,6 +155,9 @@ func (h *BaseHandlers) doctorSessionLoader() func(context.Context) ([]*session.I
 	}
 }
 
+// adapterStartupWindow bounds the start failures that can still describe the installed adapters.
+const adapterStartupWindow = 7 * 24 * time.Hour
+
 // Startup reason codes remain meaningful even when the failure summary is truncated.
 func (h *BaseHandlers) adapterStartupDiagnostics(ctx context.Context,
 	loadSessions func(context.Context) ([]*session.Info, error)) ([]contract.DiagnosticItem, error) {
@@ -143,9 +168,12 @@ func (h *BaseHandlers) adapterStartupDiagnostics(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
+	since := h.nowUTC().Add(-adapterStartupWindow)
+	starts := latestAdapterStarts(infos)
 	var items []contract.DiagnosticItem
 	for _, info := range infos {
-		if info == nil || info.State != session.StateStopped || info.Failure == nil {
+		if info == nil || info.State != session.StateStopped || info.UpdatedAt.Before(since) ||
+			starts[compozyconfig.CanonicalProviderName(info.Provider)].After(info.UpdatedAt) {
 			continue
 		}
 		if item, ok := acp.NPXStartupDiagnostic(info.Failure); ok {
@@ -156,9 +184,32 @@ func (h *BaseHandlers) adapterStartupDiagnostics(ctx context.Context,
 	return items, nil
 }
 
-func (h *BaseHandlers) registerSessionMetadataDoctorProbe(registry *doctor.Registry) error {
+// latestAdapterStarts returns when each provider last created a session whose adapter answered.
+func latestAdapterStarts(infos []*session.Info) map[string]time.Time {
+	starts := make(map[string]time.Time)
+	for _, info := range infos {
+		if info == nil || strings.TrimSpace(info.ACPSessionID) == "" {
+			continue
+		}
+		if _, failed := acp.NPXStartupDiagnostic(info.Failure); failed {
+			continue
+		}
+		provider := compozyconfig.CanonicalProviderName(info.Provider)
+		if info.CreatedAt.After(starts[provider]) {
+			starts[provider] = info.CreatedAt
+		}
+	}
+	return starts
+}
+
+func (h *BaseHandlers) registerSessionRecordDoctorProbes(registry *doctor.Registry) error {
 	if source, ok := h.Sessions.(doctor.SessionMetadataHealthSource); ok {
-		return registry.Register(&doctor.SessionMetadataProbe{Source: source})
+		if err := registry.Register(&doctor.SessionMetadataProbe{Source: source}); err != nil {
+			return err
+		}
+	}
+	if source, ok := h.Sessions.(doctor.SessionRecoveryFailureSource); ok {
+		return registry.Register(&doctor.SessionRecoveryProbe{Source: source})
 	}
 	return nil
 }

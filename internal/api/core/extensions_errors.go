@@ -35,6 +35,7 @@ const (
 	extensionErrorDependenciesRequired
 	extensionErrorDependencyGraphInvalid
 	extensionErrorDependencyInUse
+	extensionErrorActivationFailed
 	extensionErrorNotFound
 	extensionErrorNotBuiltin
 	extensionErrorBuiltinNotRemoved
@@ -73,7 +74,7 @@ func ExtensionStatusCode(err error) int {
 		return http.StatusConflict
 	case extensionErrorKindRemoved, extensionErrorUnprocessable, extensionErrorMCPNameTaken, extensionErrorNotBuiltin,
 		extensionErrorInputsRequired, extensionErrorInputInvalid,
-		extensionErrorDependenciesRequired, extensionErrorDependencyGraphInvalid,
+		extensionErrorDependenciesRequired, extensionErrorDependencyGraphInvalid, extensionErrorActivationFailed,
 		extensionErrorAgentPluginNotManifest,
 		extensionErrorAgentPluginSchemaUnsupported,
 		extensionErrorAgentPluginManifestInvalid:
@@ -197,8 +198,22 @@ func classifyExtensionAcquisitionError(err error) extensionErrorKind {
 	case errors.Is(err, extensionpkg.ErrExtensionDependencyInUse):
 		return extensionErrorDependencyInUse
 	default:
+		// The cause of a failed start can match a later kind, such as a missing file.
+		if _, ok := errors.AsType[*extensionpkg.ExtensionActivationError](err); ok {
+			return extensionErrorActivationFailed
+		}
 		return extensionErrorUnknown
 	}
+}
+
+// extensionErrorMessage gives only the text of the failed start. The errors around it can hold internal details.
+func extensionErrorMessage(status int, err error, maskInternal bool) string {
+	if classifyExtensionError(err) == extensionErrorActivationFailed {
+		if activation, ok := errors.AsType[*extensionpkg.ExtensionActivationError](err); ok {
+			return activation.Message
+		}
+	}
+	return ErrorPayloadForStatus(status, err, maskInternal).Error
 }
 
 func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err error) {
@@ -206,22 +221,23 @@ func (h *BaseHandlers) respondExtensionError(c *gin.Context, status int, err err
 	if h != nil {
 		mask = h.MaskInternalErrors
 	}
+	written := FailureStatus(c, status, err)
 	if payload, ok := extensionOperationErrorPayload(c, status, err, mask); ok {
-		c.JSON(status, payload)
+		c.JSON(written, payload)
 		return
 	}
 	if errors.Is(err, extensionpkg.ErrAgentPluginManifestInvalid) {
-		c.JSON(status, agentPluginManifestErrorPayload(status, err, mask))
+		c.JSON(written, agentPluginManifestErrorPayload(status, err, mask))
 		return
 	}
 	if errors.Is(err, extensionpkg.ErrManifestInvalid) {
-		c.JSON(status, ExtensionValidationErrorPayload(status, err, mask))
+		c.JSON(written, ExtensionValidationErrorPayload(status, err, mask))
 		return
 	}
 	if item, ok := ExtensionGitDependencyDiagnostic(err); ok {
 		payload := ErrorPayloadForStatus(status, err, mask)
 		payload.Diagnostic = &item
-		c.JSON(status, payload)
+		c.JSON(written, payload)
 		return
 	}
 	RespondError(c, status, err, mask)

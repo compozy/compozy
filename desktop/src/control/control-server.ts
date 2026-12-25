@@ -136,14 +136,16 @@ async function serveConnection(
   }
 }
 
+/**
+ * Resolves the directory before the checks, because the runtime accepts a home that is a symbolic
+ * link. The owner and the permissions of the real directory protect the socket.
+ */
 async function canonicalSocketPath(path: string): Promise<string> {
-  const parent = dirname(path);
-  const metadata = await lstat(parent);
-  if (!metadata.isDirectory() || metadata.isSymbolicLink()) {
-    throw new Error("The app control directory is not a real directory.");
-  }
-  const canonicalParent = await realpath(parent);
+  const canonicalParent = await realpath(dirname(path));
   const canonicalMetadata = await stat(canonicalParent);
+  if (!canonicalMetadata.isDirectory()) {
+    throw new Error("The app control directory is not a directory.");
+  }
   if (process.getuid && canonicalMetadata.uid !== process.getuid()) {
     throw new Error("The app control directory is not owned by this user.");
   }

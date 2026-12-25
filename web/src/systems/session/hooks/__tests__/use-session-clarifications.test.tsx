@@ -223,6 +223,59 @@ describe("useClarificationComposerAnswer", () => {
     expect(steer).not.toHaveBeenCalled();
   });
 
+  it("Should keep the draft and name the winner when another answer reached the agent first", async () => {
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "already-resolved",
+      request_id: "req-1",
+      choice: 1,
+      choice_indices: [],
+      fallback: false,
+      text: "",
+      resolved_answer: "Hold",
+      resolved_by: "operator",
+    });
+    const steer = vi.fn();
+    const result = await renderComposerAnswer([PENDING]);
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([]);
+    const sent = draft("Ship it on Friday");
+
+    const refused = result.current.answering(steer)?.(sent);
+    await expect(refused).rejects.toBeInstanceOf(SessionBusyInputRefusalError);
+    await expect(refused).rejects.toThrow('another answer reached the agent first: "Hold"');
+    expect(steer).not.toHaveBeenCalled();
+
+    // The question is gone, so the same text goes to the agent as an ordinary send.
+    await waitFor(() => expect(result.current.pending).toBeNull());
+    await result.current.answering(steer)?.(sent);
+    expect(steer).toHaveBeenCalledExactlyOnceWith(sent);
+  });
+
+  it("Should read a retry as sent when the recorded answer is its own text", async () => {
+    vi.mocked(answerSessionClarification)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({
+        outcome: "already-resolved",
+        request_id: "req-1",
+        choice: null,
+        choice_indices: [],
+        fallback: false,
+        text: "Ship it on Friday",
+        resolved_answer: "Ship it on Friday",
+        resolved_by: "operator",
+      });
+    const steer = vi.fn();
+    const result = await renderComposerAnswer([PENDING]);
+    const sent = draft("Ship it on Friday");
+    await expect(result.current.answering(steer)?.(sent)).rejects.toBeInstanceOf(
+      SessionBusyInputRefusalError
+    );
+
+    await result.current.answering(steer)?.(sent);
+
+    expect(answerSessionClarification).toHaveBeenCalledTimes(2);
+    expect(steer).not.toHaveBeenCalled();
+  });
+
   it("Should answer the next pending question when the docked one settled first", async () => {
     vi.mocked(answerSessionClarification)
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))

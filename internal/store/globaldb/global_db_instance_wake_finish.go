@@ -28,11 +28,12 @@ func (r *InstanceRepo) Finish(ctx context.Context, input *heartbeat.FinishReques
 			result = heartbeat.FinishResult{}
 			q := sqlcgen.New(tx)
 			row, err := q.GetInstanceWakeState(ctx, req.InstanceID)
+			if errors.Is(err, sql.ErrNoRows) || (err == nil && row.OccurrenceID != req.OccurrenceID) {
+				// The instance is gone with its profile, or this occurrence is already finished.
+				return nil
+			}
 			if err != nil {
 				return err
-			}
-			if row.OccurrenceID != req.OccurrenceID {
-				return nil
 			}
 			if err := q.OrphanCheckInToolCalls(
 				ctx,

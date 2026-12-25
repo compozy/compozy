@@ -1,18 +1,16 @@
 import { type Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/panels";
-import type { LaneChartMark, LaneChartSpan } from "@compozy/ui";
+import { localeFormatter, type LaneChartMark, type LaneChartSpan } from "@compozy/ui";
 
-const clock = (locale: string) =>
-  new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
+const clock = localeFormatter(Intl.DateTimeFormat, {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
-const clocks = { en: clock("en"), "pt-BR": clock("pt-BR") };
 export function replayClock(at: number, locale: Locale): string {
-  return clocks[locale].format(at);
+  return clock(locale).format(at);
 }
 
 /** Preserve the first wire ID. Generated IDs cannot shadow any wire ID, even one later in the frame. */

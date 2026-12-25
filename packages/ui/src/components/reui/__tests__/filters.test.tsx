@@ -1,7 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   Button,
@@ -209,6 +209,98 @@ describe("Filters public surface", () => {
 
     expect(await screen.findByRole("option", { name: "Model" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Labels" })).not.toBeInTheDocument();
+  });
+
+  it("Should find an accented field from text without accents", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(
+      <PickerFilters
+        fields={[{ ...PICKER_FIELD, key: "team", label: "Gestão" }, PICKER_FIELD]}
+        filters={[]}
+        onChange={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Add filter" }));
+    const search = await screen.findByPlaceholderText("Filter...");
+    act(() => search.focus());
+    await user.keyboard("gestao");
+
+    expect(screen.getByRole("option", { name: "Gestão" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Model" })).not.toBeInTheDocument();
+  });
+
+  // Safari reports the Enter that accepts a word with key code 229 only.
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "Should leave Enter to an open composition (%o)",
+    async composition => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const onChange = vi.fn();
+      render(
+        <FiltersWithSearch<boolean>
+          fields={FIELDS}
+          filters={[]}
+          onChange={onChange}
+          trigger={
+            <Button size="sm" variant="ghost" aria-label="Add filter">
+              Filter
+            </Button>
+          }
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: "Add filter" }));
+      const search = await screen.findByPlaceholderText("Filter...");
+      act(() => search.focus());
+      fireEvent.keyDown(search, { key: "Enter", ...composition });
+      expect(onChange).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("Should scroll to an option for the keyboard and stay still under the pointer", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(
+      <Filters<string>
+        fields={[
+          {
+            key: "status",
+            label: "Status",
+            type: "select",
+            options: [
+              { value: "open", label: "Open" },
+              { value: "closed", label: "Closed" },
+              { value: "merged", label: "Merged" },
+            ],
+          },
+        ]}
+        filters={[{ id: "status", field: "status", operator: "is", values: ["open"] }]}
+        onChange={vi.fn()}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    const merged = await screen.findByRole("option", { name: "Merged" });
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => scroll.mockRestore());
+
+    await user.hover(merged);
+    expect(merged).toHaveAttribute("aria-selected", "true");
+    // The menu scrolls in the next frame.
+    await act(
+      () =>
+        new Promise<void>(resolve => {
+          requestAnimationFrame(() => resolve());
+        })
+    );
+    expect(scroll).not.toHaveBeenCalled();
+
+    act(() => screen.getByPlaceholderText("Search status...").focus());
+    await user.keyboard("{ArrowUp}");
+    await waitFor(() =>
+      expect(scroll.mock.contexts).toEqual([screen.getByRole("option", { name: "Closed" })])
+    );
   });
 
   it("Should resolve FiltersWithSearch from @compozy/ui as a distinct searchable variant", () => {

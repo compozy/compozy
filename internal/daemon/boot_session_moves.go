@@ -99,7 +99,7 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 func (d *Daemon) sessionMoveTargetResolver(
 	state *bootState,
 ) func(context.Context, string, string) (worktree.Workspace, string, error) {
-	workspaces := daemonWorktreeWorkspaceResolver{
+	workspaces := &daemonWorktreeWorkspaceResolver{
 		resolver: state.workspaceResolver, homePaths: d.homePaths, profileNames: bootProfileNameResolver{state: state},
 	}
 	return func(ctx context.Context, repository, requestedProfile string) (worktree.Workspace, string, error) {
@@ -116,7 +116,7 @@ func (d *Daemon) sessionMoveTargetResolver(
 			if err != nil || key != repository {
 				continue
 			}
-			profileID, err := resolveSessionMoveProfile(ctx, state.profiles, candidate.ID, requestedProfile)
+			profileID, err := resolveSessionMoveProfile(ctx, state.profiles, requestedProfile)
 			if err != nil {
 				return worktree.Workspace{}, "", &session.MoveError{Code: "move_profile_unavailable", Cause: err}
 			}
@@ -133,7 +133,7 @@ func (d *Daemon) sessionMoveTargetResolver(
 func resolveSessionMoveProfile(
 	ctx context.Context,
 	profiles *profile.Manager,
-	workspaceID, requested string,
+	requested string,
 ) (string, error) {
 	if profiles == nil {
 		if requested == "" || requested == store.DefaultProfileID {
@@ -141,22 +141,17 @@ func resolveSessionMoveProfile(
 		}
 		return "", profile.ErrNotFound
 	}
-	lens := profile.Lens{Kind: profile.SelectionLensWorkspace, WorkspaceID: workspaceID}
+	input := profile.ResolveInput{Lens: profile.Lens{Kind: profile.SelectionLensGlobal}}
 	if requested != "" {
 		if _, err := profiles.ProfileName(ctx, requested); err == nil {
 			return requested, nil
 		} else if !errors.Is(err, profile.ErrNotFound) {
 			return "", err
 		}
-		explicit, err := profiles.Resolve(ctx, profile.ResolveInput{Lens: lens, Flag: requested})
-		return explicit.Profile.ID, err
+		input.Flag = requested
 	}
-	selected, err := profiles.Resolve(ctx, profile.ResolveInput{Lens: lens})
-	if err != nil || selected.Source == profile.ResolutionSourceRemembered {
-		return selected.Profile.ID, err
-	}
-	active, err := profiles.Resolve(ctx, profile.ResolveInput{Lens: profile.Lens{Kind: profile.SelectionLensGlobal}})
-	return active.Profile.ID, err
+	selected, err := profiles.Resolve(ctx, input)
+	return selected.Profile.ID, err
 }
 
 func recoverBootSessionMoves(ctx context.Context, state *bootState, cleanup *bootCleanup) error {

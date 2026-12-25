@@ -23,6 +23,14 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 	if err := s.enqueueWatchEventsGapWakes(ctx, principal.Origin, now); err != nil {
 		sweepErrs = append(sweepErrs, err)
 	}
+	if err := s.enqueueDueWatchPolls(ctx, principal.Origin, now); err != nil {
+		sweepErrs = append(sweepErrs, err)
+	}
+	if s.eventWaits != nil {
+		if err := s.eventWaits.RecoverParkedEventWaits(ctx); err != nil {
+			sweepErrs = append(sweepErrs, err)
+		}
+	}
 	if err := s.enqueueDueLoopRetryWakes(ctx, principal.Origin, now); err != nil {
 		sweepErrs = append(sweepErrs, err)
 	}
@@ -68,6 +76,7 @@ func (s loopMaintenanceSource) RunLoopCoordinatorBackstop(
 			return started, errors.Join(append(sweepErrs, runErr)...)
 		}
 	}
+	s.coordinatorWait.ended()
 	return started, errors.Join(sweepErrs...)
 }
 
@@ -89,19 +98,23 @@ func (s loopMaintenanceSource) runLoopCoordinatorWorkspace(
 		if err != nil {
 			return started, err
 		}
+		// The previous coordinator can run a gate that is longer than one lease. A claim with the
+		// start time of the drain would then be expired, so the claim takes the time of the service.
 		claim, err := s.executions.Claim(ctx, execution.ClaimRequest{
 			Key:           candidate.Key,
 			CellEpoch:     candidate.CellEpoch,
 			LeaseDuration: execution.DefaultLeaseDuration,
-			At:            now,
 		}, claimActor)
-		if errors.Is(err, execution.ErrNoClaimableExecution) ||
-			errors.Is(err, execution.ErrWorkspaceActiveRunCapReached) {
+		if errors.Is(err, execution.ErrNoClaimableExecution) {
 			return started, nil
+		}
+		if errors.Is(err, execution.ErrActiveCoordinatorLease) {
+			s.coordinatorWait.blocked(ctx, candidate.Key, now)
 		}
 		if err != nil {
 			return started, err
 		}
+		s.coordinatorWait.ended()
 		settled, err := s.coordinators.Start(ctx, execution.Fence{
 			Key:        claim.Lease.Key,
 			CellEpoch:  claim.Lease.CellEpoch,

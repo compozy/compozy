@@ -7,15 +7,17 @@
 ## Use a linked computer from the controller
 
 - Discover linked computers with `compozy computer available --json`, add one with `compozy computer add account <id>`, and inspect routes with `compozy computer status <name|id> --json`.
-- Target a computer through the local Unix socket with `compozy session list --computer <name|id> --json`. Select the local daemon with `--computer local`. Machine-local verbs return `flag_not_applicable` if you pass the flag.
+- Target a computer through the local Unix socket with `compozy session list --computer <name|id> --json`. Select the local daemon with `--computer local`.
+- A command that uses only the files or the installation of this computer refuses the name of another computer with `flag_not_applicable` and exit code 2. Examples: `config` (except `config reload` and `config apply-history`), `skill create`, `provider auth login`, `provider inspect`, `vault key`, `extension build`, `open`, `version`, `whoami`, `daemon`, `account`, and `computer`. To change the configuration of another computer, run `compozy config` in a terminal on that computer.
 - Send a prompt with `compozy session prompt <session_id> --computer <name|id> "<message>"`. The host acknowledges acceptance and continues the turn after the controller disconnects. Read the reply with `compozy session history <session_id> --computer <name|id> --json`. Use `-o jsonl` on the prompt command to follow the live stream.
 - Use `GET /api/computers` for the registry and `GET /api/computers/stream` for `computer.changed`. The stream accepts SSE or a WebSocket upgrade. Each text message holds one complete SSE frame. Reconnect with `Last-Event-ID`, `last_event_id` or `after_sequence`; refetch after `stream_reset`.
 - Forward an operator API call through `/c/{computer_id}/api/…` on local HTTP or UDS. The registry and event cursors belong to the active account. The controller injects the remote proof, rejects requests carrying claim tokens, and refuses to chain through another controller.
-- Use the target's operator routes for files, Changes, worktrees, Loops, the scheduler, settings, extensions, provider status, and Vault metadata. The target returns `remote_scope_denied` with the required scope in `details.scope`. Open and attach to a terminal with the target workspace and `terminal:operate`. Reconnect a live terminal with a fresh attach ticket and its last output cursor.
+- Use the target's operator routes for files, Changes, worktrees, Loops, the scheduler, settings, extensions, provider status, and Vault metadata. The target returns `remote_scope_denied` with the required scope in `details.scope`. With only `sessions:operate`, read the agents for Continue and the main sessions of the always-on agents from `GET /api/sessions/agent-choices` (`workspace`, `profile`). It has no instructions, environment, MCP servers, or permission data. `GET /api/agents` and `GET /api/agent-instances` need `settings:write`. Open and attach to a terminal with the target workspace and `terminal:operate`. Reconnect a live terminal with a fresh attach ticket and its last output cursor.
 - To run a Loop on a remote computer, start it through `/c/{computer_id}/api/workspaces/{workspace_id}/loops/{name}/run` and inspect its execution attempts through `/c/{computer_id}/api/workspaces/{workspace_id}/loop-runs/{run_id}/executions`.
 - A tool descriptor's `remote_scope` is the scope required for a remote operator invocation. Send `workspace_id` to select a target workspace. The destination applies its operator policy. Supplying `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `remote_caller_override_forbidden`.
 - The controller bridge accepts local operators. It returns `app_token_route_forbidden` for app tokens and `agent_scope_denied` for identified agent callers. The controller renews the device credential five minutes before expiry on the current tunnel.
 - Account, controller registry, agent-kernel, and computer link and unlink routes return `route_not_remote` through a tunnel. A second bridge hop returns `remote_bridge_not_transitive`.
+- The controller checks an open tunnel at regular intervals and keeps it through one slow answer. It closes the tunnel after two missed checks in a row when the computer has another route, and after three when it has one. After a loss it tries again each second for 30 seconds, then less often, up to one time each minute. `compozy computer status <name|id> --json` gives the current state. Do not remove and add a computer to reconnect it.
 - A bridged request returns `computer_offline` only when the tunnel is closed. On an open tunnel, a timed-out request returns `computer_response_timeout` and another failure returns `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the target starts the agent runtime.
 - `compozy computer rename <name|id> <new-name>` renames an added computer on the account first and then here, through `PATCH /api/computers/{id}` with `name`. If Cloud refuses, the local name stays as it was. `compozy computer rename local <new-name>` renames this computer instead. Names are 1 to 128 bytes without control characters, and `local` is reserved.
 - `compozy computer remove <name|id>` removes the local entry. `--unlink` also frees the account slot. Use `compozy computer routes <name|id> remove <kind:address>` to remove a learned address.
@@ -40,7 +42,7 @@ targets refuse with `move_unsupported_version` instead of storing the portable `
 `terminal:operate` and `files:write` on the source and `sessions:operate` and `files:write` on the
 target (`move_scope_missing`). A browser on a hosted route can read move status only. Agents
 propose with `compozy__session_computer_move_propose` and never start a move. Flow, states and
-errors: `references/runtime-operations.md` "Continue on another computer".
+errors: `references/runtime-operations-rewind-fork-move.md` "Continue on another computer".
 
 ## Automatic session placement
 
@@ -71,6 +73,8 @@ If the daemon still runs, ask the operator to run `compozy daemon stop` on that 
 Then repeat the add command to resume setup.
 
 Use `compozy__computer_setup_cancel` with `setup_id` on the controller where setup started. The CLI `compozy computer setup cancel <setup_id>` and the local DELETE route also release the slot. The tool requires approval in `approve-edits` and `auto` because cancellation ends the setup permanently. `computer_setup_linked` means the host already has a link. Manage it through the computer registry. Repeat the add command to resume an interrupted setup. Use `compozy computer update <name|id>` for a managed SSH upgrade.
+
+The code `ssh_auth_failed` on an offline computer means that SSH refused the sign-in without a prompt. Ask the operator to load an SSH key in the agent and run `compozy computer enable <name|id>`. As an alternative, ask the operator to run `compozy computer update <name|id>` from a TTY and enter the password again. When the computer already runs the release, the update only connects again and the sessions there continue.
 
 ## Local account
 
@@ -131,6 +135,18 @@ The same operations are available over HTTP and UDS under `/api/remote`. Use `co
 
 Link and unlink the host through its local API, or remove its link from the cloud account page. A trusted device with `remote:admin` can use `PATCH /api/remote/devices/{id}` and `DELETE /api/remote/devices/{id}` through a tunnel. Scopes apply to the receiving computer and revocation applies to the account. These operations use the requesting device's proof on a link-only SSH host.
 
+If remote access is on but cannot start, the daemon and local sessions continue, and the remote status has a `diagnosis` with `code` and `message`. The daemon tries again automatically.
+
+| `diagnosis.code`               | Action                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `remote_port_in_use`           | Stop the other program or change the port in `remote.listener`.                                                           |
+| `remote_address_unavailable`   | Check the network or change the address in `remote.listener`.                                                             |
+| `remote_keys_missing`          | Ask the operator to run `compozy remote link`. The computer gets a new ID. The computer that has the keys keeps its link. |
+| `remote_key_store_unavailable` | Ask the operator to unlock the credential store of the operating system.                                                  |
+| `remote_start_failed`          | Read the daemon log.                                                                                                      |
+
+`429 remote_tunnel_limit` means that too many connections wait for a sign-in or that too many sign-in attempts had invalid credentials. Wait one minute. Connections that are already signed in continue.
+
 ## Phone app and push
 
 A phone is a device of kind `mobile`: one sign-in of the CompozyOS app on an iPhone or Android phone. The UI label is "Phone". Each sign-in enrolls a new device. A phone is never admin, holds only `sessions:operate`, and reaches a computer only through the hosted route.
@@ -144,7 +160,7 @@ On this computer a phone reaches only the mobile operation set: session lists an
 
 Phone reads of a transcript, a turn history, or a session stream omit the bytes of inline images in tool output. The image block and its media type stay. Every other caller gets the bytes.
 
-In a session list for a phone, `available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is absent. The read of one session keeps `available_commands`. Every other caller gets the full rows.
+In a session list for a phone, `available_commands` and the lists of `lineage.permission_policy` are empty, and `runtime.acp_caps` is absent. The read of one session keeps `available_commands`. Every other caller gets the full rows, unless it sends `include_capabilities=false`.
 
 Phone session management covers the default profile only. A phone can rename, pin, archive, fork, delete, move to Later, and label a session, edit, steer, and remove one queued message, select the runtime, and read changes, patches, and usage. These requests are refused:
 
@@ -157,6 +173,8 @@ Phone session management covers the default profile only. A phone can rename, pi
 | Management of a session in another profile                                                                 | `404`                                       |
 
 `GET /api/mobile/runtime-options` lists the providers and models that a phone can select. With the same provider, a phone runtime change keeps the ACP options that the new model accepts. Another provider starts without them. CLI and desktop runtime changes replace the options as before.
+
+A permission request or a question sends a push at once. When a visible client window holds the presence of the session, the push waits 30 seconds, and an answer in that time sends nothing.
 
 ### Push status
 
@@ -184,11 +202,11 @@ Run `compozy remote push test [--device <id>] [--json]`, `POST /api/remote/push/
 | `device_not_found`   | 404    | List phones with `compozy remote devices list --json`.          |
 | `cloud_unreachable`  | 502    | Retry later. Check `push.last_error`.                           |
 
-Hooks observe `remote.push.sent` and `remote.push.failed` with `event_id`, `kind`, `session_id`, `device_count`, `state`, and an optional `reason`. Neither payload holds notification text. Notification text is encrypted on the computer for each phone; never copy it into logs or tool results.
+Hooks observe `remote.push.sent` and `remote.push.failed` with `event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state`, and an optional `reason`. Neither payload holds notification text. Notification text is encrypted on the computer for each phone; never copy it into logs or tool results.
 
 ## Hosted route and webhook ingress
 
-On a linked Pro computer, run `compozy remote cloud-route enable`. Read `cloud_route.hostname`, `cloud_route.state`, and any `cloud_route.diagnosis` from local remote status. `ready` means the assigned public hostname passed TLS validation and returned this computer's descriptor. The host retries and reports a diagnosis when the public TLS handshake fails or when Cloudflare port 7844 is blocked. The controller discovers the hostname through the account list and tries it after direct and SSH. If the hosted route fails TLS, `compozy computer status <id> --json` reports `hosted_route_tls_failed` when that route explains the connection failure. Turning the hosted route off with `compozy remote cloud-route disable` or unlinking removes the tunnel. If provisioning returns `hosted_route_taken_down`, send the operator to support@compozy.com.
+On a linked Pro computer, run `compozy remote cloud-route enable`. Read `cloud_route.hostname`, `cloud_route.state`, and any `cloud_route.diagnosis` from local remote status. Use `cloud_route.diagnosis_code` for decisions: `hosted_cloud_unavailable`, `hosted_connector_download_failed`, `hosted_connector_start_failed`, `hosted_connector_stopped`, `hosted_connector_timeout`, `hosted_port_blocked`, `hosted_route_tls_failed`, `hosted_dns_failed` or `hosted_descriptor_missing`. A listener that cannot open gives a remote access code such as `remote_port_in_use`. `ready` means the assigned public hostname passed TLS validation and returned this computer's descriptor. The host retries after each failure. The controller discovers the hostname through the account list and tries it after direct and SSH. If the hosted route fails TLS, `compozy computer status <id> --json` reports `hosted_route_tls_failed` when that route explains the connection failure. Turning the hosted route off with `compozy remote cloud-route disable` or unlinking removes the tunnel. If provisioning returns `hosted_route_taken_down`, send the operator to support@compozy.com.
 
 If the system resolver returns a negative answer for the assigned hostname, the host retries the readiness probe through Cloudflare's public resolver. If the probe cannot resolve the hostname, read `cloud_route.diagnosis`. If a webhook binding returns `503 webhook_ingress_unavailable`, wait for `cloud_route.state` to report `ready` before retrying the binding.
 
@@ -199,6 +217,8 @@ If the browser receives `device_pending_approval`, poll `GET /remote/v1/browser/
 Browser requests use the session cookie and fresh proofs. For a stream, mint a single-use ticket for its path at `POST /remote/v1/stream-tickets` and send it as `remote_ticket`. Keep the terminal attach `ticket` separate. Use `GET /remote/v1/browser/peers` to discover other hosted origins. Each origin requires its own browser sign-in. Revoking the browser device ends its sessions and streams across all its origins.
 
 The hosted route supplies the advertised HTTPS base for webhook triggers. For a self-managed HTTPS endpoint, set `remote.ingress.public_url` and forward to the tunnel listener. Keep the displayed trigger path and sign deliveries with its configured secret. Use local HTTP or UDS `POST /api/ingress/bindings` with `subject_kind: "webhook_trigger"`, `subject_id: "<trigger-id>"`, and `confirmed: true` after the operator confirms the current URL. Confirm again when the base changes. Remove a binding with `DELETE /api/ingress/bindings/webhook_trigger/{subject_id}`.
+
+A signed delivery answers when its run is accepted: `running` for an agent, `delegated` for a Loop. The run continues after the sender disconnects, so read the run for its result. `409` refuses a delivery ID that is active and a repeated signed message (same timestamp and body), so put a unique value in each body. `429` means more than 60 signed deliveries per minute for one trigger. Requests without a valid signature have a separate limit for each endpoint and source.
 
 ## Upgrading from Remote Gateway
 

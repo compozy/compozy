@@ -36,21 +36,39 @@ The computer saves the new name on your account with its own key, keeps it acros
 
 The SSH forward targets the loopback listener at `127.0.0.1:47823` by default. To also accept connections on your local network or tailnet, set `remote.direct.enabled = true`. You can restrict it to individual addresses in `remote.direct.addresses`. The computer verifies device grants and proof of possession inside the encrypted tunnel on both routes.
 
+When the network of the computer changes, the daemon opens the new addresses and sends the current list to Compozy Cloud within about one minute. An address that is not available does not stop the other addresses.
+
+Each listener limits the connections that wait for a sign-in and the sign-in attempts with invalid credentials. At a limit, a new connection receives `429 remote_tunnel_limit`. A computer or a phone that is already signed in keeps its connection.
+
 Local HTTP and UDS share the same remote routes, including `GET /api/remote`, for status, link settings, and devices. `compozy__remote_status` gives agents the same status that the CLI prints as JSON.
 
 Use local HTTP or UDS on the computer to call `POST /api/remote/link` or `DELETE /api/remote/link`. You can also remove the computer's link from its account in Compozy Cloud.
 
+### When remote access does not start
+
+If remote access cannot start, the daemon and your local sessions continue. **Settings → Computers** and `compozy remote status` show the reason. `compozy remote status --json` returns it as `diagnosis` with a `code` and a `message`. The daemon tries again automatically.
+
+| `diagnosis.code`               | Cause and action                                                                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `remote_port_in_use`           | Another program uses the port of `remote.listener`. Stop that program or change the port.                                                                              |
+| `remote_address_unavailable`   | The computer cannot use the address of `remote.listener`. Check the network or change the address.                                                                     |
+| `remote_keys_missing`          | The keys of the link are not on this computer, for example after a copy of the CompozyOS home folder. Run `compozy remote link`, or turn **Remote access** off and on. |
+| `remote_key_store_unavailable` | The credential store of the operating system is locked or not available. Unlock it.                                                                                    |
+| `remote_start_failed`          | Another error stopped the start. Read the daemon log.                                                                                                                  |
+
+A link without its keys cannot work again on this computer. A new link gives this computer a new ID and its hostname as the name, and the devices add it again. The computer that still has the keys keeps its link.
+
 ## Operator scopes
 
-| Scope              | Access on this computer                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions:operate` | Sessions, prompts, approvals, Automations, profile and workspace lists, provider sign-in state, model catalogs, and Vault entry names |
-| `terminal:operate` | Open, attach to, write to, signal, and close terminals                                                                                |
-| `files:read`       | Browse workspace files, read Changes, and inspect worktrees                                                                           |
-| `files:write`      | Write files and create or remove worktrees                                                                                            |
-| `tasks:operate`    | Manage Tasks, enqueue runs, and operate the task scheduler                                                                            |
-| `settings:write`   | Manage configuration, providers, extensions, MCP, Vault entries, hooks, and agents                                                    |
-| `remote:admin`     | Manage remote access, devices, ingress bindings, and app tokens                                                                       |
+| Scope              | Access on this computer                                                                                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions:operate` | Sessions, prompts, approvals, Automations, profile and workspace lists, provider sign-in state, model catalogs, the agents that a session can continue with, and Vault entry names |
+| `terminal:operate` | Open, attach to, write to, signal, and close terminals                                                                                                                             |
+| `files:read`       | Browse workspace files, read Changes, and inspect worktrees                                                                                                                        |
+| `files:write`      | Write files and create or remove worktrees                                                                                                                                         |
+| `tasks:operate`    | Manage Tasks, enqueue runs, and operate the task scheduler                                                                                                                         |
+| `settings:write`   | Manage configuration, providers, extensions, MCP, Vault entries, hooks, and agents                                                                                                 |
+| `remote:admin`     | Manage remote access, devices, ingress bindings, and app tokens                                                                                                                    |
 
 For [session checkpoints](/docs/sessions/checkpoints), `sessions:operate` allows listing, previewing
 conversation impact and rewinding the conversation. Add `files:read` to preview paths and the plan
@@ -60,13 +78,19 @@ Restoring files requires `sessions:operate` and `files:write`. Missing write acc
 Only an operator with `files:write` can acknowledge incomplete recovery remotely.
 Use `files:read` to obtain `recovery_checkout_root` and `recovery_token` from the preview before inspection.
 
+A computer with only `sessions:operate` can switch the agent of a session and use
+[Continue with another agent](/docs/sessions/lifecycle). It reads `GET /api/sessions/agent-choices`.
+The answer gives the name, avatar, model, and fallback routes of each agent, and the main sessions of
+the always-on agents. It has no instructions, environment, MCP servers, account commands, or permission
+data. To read or change the agent definitions, the computer needs `settings:write`.
+
 A device with terminal access can run commands as the daemon's OS user. Across a connection drop, a live terminal replays retained output from the client's last received byte cursor. The shell and the provider sign-in command run on this computer.
 
 ## Hosted route
 
 On a linked computer with Compozy Pro, run `compozy remote cloud-route enable`. Compozy Cloud assigns a hostname under `compozy.run`, and the daemon downloads and verifies the connector on first use. The connector makes an outbound connection to Cloudflare and forwards requests to the hosted listener on `127.0.0.1:47824` by default.
 
-Read the assigned hostname and route state with `compozy remote status --json`. The route reports `ready` after the public hostname passes TLS verification and returns this computer's descriptor. The daemon retries if TLS fails and reports the problem in `cloud_route.diagnosis`. If it reports **Hosted route can't reach Cloudflare (port 7844 blocked)**, allow the outbound connection on port 7844.
+Read the assigned hostname and route state with `compozy remote status --json`. The route reports `ready` after the public hostname passes TLS verification and returns this computer's descriptor. The daemon retries after a failure and reports the problem in `cloud_route.diagnosis`, with a stable name in `cloud_route.diagnosis_code`. The daemon log has one line for each change of the route state. If it reports **Hosted route can't reach Cloudflare (port 7844 blocked)**, allow the outbound connection on port 7844.
 
 If the system resolver returns a negative DNS answer for the assigned hostname, the daemon retries through Cloudflare's public resolver. Only the readiness probe uses this fallback. If the probe cannot resolve the hostname, check `cloud_route.diagnosis`.
 
@@ -124,7 +148,9 @@ A phone manages the sessions of the default profile only:
   `GET /api/mobile/session-options`. With the `workspace_id` query, the list has the agents of that
   project and the global agents. An agent of another project returns
   `403 field_not_allowed_for_device_kind`. The session uses the default settings of the project and
-  the agent.
+  the agent. When the request has an `idempotency_key`, a repeat of the same request within
+  10 minutes returns the first session. The same key with another request returns
+  `409 idempotency_conflict`.
 - An answer from a phone records `resolved_by` as `device:<device_id>`. The first answer wins. A
   later answer returns `200` with `outcome: "already-resolved"`, `resolved_by`, and `resolved_at`.
   `GET /api/workspaces/{workspace_id}/sessions/{session_id}/interactions/{request_id}` returns the
@@ -210,12 +236,14 @@ lease window. Revoking a phone also deletes its push registration.
 ## Push notifications
 
 This computer sends a notification to the account's phones when a permission request or an agent
-question becomes pending, and when it is answered. A phone can also receive a notification when a
-turn finishes in a session of the default profile. Requests and questions send a notification in every
-profile. The computer encrypts the text for each phone with a push key that the phone's device
-key signed. Compozy Cloud relays the encrypted message to Apple or Google. None of them can read the
-text. They see the type of the event, the computer name, the push token, the time, and IDs of the
-event, session, project, and request. The phone shows its own words in the language of the app.
+question becomes pending, and when it is answered. When a visible CompozyOS window shows the
+session, the computer waits 30 seconds, and an answer in that time sends nothing. A phone can also
+receive a notification when a turn finishes in a session of the default profile. Requests and
+questions send a notification in every profile. The computer encrypts the text for each phone with a
+push key that the phone's device key signed. Compozy Cloud relays the encrypted message to Apple or
+Google. None of them can read the text. They see the type of the event, the computer name, the push
+token, the time, and IDs of the event, session, project, and request. The phone shows its own words
+in the language of the app.
 
 The recipients are the phones that this computer admits now: not revoked, approved when approval is
 required, with `sessions:operate`, and with the hosted route on. A phone without a valid push key
@@ -302,5 +330,5 @@ With `--json`, each result has a `stage` and a `preview`:
 ### Push hook events
 
 Hooks can observe `remote.push.sent` and `remote.push.failed` on this computer. Both payloads hold
-`event_id`, `kind`, `session_id`, `device_count`, `state`, and an optional `reason`. They never hold
-notification text. See [Remote push events](/docs/hooks/event-catalog#remote-push-events).
+`event_id`, `kind`, `profile_id`, `session_id`, `device_count`, `state`, and an optional `reason`. They
+never hold notification text. See [Remote push events](/docs/hooks/event-catalog#remote-push-events).

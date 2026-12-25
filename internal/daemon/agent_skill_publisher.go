@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -83,6 +82,7 @@ func (d *Daemon) newAgentSkillPublisher(
 			),
 			extensionProvider,
 		},
+		held: state.heldSources,
 	})
 	if syncer == nil {
 		return nil, errors.New("daemon: create agent/skill source syncer")
@@ -160,56 +160,16 @@ func daemonAgentSkillDeclarationProvider(
 			return agentSkillDeclarations{}, err
 		}
 		desired := agentSkillDeclarations{}
-		globalScope := resources.ResourceScope{Kind: resources.ResourceScopeKindUser}
-		globalAgents, err := compozyconfig.LoadWorkspaceAgentDefs("", nil, homePaths, "")
-		if err != nil {
-			return agentSkillDeclarations{}, fmt.Errorf("daemon: discover global agents: %w", err)
+		if err := appendUserAgentSkillResources(ctx, &desired, homePaths, skillsRegistry); err != nil {
+			return agentSkillDeclarations{}, err
 		}
-		appendAgentResources(&desired, globalScope, "config/global", globalAgents)
-
-		if skillsRegistry != nil {
-			globalSkills, _, err := skillsRegistry.DiscoverGlobal(ctx)
-			if err != nil {
-				return agentSkillDeclarations{}, fmt.Errorf("daemon: discover global skills: %w", err)
-			}
-			appendScopedSkillResources(
-				&desired,
-				globalScope,
-				skillPublicationSource{prefix: "skills/global"},
-				globalSkills,
-				resources.ResourceScopeKindUser,
-			)
-		}
-
-		workspaces, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
+		workspaces, held, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
 		if err != nil {
 			return agentSkillDeclarations{}, err
 		}
-		for idx := range workspaces {
-			resolved := &workspaces[idx]
-			scope := resources.ResourceScope{
-				Kind: resources.ResourceScopeKindWorkspace,
-				ID:   strings.TrimSpace(resolved.ID),
-			}
-			appendAgentResources(&desired, scope, "config/workspace/"+scope.ID, resolved.Agents)
-			if skillsRegistry == nil {
-				continue
-			}
-			workspaceSkills, _, err := skillsRegistry.DiscoverWorkspace(ctx, resolved)
-			if err != nil {
-				return agentSkillDeclarations{}, fmt.Errorf(
-					"daemon: discover workspace %q skills: %w",
-					scope.ID,
-					err,
-				)
-			}
-			appendScopedSkillResources(
-				&desired,
-				scope,
-				skillPublicationSource{prefix: "skills/workspace/" + scope.ID},
-				workspaceSkills,
-				resources.ResourceScopeKindWorkspace,
-			)
+		desired.held = append(desired.held, held...)
+		if err := appendWorkspaceAgentSkillResources(ctx, &desired, workspaces, skillsRegistry); err != nil {
+			return agentSkillDeclarations{}, err
 		}
 		if err := appendProfiledAgentSkillResources(
 			ctx,

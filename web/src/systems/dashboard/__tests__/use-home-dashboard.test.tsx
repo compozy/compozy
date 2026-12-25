@@ -28,8 +28,11 @@ const emptyWorkingNow = (): HomeWorkingNowModel => ({
   total: 0,
   sessionCount: 0,
   loopCount: 0,
+  sessionsKnown: true,
+  loopsKnown: true,
   status: "ready",
   errorMessage: null,
+  retry: vi.fn(),
 });
 
 const emptyNeedsYou = (): HomeNeedsYouModel => ({
@@ -136,7 +139,7 @@ vi.mock("@/systems/workspace/hooks/use-active-workspace", () => ({
 
 import { homePrefsStore } from "../hooks/use-home-prefs-store";
 import { useHomeDashboard } from "../hooks/use-home-dashboard";
-import { localTimeZone } from "../lib/home-summaries";
+import { localDayKey, localTimeZone } from "../lib/home-summaries";
 import { buildHomeSystemModel } from "../lib/home-system";
 
 function wrapper() {
@@ -413,6 +416,46 @@ describe("useHomeDashboard", () => {
     expect(result.current.hasNoWork).toBe(false);
   });
 
+  // Home shows its zones on this answer, so the slow overview does not hold them back. A fresh
+  // install gives no such answer and keeps one loading shape until the overview names it.
+  it.each([
+    {
+      source: "Needs you",
+      arrange: () => useHomeNeedsYou.mockReturnValue({ ...emptyNeedsYou(), total: 1 }),
+      seen: true,
+    },
+    {
+      source: "Working now",
+      arrange: () => useHomeWorkingNow.mockReturnValue({ ...emptyWorkingNow(), total: 1 }),
+      seen: true,
+    },
+    {
+      source: "the sessions finished today",
+      arrange: () =>
+        getHomeFinishedSessionsSummary.mockResolvedValue({
+          days: [{ date: localDayKey(new Date()), finished: 2 }],
+        }),
+      seen: true,
+    },
+    { source: "no other read", arrange: () => undefined, seen: false },
+  ])(
+    "Should report work from $source while the overview is still out",
+    async ({ arrange, seen }) => {
+      getHomeOverview.mockReturnValue(new Promise<HomeOverview>(() => {}));
+      arrange();
+
+      const { result } = renderHook(() => useHomeDashboard(), { wrapper: wrapper() });
+      await waitFor(() => {
+        expect(result.current.outcomesStatus).toBe("ready");
+        expect(result.current.finishedToday.loading).toBe(false);
+      });
+
+      expect(result.current.overviewStatus).toBe("loading");
+      expect(result.current.hasNoWork).toBe(false);
+      expect(result.current.hasSeenWork).toBe(seen);
+    }
+  );
+
   it("Should surface an error status with the adapter message", async () => {
     getHomeOverview.mockRejectedValue(new Error("daemon unavailable"));
 
@@ -483,7 +526,8 @@ describe("useHomeDashboard", () => {
 
 describe("buildHomeSystemModel", () => {
   type StatusProvider = NonNullable<StatusPayload["providers"]>[number];
-  const provider = (name: string, state: string) => ({ name, state }) as StatusProvider;
+  const provider = (name: string, state: string, facts: Partial<StatusProvider> = {}) =>
+    ({ name, state, enabled: true, in_use: true, unverified: false, ...facts }) as StatusProvider;
 
   it("Should stay not-normal and list no tiles before the daemon status loads", () => {
     const model = buildHomeSystemModel(undefined, {
@@ -498,10 +542,10 @@ describe("buildHomeSystemModel", () => {
   it("Should flag an unready provider or failed hook and list Loop runner alongside daemon health", () => {
     const status: StatusPayload = {
       ...statusFixture,
-      providers: [provider("claude", "ready"), provider("codex", "needs_auth")],
+      providers: [provider("claude", "authenticated"), provider("codex", "needs_login")],
     };
     const quiet = buildHomeSystemModel(
-      { ...status, providers: [provider("claude", "ready")] },
+      { ...status, providers: [provider("claude", "authenticated")] },
       { hookRunsToday: 4, hookFailuresToday: 0, retentionDays: 0 }
     );
     const degraded = buildHomeSystemModel(status, {
@@ -534,11 +578,62 @@ describe("buildHomeSystemModel", () => {
     });
   });
 
+  it("Should count only providers that are set up and warn only about a failed one in use", () => {
+    const activity = { hookRunsToday: 0, hookFailuresToday: 0, retentionDays: 30 };
+    const healthy = [
+      provider("claude", "authenticated"),
+      provider("local", "none", { in_use: false }),
+      provider("codex", "unknown", { unverified: true }),
+      provider("openrouter", "missing_credential", { in_use: false }),
+      provider("grok", "missing_cli", { enabled: false }),
+    ];
+
+    const quiet = buildHomeSystemModel({ ...statusFixture, providers: healthy }, activity);
+    const broken = buildHomeSystemModel(
+      { ...statusFixture, providers: [...healthy, provider("vercel", "missing_credential")] },
+      activity
+    );
+    const unchecked = buildHomeSystemModel(
+      { ...statusFixture, providers: [provider("codex", "unknown", { unverified: true })] },
+      activity
+    );
+
+    expect(quiet.allNormal).toBe(true);
+    expect(quiet.tiles.find(tile => tile.key === "providers")).toMatchObject({
+      value: "2 of 2 ready",
+      detail: "claude · local",
+      tone: "success",
+    });
+    expect(broken.allNormal).toBe(false);
+    expect(broken.tiles.find(tile => tile.key === "providers")).toMatchObject({
+      value: "2 of 3 ready",
+      detail: "vercel · claude · local",
+      tone: "warning",
+    });
+    expect(unchecked.allNormal).toBe(true);
+    expect(unchecked.tiles.some(tile => tile.key === "providers")).toBe(false);
+  });
+
+  it("Should format the next run in the requested locale", () => {
+    const nextFire = "2026-12-20T18:05:00Z";
+    const model = buildHomeSystemModel(
+      { ...statusFixture, automation: { ...statusFixture.automation, next_fire: nextFire } },
+      { hookRunsToday: undefined, hookFailuresToday: undefined, retentionDays: undefined },
+      "pt-BR"
+    );
+    const time = new Date(nextFire).toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+    expect(model.tiles.find(tile => tile.key === "automations")?.detail).toContain(time);
+  });
+
   it("Should flag a paused Loop runner with its reason and summary", () => {
     const paused = buildHomeSystemModel(
       {
         ...statusFixture,
-        providers: [provider("claude", "ready")],
+        providers: [provider("claude", "authenticated")],
         scheduler_pause: { paused: true, reason: "Maintenance window" },
       },
       { hookRunsToday: 1, hookFailuresToday: 0, retentionDays: 30 }
@@ -558,7 +653,7 @@ describe("buildHomeSystemModel", () => {
     const stuck = buildHomeSystemModel(
       {
         ...statusFixture,
-        providers: [provider("claude", "ready")],
+        providers: [provider("claude", "authenticated")],
         loop_executions: {
           status: "degraded",
           queue_depth_total: 2,

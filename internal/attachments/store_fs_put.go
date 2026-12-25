@@ -73,24 +73,26 @@ func (s *FilesystemAttachmentStore) putLocked(
 	if err != nil {
 		return AttachmentRef{}, err
 	}
-	retained, err := s.listAttachments(ctx)
-	if err != nil {
-		return AttachmentRef{}, err
-	}
-	retained, err = s.sweepItemsLocked(ctx, retained, 0, 0)
-	if err != nil {
+	if err := s.reserveLocked(ctx, retentionUsage{}); err != nil {
 		return AttachmentRef{}, err
 	}
 	contentPath := filepath.Join(sessionDir, id)
 	if existing, found, err := s.existingRef(ctx, contentPath, id, request.Data); err != nil || found {
 		return existing, err
 	}
-	if _, err := s.sweepItemsLocked(ctx, retained, 1, int64(len(request.Data))); err != nil {
+	if err := s.reserveLocked(ctx, retentionUsage{count: 1, bytes: int64(len(request.Data))}); err != nil {
 		return AttachmentRef{}, err
 	}
 	meta := s.newAttachmentMeta(request, id, mime, kind, width, height)
 	if err := s.publish(ctx, contentPath, request.Data, meta); err != nil {
 		return AttachmentRef{}, err
+	}
+	s.index[contentPath] = retainedAttachment{
+		contentPath: contentPath,
+		id:          id,
+		sessionID:   sessionID,
+		createdAt:   meta.CreatedAt,
+		bytes:       meta.Bytes,
 	}
 	return attachmentRef(id, meta), nil
 }

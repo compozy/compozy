@@ -24,6 +24,9 @@ const (
 	ProfileMoveRefusalWorktreeShared   ProfileMoveRefusal = "worktree_shared"
 	ProfileMoveRefusalWorktreeRunOwned ProfileMoveRefusal = "worktree_run_owned"
 	ProfileMoveRefusalWorktreeNotReady ProfileMoveRefusal = "worktree_not_ready"
+	// ProfileMoveRefusalWorktreeIgnoredFiles reports ignored files that the move cannot
+	// copy to the new checkout. Git does not keep them, so the move does not start.
+	ProfileMoveRefusalWorktreeIgnoredFiles ProfileMoveRefusal = "worktree_ignored_files"
 	// ProfileMoveRefusalWorktreeChanged reports a worktree binding that changed
 	// between planning and the archive; nothing else changed and a retry re-plans.
 	ProfileMoveRefusalWorktreeChanged ProfileMoveRefusal = "worktree_changed"
@@ -72,7 +75,8 @@ type ProfileMoveCheckout struct {
 }
 
 // ProfileMoveWorktrees releases a stopped session's worktree and recreates its
-// branch in another profile. The daemon's worktree resolver implements it.
+// branch and its ignored files in another profile. The daemon's worktree resolver
+// implements it.
 type ProfileMoveWorktrees interface {
 	// InspectProfileMoveWorktree fails with ErrProfileMoveWorktreeNotFound when no
 	// row was ever recorded for the id.
@@ -85,6 +89,17 @@ type ProfileMoveWorktrees interface {
 	CreateProfileMoveWorktree(
 		ctx context.Context, workspaceID, profileID, worktreeID string, checkout ProfileMoveCheckout,
 	) (id string, root string, err error)
+	// CheckProfileMoveFiles refuses a checkout whose ignored files a move cannot copy.
+	CheckProfileMoveFiles(ctx context.Context, workspaceID, worktreeID string) error
+	// KeepProfileMoveFiles copies the ignored files of the checkout under key.
+	KeepProfileMoveFiles(ctx context.Context, workspaceID, worktreeID, key string) error
+	// PlaceProfileMoveFiles puts the files kept under key into the checkout. It changes
+	// nothing when no file was kept or when this checkout already has them.
+	PlaceProfileMoveFiles(ctx context.Context, workspaceID, worktreeID, key string) error
+	// ListProfileMoveFiles returns the keys that still hold kept files.
+	ListProfileMoveFiles(ctx context.Context) ([]string, error)
+	// DropProfileMoveFiles deletes the files kept under key.
+	DropProfileMoveFiles(ctx context.Context, key string) error
 }
 
 // MoveToProfileOpts moves one stopped user session into another profile.
@@ -119,9 +134,10 @@ type profileMovePlan struct {
 // the original. The session's profile never changes: the copy is a fork owned by
 // the target profile, carrying the conversation as a fork does. A source worktree
 // is released and its branch checked out again in a new worktree owned by the
-// target profile. Any failure after the archive rolls back in reverse order, and a
-// journal written before the archive lets boot recovery settle a move a daemon
-// stop interrupted, so the original session and its branch are never lost.
+// target profile, with the ignored files of the source. Any failure after the archive
+// rolls back in reverse order, and a journal written before the archive lets boot
+// recovery settle a move a daemon stop interrupted, so the original session, its
+// branch and its ignored files are never lost.
 func (m *Manager) MoveToProfile(ctx context.Context, opts MoveToProfileOpts) (MoveToProfileResult, error) {
 	if m == nil {
 		return MoveToProfileResult{}, errors.New("session: manager is required")
@@ -236,6 +252,9 @@ func (m *Manager) planProfileMove(ctx context.Context, opts MoveToProfileOpts) (
 		return profileMovePlan{}, err
 	}
 	if err := m.refuseSharedProfileMoveWorktree(ctx, &meta); err != nil {
+		return profileMovePlan{}, err
+	}
+	if err := port.CheckProfileMoveFiles(ctx, meta.WorkspaceID, worktreeID); err != nil {
 		return profileMovePlan{}, err
 	}
 	plan.checkout, plan.worktree = &checkout, port

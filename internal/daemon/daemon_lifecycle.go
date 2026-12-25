@@ -78,6 +78,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			shutdownErr,
 		)
 	}
+	d.startOverviewCounts(runCtx)
 
 	select {
 	case <-ctx.Done():

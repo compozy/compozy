@@ -3,7 +3,14 @@ import { useLocale } from "@compozy/i18n/react";
 import { ExternalLink, RefreshCw } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Button, Pill, SkeletonRegion, SkeletonText, Spinner } from "@compozy/ui";
+import {
+  Button,
+  formatAbsoluteTime,
+  Pill,
+  SkeletonRegion,
+  SkeletonText,
+  Spinner,
+} from "@compozy/ui";
 import {
   SettingRow,
   SettingValue,
@@ -390,7 +397,7 @@ export function GeneralUpdateSection(props: GeneralUpdateSectionProps) {
           {checkedAt ? (
             <span>
               {m.web_routes_last_checked({}, { locale })}
-              <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleString(locale)}</time>.
+              <time dateTime={checkedAt}>{formatAbsoluteTime(checkedAt, locale)}</time>.
             </span>
           ) : (
             <span>{m.web_routes_no_successful_update_check_yet({}, { locale })}</span>

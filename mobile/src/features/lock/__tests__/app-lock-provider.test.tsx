@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import {
   AppState,
+  BackHandler,
   Platform,
   Text,
   type AppStateStatus,
@@ -109,6 +110,26 @@ describe("AppLockProvider", () => {
 
     await fireEvent.press(screen.getByRole("button", { name: "Unlock" }));
     expect(screen.getByText("Photo")).toBeOnTheScreen();
+  });
+
+  it("Should keep a screen reader and Back away from the locked session on Android", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+    const remove = jest.fn();
+    const listen = jest.spyOn(BackHandler, "addEventListener").mockReturnValue({ remove });
+    const leave = jest.spyOn(BackHandler, "exitApp").mockImplementation(() => undefined);
+    await renderLock("biometric", "cancelled", "success");
+    expect(await screen.findByText(LOCKED)).toBeOnTheScreen();
+
+    // A query skips what a screen reader cannot reach. The session stays in place below the lock.
+    expect(screen.queryByText("Sessions")).toBeNull();
+    expect(screen.getByText("Sessions", { includeHiddenElements: true })).toBeOnTheScreen();
+    const goBack = listen.mock.lastCall?.[1];
+    expect(goBack?.({ type: "hardwareBackPress", timeStamp: 0 })).toBe(true);
+    expect(leave).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Unlock" }));
+    expect(screen.getByText("Sessions")).toBeOnTheScreen();
+    expect(remove).toHaveBeenCalledTimes(listen.mock.calls.length);
   });
 
   it("Should offer the passcode after 3 failed attempts", async () => {

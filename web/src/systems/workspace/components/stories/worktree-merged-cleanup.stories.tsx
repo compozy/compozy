@@ -23,7 +23,7 @@ const meta: Meta<typeof WorktreeMergedEvidence> = {
     docs: {
       description: {
         component:
-          "Why this worktree is — or is not — safe to clean up. The verdict and its blocker are the daemon's; a blocker suppresses the action entirely rather than disabling it, and a downgraded verdict reads as information, because a branch still on the remote is a fact, not a failure.",
+          "Why this worktree is — or is not — safe to clean up. The verdict and its blocker are the daemon's; a blocker suppresses the action entirely rather than disabling it, and a downgraded verdict of an earlier daemon reads as information.",
       },
     },
   },
@@ -52,12 +52,12 @@ export const LocalSafeToClean: Story = {
   args: { cleanup: cleanupLocalSafeFixture, onCleanUp: fn() },
 };
 
-/** VC-65 — unique commits are already on a remote branch, so the verdict downgrades. */
+/** VC-65 — a daemon of an earlier release downgrades commits that are on a remote branch. */
 export const RemoteExistsDowngrade: Story = {
   args: { cleanup: cleanupRemoteDowngradeFixture, onCleanUp: fn() },
 };
 
-/** VC-66 — "3 commits exist nowhere else." suppresses Clean up. */
+/** VC-66 — "3 commits are not pushed yet." suppresses Clean up. */
 export const NotSafeBlocker: Story = {
   args: { cleanup: exitPlanCleanupBlockedFixture.cleanup, onCleanUp: fn() },
 };

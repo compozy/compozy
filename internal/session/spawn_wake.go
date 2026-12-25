@@ -33,6 +33,10 @@ const (
 	// spawnWakeAnswerMaxRunes bounds the child's final answer carried by an early-stop wake.
 	spawnWakeAnswerMaxRunes = 4000
 	spawnWakeCacheMaxItems  = 4096
+
+	spawnWakeCreatorDisabled  = "wake_creator_disabled"
+	spawnWakeMonitorCovers    = "session_monitor_covers"
+	spawnWakeReplyWatchCovers = "reply_watch_covers"
 )
 
 var (
@@ -64,8 +68,9 @@ type SpawnWakeEvent struct {
 	// FinalAnswer is the child's last answer, carried only when its turn ended early.
 	FinalAnswer string `json:"final_answer,omitempty"`
 	WakeEventID string `json:"wake_event_id"`
-	// completedTurnID fences reply-watch coverage to the selected durable receipt.
-	completedTurnID string
+	// settledTurnID names the completed or failed turn that the wake reports. It fences reply-watch
+	// coverage to the selected durable receipt.
+	settledTurnID string
 }
 
 // SpawnWakeNotifier delivers a child-session wake to its creator.
@@ -76,16 +81,16 @@ type SpawnWakeNotifier interface {
 // Normalize returns canonical, redacted, bounded wake data.
 func (event SpawnWakeEvent) Normalize() SpawnWakeEvent {
 	return SpawnWakeEvent{
-		Automatic:       event.Automatic,
-		ChildSessionID:  strings.TrimSpace(event.ChildSessionID),
-		ChildAgentName:  strings.TrimSpace(event.ChildAgentName),
-		Reason:          SpawnWakeReason(strings.ToLower(strings.TrimSpace(string(event.Reason)))),
-		Badge:           Badge(strings.ToLower(strings.TrimSpace(string(event.Badge)))),
-		Detail:          SanitizeSpawnWakeText(event.Detail),
-		EndedEarly:      event.EndedEarly,
-		FinalAnswer:     sanitizeSpawnWakeAnswer(event.FinalAnswer),
-		WakeEventID:     strings.TrimSpace(event.WakeEventID),
-		completedTurnID: event.completedTurnID,
+		Automatic:      event.Automatic,
+		ChildSessionID: strings.TrimSpace(event.ChildSessionID),
+		ChildAgentName: strings.TrimSpace(event.ChildAgentName),
+		Reason:         SpawnWakeReason(strings.ToLower(strings.TrimSpace(string(event.Reason)))),
+		Badge:          Badge(strings.ToLower(strings.TrimSpace(string(event.Badge)))),
+		Detail:         SanitizeSpawnWakeText(event.Detail),
+		EndedEarly:     event.EndedEarly,
+		FinalAnswer:    sanitizeSpawnWakeAnswer(event.FinalAnswer),
+		WakeEventID:    strings.TrimSpace(event.WakeEventID),
+		settledTurnID:  event.settledTurnID,
 	}
 }
 
@@ -163,10 +168,15 @@ func (m *Manager) dispatchSpawnWake(ctx context.Context, info *Info, badge Badge
 	m.dispatchSpawnWakeForTurn(ctx, info, badge, "")
 }
 
-// dispatchSpawnWakeForTurn wakes the creator for one child badge edge. completedTurnID
-// names the turn that produced a done edge, so a reply watch on that exact turn can
-// carry the answer instead of a duplicate completed wake.
+// dispatchSpawnWakeForTurn wakes the creator for the edge that a completed turn produced.
 func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badge Badge, completedTurnID string) {
+	m.dispatchSettledTurnWake(ctx, info, badge, settledTurn{id: completedTurnID})
+}
+
+// dispatchSettledTurnWake wakes the creator for one child badge edge. turn names the turn
+// that produced a done or failed edge, so a reply watch on that exact turn can carry the
+// result instead of a duplicate wake.
+func (m *Manager) dispatchSettledTurnWake(ctx context.Context, info *Info, badge Badge, turn settledTurn) {
 	if m == nil || info == nil || m.spawnWakeNotifier == nil {
 		return
 	}
@@ -180,7 +190,14 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 	if creatorSessionID == "" || lineage.Kind == store.LineageKindSide {
 		return
 	}
-	event, ready := m.prepareCreatorWake(ctx, info, badge)
+	failedTurnID := failedTurnForWake(info, badge, turn)
+	if failedTurnID != "" {
+		badge = BadgeFailed
+	}
+	if m.creatorWakeDisabled(ctx, creatorSessionID, info, badge) {
+		return
+	}
+	event, ready := m.prepareCreatorWake(ctx, info, badge, failedTurnID)
 	if !ready {
 		return
 	}
@@ -192,69 +209,19 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 		return
 	}
 	if !lineage.NotifyCreator && !endedEarly && !event.Automatic {
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "wake_creator_disabled", nil)
+		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, spawnWakeCreatorDisabled, nil)
 		return
 	}
 	if creatorSessionID == event.ChildSessionID {
 		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "self_wake", nil)
 		return
 	}
-	if event.Automatic {
-		completedTurnID = event.completedTurnID
+	if !event.Automatic && event.Reason == SpawnWakeReasonCompleted {
+		event.settledTurnID = turn.id
 	}
-	if event.Reason == SpawnWakeReasonCompleted &&
-		m.creatorReplyCoversTurn(ctx, creatorSessionID, event.ChildSessionID, completedTurnID) {
-		if err := m.recordChildWakeCoverage(ctx, creatorSessionID, event); err != nil {
-			m.releaseSpawnWakeEvent(event.WakeEventID)
-			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)
-			return
-		}
-		m.childWakePending.Delete(info.ID)
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "reply_watch_covers", nil)
-		return
+	if !m.replyWatchCoversWake(ctx, creatorSessionID, info, event) {
+		m.deliverCreatorWake(ctx, creatorSessionID, info, event)
 	}
-	m.deliverCreatorWake(ctx, creatorSessionID, info, event)
-}
-
-func (m *Manager) deliverCreatorWake(ctx context.Context, creatorSessionID string, info *Info, event SpawnWakeEvent) {
-	err := m.spawnWakeNotifier.WakeSpawnCreator(context.WithoutCancel(ctx), creatorSessionID, event)
-	retry := spawnWakeCanRetry(err, info.StopReason == store.StopShutdown) || event.Automatic
-	if event.EndedEarly {
-		// The bridge checks the durable admission ID before each attempt.
-		retry = err != nil && !errors.Is(err, ErrSpawnWakeValidation) &&
-			(!errors.Is(err, ErrSpawnWakeSessionNotLive) || m.earlyStopCreatorWaiting(ctx, creatorSessionID))
-		m.setEarlyStopAlarmPending(info, creatorSessionID, retry)
-	}
-	if err != nil {
-		if retry {
-			m.releaseSpawnWakeEvent(event.WakeEventID)
-		}
-		if errors.Is(err, ErrSpawnWakeSessionNotLive) {
-			if event.Automatic {
-				m.logger.DebugContext(ctx, "session: child wake waits for main", "session_id", info.ID)
-				return
-			}
-			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "session_not_live", nil)
-			return
-		}
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)
-		return
-	}
-	if err := m.recordChildWakeCoverage(ctx, creatorSessionID, event); err != nil {
-		m.releaseSpawnWakeEvent(event.WakeEventID)
-		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)
-		return
-	}
-	m.childWakePending.Delete(info.ID)
-	m.logger.InfoContext(
-		ctx,
-		"session.spawn_wake.delivered",
-		"creator_session_id", creatorSessionID,
-		"child_session_id", event.ChildSessionID,
-		"wake_event_id", event.WakeEventID,
-		jsonReasonFieldReason, event.Reason,
-		"badge", event.Badge,
-	)
 }
 
 // ConfigureSpawnWakeCoverage installs the daemon's session-monitor coverage reader.
@@ -424,28 +391,6 @@ func (m *Manager) releaseSpawnWakeEvent(wakeEventID string) {
 	defer m.spawnWakeMu.Unlock()
 	delete(m.spawnWakeEventIDs, key)
 	m.spawnWakeEventOrder = slices.DeleteFunc(m.spawnWakeEventOrder, func(value string) bool { return value == key })
-}
-
-func (m *Manager) logSpawnWakeSuppressed(
-	ctx context.Context,
-	creatorSessionID string,
-	event SpawnWakeEvent,
-	reason string,
-	deliveryErr error,
-) {
-	attrs := []any{
-		"suppression_reason", strings.TrimSpace(reason),
-		"creator_session_id", strings.TrimSpace(creatorSessionID),
-		"child_session_id", event.ChildSessionID,
-		"wake_event_id", event.WakeEventID,
-		jsonReasonFieldReason, event.Reason,
-		"badge", event.Badge,
-		"detail", event.Detail,
-	}
-	if deliveryErr != nil {
-		attrs = append(attrs, "error", SanitizeSpawnWakeText(deliveryErr.Error()))
-	}
-	m.logger.WarnContext(ctx, "session.spawn_wake.suppressed", attrs...)
 }
 
 func spawnWakeDetail(info *Info, badge Badge) string {

@@ -254,6 +254,7 @@ CASE WHEN ?16=1 OR (?7<>'' AND EXISTS (
  SELECT 1 FROM agent_instance_wake_state WHERE instance_id=?8 AND source_outcomes_failed=1
 )) THEN 1 ELSE 0 END AS source_outcomes_failed
 FROM agent_instances WHERE agent_instances.id=?8
+AND (agent_instances.workspace_id='' OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id=agent_instances.workspace_id))
 `
 
 type InsertInstanceWakeEventParams struct {
@@ -275,6 +276,7 @@ type InsertInstanceWakeEventParams struct {
 	SourceOutcomesFailed any           `json:"source_outcomes_failed"`
 }
 
+// A check can end after the removal of its workspace. History rows need the workspace, so none is written.
 func (q *Queries) InsertInstanceWakeEvent(ctx context.Context, arg InsertInstanceWakeEventParams) error {
 	_, err := q.db.ExecContext(ctx, insertInstanceWakeEvent,
 		arg.ID,
@@ -614,33 +616,33 @@ func (q *Queries) SetInstanceChecks(ctx context.Context, arg SetInstanceChecksPa
 
 const skipInstanceWake = `-- name: SkipInstanceWake :execrows
 UPDATE agent_instance_wake_state SET next_wake_at=CASE
-WHEN next_wake_at<>'' AND next_wake_at<?1
-AND EXISTS (
+WHEN EXISTS (
   SELECT 1 FROM agent_instance_events e
-  WHERE e.instance_id=agent_instance_wake_state.instance_id
-    AND e.consumed_at IS NULL
-    AND (e.source_kind <> 'job' OR e.respect_quiet_window = 0 OR next_wake_at > ?2)
+  WHERE e.instance_id=agent_instance_wake_state.instance_id AND e.consumed_at IS NULL
 )
-THEN next_wake_at ELSE ?1 END
+THEN CAST(?1 AS TEXT) ELSE CAST(?2 AS TEXT) END
 WHERE agent_instance_wake_state.instance_id=?3 AND agent_instance_wake_state.occurrence_id='' AND next_wake_at=?4
 AND NOT EXISTS (SELECT 1 FROM agent_instance_check_previews p WHERE p.instance_id=agent_instance_wake_state.instance_id AND p.state='running')
-AND (next_wake_at<=?2 OR ?5=1)
+AND (next_wake_at<=?5 OR ?6=1)
 `
 
 type SkipInstanceWakeParams struct {
+	EventWakeAt string `json:"event_wake_at"`
 	NextWakeAt  string `json:"next_wake_at"`
-	Now         string `json:"now"`
 	InstanceID  string `json:"instance_id"`
 	ExpectedDue string `json:"expected_due"`
+	Now         string `json:"now"`
 	Deferred    any    `json:"deferred"`
 }
 
+// A waiting event stays unconsumed. It moves the next check to event_wake_at and never keeps the refused one due.
 func (q *Queries) SkipInstanceWake(ctx context.Context, arg SkipInstanceWakeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, skipInstanceWake,
+		arg.EventWakeAt,
 		arg.NextWakeAt,
-		arg.Now,
 		arg.InstanceID,
 		arg.ExpectedDue,
+		arg.Now,
 		arg.Deferred,
 	)
 	if err != nil {

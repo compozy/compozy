@@ -39,6 +39,11 @@ Browser Quality · S8 · US-017, US-020 · E2E-009, E2E-012
 16. Open the PDF again and navigate. Check that the PDF closes with its page.
 17. Click a download link. Verify that the file saves once on your computer and that **Downloads** shows it.
     - Reconnect the tab. Verify that the file does not save again.
+    - On a streamed page, select links to a `.zip`, a `.docx` and a `.csv` file. Use a server that sends no `Content-Disposition` header.
+      Verify that each file saves and that the page stays visible.
+    - Start a slow download and select five more links. Open **Downloads**. Verify a progress bar for the first file
+      and **Waiting to download** for the others. Reconnect the tab. Verify the same list.
+    - Stop the server during a download. Wait one minute. Verify the reason in the row and that the next file starts.
     - Let an agent download two files. Verify that nothing saves until you select **Save**.
     - Check the toolbar count, file names and sizes. Save one and select **Clear list**.
 18. Reconnect the tab. Verify that neither file returns and inline images do not appear as downloads.

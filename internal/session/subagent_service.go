@@ -128,6 +128,8 @@ type subagentService struct {
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool
+	// wakeFailures counts the consecutive failed deliveries of a parent.
+	wakeFailures map[string]int
 	// awaitingFacts holds canceled isolated rows whose subagent.settled hook waits for the final Git and PR
 	// snapshot, which is observed outside the parent lock once the child stops.
 	awaitingFacts sync.Map

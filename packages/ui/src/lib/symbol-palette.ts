@@ -9,6 +9,8 @@ import { getLocale } from "@compozy/i18n";
  */
 import { formatHexColor, parseHexColor } from "@compozy/client-core/identity";
 
+import { foldSearchText } from "./search-text";
+
 export type SymbolKind = "icon" | "emoji";
 
 /** A symbol on its color plate, or standing alone with the color as its ink. */
@@ -95,10 +97,11 @@ export function normalizeHexColor(input: string): string | null {
   return parsed === null ? null : formatHexColor(parsed);
 }
 
-/** Case-insensitive substring match over name, label, and keywords. */
+/** Substring match over name, label, and keywords, without case or accents. */
 export function matchesSymbolQuery(option: SymbolIconOption, query: string): boolean {
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (needle === "") return true;
-  const haystack = `${option.name} ${option.label ?? ""} ${option.keywords ?? ""}`.toLowerCase();
-  return haystack.includes(needle);
+  return foldSearchText(`${option.name} ${option.label ?? ""} ${option.keywords ?? ""}`).includes(
+    needle
+  );
 }

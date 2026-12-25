@@ -803,6 +803,51 @@ func TestSessionCatalogBroadcaster(t *testing.T) {
 		}
 	})
 
+	t.Run("Should tell subscribers when a running turn only makes progress", func(t *testing.T) {
+		t.Parallel()
+
+		manager, err := NewManager(WithHomePaths(testHomePaths(t)))
+		if err != nil {
+			t.Fatalf("NewManager() error = %v", err)
+		}
+		cleanupTestManager(t, manager)
+		events, cancel, err := manager.SubscribeSessionCatalogEvents(
+			testutil.Context(t),
+			CatalogScope{ReadScope: store.ReadScope{AllProfiles: true}, WorkspaceID: "ws-progress"},
+		)
+		if err != nil {
+			t.Fatalf("SubscribeSessionCatalogEvents() error = %v", err)
+		}
+		defer cancel()
+
+		session := &Session{ID: "sess-progress", ProfileID: store.DefaultProfileID, WorkspaceID: "ws-progress"}
+		// A client can read a progress wake later, but never a request, a message, or the end of a turn.
+		for _, wake := range []struct {
+			eventType string
+			progress  bool
+		}{
+			{acp.EventTypeUserMessage, false},
+			{acp.EventTypeToolCall, true},
+			{acp.EventTypeToolResult, true},
+			{acp.EventTypeRuntimeProgress, true},
+			{acp.EventTypePermission, false},
+			{acp.EventTypeClarify, false},
+			{acp.EventTypeSyntheticReentry, false},
+			{acp.EventTypeError, false},
+			{acp.EventTypeDone, false},
+		} {
+			manager.publishSessionCatalogWakeForEvent(session, acp.AgentEvent{Type: wake.eventType})
+			select {
+			case event := <-events:
+				if event.SessionID != session.ID || event.TurnProgress != wake.progress {
+					t.Fatalf("catalog event for %q = %#v, want turn progress %t", wake.eventType, event, wake.progress)
+				}
+			default:
+				t.Fatalf("event %q did not wake the session catalog", wake.eventType)
+			}
+		}
+	})
+
 	t.Run("Should broadcast workspace-identified events to one global subscriber", func(t *testing.T) {
 		t.Parallel()
 

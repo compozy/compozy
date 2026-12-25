@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { isImeKey } from "@compozy/ui";
 
 /** The preview steps that the keyboard can take now. */
 export interface PaletteMatchSteps {
@@ -52,7 +53,7 @@ export function useOsPaletteSessionsKeys({
   };
   return (event: KeyboardEvent<HTMLInputElement>) => {
     // An input method uses the same keys to choose its text.
-    if (event.nativeEvent.isComposing) return;
+    if (isImeKey(event)) return;
     const action = actionOf(event);
     if (action === undefined) return;
     event.preventDefault();

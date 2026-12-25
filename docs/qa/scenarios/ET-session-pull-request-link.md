@@ -27,6 +27,12 @@ retest_status: pending
 5. Squash-merge a PR and remove its remote branch. Cleanup must still prove the current local HEAD;
    a later unpublished commit or a mismatched provider SHA blocks removal even with a cached merged PR.
 
+6. In `~/.ssh/config`, map the host `github.com-work` to `github.com` with the key of a second account. Clone a
+   project with `git@github.com-work:org/repo.git` and open a pull request from a session branch. The session shows
+   the pull request, and `compozy worktree pr <ref> --draft` creates a draft. The push uses the key of the alias.
+   Without a forge credential, the browser link opens `github.com`. Repeat with
+   `ssh://git@ssh.github.com:443/org/repo.git`. An alias of another host keeps its own name.
+
 Automated slice evidence: `TestSessionBranchSnapshots`, `TestSessionPullRequestAdapters`,
 `TestBaseHandlersRefreshSessionPullRequest`, `TestPullRequestService`, `TestProviderGraphQL`, and the
 real-Git `TestWorktreeLifecycleIntegration/Should_clean_up_a_gone_upstream_only_with_current_merged_HEAD_evidence`.

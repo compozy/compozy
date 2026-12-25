@@ -2,14 +2,9 @@ import * as m from "@compozy/i18n/messages/marketplace";
 import { useLocale } from "@compozy/i18n/react";
 import { FileText, Package } from "@compozy/ui/icons";
 
-import {
-  cn,
-  ListingRowSkeleton,
-  PAGE_CONTENT_GUTTER,
-  Skeleton,
-  SkeletonRegion,
-  SkeletonText,
-} from "@compozy/ui";
+import { cn, PAGE_CONTENT_GUTTER, Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
+
+import { ExtensionKitInventoryPlaceholder } from "@/systems/extensions";
 
 import {
   MarketplaceDetailColumns,
@@ -56,7 +51,7 @@ export function MarketplaceDetailSkeleton() {
         <MarketplaceDetailColumns
           main={
             <MarketplaceDetailSectionSkeleton icon={Package}>
-              <ListingRowSkeleton count={3} trail="pill" />
+              <ExtensionKitInventoryPlaceholder />
             </MarketplaceDetailSectionSkeleton>
           }
           rail={

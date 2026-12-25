@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import { toWorktreeExitLadder, type WorktreeExitLadder } from "../lib/worktree-exit-ladder";
-import { reduceWorktreeExitEvent, type WorktreeExitProgress } from "../lib/worktree-exit-progress";
+import {
+  observeWorktreeExit,
+  reduceWorktreeExitEvent,
+  WORKTREE_EXIT_OBSERVE_MS,
+  type WorktreeExitProgress,
+} from "../lib/worktree-exit-progress";
 import type { WorktreeExitEventName, WorktreeExitEventPayload } from "../lib/worktree-events";
 import type { WorktreeExitPlanPayload } from "../types";
 import { useWorktreeExitPlan } from "./use-worktree-exit";
@@ -24,11 +29,44 @@ export interface WorktreeExitLadderModel {
   ladder?: WorktreeExitLadder;
   isLoading: boolean;
   error: Error | null;
-  /** Live operation, folded from the stream. Terminal states stay until dismissed. */
+  /**
+   * The last operation of the stream. It can come from the replayed history, so a surface reports
+   * it through `currentWorktreeExitProgress`. Terminal states stay until dismissed.
+   */
   progress?: WorktreeExitProgress;
+  /** Every operation that the stream announced since the last dismissal, not only the last one. */
+  announcedOperationIDs: readonly string[];
   streamStatus: WorktreeStreamStatus;
   dismissProgress: () => void;
   refetch: () => void;
+}
+
+/** The folded operation and the worktree that it belongs to. */
+interface TrackedExit {
+  scope: string;
+  progress?: WorktreeExitProgress;
+  announcedOperationIDs: readonly string[];
+}
+
+const UNTRACKED_EXIT: TrackedExit = { scope: "", announcedOperationIDs: [] };
+
+function foldExitEvent(
+  tracked: TrackedExit,
+  scope: string,
+  name: WorktreeExitEventName,
+  payload: WorktreeExitEventPayload
+): TrackedExit {
+  const { progress: current, announcedOperationIDs } =
+    tracked.scope === scope ? tracked : UNTRACKED_EXIT;
+  const progress = reduceWorktreeExitEvent(current, name, payload);
+  if (!progress || progress === current) return tracked;
+  return {
+    scope,
+    progress,
+    announcedOperationIDs: announcedOperationIDs.includes(progress.operationID)
+      ? announcedOperationIDs
+      : [...announcedOperationIDs, progress.operationID],
+  };
 }
 
 /**
@@ -48,10 +86,26 @@ export function useWorktreeExitLadder(
     enabled,
     computerId: scopedComputerId,
   });
-  const [progress, setProgress] = useState<WorktreeExitProgress | undefined>(undefined);
+  const [tracked, setTracked] = useState<TrackedExit>(UNTRACKED_EXIT);
+  // The operation of one worktree must never report beside the details of another one.
+  const scope = JSON.stringify([scopedComputerId, workspaceID, worktreeID]);
+  const { progress, announcedOperationIDs } = tracked.scope === scope ? tracked : UNTRACKED_EXIT;
+  const unobservedID =
+    progress?.status === "running" && !progress.observed ? progress.operationID : undefined;
+
+  useEffect(() => {
+    if (unobservedID === undefined) return undefined;
+    const timer = setTimeout(() => {
+      setTracked(current => ({
+        ...current,
+        progress: observeWorktreeExit(current.progress, unobservedID),
+      }));
+    }, WORKTREE_EXIT_OBSERVE_MS);
+    return () => clearTimeout(timer);
+  }, [unobservedID]);
 
   const handleExitEvent = (name: WorktreeExitEventName, payload: WorktreeExitEventPayload) => {
-    setProgress(current => reduceWorktreeExitEvent(current, name, payload));
+    setTracked(current => foldExitEvent(current, scope, name, payload));
   };
 
   const streamStatus = useWorktreeStream(workspaceID, worktreeID, {
@@ -69,8 +123,9 @@ export function useWorktreeExitLadder(
     isLoading: plan.isPending,
     error: plan.error,
     progress,
+    announcedOperationIDs,
     streamStatus,
-    dismissProgress: () => setProgress(undefined),
+    dismissProgress: () => setTracked(UNTRACKED_EXIT),
     refetch: () => {
       void plan.refetch();
     },

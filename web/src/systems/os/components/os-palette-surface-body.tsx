@@ -1,3 +1,5 @@
+import * as shell from "@compozy/i18n/messages/shell";
+import * as m from "@compozy/i18n/messages/shell_commands";
 import { useLocale } from "@compozy/i18n/react";
 import { useLayoutEffect, useRef } from "react";
 
@@ -87,6 +89,7 @@ function PaletteRoot({ surface }: Pick<OsPaletteSurfaceBodyProps, "surface">) {
 
 /** The innermost thing that the palette shows: a step of a command, a view, or the root. */
 export function OsPaletteSurfaceBody(props: OsPaletteSurfaceBodyProps) {
+  const locale = useLocale();
   const { execution, viewStack } = props.surface;
   if (execution.mode === "confirm" && execution.confirm !== null) {
     return (
@@ -107,7 +110,11 @@ export function OsPaletteSurfaceBody(props: OsPaletteSurfaceBodyProps) {
           onChange={execution.changeArg}
           onSubmit={execution.submit}
         />
-        <OsPaletteFooter enterHint="run" />
+        <OsPaletteFooter
+          canMove={execution.args.fields.some(field => field.type === "dropdown")}
+          enterHint={m.shell_commands_run({}, { locale })}
+          escHint={shell.shell_back({}, { locale })}
+        />
       </>
     );
   }

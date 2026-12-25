@@ -69,7 +69,7 @@ import {
 } from "@/systems/session";
 import { sessionPromptRecovery } from "@/systems/session/lib/session-prompt-recovery";
 
-const SESSION_STREAM_QUERY = "frames=transcript";
+const SESSION_STREAM_QUERY = "tool_images=reference&frames=transcript";
 
 // The recovery owner, retained composer attachments, and sonner's toast list are
 // app-scoped: nothing one test leaves pending may reach the next.
@@ -2425,8 +2425,10 @@ describe("SessionChatRuntimeProvider", () => {
     );
   });
 
-  it.each(["generic 504", "stalled 504"])(
-    "Should restore the draft as unconfirmed after a %s from a closed runtime's prompt",
+  // Invariant: a prompt without an authoritative answer may already run, so a closed runtime keeps
+  // its identity for Retry. A returned draft would leave as a second message with a new identity.
+  it.each(["generic 504", "stalled 504", "server error", "lost connection"])(
+    "Should keep the identity of a closed runtime's prompt for Retry after a %s",
     async response => {
       const answer = createDeferred<Response>();
       const cancelBody = vi.fn();
@@ -2453,18 +2455,29 @@ describe("SessionChatRuntimeProvider", () => {
         );
         await waitFor(() => expect(timeout).toHaveBeenCalled());
         deadline.abort();
+      } else if (response === "lost connection") {
+        answer.reject(new TypeError("Failed to fetch"));
       } else {
-        answer.resolve(jsonResponse({ error: "gateway timeout" }, { status: 504 }));
+        answer.resolve(
+          jsonResponse({ error: response }, { status: response === "server error" ? 500 : 504 })
+        );
       }
       expect(
-        await screen.findByText("Couldn't confirm the message was sent. Your draft was kept.")
+        await screen.findByText(
+          "Couldn't confirm the message was sent. Retry or discard it in the session."
+        )
       ).toBeInTheDocument();
       expect(screen.queryByText(/Message not sent/)).not.toBeInTheDocument();
       if (response === "stalled 504") expect(cancelBody).toHaveBeenCalledOnce();
 
-      renderSessionThread();
+      const unconfirmed: string[] = [];
+      renderSessionThread({ onUnconfirmedSend: messageId => unconfirmed.push(messageId) });
       await screen.findByTestId("composer-input");
-      await waitFor(() => expect(composerText()).toBe("Maybe recorded"));
+      expect(unconfirmed).toEqual([lastPromptMessageID]);
+      await act(async () => {
+        await new Promise(resolve => window.setTimeout(resolve, 0));
+      });
+      expect(composerText()).toBe("");
     }
   );
 
@@ -2645,9 +2658,113 @@ describe("SessionChatRuntimeProvider", () => {
   // comes back to the composer and sending it again retries. An ambiguous 5xx stays unconfirmed:
   // "Should retain a prompt answered with a 5xx as pending-ack instead of restoring the draft".
   // Owning layer: chat-runtime send recovery. Canonical suite: this file.
-  it("UT-W10: Should restore the draft when an MCP reload refuses the prompt", async () => {
-    const answer = createDeferred<Response>();
-    promptResponsePromise = answer.promise;
+  it.each([
+    [
+      "en",
+      "Message not sent: Couldn't start Claude Code with the new MCP servers: exit status 1. Your draft was kept.",
+    ],
+    [
+      "pt-BR",
+      "Mensagem não enviada: Os servidores MCP desta sessão não foram recarregados. Envie a mensagem novamente. Detalhes: exit status 1. Seu rascunho foi mantido.",
+    ],
+  ] as const)(
+    "UT-W10: Should restore the draft when an MCP reload refuses the prompt (%s)",
+    async (locale, notice) => {
+      const previous = getLocalePreference();
+      setLocalePreference(locale);
+      try {
+        const answer = createDeferred<Response>();
+        promptResponsePromise = answer.promise;
+        const unconfirmed: string[] = [];
+        const user = userEvent.setup();
+        renderSessionThread({
+          includeToaster: true,
+          onUnconfirmedSend: messageId => unconfirmed.push(messageId),
+        });
+
+        await screen.findByTestId("composer-input");
+        await setComposerText("Check Sentry now");
+        await user.click(screen.getByTestId("composer-send-button"));
+        await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
+        answer.resolve(
+          jsonResponse(
+            {
+              // The daemon's own sentence (`MCPReloadError.Error`), code suffix included.
+              error:
+                "Couldn't start Claude Code with the new MCP servers: exit status 1. Your message wasn't sent. (session_mcp_reload_failed)",
+              code: "session_mcp_reload_failed",
+              retryable: true,
+              client_message_id: lastPromptMessageID,
+              provider_error: "exit status 1",
+            },
+            { status: 409 }
+          )
+        );
+
+        expect(await screen.findByText(notice)).toBeInTheDocument();
+        await waitFor(() => expect(composerText()).toBe("Check Sentry now"));
+        expect(unconfirmed).toEqual([]);
+      } finally {
+        await act(async () => {
+          setLocalePreference(previous);
+        });
+      }
+    }
+  );
+
+  // Invariant: a refusal before the dispatch commit returns the draft with the true reason and the next
+  // action, and never reads as an unconfirmed send. Owning layer: chat-runtime send recovery.
+  it.each([
+    {
+      name: "the provider that did not start",
+      status: 409,
+      body: {
+        error:
+          "Codex could not start. Retry, or select another provider. Your message wasn't sent. Cause: initialize timed out. (provider_start_failed)",
+        code: "provider_start_failed",
+        retryable: true,
+        provider_error: "initialize timed out",
+        details: { provider: "codex", provider_name: "Codex" },
+      },
+      sentence:
+        "Codex could not start. Retry, or select another provider. Reason: initialize timed out.",
+    },
+    {
+      name: "the restart that must come first",
+      status: 409,
+      body: {
+        error: "Restart the daemon before you send another message.",
+        code: "provider_start_failed",
+        retryable: true,
+        provider_error: "adapter executable is missing",
+        details: { provider: "codex", provider_name: "Codex" },
+      },
+      sentence: "Restart the daemon before you send another message.",
+    },
+    {
+      name: "the skill that left the session",
+      status: 409,
+      body: {
+        error: "session: expand invoked skills: command: unavailable: /review",
+        code: "command_unavailable",
+      },
+      sentence:
+        "The message uses a command or skill that is not available in this session. Remove it, then send again.",
+    },
+    {
+      name: "the size of attachments that do not fit in one message",
+      status: 413,
+      body: {
+        error:
+          "the attachments have 25.0 MiB in total, and the limit of one prompt is 22 MiB; remove a file, or send the files in more than one prompt",
+        code: "prompt_attachments_too_large",
+        details: { bytes: "26214400", max_bytes: "23068672" },
+      },
+      sentence:
+        "The attachments have 25 MB in total. The limit of one message is 22 MB. Remove a file, or send the files in more than one message.",
+    },
+  ])("Should return the draft and name $name", async ({ body, sentence, status }) => {
+    promptResponsePromise = Promise.resolve(jsonResponse(body, { status }));
     const unconfirmed: string[] = [];
     const user = userEvent.setup();
     renderSessionThread({
@@ -2656,30 +2773,13 @@ describe("SessionChatRuntimeProvider", () => {
     });
 
     await screen.findByTestId("composer-input");
-    await setComposerText("Check Sentry now");
+    await setComposerText("Keep this message");
     await user.click(screen.getByTestId("composer-send-button"));
-    await waitFor(() => expect(countPromptFetches(fetchMock)).toBe(1));
-    answer.resolve(
-      jsonResponse(
-        {
-          // The daemon's own sentence (`MCPReloadError.Error`), code suffix included.
-          error:
-            "Couldn't start Claude Code with the new MCP servers: exit status 1. Your message wasn't sent. (session_mcp_reload_failed)",
-          code: "session_mcp_reload_failed",
-          retryable: true,
-          client_message_id: lastPromptMessageID,
-          provider_error: "exit status 1",
-        },
-        { status: 409 }
-      )
-    );
 
     expect(
-      await screen.findByText(
-        "Message not sent: Couldn't start Claude Code with the new MCP servers: exit status 1. Your draft was kept."
-      )
+      await screen.findByText(`Message not sent: ${sentence} Your draft was kept.`)
     ).toBeInTheDocument();
-    await waitFor(() => expect(composerText()).toBe("Check Sentry now"));
+    await waitFor(() => expect(composerText()).toBe("Keep this message"));
     expect(unconfirmed).toEqual([]);
   });
 
@@ -2897,9 +2997,9 @@ describe("SessionChatRuntimeProvider", () => {
       );
       expect((promptRequest?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(false);
       expect(await screen.findByText(prompt)).toBeInTheDocument();
-      // The status row reads Thinking until the first content, then Working.
+      // No content arrives in this test, so the status row stays on Thinking.
       expect(
-        await screen.findByRole("status", { name: /Working|Agent is responding/ })
+        await screen.findByRole("status", { name: "Agent is responding" })
       ).toBeInTheDocument();
 
       await user.click(screen.getByTestId("composer-stop-button"));

@@ -102,13 +102,20 @@ Once a Loop with a `watch-source` starts, its lifecycle differs from a delivery 
 
 - **`watching`** — between ticks the run is dormant in the `watching` state, re-woken by the next
   poll. It is not consuming a generation while it waits.
+- **One poll each minute** — while the source answers `ready: false`, the daemon calls `watch/poll`
+  again after 60 seconds. One call has 30 seconds to answer.
+- **A failed poll does not end the run** — an error or a timeout keeps the run `watching` with the
+  last `state_digest`. The delay doubles after each failure: 1, 2, 4 and 8 minutes. The fifth failure
+  in sequence ends the run `failed` with the code `watch_poll_failed`. A successful poll sets the
+  count back to zero.
 - **Unbounded cap** — a definition containing `watch-source` defaults `iteration_cap: 0`, rendered
   `∞`. A `0` cap never produces `exhausted`, because there is no fixed count of "done."
 - **`no-op` on clean ticks** — a tick that finds nothing to do ends the generation `no-op`, never a
   fake `done`. A clean watch tick is honest idleness.
 - **Stall on silence** — if a watched source goes silent past its window, the run ends `stalled`
   (reason `watch_source_silence`), not `done`. Silence is measured against `last_progress_at` plus
-  the source's window.
+  the window of 30 minutes. A poll that answers `ready: false` makes this check. A failed poll does
+  not.
 
 Extensions can publish their own watch-source kinds for external signals that need polling.
 

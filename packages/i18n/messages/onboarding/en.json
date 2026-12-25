@@ -42,9 +42,9 @@
     "onboarding_agents_can_read_and_change_files_in_the": "Agents can read and change files in the folders you add. You can add more later.",
     "onboarding_failed_to_finish_onboarding": "Failed to finish onboarding.",
     "onboarding_model_save_failed": "Failed to save your default model.",
-    "onboarding_failed_to_register_that_folder_as_a_workspace": "Failed to register that folder as a workspace.",
-    "onboarding_failed_to_remove_workspace": "Failed to remove workspace.",
-    "onboarding_failed_to_load_registered_workspaces": "Failed to load registered workspaces.",
+    "onboarding_failed_to_register_that_folder_as_a_workspace": "Failed to register that folder as a project.",
+    "onboarding_failed_to_remove_workspace": "Failed to remove project.",
+    "onboarding_failed_to_load_registered_workspaces": "Failed to load registered projects.",
     "onboarding_default_effort": "Default effort",
     "onboarding_enter_the_environment_variable_the_provider_expects": "Enter the environment variable the provider expects.",
     "onboarding_use_an_absolute_path_like_code_app": "Use an absolute path, like ~/code/app.",
@@ -62,5 +62,6 @@
     "onboarding_saves_as_your_default": "Saves as your default",
     "onboarding_nothing_selected_yet_pick_a_provider_and_model": "Nothing selected yet — pick a provider and model.",
     "onboarding_projects": "Projects",
-    "onboarding_needs_an_answer": "Needs an answer"
+    "onboarding_needs_an_answer": "Needs an answer",
+    "onboarding_couldnt_save": "Couldn't save"
 }

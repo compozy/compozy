@@ -41,6 +41,7 @@ import {
 import {
   dismissSessionPromptNotSent,
   notifySessionPromptNotSent,
+  notifySessionPromptUnconfirmed,
   SESSION_REBIND_TIMEOUT_CODE,
 } from "../lib/session-prompt-refusal";
 import { sessionStore } from "../stores/session-store";
@@ -153,6 +154,8 @@ function buildSessionRuntimeConfig(
     const controller = new AbortController();
     const upstreamSignal = init?.signal;
     const messageId = promptRequestMessageId(init?.body);
+    // The transport records the prompt before it calls fetch; a later send replaces the record.
+    const envelope = promptDispatch.getSnapshot().context.prompt?.envelope ?? null;
     // Read before dispatch: the 1s control poll may land the new binding before the answer.
     const rebindsRuntime = promptRebindsRuntime(
       init?.body,
@@ -246,7 +249,7 @@ function buildSessionRuntimeConfig(
       return completeWhenResponseBodySettles(response, completeRequest);
     } catch (error) {
       if (detached) {
-        if (request) settleDetachedPrompt(request, messageId, promptOutcome, locale);
+        if (request) settleDetachedPrompt(request, messageId, envelope, promptOutcome, locale);
         else promptOutcome.returned(messageId);
       } else if (!answered && controller.signal.aborted) {
         // An operator cancel aborts the request before any answer: nothing comes back to restore.
@@ -326,6 +329,11 @@ export function useSessionChatRuntime({
     const files = attachmentAdapter.recoverSentFiles();
     if (messageId !== null) promptRecovery.recover(recoveryScope, messageId, files, refusalReason);
   };
+  // The app-scoped owner keeps the identity for Retry even when this session's page is gone.
+  const retainUnconfirmed = (envelope: SessionSendEnvelope) => {
+    promptRecovery.retainUnconfirmed(recoveryScope, envelope);
+    consumeDraft(envelope.identity.messageId);
+  };
   const promptOutcome: SessionPromptOutcome = {
     accepted: messageId => {
       annotations.accept(messageId);
@@ -337,6 +345,10 @@ export function useSessionChatRuntime({
     notSent: (messageId, reason) => {
       restoreDraft(messageId, reason ?? undefined);
       notifySessionPromptNotSent(reason, sessionKey, locale);
+    },
+    unconfirmed: envelope => {
+      retainUnconfirmed(envelope);
+      notifySessionPromptUnconfirmed(sessionKey, locale);
     },
   };
   const runtimeConfig = buildSessionRuntimeConfig(
@@ -374,10 +386,7 @@ export function useSessionChatRuntime({
       isSendAcknowledgmentLost(error);
     promptDispatch.trigger.promptFailed();
     if (unconfirmed) {
-      // The app-scoped owner keeps the identity for Retry even when this
-      // session's page is gone, as it is for a detached edit send.
-      promptRecovery.retainUnconfirmed(recoveryScope, prompt.envelope);
-      consumeDraft(messageId);
+      retainUnconfirmed(prompt.envelope);
       return;
     }
     if (refused) {

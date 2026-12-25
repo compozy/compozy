@@ -65,6 +65,8 @@ var providerTransientTransportNeedles = []string{
 	"connection refused",
 	"connection reset",
 	"network is unreachable",
+	"no such host",
+	"enotfound",
 	"temporary failure",
 	"temporarily unavailable",
 	"server error",
@@ -262,6 +264,16 @@ func classifyProbeOutput(combined string) (Classification, bool) {
 		"quota reached",
 		"quota_exhausted",
 		"insufficient_quota",
+		"usage limit",
+		"usage_limit",
+		"usagelimitexceeded",
+		"session limit",
+		"5-hour limit",
+		"weekly limit",
+		"cooling down",
+		"resource has been exhausted",
+		"out of credits",
+		"spend cap",
 	):
 		return Classification{
 			State:   ProviderAuthStateRateLimited,
@@ -305,6 +317,8 @@ func classifyProbeOutput(combined string) (Classification, bool) {
 		"missing api key",
 		"no api key",
 		"expired token",
+		"sign in again",
+		"sign-in token",
 	):
 		return Classification{
 			State:   ProviderAuthStateNeedsLogin,

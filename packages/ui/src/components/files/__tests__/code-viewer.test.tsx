@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CodeHighlightPoolProvider } from "../code-highlight-pool";
@@ -57,6 +58,15 @@ describe("CodeViewer", () => {
     expect(container.querySelector('[data-slot="code-viewer-past-end"]')).toBeNull();
   });
 
+  // Invariant: the keyboard reaches the scroller, so the arrow and Page keys scroll the file.
+  it("Should make the scrolling code a tab stop named after the open file", async () => {
+    const { rerender } = render(<CodeViewer path="internal/a.go" text={sourceText(312)} />);
+    await userEvent.tab();
+    expect(screen.getByRole("group", { name: "internal/a.go" })).toHaveFocus();
+    rerender(<CodeViewer path="internal/b.go" text={sourceText(40)} />);
+    expect(screen.getByRole("group", { name: "internal/b.go" })).toHaveFocus();
+  });
+
   // UT-042
   it("Should show the past-the-end notice and highlight the last line", async () => {
     const { container, getByRole } = render(
@@ -96,6 +106,31 @@ describe("CodeViewer", () => {
       ([options]) => (options as ScrollToOptions).top ?? 0
     );
     expect(Math.max(...scrolledTo)).toBeGreaterThan(0);
+  });
+
+  // Invariant: a match paints only while its registered highlight and the rule of the shadow root
+  // are both on. With no search, the host is not marked and the browser computes no highlight style.
+  // Boundary: jsdom has no CSS Custom Highlight API, so the registry is a stand-in.
+  it("Should turn the find highlight rules on only while the viewer has matches", async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const highlights = new Map<string, unknown>();
+    vi.stubGlobal("CSS", { highlights });
+    vi.stubGlobal("Highlight", class {});
+    const view = (findMatches?: { line: number; start: number; end: number }[]) => (
+      <CodeViewer path="internal/a.go" text={sourceText(40)} findMatches={findMatches} />
+    );
+    const { container, rerender } = render(view());
+    const host = () => container.querySelector("diffs-container");
+    await waitFor(() => expect(renderedLine(container, 1)).not.toBeNull());
+    expect(host()).not.toHaveAttribute("data-find-highlights");
+
+    rerender(view([{ line: 1, start: 6, end: 11 }]));
+    await waitFor(() => expect(host()).toHaveAttribute("data-find-highlights"));
+    expect(highlights.size).toBeGreaterThan(0);
+
+    rerender(view([]));
+    await waitFor(() => expect(host()).not.toHaveAttribute("data-find-highlights"));
+    expect(highlights.size).toBe(0);
   });
 
   // Invariant: the viewer is never blank while the highlighter loads (US-003): the lines paint
@@ -522,6 +557,14 @@ describe("delimited text", () => {
     expect(table?.querySelector("table")?.getAttribute("aria-rowcount")).toBe("3");
     rerender(<FileTablePreview text="" delimiter="," empty={<p>No rows</p>} />);
     expect(getByText("No rows")).toBeInTheDocument();
+  });
+
+  it("Should make the scrolling table a named tab stop", async () => {
+    render(<FileTablePreview aria-label="people.csv" text={"id,name\n1,ada\n"} delimiter="," />);
+    await userEvent.tab();
+    const scroller = screen.getByRole("group", { name: "people.csv" });
+    expect(scroller).toHaveFocus();
+    expect(scroller).toContainElement(screen.getByRole("table"));
   });
 });
 

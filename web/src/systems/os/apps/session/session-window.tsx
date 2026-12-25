@@ -1,7 +1,7 @@
 import * as m from "@compozy/i18n/messages/shell_apps";
 import { useLocale } from "@compozy/i18n/react";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
-import { useSessionWindowViewState } from "@/systems/session";
+import { DeferredSessionLaterDialog, useSessionWindowViewState } from "@/systems/session";
 
 import { useSessionWindowController } from "./hooks/use-session-window-controller";
 import { useSessionFindRoute } from "./hooks/use-session-find-route";
@@ -12,8 +12,11 @@ import { SessionWindowEmpty } from "./session-window-empty";
 import { SessionWindowNotice, SessionWindowView } from "./session-window-view";
 
 // This controller is itself route-local and lazy. Once it is requested, warm
-// the chat surface chunks together so nested lazy boundaries do not waterfall.
-void Promise.allSettled([preloadSessionWindowModules()]);
+// the chat surface chunks together so nested lazy boundaries do not waterfall. The Later
+// dialog follows them, so its first open is immediate.
+void preloadSessionWindowModules()
+  .then(() => DeferredSessionLaterDialog.load())
+  .catch(() => undefined);
 
 /**
  * Session window controller: parses `agent + session` identity from the window's

@@ -10,7 +10,9 @@ import { Fragment, type ReactNode } from "react";
 import { FOCUS, LINE } from "@/components/docs/docs-classes";
 import { LLMCopyButton, type DocPageActionsContext } from "@/components/docs/page-actions";
 import { maturityLabel, type MaturityLevel } from "@/lib/doc-maturity";
+import { navKey } from "@/lib/docs-navigation";
 import { countNavPages, topFolderOf, type DocsPlace } from "@/lib/docs-shell";
+import { absoluteUrl } from "@/lib/site-config";
 
 const CRUMB = cn("rounded-[6px] text-muted-foreground transition-colors hover:text-fg", FOCUS);
 const ACTION = cn(
@@ -26,7 +28,7 @@ function Breadcrumb({ place, locale }: { place: DocsPlace; locale: Locale }) {
     crumbs.push({ key: place.section.id, label: place.section.label, href: place.section.href });
   }
   for (const node of place.trail) {
-    crumbs.push({ key: node.key, label: node.name, href: node.url ?? null });
+    crumbs.push({ key: navKey(node), label: node.name, href: node.url ?? null });
   }
   return (
     <nav
@@ -56,11 +58,12 @@ function Breadcrumb({ place, locale }: { place: DocsPlace; locale: Locale }) {
 
 function PageActions({
   markdownUrl,
-  pageUrl,
   githubUrl,
   locale,
 }: DocPageActionsContext & { locale: Locale }) {
-  const prompt = encodeURIComponent(`Read ${pageUrl}, I want to ask questions about it`);
+  const prompt = encodeURIComponent(
+    m.docs_ui_prompt({ url: absoluteUrl(markdownUrl) }, { locale })
+  );
   return (
     <div className="flex flex-wrap items-center gap-2">
       <LLMCopyButton markdownUrl={markdownUrl} />

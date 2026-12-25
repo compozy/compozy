@@ -11,6 +11,8 @@ type waitEdge struct {
 	epoch    int64
 	revision int64
 	gone     bool
+	// turnFailed marks a needs-attention badge that only a failed turn causes.
+	turnFailed bool
 }
 
 type waitTimer interface {
@@ -204,7 +206,7 @@ func (r *sessionWaitRegistry) next(registration *sessionWaitRegistration) (WaitO
 		if edge.gone {
 			return r.finishLocked(registration, outcomeForWaitEdge(registration, edge)), true
 		}
-		if waitBadgeMatches(registration.until, edge.badge) {
+		if waitEdgeMatches(registration.until, edge) {
 			return r.finishLocked(registration, outcomeForWaitEdge(registration, edge)), true
 		}
 		if edge.badge == BadgeStopped || edge.badge == BadgeFailed {

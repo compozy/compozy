@@ -32,9 +32,10 @@ const (
 // modification time alone do not prove unchanged content, so a stamp also carries the file's
 // platform identity and, for a database family member, a digest of its leading bytes.
 //
-// What the evidence proves: the same inode on the same device was neither written, truncated,
-// renamed, nor re-timestamped since the stamp (each of those moves the inode-change time, which
-// no caller can set back), and an atomic replacement is a different inode. What stays unproven:
+// What the evidence proves: the same inode was neither written, truncated, renamed, nor
+// re-timestamped since the stamp (each of those moves the inode-change time, which no caller can
+// set back), and an atomic replacement is a different inode. The device number takes no part: the
+// system assigns it at mount, so it can change with each restart of the machine. What stays unproven:
 // a filesystem that does not maintain inode-change times, a raw write below the filesystem, or a
 // rewrite landing in the very clock tick the stamp was taken in; the header digest still catches
 // those whenever the replacing content committed through SQLite at a different change counter,
@@ -43,15 +44,15 @@ type FileStamp struct {
 	Name    string `json:"name"`
 	Size    int64  `json:"size"`
 	ModTime int64  `json:"mtime_ns"`
-	// Identity is the device, inode, and inode-change time. It is empty on a platform that
-	// exposes none, and a stamp without it never proves anything.
+	// Identity is the inode and inode-change time. It is empty on a platform that exposes none,
+	// and a stamp without it never proves anything.
 	Identity string `json:"identity,omitempty"`
 	// Head digests the leading bytes of a database family member.
 	Head string `json:"head,omitempty"`
 }
 
 func newFileStamp(info os.FileInfo) FileStamp {
-	identity, _ := fileStampIdentity(info)
+	identity, _ := fileutil.ChangeIdentity(info)
 	return FileStamp{
 		Name: info.Name(), Size: info.Size(), ModTime: info.ModTime().UnixNano(), Identity: identity,
 	}

@@ -2,13 +2,13 @@ import {
   appendSyntheticTranscriptMessage,
   applyTranscriptDelta,
   applyTranscriptSnapshot,
-  entriesSessionMoveEvents,
   numberFromEventID,
   parseStreamPayload,
   reconcileTranscriptTail,
   transcriptFrameCanApply,
   transcriptPageFromResponse,
   transcriptStreamCursor,
+  withoutSupersededEntries,
 } from "@compozy/client-core";
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -46,11 +46,7 @@ import type {
   TranscriptSnapshotPayload,
 } from "../types";
 import { applySessionMoveEventsToCache } from "../lib/session-move-events";
-import {
-  entriesContainClarifyEvent,
-  entriesContainMCPEvent,
-  terminalFailureMessage,
-} from "./session-live-tail-helpers";
+import { createWakeSignalReader, terminalFailureMessage } from "./session-live-tail-helpers";
 import type {
   SessionLiveTailAppliedFrame,
   SessionLiveTailBatchResult,
@@ -95,17 +91,18 @@ interface NormalizedFrames {
 }
 
 /**
- * Normalizes every queued frame in one pass. A rejected batch is retried frame
- * by frame so the frames before the failing one still apply, as they would
- * have one at a time.
+ * Normalizes every queued frame in one pass, and only the newest copy of an entry
+ * that several frames carry. A rejected batch is retried frame by frame with all
+ * its copies, so the frames before the failing one still apply, as they would have
+ * one at a time.
  */
 async function normalizeFrames(frames: readonly SessionLiveTailFrame[]): Promise<NormalizedFrames> {
   try {
     // Normalization may leave out an entry whose every part was invalid, so each
     // entry carries its frame instead of relying on per-frame offsets.
     const flat = await normalizeTranscriptEntries(
-      frames.flatMap((frame, frameIndex) =>
-        frame.payload.entries.map(entry => ({ entry, frameIndex, message: entry.message }))
+      withoutSupersededEntries(frames.map(frame => frame.payload)).flatMap((kept, frameIndex) =>
+        kept.map(entry => ({ entry, frameIndex, message: entry.message }))
       )
     );
     const entries: NormalizedSessionTranscriptEntry[][] = frames.map(() => []);
@@ -165,6 +162,9 @@ export function createSessionLiveTailRuntime({
       update(existing ?? EMPTY_SUBAGENT_ROSTER)
     );
   };
+
+  // One reader for the tail, not for one stream: a reconnect sends the running turn again.
+  const readWakeSignals = createWakeSignalReader();
 
   const invalidateSessionSurfaces = (reason?: "delta") => {
     void invalidateLive(reason).catch(error =>
@@ -296,9 +296,7 @@ export function createSessionLiveTailRuntime({
       const payload = parseStreamPayload<TranscriptSnapshotPayload>(message.data);
       if (!payload) return;
       handlers.frame({
-        containsClarification: entriesContainClarifyEvent(payload.entries),
-        containsMCPChange: entriesContainMCPEvent(payload.entries),
-        moveEvents: entriesSessionMoveEvents(payload.entries),
+        ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.max_sequence, numberFromEventID(message.lastEventId) ?? 0),
         kind: "snapshot",
         payload,
@@ -309,9 +307,7 @@ export function createSessionLiveTailRuntime({
       const payload = parseStreamPayload<TranscriptDeltaPayload>(message.data);
       if (!payload) return;
       handlers.frame({
-        containsClarification: entriesContainClarifyEvent(payload.entries),
-        containsMCPChange: entriesContainMCPEvent(payload.entries),
-        moveEvents: entriesSessionMoveEvents(payload.entries),
+        ...readWakeSignals(payload.entries),
         cursor: Math.max(payload.cursor, numberFromEventID(message.lastEventId) ?? 0),
         kind: "delta",
         payload,

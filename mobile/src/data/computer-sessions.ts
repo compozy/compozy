@@ -13,6 +13,7 @@ import { toComputerApiError } from "./api-error";
 import { createComputerSessionActions } from "./computer-session-actions";
 import { createComputerCalls, jsonPost, sessionPath, withQuery } from "./computer-calls";
 import { toSessionSummary } from "./session-summary";
+import { sharedListStream } from "./shared-list-stream";
 import type {
   CachedSessionList,
   FacetQuery,
@@ -74,6 +75,8 @@ const TRANSCRIPT_SNAPSHOT_EVENT = "transcript_snapshot";
 const TRANSCRIPT_DELTA_EVENT = "transcript_delta";
 /** Catalog events that change a list row. Notices of other features do not. */
 const LIST_EVENTS = new Set(["session_catalog_changed", "session_attention_changed"]);
+/** The kind of a change that only concerns the named session. An attention event has no kind. */
+const SESSION_CHANGE_KIND = "upserted";
 
 /** A request of a subagent, or of a session that is set aside for later, also needs an answer. */
 const WAITING_FILTER = {
@@ -93,6 +96,29 @@ const CATALOG_FILTER = {
 const ACTIVE_BADGES = "needs-attention,waiting-for-auth,waiting-for-input,failed,running";
 
 type QueryParams = Record<string, string | readonly string[]>;
+
+/** The computer does not let a phone send one of the fields. */
+const REFUSED_FIELD_CODE = "field_not_allowed_for_device_kind";
+
+/** After this time the phone reads the project names again, because a user can rename a project. */
+const PROJECT_NAMES_MAX_AGE_MS = 60_000;
+
+interface ProjectNames {
+  names: ReadonlyMap<string, string>;
+  askedAt: number;
+}
+
+/** What the phone remembers about the computers of one account. */
+const createMemory = () => ({
+  projects: new Map<string, ProjectNames>(),
+  /** Only a list read carries labels, so one session takes them from the last list or label change. */
+  labels: new Map<string, SessionLabel[]>(),
+});
+
+export interface ComputerSessionsApi extends SessionsApi {
+  /** Sign-out: nothing about the computers of this account stays in memory. */
+  reset(): void;
+}
 
 const labelKey = (computerId: string, sessionId: string) => `${computerId}:${sessionId}`;
 
@@ -131,12 +157,29 @@ function orderParams(order: SessionListOrder | undefined): QueryParams {
     : { sort: "label", label_sort_group: order.labelGroupId };
 }
 
+interface CatalogChange {
+  kind?: string;
+  session_id?: string;
+  source_session_id?: string;
+  /** A computer with an earlier release does not send it. */
+  activity_only?: boolean;
+}
+
 function listChange({ event, data }: StreamEvent): { value: SessionListChange } | null {
   if (!LIST_EVENTS.has(event)) return null;
-  const change = parseStreamPayload<{ session_id?: string; source_session_id?: string }>(data);
+  const change = parseStreamPayload<CatalogChange>(data);
   // A change of the label catalog or of the folders names no session.
-  const ids = [change?.session_id, change?.source_session_id];
-  return { value: { sessionIds: ids.flatMap(id => (id ? [id] : [])) } };
+  const sessionIds = [change?.session_id, change?.source_session_id].flatMap(id =>
+    id ? [id] : []
+  );
+  const kind = change?.kind ?? SESSION_CHANGE_KIND;
+  return {
+    value: {
+      sessionIds,
+      ...(kind !== SESSION_CHANGE_KIND ? { wholeList: true } : {}),
+      ...(change?.activity_only ? { activityOnly: true } : {}),
+    },
+  };
 }
 
 function transcriptFrame(event: StreamEvent): TranscriptFrame | null {
@@ -156,23 +199,18 @@ function transcriptFrame(event: StreamEvent): TranscriptFrame | null {
 export function createComputerSessionsApi(
   transport: ComputerTransport,
   cache: SessionCacheStore
-): SessionsApi {
-  // Workspace names change rarely. An unknown ID reads them again.
-  const workspaceNames = new Map<string, Map<string, string>>();
-
-  // Only a list read carries labels, so one session takes them from the last list or label change.
-  const labels = new Map<string, SessionLabel[]>();
+): ComputerSessionsApi {
+  // Each sign-out replaces it, so a late answer writes into the memory of the old account.
+  let memory = createMemory();
 
   const { call, read } = createComputerCalls(transport.fetchFor);
   const images = createComputerCalls(transport.dataUriFetchFor);
 
-  async function namesFor(
+  async function readProjectNames(
     computerId: string,
     sessions: readonly SessionPayload[]
   ): Promise<ReadonlyMap<string, string>> {
-    const known = workspaceNames.get(computerId);
-    const complete = sessions.every(item => !item.workspace_id || known?.has(item.workspace_id));
-    if (known && complete) return known;
+    const { projects } = memory;
     try {
       const { workspaces } = await read<Schemas["WorkspacesResponse"]>(
         computerId,
@@ -180,18 +218,40 @@ export function createComputerSessionsApi(
       );
       const names = new Map(workspaces.map(workspace => [workspace.id, workspace.name]));
       // A session of a removed project keeps its ID. The empty name stops a read on every refresh.
-      for (const { workspace_id: id } of sessions) if (id && !names.has(id)) names.set(id, "");
-      workspaceNames.set(computerId, names);
+      const asked = [
+        ...(projects.get(computerId)?.names.keys() ?? []),
+        ...sessions.map(({ workspace_id }) => workspace_id),
+      ];
+      for (const id of asked) if (id && !names.has(id)) names.set(id, "");
+      projects.set(computerId, { names, askedAt: Date.now() });
       return names;
     } catch {
       // The rows show the folder name until the next read.
-      return known ?? new Map();
+      return projects.get(computerId)?.names ?? new Map();
     }
+  }
+
+  async function namesFor(
+    computerId: string,
+    sessions: readonly SessionPayload[]
+  ): Promise<ReadonlyMap<string, string>> {
+    const known = memory.projects.get(computerId);
+    const complete = sessions.every(
+      ({ workspace_id }) => !workspace_id || known?.names.has(workspace_id)
+    );
+    if (!known || !complete) return readProjectNames(computerId, sessions);
+    if (Date.now() - known.askedAt >= PROJECT_NAMES_MAX_AGE_MS) {
+      known.askedAt = Date.now();
+      // The rows do not wait for a slow answer. The next read of the list shows a new name.
+      void readProjectNames(computerId, sessions);
+    }
+    return known.names;
   }
 
   async function summarize(computerId: string, session: SessionPayload) {
     const summary = toSessionSummary(session, await namesFor(computerId, [session]));
-    const session_labels = session.session_labels ?? labels.get(labelKey(computerId, session.id));
+    const session_labels =
+      session.session_labels ?? memory.labels.get(labelKey(computerId, session.id));
     return session_labels ? { ...summary, session_labels } : summary;
   }
 
@@ -223,13 +283,18 @@ export function createComputerSessionsApi(
         summarize,
         rememberLabels(ref, next) {
           const key = labelKey(ref.computerId, ref.sessionId);
-          if (next) labels.set(key, next);
-          else labels.delete(key);
+          if (next) memory.labels.set(key, next);
+          else memory.labels.delete(key);
         },
       }
     ),
 
+    reset() {
+      memory = createMemory();
+    },
+
     async list(computerId, options = {}) {
+      const { labels } = memory;
       const { cursor, limit = LIST_PAGE_LIMIT, waiting, pinned, active, order, query } = options;
       const response = await read<Schemas["SessionCatalogResponse"]>(
         computerId,
@@ -262,14 +327,14 @@ export function createComputerSessionsApi(
       };
     },
 
-    watchList(computerId, handlers) {
-      return openStream(
+    watchList: sharedListStream((computerId, handlers) =>
+      openStream(
         computerId,
         "/api/sessions/catalog-stream?all_workspaces=true",
         handlers,
         listChange
-      );
-    },
+      )
+    ),
 
     readCache: () => cache.read(),
     writeCache: lists => cache.write(lists),
@@ -375,11 +440,16 @@ export function createComputerSessionsApi(
       };
     },
 
-    async create(computerId, input) {
-      const { session } = await read<Schemas["SessionResponse"]>(
-        computerId,
-        "/api/sessions",
-        jsonPost({ workspace: input.workspaceId, agent_name: input.agentName })
+    async create(computerId, { workspaceId, agentName, idempotencyKey }) {
+      const body = { workspace: workspaceId, agent_name: agentName };
+      const post = (fields: Record<string, string>) =>
+        read<Schemas["SessionResponse"]>(computerId, "/api/sessions", jsonPost(fields));
+      const { session } = await post({ ...body, idempotency_key: idempotencyKey }).catch(
+        (cause: unknown) => {
+          // A computer with an older version refuses the key, and it created nothing.
+          if (toComputerApiError(cause).code !== REFUSED_FIELD_CODE) throw cause;
+          return post(body);
+        }
       );
       return toSessionSummary(session, await namesFor(computerId, [session]));
     },

@@ -53,12 +53,14 @@ func (r *NotificationRepo) ListUnreadAutomationFailures(
 			return nil, fmt.Errorf("store: decode automation failure timestamp: %w", err)
 		}
 		failures = append(failures, attention.AutomationFailure{
-			OccurrenceID: row.OccurrenceID,
-			RunID:        row.RunID,
-			JobID:        row.JobID.String,
-			TriggerID:    row.TriggerID.String,
-			WorkspaceID:  row.WorkspaceID.String,
-			OccurredAt:   at,
+			OccurrenceID:  row.OccurrenceID,
+			RunID:         row.RunID,
+			JobID:         row.JobID.String,
+			TriggerID:     row.TriggerID.String,
+			WorkspaceID:   row.WorkspaceID.String,
+			OccurredAt:    at,
+			FailureStreak: int(row.FailureStreak),
+			PausedJob:     row.PausedJob != 0,
 		})
 	}
 	return failures, nil

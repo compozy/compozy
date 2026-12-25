@@ -36,7 +36,6 @@ type SettingsProviderUsageWrite =
 export function useUpdateSettingsProviderUsage() {
   const queryClient = useQueryClient();
   return useMutation({
-    networkMode: "always",
     scope: { id: "settings-provider-usage" },
     mutationFn: async (input: SettingsProviderUsageWrite) => {
       if ("body" in input) {

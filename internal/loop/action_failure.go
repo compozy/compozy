@@ -74,6 +74,25 @@ func NewActionFailure(code string, cause string, recovery string) ActionFailure 
 	}
 }
 
+// newMaterializationFailure names the authored field and the reason, so the run shows which value to
+// correct.
+func newMaterializationFailure(cause error) ActionFailure {
+	return NewActionFailure(
+		string(ReasonCodeActionMaterializationFailed),
+		"an authored node value could not be materialized: "+authoredFailureDetail(cause),
+		"fix the node template or its referenced data",
+	)
+}
+
+// authoredFailureDetail returns the text of an authored-value error without the package sentinels.
+func authoredFailureDetail(cause error) string {
+	detail := cause.Error()
+	for _, sentinel := range []error{ErrActionMaterialization, ErrValidation} {
+		detail = strings.ReplaceAll(detail, sentinel.Error()+": ", "")
+	}
+	return detail
+}
+
 // ActionFailureOutputRefFromMetadata extracts a valid failure payload from task-run metadata.
 func ActionFailureOutputRefFromMetadata(raw json.RawMessage) (string, bool) {
 	failure, ok := ActionFailureFromMetadata(raw)

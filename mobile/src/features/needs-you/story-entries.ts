@@ -13,7 +13,8 @@ import {
 } from "@/data/needs-you-fixtures";
 import type { NeedsYouComputer } from "@/data/needs-you";
 
-import type { AnswerPhase, AnswerProblem, NeedsYouEntry } from "./needs-you-store";
+import type { AnswerProblem } from "./answer-refusal";
+import type { AnswerPhase, NeedsYouEntry } from "./needs-you-store";
 import type { NeedsYouListProps } from "./needs-you-list";
 
 const SELF_DEVICE = "dev_01JFA3M9K7TR";
@@ -54,6 +55,7 @@ export function storyList(
     stale: false,
     entries: storyEntries(computers),
     offlineComputers: buildNeedsYouQueue(computers).offlineComputers,
+    unreadComputers: computers.filter(({ stale }) => stale).map(({ computer }) => computer),
     loadedAt: FIXTURE_NOW.getTime(),
     ...patch,
   };

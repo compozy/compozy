@@ -6,6 +6,12 @@ const (
 	SessionStreamFrameRaw        = "raw"
 	SessionStreamFrameTranscript = "transcript"
 
+	// SessionToolImagesInline keeps the image bytes inside each tool output.
+	SessionToolImagesInline = "inline"
+	// SessionToolImagesReference replaces the bytes with one tool_images list of
+	// {mime, bytes, digest} in each tool output.
+	SessionToolImagesReference = "reference"
+
 	SessionStreamEventTranscriptSnapshot  = "transcript_snapshot"
 	SessionStreamEventTranscriptDelta     = "transcript_delta"
 	SessionStreamEventGoalSnapshotChanged = "goal_snapshot_changed"

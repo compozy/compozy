@@ -238,6 +238,41 @@ func TestResumeInterruptedSession(t *testing.T) {
 			t.Fatalf("main after explicit stop = %+v, %v", info, err)
 		}
 	})
+	t.Run("Should open only the histories that can hold an interrupted turn", func(t *testing.T) {
+		t.Parallel()
+		var mu sync.Mutex
+		opened := make(map[string]int)
+		h := newHarness(t, WithQueryStore(
+			func(ctx context.Context, owner store.SessionDBOwner, path string) (EventReadCloser, error) {
+				mu.Lock()
+				opened[owner.SessionID]++
+				mu.Unlock()
+				return sessiondb.OpenSessionDBReadOnly(ctx, owner, path)
+			},
+		))
+		proven, unproven := createSession(t, h), createSession(t, h)
+		for _, id := range []string{proven.ID, unproven.ID} {
+			t.Cleanup(func() { reportSessionStop(t, h, id) })
+			if err := h.manager.StopWithCause(t.Context(), id, CauseShutdown, "daemon restart"); err != nil {
+				t.Fatal(err)
+			}
+			if settled, err := h.manager.RestartInterruptionSettled(t.Context(), id); err != nil || !settled {
+				t.Fatalf("RestartInterruptionSettled(idle) = %t, %v, want settled", settled, err)
+			}
+		}
+		mu.Lock()
+		clear(opened)
+		mu.Unlock()
+		filter := NewCheckpointResumeFilter().WithSettledRestarts(func(id string) bool { return id == proven.ID })
+		if err := h.manager.ResumeInterruptedSessions(t.Context(), filter); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if opened[proven.ID] != 0 || opened[unproven.ID] == 0 {
+			t.Fatalf("history opens = %v, want only the session without proof", opened)
+		}
+	})
 	t.Run("Should leave an idle parent stopped when its idle worker has no continuation", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)
@@ -560,6 +595,11 @@ func TestResumeInterruptedSession(t *testing.T) {
 					t.Fatalf("worker interruption after parent deferral = %t, %v", pending, err)
 				}
 			}
+			if tc.wantResume {
+				if settled, err := h.manager.RestartInterruptionSettled(t.Context(), target.ID); err != nil || settled {
+					t.Fatalf("interruption settled before recovery = %t, %v, want pending", settled, err)
+				}
+			}
 			starts := len(h.driver.startCalls)
 			var resumed bool
 			switch {
@@ -593,6 +633,15 @@ func TestResumeInterruptedSession(t *testing.T) {
 			}
 			if repeated, err := h.manager.ResumeInterruptedSession(t.Context(), target.ID); err != nil || repeated {
 				t.Fatalf("repeated recovery = %t, %v", repeated, err)
+			}
+			if tc.wantResume {
+				if settled, err := h.manager.RestartInterruptionSettled(
+					t.Context(),
+					target.ID,
+				); err != nil ||
+					!settled {
+					t.Fatalf("interruption settled after recovery = %t, %v, want settled", settled, err)
+				}
 			}
 			if tc.instance != "" && tc.wantResume {
 				assertInstanceRestartContinuation(t, h, admissions, target.ID, instanceID, tc.instance == "paused")

@@ -6,6 +6,7 @@ func (s *Server) handlerConfig() *handlerConfig {
 	config.sessionChanges = s.sessionChanges
 	config.sessionPanels = s.sessionPanels
 	config.telemetryStatus = s.telemetryStatus
+	config.heldSources = s.heldSources
 	config.ingress = s.ingress
 	config.moveCoordinator = s.moveCoordinator
 	config.migrationNotices = s.migrationNotices

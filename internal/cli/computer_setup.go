@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"net/http"
@@ -225,7 +224,7 @@ func answerSetupPrompt(cmd *cobra.Command, client computerSetupClient, status co
 			status.Prompt.Fingerprint, status.Prompt.Host); err != nil {
 			return err
 		}
-		text, err := bufio.NewReader(tty).ReadString('\n')
+		text, err := readPromptAnswer(cmd.Context(), tty, cmd.ErrOrStderr())
 		if err != nil {
 			return err
 		}
@@ -238,7 +237,9 @@ func answerSetupPrompt(cmd *cobra.Command, client computerSetupClient, status co
 	if _, err := fmt.Fprint(cmd.ErrOrStderr(), commandLabel(cmd, "SSH password or code: ")); err != nil {
 		return err
 	}
-	secret, err := term.ReadPassword(int(tty.Fd()))
+	secret, err := readHiddenPrompt(cmd.Context(), tty, cmd.ErrOrStderr(), func() ([]byte, error) {
+		return term.ReadPassword(int(tty.Fd()))
+	})
 	if err != nil {
 		return err
 	}

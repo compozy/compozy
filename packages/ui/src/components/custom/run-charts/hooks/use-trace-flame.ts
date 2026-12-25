@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 
 import { useMeasure } from "../../../../hooks/use-measure";
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { lengthTicks } from "../shared/time-scale";
 import { flameDomain, flameLayout } from "../trace-flame-model";
 import type { TraceTurn } from "../trace-types";
@@ -38,6 +39,7 @@ export function useTraceFlame({ turn, color, now }: UseTraceFlameOptions) {
     setZoomedId(prev => (prev === id || id === root.node.id ? null : id));
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>, id: string) => {
+    if (hasKeyModifier(event)) return;
     const index = calls.findIndex(block => block.node.id === id);
     const moves: Record<string, () => void> = {
       ArrowRight: () => index >= 0 && focusBlock(calls[index + 1]?.node.id),

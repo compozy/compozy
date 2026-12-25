@@ -8,12 +8,14 @@ import (
 	"github.com/compozy/compozy/internal/windowmanager"
 )
 
-func newWindowManagerHookObserver(state *bootState) windowmanager.EventObserver {
+// newWindowManagerHookObserver reports the committed events of one profile, because each window manager owns the
+// desktops of one profile.
+func newWindowManagerHookObserver(state *bootState, profileID string) windowmanager.EventObserver {
 	return func(ctx context.Context, event windowmanager.Event) {
 		if state == nil || state.hookDispatcher == nil {
 			return
 		}
-		dispatches := windowManagerHookPayloads(event)
+		dispatches := windowManagerHookPayloads(profileID, event)
 		if len(dispatches) == 0 {
 			return
 		}
@@ -32,6 +34,7 @@ func newWindowManagerHookObserver(state *bootState) windowmanager.EventObserver 
 				logger.WarnContext(
 					dispatchCtx,
 					"window_manager.hook_dispatch_failed",
+					"profile_id", profileID,
 					"workspace_id", event.WorkspaceID,
 					"revision", event.Revision,
 					"command_id", event.CommandID,
@@ -48,7 +51,7 @@ type windowManagerHookDispatch struct {
 	payload hookspkg.WindowManagerPayload
 }
 
-func windowManagerHookPayloads(event windowmanager.Event) []windowManagerHookDispatch {
+func windowManagerHookPayloads(profileID string, event windowmanager.Event) []windowManagerHookDispatch {
 	hookEvents := windowManagerHookEventsForCommit(event)
 	dispatches := make([]windowManagerHookDispatch, 0, len(hookEvents))
 	for _, hookEvent := range hookEvents {
@@ -57,6 +60,7 @@ func windowManagerHookPayloads(event windowmanager.Event) []windowManagerHookDis
 			payload: hookspkg.WindowManagerPayload{
 				Event:       hookEvent,
 				Timestamp:   event.OccurredAt,
+				ProfileID:   profileID,
 				WorkspaceID: string(event.WorkspaceID),
 				Revision:    uint64(event.Revision),
 				CommandID:   string(event.CommandID),

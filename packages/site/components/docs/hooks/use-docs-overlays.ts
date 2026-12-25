@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { DocsChromeValue } from "@/components/docs/docs-chrome-context";
+import { warmSearchIndex } from "@/components/docs/hooks/use-docs-search";
+import { useSiteLocale } from "@/components/site/hooks/use-site-locale";
 
 /** Tailwind's `lg`: from here the sidebar is a rail beside the page, not a drawer. */
 const RAIL_QUERY = "(min-width: 64rem)";
@@ -19,9 +21,11 @@ export function useDocsOverlays(pathname: string): DocsChromeValue {
     setOverlay({ kind: null, path: pathname });
   }
   const kind = overlay.path === pathname ? overlay.kind : null;
-  const current = useRef(pathname);
+  const locale = useSiteLocale();
+  const current = useRef({ pathname, locale });
   const searchOpener = useRef<HTMLElement | null>(null);
-  const showSearch = (path: string) => {
+  const showSearch = ({ pathname: path, locale: language }: typeof current.current) => {
+    warmSearchIndex(language);
     const active = document.activeElement;
     // Pressing the shortcut again inside the open palette keeps the original opener.
     if (!(active instanceof HTMLElement) || !active.closest('[role="dialog"]')) {
@@ -31,8 +35,8 @@ export function useDocsOverlays(pathname: string): DocsChromeValue {
     setOverlay({ kind: "search", path });
   };
   useEffect(() => {
-    current.current = pathname;
-  }, [pathname]);
+    current.current = { pathname, locale };
+  }, [pathname, locale]);
   const menuOpen = kind === "menu";
   // A drawer left open while the window widens past `lg` has no panel to show (the rail takes
   // over), so it closes instead of leaving its scrim and scroll lock behind.
@@ -63,7 +67,7 @@ export function useDocsOverlays(pathname: string): DocsChromeValue {
     menu: menuOpen,
     search: kind === "search",
     openMenu: () => setOverlay({ kind: "menu", path: pathname }),
-    openSearch: () => showSearch(pathname),
+    openSearch: () => showSearch({ pathname, locale }),
     close: () => setOverlay({ kind: null, path: pathname }),
     searchOpener,
   };

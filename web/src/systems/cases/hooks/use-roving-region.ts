@@ -6,6 +6,8 @@
  */
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 /** A row that opens nothing is disabled and cannot take the focus. */
 const ITEM = "[data-nav]:not(:disabled)";
 /** The attempt that another view selected. */
@@ -56,7 +58,7 @@ export function useRovingRegion<T extends HTMLElement>(
 
   const onKeyDown = (event: KeyboardEvent<T>) => {
     const region = ref.current;
-    if (!region || !(event.target instanceof HTMLElement)) return;
+    if (!region || !(event.target instanceof HTMLElement) || hasKeyModifier(event)) return;
     const items = itemsOf(region);
     if (event.key === "Escape" && onEscape) {
       const owner = event.target.closest<HTMLElement>("[data-nav-owner]")?.dataset.navOwner;

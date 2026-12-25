@@ -19,6 +19,7 @@ import (
 	"github.com/compozy/compozy/internal/cloud/billing"
 	"github.com/compozy/compozy/internal/cloud/control"
 	"github.com/compozy/compozy/internal/cloud/email"
+	"github.com/compozy/compozy/internal/cloud/observe"
 	"github.com/compozy/compozy/internal/uilocale"
 	"github.com/compozy/compozy/packages/brand"
 )
@@ -189,6 +190,7 @@ func (p signInPages) render(w http.ResponseWriter, r *http.Request, page signInP
 			page.Status = retryMessage(page.Locale, "native_cloud_retry_minute", minutes)
 		}
 	case err != nil:
+		logPageFailure(r, err)
 		status, page.ErrorCode = http.StatusServiceUnavailable, api.CodeUnavailable
 		page.Title = page.Locale.Text("native_cloud_unavailable")
 		w.Header().Set("Retry-After", "1")
@@ -203,6 +205,11 @@ func (p signInPages) render(w http.ResponseWriter, r *http.Request, page signInP
 	if _, err := w.Write(body.Bytes()); err != nil {
 		slog.Debug("Cloud sign-in response interrupted", "status", status)
 	}
+}
+
+// logPageFailure records the cause of a page that only says that the service is unavailable.
+func logPageFailure(r *http.Request, err error) {
+	slog.WarnContext(r.Context(), "Cloud page request failed", "route", r.Pattern, "cause", observe.ErrorClass(err))
 }
 
 func readCookie(r *http.Request, name string) string {

@@ -112,7 +112,7 @@ export function SessionChangeFileHeader({
   return (
     <div
       className={cn(
-        "flex flex-col border-b border-line-soft bg-surface-1",
+        "flex flex-col border-b border-line-soft bg-canvas-soft",
         selected && "bg-surface-2"
       )}
       data-testid="changes-file-header"

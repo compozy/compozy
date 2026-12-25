@@ -372,14 +372,9 @@ export class TerminalProtocolClient {
     // A client that asked for the whole history cannot vouch for what is
     // already on the screen: the emulator's buffer outlives connections by
     // design, so a fresh pass over a retained buffer would paint the replay on
-    // top of the very bytes it repeats. The daemon prefixes its own reset only
-    // on the truncated branch; the from-zero branch is this client's to clear.
-    // Queued on the emulator so it lands ahead of the replay's writes.
-    if (replayPlan.resetRetainedScreen && !replayPlan.startResync) {
-      const epoch = this.connectionEpoch;
-      void this.consumers.emulator.run(async () => {
-        if (epoch === this.connectionEpoch && !this.stopped) this.options.sink.reset();
-      });
+    // top of the very bytes it repeats.
+    if (replayPlan.historyModes !== null) {
+      this.consumers.output.beginHistory(replayPlan.historyModes);
     }
     // The daemon's size is authoritative from the first frame; the client's own
     // proposal is only ever a vote.

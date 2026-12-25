@@ -14,7 +14,12 @@ import (
 	"time"
 )
 
-const loginShellPathProcessDrainDeadline = 250 * time.Millisecond
+const (
+	loginShellPathProcessDrainDeadline = 250 * time.Millisecond
+	// loginShellPathOutputDrainDeadline bounds the wait for processes of the startup files that keep
+	// the shell output open. An interactive shell gives them their own process groups.
+	loginShellPathOutputDrainDeadline = time.Second
+)
 
 var errLoginShellPathOutputTooLarge = errors.New("procutil: login shell PATH output exceeds limit")
 
@@ -62,6 +67,7 @@ func ResolveLoginShellPath(
 	command.Dir = filepath.Clean(home)
 	command.Env = withEnvironmentValue(environment, "DISABLE_AUTO_UPDATE", "true")
 	command.Stdout = output
+	command.WaitDelay = loginShellPathOutputDrainDeadline
 	ConfigureCommandProcessGroup(command)
 	if err := command.Start(); err != nil {
 		return "", fmt.Errorf("procutil: start login shell PATH resolver: %w", err)
@@ -76,6 +82,10 @@ func ResolveLoginShellPath(
 		)
 	}
 	waitErr := command.Wait()
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		// The shell exited with success, so the output it wrote is complete.
+		waitErr = nil
+	}
 	releaseErr := ReleaseCommandProcessGroup(command)
 	if err := errors.Join(waitErr, releaseErr); err != nil {
 		if ctxErr := commandCtx.Err(); ctxErr != nil {

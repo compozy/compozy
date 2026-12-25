@@ -65,7 +65,9 @@ func (s ResolvedServer) CopyDefinition() (config.MCPServer, error) {
 		return config.MCPServer{}, &ImportError{Code: code, Message: reason}
 	}
 	server := config.MCPServer{Name: metadata.Name, Transport: config.MCPServerTransport(metadata.Transport),
-		Command: str(d[fieldCommand]), Args: names(d[fieldArgs]), URL: cmp.Or(str(d[fieldURL]), str(d[fieldHTTPURL]))}
+		Command: str(d[fieldCommand]), Args: names(d[fieldArgs]),
+		CWD: strings.TrimSpace(str(d[fieldCWD])), ToolTimeout: toolTimeout(d),
+		URL: cmp.Or(str(d[fieldURL]), str(d[fieldHTTPURL]))}
 	if command := names(d[fieldCommand]); len(command) > 0 {
 		server.Command = command[0]
 		server.Args = append(command[1:], server.Args...)

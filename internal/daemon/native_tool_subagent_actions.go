@@ -70,7 +70,7 @@ func (n *daemonNativeTools) deleteNativeSubagent(
 	opts := session.SubagentDeleteOptions{WithChildren: input.WithChildren}
 	if policy == contract.SessionProcessesTerminate {
 		opts.BeforeDelete = func(ctx context.Context, info *session.Info) error {
-			return n.finishSessionProcessPolicy(ctx, info, policy)
+			return n.finishSessionProcessPolicy(ctx, policy, info)
 		}
 		opts.ContinueCleanup = func(id string, err error) { n.continueSessionProcessCleanup(id, policy, err) }
 	}

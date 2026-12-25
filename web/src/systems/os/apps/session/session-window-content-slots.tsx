@@ -21,7 +21,7 @@ export function SessionWindowCompanionSlot({
   agentName,
   computerId,
   alwaysOnInstance,
-  alwaysOnMainKnown,
+  alwaysOnInstanceKnown,
   readOnly,
   onClose,
 }: {
@@ -29,11 +29,11 @@ export function SessionWindowCompanionSlot({
   agentName: string;
   computerId: ComputerId;
   alwaysOnInstance: PageState["alwaysOnInstance"];
-  alwaysOnMainKnown: boolean;
+  alwaysOnInstanceKnown: boolean;
   readOnly: boolean;
   onClose?: () => void;
 }) {
-  const archived = Boolean(session.instance_id && alwaysOnMainKnown && !alwaysOnInstance);
+  const archived = Boolean(session.instance_id && alwaysOnInstanceKnown && !alwaysOnInstance);
   if (!alwaysOnInstance && !archived) return null;
   return (
     <AlwaysOnCompanionPanel

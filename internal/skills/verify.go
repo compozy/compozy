@@ -100,6 +100,20 @@ var verificationPatterns = []verificationPattern{
 
 // VerifyContent scans skill content for prompt-injection and abuse patterns.
 func VerifyContent(content string) []Warning {
+	return verifyContent(content, 0, false)
+}
+
+// VerifySkillContent scans the body of one skill. A safety rule such as "never print secrets" names
+// the action that it forbids, so the scan of a local skill skips a match that a direct negation
+// forbids. A skill from a marketplace or an extension keeps the strict scan of VerifyContent.
+func VerifySkillContent(skill *Skill, content string) []Warning {
+	if skill == nil {
+		return VerifyContent(content)
+	}
+	return verifyContent(content, skill.bodyLine, !isThirdPartySkill(skill))
+}
+
+func verifyContent(content string, bodyLine int, allowForbidden bool) []Warning {
 	if strings.TrimSpace(content) == "" {
 		return nil
 	}
@@ -108,7 +122,8 @@ func VerifyContent(content string) []Warning {
 	seen := make(map[string]struct{}, len(verificationPatterns)+1)
 
 	for _, pattern := range verificationPatterns {
-		if !pattern.regex.MatchString(content) {
+		match := findViolation(content, pattern.regex, allowForbidden)
+		if match == nil {
 			continue
 		}
 		if _, ok := seen[pattern.pattern]; ok {
@@ -118,7 +133,7 @@ func VerifyContent(content string) []Warning {
 
 		warnings = append(warnings, Warning{
 			Severity: pattern.severity,
-			Message:  pattern.message,
+			Message:  pattern.message + " (" + describeMatch(content, match, bodyLine) + ")",
 			Pattern:  pattern.pattern,
 		})
 	}

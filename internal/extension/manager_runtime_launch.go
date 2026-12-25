@@ -45,10 +45,7 @@ func (m *Manager) launchStartupRuntime(
 
 	process, err := m.launch(ctx, launchCfg)
 	if err != nil {
-		return launchedRuntime{}, nil, fmt.Errorf(
-			"launch subprocess: %w",
-			err,
-		)
+		return launchedRuntime{}, nil, newActivationError(ctx, ext.info.Name, fmt.Errorf("launch subprocess: %w", err))
 	}
 	ownership.process = process
 	transaction.add("subprocess", ownership.stop)
@@ -80,10 +77,10 @@ func (m *Manager) launchStartupRuntime(
 
 	response, err := m.initializeRuntimeProcess(ctx, process, ext, registeredGrant, runtime, resourceSession)
 	if err != nil {
-		return launchedRuntime{}, nil, err
+		return launchedRuntime{}, nil, newActivationError(ctx, ext.info.Name, err)
 	}
 	if err := validateSupportedHookEvents(response.SupportedHookEvents); err != nil {
-		return launchedRuntime{}, nil, err
+		return launchedRuntime{}, nil, newActivationError(ctx, ext.info.Name, err)
 	}
 
 	return launchedRuntime{

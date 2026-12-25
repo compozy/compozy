@@ -15,7 +15,7 @@
     "extension_native_spec_cycle_attach": "Vincular pasta da spec",
     "extension_native_spec_cycle_panel_read": "Ler painel do Spec Cycle",
     "extension_native_forge_github_description": "Provedor nativo de pull requests do GitHub e fonte de novas issues para check-ins.",
-    "extension_native_open_design_description": "Crie interfaces, sites, slides e documentos visuais em HTML no workspace ou como protótipos com a biblioteca de componentes do projeto. Use orientações de design selecionadas e regras de lint derivadas do OpenDesign.",
+    "extension_native_open_design_description": "Crie interfaces, sites, slides e documentos visuais em HTML no projeto ou como protótipos com a biblioteca de componentes do projeto. Use orientações de design selecionadas e regras de lint derivadas do OpenDesign.",
     "extension_native_spec_cycle_description": "Criação de specs e entrega conduzida por agentes em worktrees isoladas.",
     "extension_native_swarm_description": "Coordene sessões de membros identificados por nome para atingir um objetivo comum."
 }

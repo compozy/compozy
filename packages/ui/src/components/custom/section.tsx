@@ -67,7 +67,8 @@ function SectionRight({
   right,
   tabs,
   rightClassName,
-}: Pick<SectionProps, "right" | "tabs" | "rightClassName">) {
+  hasNote,
+}: Pick<SectionProps, "right" | "tabs" | "rightClassName"> & { hasNote: boolean }) {
   const hasRight = hasSectionContent(right);
   const hasTabs = hasSectionContent(tabs);
   if (!hasRight && !hasTabs) return null;
@@ -76,6 +77,7 @@ function SectionRight({
       data-slot="section-right"
       className={cn(
         "flex w-full min-w-0 flex-wrap items-center gap-2 self-start @md/section:w-auto",
+        !hasNote && "@md/section:self-center",
         rightClassName
       )}
     >
@@ -119,7 +121,9 @@ function SectionHead({
       data-slot="section-head"
       data-bordered={bordered ? "true" : undefined}
       className={cn(
-        "flex flex-col gap-3 pb-2 @md/section:flex-row @md/section:items-start @md/section:justify-between",
+        "flex flex-col gap-3 pb-2 @md/section:flex-row @md/section:justify-between",
+        // One title line centers on its action. With a note below it, both start at the top.
+        hasNote ? "@md/section:items-start" : "@md/section:items-center",
         bordered && "border-b border-line",
         headClassName
       )}
@@ -135,7 +139,7 @@ function SectionHead({
           </div>
         ) : null}
       </div>
-      <SectionRight right={right} rightClassName={rightClassName} tabs={tabs} />
+      <SectionRight hasNote={hasNote} right={right} rightClassName={rightClassName} tabs={tabs} />
     </header>
   );
 }

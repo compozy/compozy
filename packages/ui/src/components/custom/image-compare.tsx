@@ -4,7 +4,7 @@ import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
 
-import { ArrowRightLeft, Scaling } from "../../icons";
+import { ArrowRightLeft, RotateCcw, Scaling } from "../../icons";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Slider } from "../slider";
@@ -165,11 +165,13 @@ export function ImageCompare({
         }}
       >
         <ImageCompareLayer
+          edge="right"
           heightPct={layout.afterHeightPct}
           onError={() => markFailed(after.src)}
           onLoad={handleAfterLoad}
           side={after}
           sizesDiffer={layout.sizesDiffer}
+          visiblePct={100 - percent}
           widthPct={layout.afterWidthPct}
         />
         <div
@@ -178,11 +180,13 @@ export function ImageCompare({
           style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
         >
           <ImageCompareLayer
+            edge="left"
             heightPct={layout.beforeHeightPct}
             onError={() => markFailed(before.src)}
             onLoad={handleBeforeLoad}
             side={before}
             sizesDiffer={layout.sizesDiffer}
+            visiblePct={percent}
             widthPct={layout.beforeWidthPct}
           />
         </div>
@@ -218,20 +222,23 @@ export function ImageCompare({
           tone="neutral"
           value={percent}
         />
+        {/* The slot stays at the center too, so the track keeps its length during a drag. */}
+        <span className="flex size-button-icon-xs shrink-0">
+          {roundedPct !== CENTER ? (
+            <Button
+              aria-label={m.ui_controls_center_comparison_divider({}, { locale })}
+              onClick={() => commitValue(CENTER)}
+              size="icon-xs"
+              type="button"
+              variant="quiet"
+            >
+              <RotateCcw aria-hidden="true" />
+            </Button>
+          ) : null}
+        </span>
         <span className="w-8 shrink-0 text-right text-micro text-muted-foreground tabular-nums">
           {roundedPct}%
         </span>
-        {roundedPct !== CENTER ? (
-          <Button
-            aria-label={m.ui_controls_center_comparison_divider({}, { locale })}
-            onClick={() => commitValue(CENTER)}
-            size="xs"
-            type="button"
-            variant="quiet"
-          >
-            50%
-          </Button>
-        ) : null}
       </div>
     </div>
   );

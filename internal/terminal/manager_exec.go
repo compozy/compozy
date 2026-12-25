@@ -82,9 +82,18 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 	}
 	releaseMove = sync.OnceFunc(releaseMove)
 	defer releaseMove()
+	settings, err := m.execSettings(ctx, &request)
+	if err != nil {
+		return nil, err
+	}
+	releaseAdmission, err := m.admitExec(ctx, request, settings)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseAdmission()
 	lease := releaseWorktree
 	releaseWorktree = nil
-	run, err := m.startExec(ctx, request, argv, lease)
+	run, err := m.startExec(ctx, request, settings, argv, lease)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +106,8 @@ func (m *Service) Exec(ctx context.Context, request ExecRequest) (*ExecResult, e
 			return nil, cleanupExecRun(ctx, run, err)
 		}
 		run.settlePublication()
+		// The terminal now holds the slot. A hidden command keeps its reservation until Exec returns.
+		releaseAdmission()
 	} else {
 		m.trackUnpublishedExec(run)
 	}
@@ -213,28 +224,31 @@ func ValidateExecYieldDuration(duration time.Duration) error {
 	return nil
 }
 
+// execSettings resolves the policy and the capabilities that apply to one command.
+func (m *Service) execSettings(ctx context.Context, request *ExecRequest) (Settings, error) {
+	capabilities, err := m.Capabilities(ctx, request.WS)
+	if err != nil {
+		return Settings{}, err
+	}
+	request.Capabilities = capabilities
+	settings, err := m.settings(ctx, request.WS, request.Actor.ProfileID)
+	if err != nil {
+		return Settings{}, fmt.Errorf("terminal: resolve exec settings: %w", err)
+	}
+	return settings, validateSettings(settings)
+}
+
 // startExec reserves command ownership and starts an exec process with the validated actor environment.
 func (m *Service) startExec(
 	ctx context.Context,
 	request ExecRequest,
+	settings Settings,
 	argv []string,
 	releaseWorktree func(),
 ) (*execRun, error) {
 	var startedProc Proc
 	defer func() { m.releaseWorktreeAfterExit(startedProc, releaseWorktree) }()
 	workspaceID := request.WS
-	var err error
-	request.Capabilities, err = m.Capabilities(ctx, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	settings, err := m.settings(ctx, workspaceID, request.Actor.ProfileID)
-	if err != nil {
-		return nil, fmt.Errorf("terminal: resolve exec settings: %w", err)
-	}
-	if err := validateSettings(settings); err != nil {
-		return nil, err
-	}
 	id, err := newTerminalID(m.entropy)
 	if err != nil {
 		return nil, err
@@ -349,13 +363,12 @@ func execModes(visible bool, capabilities Capabilities) (Mode, terminalpty.Mode,
 	return ModePTY, terminalpty.ModePTY, nil
 }
 
+// publishExec gives a running command its terminal. The limits applied before the start, so only a
+// canceled caller, a closed workspace, or a daemon shutdown can refuse it.
 func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecRequest) error {
-	settings := run.item.settings(ctx)
-	release, err := m.reserveAdmission(ctx, OpenRequest{WS: run.key.workspaceID, Actor: request.Actor}, settings)
-	if err != nil {
+	if err := requestContextError(ctx, "publish exec"); err != nil {
 		return err
 	}
-	defer release()
 	// Only a published command has a catalog row, so a short hidden command skips the lineage read.
 	owner := m.agentOwner(ctx, run.key.workspaceID, request.Actor)
 	run.item.mu.Lock()
@@ -368,6 +381,9 @@ func (m *Service) publishExec(ctx context.Context, run *execRun, request ExecReq
 	run.registered.Store(true)
 	m.untrackUnpublishedExec(run)
 	info := run.item.Info()
+	if !request.Visible {
+		m.logExecOverLimit(&info, run.item.settings(ctx))
+	}
 	m.events.Notify(ctx, Event{
 		Kind: EventKindOpened, WorkspaceID: info.WS, ProfileID: info.ProfileID, ProfileName: run.item.profileName,
 		TerminalID: info.ID, Actor: request.Actor, Info: &info,

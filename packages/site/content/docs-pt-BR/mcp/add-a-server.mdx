@@ -116,6 +116,8 @@ Ao instalar ou ativar uma extensão no [Marketplace](/docs/marketplace), você a
 | O agente informa que a ferramenta não existe, mas a linha mostra **Pronto**.                                  | A alteração entra em vigor no início de uma mensagem. Envie outra mensagem para iniciar um novo turno.                                                                                 |
 | Um servidor exibe **Falha** (Não foi possível conectar).                                                      | Abra o servidor em Configurações → Servidores MCP para consultar o erro de conexão. Corrija o comando ou a URL e envie outra mensagem.                                                 |
 | Um servidor stdio local não encontra o socket do serviço.                                                     | Informe o [caminho absoluto do socket](/docs/configuration/mcp-json#connect-a-stdio-server-to-a-local-socket) ao servidor em **Argumentos**.                                           |
+| Um servidor local inicia em um terminal, mas falha no CompozyOS.                                              | Ele pode precisar de arquivos ou de um login da sua pasta home. Edite o servidor em **Configurações → Servidores MCP** e selecione **Sua pasta home** em **Pasta home**.               |
+| O agente informa que uma chamada de ferramenta atingiu o limite de tempo.                                     | Defina um valor maior em **Tempo máximo de cada chamada de ferramenta** para esse servidor. O [limite geral](/docs/configuration/config-toml#mcp) é de 5 minutos.                      |
 
 ## Próximos passos
 

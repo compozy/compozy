@@ -1,8 +1,9 @@
 import { useLocale } from "@compozy/i18n/react";
 import * as m from "@compozy/i18n/messages/session_sidebar";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { isRemoteComputerId } from "@/lib/computer-scope";
+import { deferComponent } from "@/lib/defer-component";
 import { USER_SCOPE_SELECTOR, useActiveWorkspace } from "@/systems/workspace";
 
 import { getAllProjects, useArchivedCleanup } from "../../hooks/use-archived-cleanup";
@@ -11,8 +12,8 @@ import type { CleanupScope } from "../../lib/archived-cleanup-model";
 import { ArchivedCleanupFooter } from "./archived-cleanup-footer";
 
 // The dialog brings the date picker and its calendar locales, which no other part of the list uses.
-const ArchivedCleanupDialog = lazy(() =>
-  import("./archived-cleanup-dialog").then(module => ({ default: module.ArchivedCleanupDialog }))
+const DeferredArchivedCleanupDialog = deferComponent(() =>
+  import("./archived-cleanup-dialog").then(module => module.ArchivedCleanupDialog)
 );
 
 const getUserScopeName = m.session_sidebar_user;
@@ -98,29 +99,28 @@ function ConnectedArchivedCleanup({
       <ArchivedCleanupFooter
         archivedCount={archivedCount}
         onCleanUp={() => cleanup.setOpen(true)}
+        onPreload={DeferredArchivedCleanupDialog.load}
         progress={cleanup.progress}
         testIdPrefix={`${testIdPrefix}-archived-cleanup`}
       />
       {requested ? (
-        <Suspense fallback={null}>
-          <ArchivedCleanupDialog
-            acrossProjects={"allWorkspaces" in scope}
-            counting={cleanup.counting}
-            counts={cleanup.counts}
-            impact={cleanup.impact}
-            onConfirm={cleanup.confirm}
-            onOpenChange={cleanup.setOpen}
-            onOptionsChange={cleanup.setOptions}
-            onRetry={cleanup.retry}
-            onStop={cleanup.stop}
-            open={cleanup.open}
-            options={cleanup.options}
-            phase={cleanup.phase}
-            previewError={cleanup.previewError}
-            scopeName={scopeName}
-            starting={cleanup.starting}
-          />
-        </Suspense>
+        <DeferredArchivedCleanupDialog
+          acrossProjects={"allWorkspaces" in scope}
+          counting={cleanup.counting}
+          counts={cleanup.counts}
+          impact={cleanup.impact}
+          onConfirm={cleanup.confirm}
+          onOpenChange={cleanup.setOpen}
+          onOptionsChange={cleanup.setOptions}
+          onRetry={cleanup.retry}
+          onStop={cleanup.stop}
+          open={cleanup.open}
+          options={cleanup.options}
+          phase={cleanup.phase}
+          previewError={cleanup.previewError}
+          scopeName={scopeName}
+          starting={cleanup.starting}
+        />
       ) : null}
     </>
   );

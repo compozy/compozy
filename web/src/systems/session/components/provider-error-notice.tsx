@@ -9,6 +9,7 @@ import { Button, HelpTip, Marker, MarkerMeta } from "@compozy/ui";
 import { SessionDeriveContext } from "../contexts/session-derive-context-value";
 import { formatMessageTimestamp } from "../lib/format-timestamp";
 import type { ProviderErrorView } from "../lib/provider-error";
+import { formatLaterReturn } from "../lib/session-later";
 import { ClusterCount } from "./marker-cluster-count";
 
 const PROVIDER_ERROR_CAUSE = (locale: Locale): Record<ProviderErrorView["code"], string> => ({
@@ -118,6 +119,17 @@ export function ProviderErrorNotice({ view, count }: { view: ProviderErrorView; 
         {PROVIDER_ERROR_CAUSE(locale)[view.code]}{" "}
         {PROVIDER_ERROR_NEXT_STEP(locale)[view.nextAction]}
       </span>
+      {view.retryAt ? (
+        <>
+          {" "}
+          <span data-testid="provider-error-reset">
+            {m.transcript_the_provider_accepts_requests_again(
+              { time: formatLaterReturn(view.retryAt, locale) },
+              { locale }
+            )}
+          </span>
+        </>
+      ) : null}
       {occurrence ? (
         <>
           {" "}

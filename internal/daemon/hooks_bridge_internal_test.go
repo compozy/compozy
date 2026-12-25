@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/toolmeta"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
@@ -135,7 +138,7 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 	logger := slog.New(logs)
 
 	// First rebuild: skips ws_archived before Resolve, warns once for ws_missing, resolves ws_active.
-	got, err := registeredWorkspaces(t.Context(), registry, resolver, logger)
+	got, held, err := registeredWorkspaces(t.Context(), registry, resolver, logger)
 	if err != nil {
 		t.Fatalf("registeredWorkspaces(1) error = %v", err)
 	}
@@ -147,12 +150,15 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 			t.Fatalf("archived workspace ws_archived was passed to Resolve: calls=%v", resolver.calls)
 		}
 	}
+	if len(held) != 0 {
+		t.Fatalf("registeredWorkspaces(1) held = %+v, want no held project for a missing folder", held)
+	}
 	if warnCount := logs.count(slog.LevelWarn, "daemon: skipped workspace while rebuilding hooks"); warnCount != 1 {
 		t.Fatalf("WARN count after first rebuild = %d, want 1", warnCount)
 	}
 
 	// Second rebuild while ws_missing stays missing: no repeat WARN, logged at DEBUG instead.
-	got, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
+	got, _, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
 	if err != nil {
 		t.Fatalf("registeredWorkspaces(2) error = %v", err)
 	}
@@ -168,13 +174,96 @@ func TestRegisteredWorkspacesSkipsArchivedAndDeduplicatesMissingRootWarnings(t *
 
 	// Unarchiving ws_archived includes it on the next rebuild.
 	registry.workspaces[2].ArchivedAt = nil
-	got, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
+	got, _, err = registeredWorkspaces(t.Context(), registry, resolver, logger)
 	if err != nil {
 		t.Fatalf("registeredWorkspaces(unarchived) error = %v", err)
 	}
 	if len(got) != 2 {
 		t.Fatalf("len(registeredWorkspaces(unarchived)) = %d, want 2", len(got))
 	}
+}
+
+type stubHookLensResolver struct {
+	*stubHookWorkspaceResolver
+	forProfile func(profileName string) (workspacepkg.ResolvedWorkspace, error)
+	forUser    func(profileID string) (workspacepkg.ResolvedWorkspace, error)
+}
+
+func (s stubHookLensResolver) ResolveForProfile(
+	_ context.Context,
+	_ string,
+	profileName string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	return s.forProfile(profileName)
+}
+
+func (s stubHookLensResolver) ResolveUser(
+	_ context.Context,
+	profileID string,
+) (workspacepkg.ResolvedWorkspace, error) {
+	return s.forUser(profileID)
+}
+
+func TestWorkspaceDeclarationProviderIsolatesProfilesWhenOneDoesNotLoad(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should keep the project hooks of a broken profile and give it no private hook", func(t *testing.T) {
+		t.Parallel()
+
+		root := t.TempDir()
+		project := func(names ...string) workspacepkg.ResolvedWorkspace {
+			resolved := workspaceResolvedForTest("ws-1", root)
+			for _, name := range names {
+				resolved.Config.Hooks.Declarations = append(resolved.Config.Hooks.Declarations, hookspkg.HookDecl{
+					Name:    name,
+					Event:   hookspkg.HookToolPreCall,
+					Source:  hookspkg.HookSourceConfig,
+					Mode:    hookspkg.HookModeSync,
+					Command: "./" + name + ".sh",
+				})
+			}
+			return resolved
+		}
+		broken := errors.New("profile configuration does not load")
+		resolver := stubHookLensResolver{
+			stubHookWorkspaceResolver: &stubHookWorkspaceResolver{
+				resolveFunc: func(context.Context, string) (workspacepkg.ResolvedWorkspace, error) {
+					return project("guard"), nil
+				},
+			},
+			forProfile: func(profileName string) (workspacepkg.ResolvedWorkspace, error) {
+				if profileName == "broken" {
+					return workspacepkg.ResolvedWorkspace{}, broken
+				}
+				return project("guard", "private"), nil
+			},
+			forUser: func(string) (workspacepkg.ResolvedWorkspace, error) {
+				return workspacepkg.ResolvedWorkspace{}, broken
+			},
+		}
+		provider := workspaceDeclarationProvider(
+			nil,
+			stubHookWorkspaceRegistry{workspaces: []workspacepkg.Workspace{{ID: "ws-1", RootDir: root}}},
+			resolver,
+			extensionHookProfileCatalogStub{profiles: []profilepkg.WithCounts{
+				{ID: "profile-broken", Name: "broken", State: profilepkg.StateActive},
+				{ID: "profile-healthy", Name: "healthy", State: profilepkg.StateActive},
+			}},
+			nil,
+			discardLogger(),
+		)
+		declared, err := provider(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		published := make(map[string]string, len(declared.decls))
+		for _, decl := range declared.decls {
+			published[decl.Name] += "[" + decl.PlacementProfileID() + "]"
+		}
+		if want := map[string]string{"guard": "[]", "private": "[profile-healthy]"}; !maps.Equal(published, want) {
+			t.Fatalf("published hooks = %v, want %v", published, want)
+		}
+	})
 }
 
 func TestActiveSkillsForHookDeclarations(t *testing.T) {
