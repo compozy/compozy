@@ -98,11 +98,13 @@ export class ChangesReader {
       this.accept(await this.api.changes(this.session));
       return true;
     } catch (cause) {
+      if (isSuspended(cause)) {
+        // The app left the screen. Its return reads the list again, and then the diffs that wait.
+        this.publish({ refreshing: false });
+        return false;
+      }
       if (toComputerApiError(cause).code === NOT_GIT) {
         this.publish({ ...FIRST, status: "not-git" });
-      } else if (isSuspended(cause)) {
-        // The app left the screen. The next read starts when it returns.
-        this.publish({ refreshing: false });
       } else {
         this.publish({
           refreshing: false,
@@ -154,7 +156,8 @@ export class ChangesReader {
         this.setDiff(path, { status: "ready", patch });
       else await this.moved(path, loading, afterStale);
     } catch (cause) {
-      if (replaced()) return;
+      // The return of the app reads the list again, and then this diff.
+      if (replaced() || isSuspended(cause)) return;
       if (toComputerApiError(cause).code === STALE) await this.moved(path, loading, afterStale);
       else this.setDiff(path, { ...loading, status: "failed" });
     }

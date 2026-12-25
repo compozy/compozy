@@ -5,7 +5,7 @@ import { numberFormat } from "@/lib/number-format";
 import { pluralForm } from "@/lib/plural";
 
 import type { ComputerSessions } from "../sessions/list/session-list-model";
-import { CACHED_ROWS } from "../sessions/list/sessions-list-store";
+import { CACHED_ROWS } from "../sessions/list/session-list-entry";
 import { sessionState } from "../sessions/session-status";
 
 /** Faces that fit beside a computer name on the smallest phone. */

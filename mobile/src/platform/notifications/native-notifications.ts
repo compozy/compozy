@@ -167,6 +167,28 @@ export function createNativeNotifications(deps: {
         visible = session;
         CompozyBridge.setVisibleSession(session?.computerId ?? null, session?.sessionId ?? null);
       },
+      async delivered() {
+        const shown: Record<string, unknown>[] =
+          Platform.OS === "ios"
+            ? (await Notifications.getPresentedNotificationsAsync()).map(routingFields)
+            : await CompozyBridge.deliveredNotifications();
+        return shown.flatMap(fields => {
+          const open = readNotificationOpen(fields);
+          return open?.target ? [{ eventId: open.eventId, target: open.target }] : [];
+        });
+      },
+      async dismiss(eventIds) {
+        if (Platform.OS !== "ios") {
+          await CompozyBridge.dismissNotifications([...eventIds]);
+          return;
+        }
+        // A newer notification of the same session has the same identifier, so the event decides.
+        const shown = await Notifications.getPresentedNotificationsAsync();
+        const old = shown.filter(item => eventIds.includes(String(routingFields(item).event_id)));
+        await Promise.all(
+          old.map(({ request }) => Notifications.dismissNotificationAsync(request.identifier))
+        );
+      },
       opens,
     },
     handleForeground: () => void registration.foreground().catch(() => undefined),

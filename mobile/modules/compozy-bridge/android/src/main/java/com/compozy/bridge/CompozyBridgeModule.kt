@@ -140,6 +140,10 @@ class CompozyBridgeModule : Module() {
       VisibleSession.set(computerId, sessionId)
     }
 
+    AsyncFunction("deliveredNotifications") { PushNotifications.delivered(context) }
+
+    AsyncFunction("dismissNotifications") { eventIds: List<String> -> PushNotifications.dismissEvents(context, eventIds) }
+
     Function("setLocale") { locale: String ->
       AlertText.setLocale(context, locale)
       PushNotifications.createChannels(context)

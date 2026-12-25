@@ -163,6 +163,13 @@ export interface CompozyBridgeNative {
    */
   setVisibleSession(computerId: string | null, sessionId: string | null): void;
   /**
+   * Android only: the routing fields of the notifications that show now, with the wire names of the
+   * cloud. On iOS, `expo-notifications` reads the same fields.
+   */
+  deliveredNotifications(): Promise<Record<string, string>[]>;
+  /** Android only: removes the notifications of these events. */
+  dismissNotifications(eventIds: string[]): Promise<void>;
+  /**
    * Stores the language of the app (`en` or `pt-BR`, never "system") for the native code that draws
    * notifications without JavaScript.
    */

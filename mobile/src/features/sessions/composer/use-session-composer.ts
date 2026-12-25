@@ -16,7 +16,8 @@ import type { ComposerProps, ImageSource } from "./composer";
 import { MAX_IMAGES } from "./composer-notice";
 import { canSendDraft, ComposerStore } from "./composer-store";
 import { createDraftStorage } from "./draft-storage";
-import { pickFromLibrary, takePhoto } from "./pick-image";
+import { takeInterruptedPick, withPickMark } from "./interrupted-pick";
+import { pickFromLibrary, picksBeforeRestart, takePhoto } from "./pick-image";
 import { discardImage, prepareImage } from "./prepare-image";
 import { isQueueFull, type QueueAction, type QueuedPrompt } from "./queued-prompts";
 import { sendModeChoices } from "./send-feedback";
@@ -70,6 +71,10 @@ export function useSessionComposer({
     store.outbox.takeRefused().forEach(composer.rejoin);
     return composer.dispose;
   }, [composer, store]);
+  useEffect(() => {
+    if (!takeInterruptedPick(storage, session)) return;
+    picksBeforeRestart().then(composer.addImages, () => composer.setNotice("unreadable"));
+  }, [composer, session, storage]);
   // The runtime sheet closes over this screen with another selection.
   useFocusEffect(store.refresh);
 
@@ -78,15 +83,16 @@ export function useSessionComposer({
       composer.setNotice(null);
       const room = MAX_IMAGES - composer.getSnapshot().images.length;
       try {
-        const result =
-          source === "camera" ? await takePhoto() : await pickFromLibrary(Math.max(1, room));
+        const result = await withPickMark(storage, session, () =>
+          source === "camera" ? takePhoto() : pickFromLibrary(Math.max(1, room))
+        );
         if (result.kind === "camera_denied") composer.setNotice("camera_denied");
         if (result.kind === "picked") composer.addImages(result.images);
       } catch {
         composer.setNotice("unreadable");
       }
     },
-    [composer]
+    [composer, session, storage]
   );
 
   const saveEdit = useCallback(

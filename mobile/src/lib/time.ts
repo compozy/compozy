@@ -7,9 +7,14 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
+/** The `year` option of a short date: a reader takes a date without a year for one of this year. */
+export function yearUnlessNow(date: Date, now: Date): "numeric" | undefined {
+  return date.getFullYear() === now.getFullYear() ? undefined : "numeric";
+}
+
 /**
  * Formats the time since `from` as short text: "just now", "4 min ago", "2 h ago", "3 days ago", or
- * a short date after a week.
+ * a short date after a week. A date of another year shows its year.
  */
 export function formatRelativeTime(from: Date, now: Date, locale: Locale): string {
   const elapsed = Math.max(0, now.getTime() - from.getTime());
@@ -23,7 +28,11 @@ export function formatRelativeTime(from: Date, now: Date, locale: Locale): strin
   const days = Math.floor(elapsed / DAY_MS);
   if (days === 1) return m.mobile_time_yesterday({}, { locale });
   if (days < 7) return m.mobile_time_days_ago({ count: days }, { locale });
-  return from.toLocaleDateString(locale, { month: "short", day: "numeric" });
+  return from.toLocaleDateString(locale, {
+    month: "short",
+    day: "numeric",
+    year: yearUnlessNow(from, now),
+  });
 }
 
 /** The age of a list row in the fewest characters: `now`, `3m`, `2h`, `3d`, `2w`, `4mo`, `1y`. */

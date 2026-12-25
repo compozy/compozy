@@ -32,7 +32,12 @@ describe("formatRelativeTime", () => {
   it("Should show a date in the order of the language after a week", () => {
     expect(formatRelativeTime(before(DAY), NOW, "pt-BR")).toBe("ontem");
     expect(formatRelativeTime(before(10 * DAY), NOW, "en")).toBe("Dec 11");
-    expect(formatRelativeTime(before(10 * DAY), NOW, "pt-BR")).toMatch(/^11 de dez/);
+    expect(formatRelativeTime(before(10 * DAY), NOW, "pt-BR")).toMatch(/^11 de dez\.?$/);
+  });
+
+  it("Should show the year of a date that is not in this year", () => {
+    expect(formatRelativeTime(before(370 * DAY), NOW, "en")).toBe("Dec 16, 2025");
+    expect(formatRelativeTime(before(370 * DAY), NOW, "pt-BR")).toMatch(/^16 de dez\.? de 2025$/);
   });
 });
 

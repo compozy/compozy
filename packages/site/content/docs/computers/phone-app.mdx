@@ -122,6 +122,8 @@ The phone connects without another tap. If you deny the request, the phone shows
   to hide the sessions with a value. **Automation runs** adds the sessions that automations started.
 - Open a session to read the live transcript. After the app was in the background, the transcript
   continues from the last event that it received.
+- Touch and hold a link in an answer to see its address, and to copy or open it. The phone opens web
+  pages and email addresses. A link to a file of the computer shows only its name.
 - Type a prompt and send it. If the send fails, retry it. A retry never sends the prompt two times.
   The app keeps the text of a prompt that you did not send.
 - During a running turn, a prompt waits above the field as **queued**. Touch and hold **Send** to
@@ -176,7 +178,8 @@ A notification shows the computer, the session title, and the request, for examp
 **mac-studio · Fix flaky test** and **Wants to run: go test ./...**. Tap it to open the request card,
 also when the app was closed. One session shows one notification. A newer request replaces it. When
 a request is answered on another device, the phone removes its notification if the system wakes the
-app.
+app. If not, it removes the notification when you open the app. It also removes the notifications of
+a session when you open that session.
 
 When the session of the request is open in a CompozyOS window, the computer waits 30 seconds before
 it sends the notification. If you answer in that time, your phone stays silent.

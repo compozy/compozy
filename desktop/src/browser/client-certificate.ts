@@ -23,18 +23,33 @@ export function askForClientCertificate(
   choose: GuestPolicy["choose"],
   permitted: () => boolean
 ): void {
+  // A page can open more than one connection to a server before the answer. One question covers them.
+  const waiting = new Map<string, Promise<string | undefined>>();
+  const ask = (server: string, certificates: readonly Certificate[]) => {
+    const known = waiting.get(server);
+    if (known) return known;
+    const question = m.desktop_dialog_client_certificate(
+      { site: server.replace(/:443$/u, "") },
+      { locale: getLocale() }
+    );
+    const selection = choose(question, certificates.map(describe))
+      .then(selected => (selected === undefined ? undefined : certificates[selected]?.data))
+      .finally(() => waiting.delete(server));
+    waiting.set(server, selection);
+    return selection;
+  };
   wc.on("select-client-certificate", (event, server, certificates, callback) => {
     event.preventDefault();
     // An answer without a certificate lets the site continue without one.
     const answer = callback as (certificate?: Certificate) => void;
     if (!permitted()) return answer();
-    const question = m.desktop_dialog_client_certificate(
-      { site: server.replace(/:443$/u, "") },
-      { locale: getLocale() }
-    );
-    void choose(question, certificates.map(describe)).then(
-      selected =>
-        answer(selected !== undefined && permitted() ? certificates[selected] : undefined),
+    void ask(server, certificates).then(
+      data =>
+        answer(
+          data !== undefined && permitted()
+            ? certificates.find(certificate => certificate.data === data)
+            : undefined
+        ),
       () => answer()
     );
   });

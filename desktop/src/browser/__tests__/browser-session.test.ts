@@ -442,6 +442,28 @@ describe("Electron partition handlers", () => {
     expect(answers).toHaveBeenCalledTimes(5);
   });
 
+  it("asks one time for the connections that a page opens to one server together", async () => {
+    const { guest, guestPolicy } = attachedSession();
+    const question = Promise.withResolvers<number | undefined>();
+    guestPolicy.choose.mockReturnValueOnce(question.promise);
+    const select = (server: string) => {
+      const { promise, resolve } = Promise.withResolvers<unknown>();
+      const certificates = [certificateOf("1", "work.invalid"), certificateOf("2", "home.invalid")];
+      const event = { preventDefault: vi.fn() };
+      guest.emit("select-client-certificate", event, server, certificates, resolve);
+      return promise;
+    };
+    const answers = Promise.all([select("a.invalid:443"), select("a.invalid:443")]);
+    expect(guestPolicy.choose).toHaveBeenCalledOnce();
+    // Another server is another question.
+    expect(await select("b.invalid:443")).toMatchObject({ data: "1" });
+    expect(guestPolicy.choose).toHaveBeenCalledTimes(2);
+    question.resolve(1);
+    expect(await answers).toMatchObject([{ data: "2" }, { data: "2" }]);
+    await select("a.invalid:443");
+    expect(guestPolicy.choose).toHaveBeenCalledTimes(3);
+  });
+
   it("gives no client certificate to contents that are not a page of the Browser", () => {
     const app = new EventEmitter();
     refuseClientCertificates(app as unknown as App);

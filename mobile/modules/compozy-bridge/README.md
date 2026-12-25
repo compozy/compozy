@@ -35,6 +35,8 @@ holds a cloud token or a computer credential (Safety Invariant 10).
 - `generatePushKey`, `pushPublicKey`, `signPushAttestation`, and `deletePushKey` serve push
   registration (`src/platform/notifications/push-registration.ts` in the app).
 - `setVisibleSession(computerId, sessionId)` stops Android notifications of the session on the screen.
+- `deliveredNotifications()` and `dismissNotifications(eventIds)` list and remove the notifications
+  that Android shows now. On iOS the app uses `expo-notifications` for both.
 - `setLocale(locale)` stores the language of the app for the native code that draws notifications.
 - The event `pushToken` reports a new Firebase token. iOS reports its token through
   `expo-notifications`.

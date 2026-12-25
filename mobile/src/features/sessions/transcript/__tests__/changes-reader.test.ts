@@ -30,6 +30,7 @@ async function setup(first: SessionChanges) {
   const computer = {
     changes: first,
     failure: null as ComputerApiError | null,
+    patchFailure: null as ComputerApiError | null,
     /** The working copy moves after each read of the list. */
     busy: false,
     listReads: 0,
@@ -43,6 +44,7 @@ async function setup(first: SessionChanges) {
     },
     async changePatches(_ref, revision, files) {
       computer.patchReads.push(...files.map(({ path }) => path));
+      if (computer.patchFailure) throw computer.patchFailure;
       if (computer.busy || revision !== computer.changes.revision) throw STALE;
       return files.map(({ path }) => {
         const { fingerprint } = computer.changes.files.find(item => item.path === path)!;
@@ -144,6 +146,25 @@ describe("ChangesReader", () => {
     computer.failure = null;
     await reader.refresh();
     expect(reader.getSnapshot().failure).toBeNull();
+  });
+
+  it("keeps an open diff loading while the app is away, and reads it after the return", async () => {
+    const { computer, reader, diff } = await setup(listOf("r1", file("a.go")));
+    const suspended = new ComputerApiError({ status: 0, code: SUSPENDED_CODE });
+    computer.patchFailure = suspended;
+    reader.toggle("a.go");
+    await settle();
+    expect(diff("a.go")?.status).toBe("loading");
+
+    computer.failure = suspended;
+    await reader.refresh();
+    expect(diff("a.go")?.status).toBe("loading");
+
+    computer.failure = null;
+    computer.patchFailure = null;
+    await reader.refresh();
+    await settle();
+    expect(diff("a.go")).toMatchObject({ status: "ready", patch: { patch: "patch of a.go@1" } });
   });
 
   it.each([

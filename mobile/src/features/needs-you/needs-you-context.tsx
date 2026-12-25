@@ -140,6 +140,26 @@ export function useNeedsYouQueue() {
   return { snapshot, refreshing, refresh, dismissSettled: store.dismissSettled };
 }
 
+/**
+ * Tells whether a request needs no answer now: this phone answered it, or its computer says that it
+ * ended. False when the computer does not say.
+ */
+export function useRequestEnded(): (target: RequestTarget) => Promise<boolean> {
+  const { store } = useNeedsYouContext();
+  return useCallback(
+    async (target: RequestTarget) => {
+      const snapshot = store.getSnapshot();
+      const entry = findEntry(snapshot, target);
+      if (entry) return entry.phase.kind === "settled";
+      const silent = [...snapshot.offlineComputers, ...snapshot.unreadComputers];
+      if (silent.some(({ id }) => id === target.computerId)) return false;
+      const lookup = await store.lookUp(target);
+      return lookup.status === "outcome" && lookup.state.kind !== "pending";
+    },
+    [store]
+  );
+}
+
 const LOADING: RequestLookup = { status: "loading" };
 
 /** One request by its ID. It reads the computer when the queue does not have the request. */

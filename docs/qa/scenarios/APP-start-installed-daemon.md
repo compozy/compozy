@@ -95,9 +95,9 @@ Use a junction in the test directory path. Check that private file access still 
 QA impact 2026-12-24 (a start that fails, walk pending):
 
 1. Put the home on another disk and make `COMPOZY_HOME` a symbolic link to it. The app must open its
-   product, and `compozy app status -o json` must report `running:true`. Set the real folder to mode
-   0755. The app must still open its product, and `logs/desktop.log` must name the reason why the app
-   control channel did not start.
+   product, and `compozy app status -o json` must report `running:true`. Quit the app, put a regular
+   file at `app.sock` in the home, and open the app. The app must still open its product, and
+   `logs/desktop.log` must name the reason why the app control channel did not start.
 2. Make `app.json` in the home a folder and open the app. A message must show the cause and the path of
    `desktop.log`. Select OK. The app quits.
 3. Send `SIGSTOP` to the daemon when `desktop-bootstrap.jsonl` has the `ready` event and before the

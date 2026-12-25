@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react-native";
 import { router, Slot, Stack, type Href } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { useSyncExternalStore } from "react";
-import { Text } from "react-native";
+import { AppState, Text, type AppStateStatus, type NativeEventSubscription } from "react-native";
 
 import { unstable_settings as tabsSettings } from "@/app/(tabs)/_layout";
 import { fixtureProducts } from "@/data/account-fixtures";
@@ -18,6 +18,7 @@ import { ScreenError } from "../screen-error";
 import { startRoute } from "../start-route";
 import { needsYouBadge, visibleTabs } from "../tabs";
 import { useSheetClose } from "../use-sheet-close";
+import { useShownOnce } from "../use-shown-once";
 
 describe("app start", () => {
   it("Should open the paywall at each launch of a Free account (UT-042)", () => {
@@ -57,6 +58,33 @@ describe("app start", () => {
     expect(startRoute({ status: "loading" })).toBeNull();
     expect(startRoute({ status: "signed_out" })).toBe("/sign-in");
     expect(startRoute({ status: "signed_in", session: fixtureSession })).toBe("/computers");
+  });
+
+  // iOS starts the app for a push that removes a notification.
+  it("Should wait for the first time on the screen after a start in the background", async () => {
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    const listen = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_event, listener) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) } as unknown as NativeEventSubscription;
+      });
+    const state = jest.replaceProperty(AppState, "currentState", "background");
+    const moveTo = (next: AppStateStatus) =>
+      act(async () => {
+        state.replaceValue(next);
+        for (const listener of listeners) listener(next);
+      });
+    const { result } = await renderHook(useShownOnce);
+    expect(result.current).toBe(false);
+
+    await moveTo("active");
+    expect(result.current).toBe(true);
+    await moveTo("background");
+    expect(result.current).toBe(true);
+
+    state.restore();
+    listen.mockRestore();
   });
 });
 
