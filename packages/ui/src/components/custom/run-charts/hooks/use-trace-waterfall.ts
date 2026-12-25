@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 
 import { useMeasure } from "../../../../hooks/use-measure";
+import { hasKeyModifier } from "../../../../lib/key-modifier";
 import { useInitialState } from "../../../use-initial-state";
 import { traceAxis, traceRange } from "../trace-axis-model";
 import {
@@ -141,7 +142,7 @@ export function useTraceWaterfall({
   // One listener on the tree serves every line, so a new line does not change the others.
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const { target } = event;
-    if (!(target instanceof HTMLElement)) return;
+    if (!(target instanceof HTMLElement) || hasKeyModifier(event)) return;
     const index = lines.findIndex(item => item.node.id === target.dataset.traceLine);
     const line = lines[index];
     if (!line) return;

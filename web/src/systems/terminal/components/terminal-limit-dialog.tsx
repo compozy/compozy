@@ -1,3 +1,4 @@
+import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/terminal";
 import { useLocale } from "@compozy/i18n/react";
 import { useState } from "react";
@@ -15,11 +16,11 @@ import {
   ItemActions,
   ItemContent,
   ItemTitle,
-  MonoId,
 } from "@compozy/ui";
 
 import type { TerminalInfo } from "../types";
-import { terminalDisplayTitle } from "../lib/terminal-copy";
+import { terminalFolderName } from "../lib/session-terminals";
+import { terminalHeadTitle, terminalProgram } from "../lib/terminal-badge";
 
 export interface TerminalLimitDialogProps {
   open: boolean;
@@ -30,6 +31,11 @@ export interface TerminalLimitDialogProps {
   onCloseTerminal: (terminalId: string) => void;
   onOpenSettings?: () => void;
   onOpenChange: (open: boolean) => void;
+}
+
+/** The name that the head of the terminal's own window shows. */
+function limitRowName(terminal: TerminalInfo, locale: Locale): string {
+  return terminalHeadTitle(terminal, terminalProgram(terminal, undefined), locale);
 }
 
 /**
@@ -92,12 +98,17 @@ export function TerminalLimitDialog({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle className="min-w-0 whitespace-normal wrap-anywhere font-normal text-muted-foreground">
-                    {terminalDisplayTitle(terminal, locale)}
+                  <ItemTitle className="min-w-0 whitespace-normal wrap-anywhere font-normal text-fg">
+                    {limitRowName(terminal, locale)}
                   </ItemTitle>
                 </ItemContent>
                 <ItemActions>
-                  <MonoId size="sm" value={terminal.id} />
+                  <span
+                    className="max-w-48 truncate text-small-body text-muted-foreground"
+                    title={terminal.cwd}
+                  >
+                    {terminalFolderName(terminal) ?? terminal.cwd}
+                  </span>
                 </ItemActions>
               </Item>
             );
@@ -105,6 +116,9 @@ export function TerminalLimitDialog({
         </div>
         <DialogFooter className="justify-end gap-3" variant="ruled">
           <span className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+            <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">
+              {m.terminal_cancel({}, { locale })}
+            </Button>
             {onOpenSettings ? (
               <Button onClick={onOpenSettings} type="button" variant="ghost">
                 {m.terminal_open_settings({}, { locale })}
@@ -123,10 +137,7 @@ export function TerminalLimitDialog({
               variant="secondary"
             >
               {selected
-                ? m.terminal_close_value(
-                    { value: terminalDisplayTitle(selected, locale) },
-                    { locale }
-                  )
+                ? m.terminal_close_value({ value: limitRowName(selected, locale) }, { locale })
                 : m.terminal_close_a_terminal({}, { locale })}
             </Button>
           </span>

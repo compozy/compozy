@@ -47,6 +47,8 @@ export function useDragValue(spec: DragValueSpec): DragValueModel {
   });
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    // A chord belongs to the shell. Shift alone takes a larger step.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const forward = event.key === "ArrowRight" || event.key === "ArrowUp";
     const backward = event.key === "ArrowLeft" || event.key === "ArrowDown";
     if (!forward && !backward) return;

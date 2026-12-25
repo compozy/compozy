@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { toast } from "@compozy/ui";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { createDeferred } from "@/test/event-recorder";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import {
   settingsAutomationSectionFixture,
@@ -344,7 +345,7 @@ describe("Instructions", () => {
     );
     expect(
       await screen.findByText(
-        "An extension owns this agent, so you can read this page but not change it."
+        "An extension owns this agent, so you can read this page but not change it. Duplicate the agent to make changes."
       )
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Remove Delete files" })).toBeNull();
@@ -2007,6 +2008,30 @@ describe("Heartbeat", () => {
       expect(screen.queryByText("Loading schedules")).toBeNull();
     });
 
+    it("Should say that there are no schedules only after the read, and offer one action", async () => {
+      serveHeartbeat(heartbeatPayload());
+      seedAgentInstanceMock([
+        agentInstanceFixture({ agent_name: agent.name, last_wake_at: new Date().toISOString() }),
+      ]);
+      const read = createDeferred<void>();
+      server.use(
+        http.get("*/api/automation/jobs", async () => {
+          await read.promise;
+          return HttpResponse.json({ jobs: [], page: { has_more: false, limit: 50, total: 0 } });
+        })
+      );
+      renderEditor(<AgentCheckInsEditor {...props()} />);
+
+      expect(await screen.findByText("Loading schedules")).toBeInTheDocument();
+      expect(screen.queryByText("No schedules yet")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add schedule" })).toBeNull();
+
+      read.resolve();
+      expect(await screen.findByText("No schedules yet")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Add schedule" })).toBeEnabled();
+      expect(screen.queryByText("Loading schedules")).toBeNull();
+    });
+
     it("Should list scheduled agent_instance jobs with last_read_status and create a schedule from CheckInScheduleModal [IT-008]", async () => {
       serveHeartbeat(heartbeatPayload());
       seedAgentInstanceMock([
@@ -2465,7 +2490,9 @@ describe("Permissions", () => {
     const owned: AgentPayload = { ...alwaysOn, package_owned: true };
     serveAgent(owned);
     renderEditor(<AgentPermissionsEditor {...props({ agent: owned, readOnly: true })} />);
-    expect(await screen.findByTestId("agent-permissions-read-only")).toBeTruthy();
+    expect(await screen.findByTestId("agent-read-only-notice")).toHaveTextContent(
+      "Duplicate the agent to make changes."
+    );
     expect(screen.getByTestId("agent-permissions-level-deny-all")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Add an exception" })).toBeNull();
   });

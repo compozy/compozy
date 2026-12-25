@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { RadioCard, type RadioCardProps } from "./radio-card";
 
@@ -99,7 +100,7 @@ function RadioCardGroup<V extends string>({
           iconWellSize={iconWellSize}
           key={option.value}
           onKeyDown={event => {
-            if (!MOVE_KEYS.has(event.key)) return;
+            if (!MOVE_KEYS.has(event.key) || hasKeyModifier(event)) return;
             event.preventDefault();
             move(index, event.key);
           }}

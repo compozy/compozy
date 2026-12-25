@@ -13,6 +13,7 @@ import {
   isImeKey,
   Pill,
   cn,
+  hasKeyModifier,
 } from "@compozy/ui";
 
 import {
@@ -147,7 +148,8 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
           data-testid="clarification-dock-choices"
           role="group"
           onKeyDown={event => {
-            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            if ((event.key !== "ArrowUp" && event.key !== "ArrowDown") || hasKeyModifier(event))
+              return;
             event.preventDefault();
             const rows = [...event.currentTarget.querySelectorAll("button")];
             const from = rows.indexOf(event.target as HTMLButtonElement);
@@ -260,7 +262,7 @@ function QuestionnaireWrittenAnswer({
           update({ text: event.target.value });
         }}
         onKeyDown={event => {
-          if (event.key === "ArrowUp" && !answer.text && choices.length) {
+          if (event.key === "ArrowUp" && !hasKeyModifier(event) && !answer.text && choices.length) {
             event.preventDefault();
             focusLastChoice();
             return;

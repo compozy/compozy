@@ -72,13 +72,14 @@ export function AgentCreateIdentity({
   const locale = useLocale();
 
   return (
-    <div className="flex items-center gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
+    <div className="flex items-start gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
       <AgentAvatarChooser
         appearance={agentCreateAppearance(draft)}
         name={draft.displayName}
         onChange={appearance => onChange({ appearance })}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      {/* The name message goes into the space below the fields, so nothing moves while you type. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-1 @sm/agent-create:-mb-3 @sm/agent-create:pt-4">
         <Input
           aria-invalid={issue ? true : undefined}
           aria-label={m.agent_name({}, { locale })}

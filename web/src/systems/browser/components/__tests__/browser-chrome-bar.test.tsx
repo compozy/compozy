@@ -6,7 +6,7 @@ import { BrowserCloseNotice } from "../browser-infobar";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, onTestFinished, vi } from "vitest";
 import {
   addressFixtures,
   chipFixtures,
@@ -342,6 +342,27 @@ it.each([
     else Reflect.deleteProperty(navigator, "clipboard");
     notice.mockRestore();
   }
+});
+
+it("gives the space of the locked history actions to the address in a tight bar", () => {
+  const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(366);
+  onTestFinished(() => width.mockRestore());
+  const history = () =>
+    screen
+      .queryAllByRole("button", { name: /^(Back|Forward|Reload)$/ })
+      .map(button => button.getAttribute("aria-label"));
+  const agent = { ...windowChrome, locked: true, control: chipFixtures.agent };
+  const { rerender, unmount } = render(<BrowserChromeBar {...agent} />);
+  expect(history()).toEqual([]);
+  expect(screen.getByRole("combobox", { name: "Address" })).toHaveValue(windowChrome.url);
+  expect(screen.getByRole("button", { name: "Take control" })).toBeEnabled();
+  // The operator took control, so the actions work again.
+  rerender(<BrowserChromeBar {...windowChrome} control={chipFixtures.you} />);
+  expect(history()).toEqual(["Back", "Forward", "Reload"]);
+  unmount();
+  width.mockReturnValue(1040);
+  render(<BrowserChromeBar {...agent} />);
+  expect(history()).toEqual(["Back", "Forward", "Reload"]);
 });
 
 it("adds a screenshot to the conversation while an agent has control, and only with a composer", async () => {

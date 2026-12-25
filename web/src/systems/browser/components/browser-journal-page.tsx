@@ -42,7 +42,7 @@ export function BrowserJournalPage(props: JournalProps) {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
       <JournalToolbar {...props} />
       {props.failed && (
-        <Alert variant="destructive">
+        <Alert className="mx-4 mt-3 w-auto" variant="destructive">
           <AlertCircle />
           <AlertTitle>
             {props.unsupported

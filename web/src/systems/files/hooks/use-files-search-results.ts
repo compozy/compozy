@@ -2,6 +2,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import type { KeyboardEvent } from "react";
 import { useRef, useState } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 import type { FileSearchFile, FileSearchMatch } from "../adapters/files-api";
 
 export type SearchResultRow =
@@ -66,7 +68,7 @@ export function useFilesSearchResults(
       return next;
     });
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || hasKeyModifier(event)) return;
     const matches: { row: MatchRow; index: number }[] = [];
     rows.forEach((row, index) => {
       if (row.kind === "match") matches.push({ row, index });

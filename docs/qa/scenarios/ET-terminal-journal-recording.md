@@ -19,6 +19,7 @@ overlaps:
 ## Review output for a failed command (PR #2394)
 
 1. Start recording from the menu. Check the elapsed time, close warning, and **Stop recording** action.
+   Set the window width to 390 px. Check that the red dot and the elapsed time stay in the head and that the stop icon stops the recording.
 2. Stop the recording without stopping the process. Verify playback from the matching journal row.
 3. Run two commands that fail with the same status and different output. Open the earlier entry.
 4. Confirm the list never requests command output. Select **Ask agent about this error**.

@@ -2175,11 +2175,15 @@ describe("Marketplace extension MCP controls", () => {
         installed
       />
     );
-    await screen.findByRole("button", { name: "Edit configuration" });
+    const edit = await screen.findByRole("button", { name: "Edit configuration" });
     expect(screen.getByTestId("marketplace-extension-server-status-github")).toHaveTextContent(
       "Needs configuration"
     );
     expect(screen.queryByRole("button", { name: "Authorize" })).not.toBeInTheDocument();
+    // The action that repairs the server comes before the operator facts, also with the keyboard.
+    expect(
+      edit.compareDocumentPosition(screen.getByRole("button", { name: "Technical details" }))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("Should authorize the extension owner and refresh Installed after callback confirmation", async () => {

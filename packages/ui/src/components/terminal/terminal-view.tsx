@@ -205,7 +205,9 @@ export function TerminalView({
   return (
     <div
       className={cn(
-        "relative min-h-0 min-w-0 flex-1 overflow-hidden py-3 pl-3 focus-visible:shadow-focus-inset focus-visible:outline-none",
+        "relative isolate min-h-0 min-w-0 flex-1 overflow-hidden py-3 pl-3 focus-visible:outline-none",
+        // The emulator fills the right side and stacks up to 11, so the ring needs its own layer.
+        "after:pointer-events-none after:absolute after:inset-0 after:z-20 focus-visible:after:shadow-focus-inset",
         TERMINAL_SCROLLBAR_CLASS,
         className,
         "data-[screen=alternate]:p-0"

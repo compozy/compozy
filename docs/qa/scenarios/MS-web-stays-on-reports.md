@@ -565,3 +565,7 @@ Spec: `.compozy/tasks/always-on-unified/` (`_user_stories.md` US-004, US-005, US
 8. **Archived & remote read-only degradation.** Archive the instance while the Companion Panel is open (or inspect a read-only remote session) and verify the panel switches cleanly to a read-only state without firing mutations.
 
 Focused automation: `agent-check-in-tool-calls.test.ts` (UT-011), `use-proposal-dispositions.test.tsx`, `always-on-companion-panel.test.tsx` (IT-007), `session-report-part.test.tsx` (IT-007), `use-session-topbar-slot.test.tsx`, and `session-window-content.test.tsx`. Not walked; Slice S9 walks the integrated journey in an isolated QA lab.
+
+QA impact 2026-12-25 (visual polish): **Schedules & watches** on the Heartbeat page shows placeholders
+while the list loads, and "No schedules yet" only after an empty answer. An empty list has one
+**Add schedule** action, in its body. A list with schedules has it in the head. Not walked.

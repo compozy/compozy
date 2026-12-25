@@ -51,3 +51,8 @@ and gives a terminal ID, and the command continues above the limit. A new termin
 return `terminal_limit_reached`, and the text for the command says that it did not start. Cancel a running
 command and confirm that its TERM handler runs. Walk this with the next pass. The terminal manager suite
 covers it meanwhile.
+
+QA impact 2026-12-25 (visual polish): each row of the project-cap dialog shows the name that the
+window head shows and the last folder of the terminal, and no longer the raw terminal ID. The full
+path is in the tooltip of the folder. The dialog has a visible Cancel, with the same result as Esc.
+Walk both with the next pass at the cap; covered meanwhile by the terminal window component suite.

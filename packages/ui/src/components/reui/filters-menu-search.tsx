@@ -1,6 +1,7 @@
 import type * as React from "react";
 
 import { isImeKey } from "../../lib/ime-key";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { DropdownMenuSeparator } from "../dropdown-menu";
 import { Input } from "../input";
@@ -73,6 +74,8 @@ function FiltersMenuSearchInput<T = unknown>({
           onKeyDown={event => {
             event.stopPropagation();
             if (isImeKey(event)) return;
+            // A modified key edits the text or is a chord. It never moves the highlight.
+            if (hasKeyModifier(event)) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
               if (filteredFields.length > 0) {

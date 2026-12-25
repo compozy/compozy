@@ -5,6 +5,7 @@ import type { Locale } from "@compozy/i18n";
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import {
   computeCriticalPath,
@@ -203,6 +204,7 @@ export function CriticalPath({
   };
 
   const handleSpanKeyDown = (event: KeyboardEvent<HTMLButtonElement>, item: PlacedCriticalSpan) => {
+    if (hasKeyModifier(event)) return;
     const rowIds = layout.rowSpanIds[item.row] ?? [];
     const idx = rowIds.indexOf(item.span.id);
     const center = item.startPct + item.widthPct / 2;

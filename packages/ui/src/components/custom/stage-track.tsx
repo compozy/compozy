@@ -4,6 +4,7 @@ import * as m from "@compozy/i18n/messages/ui_controls";
 import { useLocale } from "@compozy/i18n/react";
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import {
   buildStageArcLayout,
@@ -159,6 +160,7 @@ export function StageTrack({
   };
 
   const handleStageKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Escape" && selection) {
       event.preventDefault();
       updateSelection(null);

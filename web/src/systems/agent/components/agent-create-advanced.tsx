@@ -38,7 +38,7 @@ export function AgentCreateAdvanced({
       ref={fold}
       size="md"
     >
-      <div className="flex flex-col gap-6 pt-3">
+      <div className="flex flex-col pt-3">
         <Field className="max-w-80" data-invalid={Boolean(errors.name)}>
           <FieldLabel htmlFor="agent-create-short-name">
             {m.agent_short_name({}, { locale })}

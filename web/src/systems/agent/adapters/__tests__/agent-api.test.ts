@@ -263,9 +263,7 @@ describe("createAgent", () => {
     );
     await expect(
       createAgent({ ...request, agent: { ...request.agent, provider: undefined } })
-    ).rejects.toThrow(
-      "Couldn't create this agent. No default model is set. Choose a model and try again."
-    );
+    ).rejects.toThrow("No default model is set. Choose a model and try again.");
   });
 
   it("throws backend duplicate errors with the response status", async () => {

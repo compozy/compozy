@@ -3,7 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type { KeyboardEvent } from "react";
 import { useEffect, useRef } from "react";
 
-import { InputGroup, InputGroupInput, isImeKey } from "@compozy/ui";
+import { hasKeyModifier, InputGroup, InputGroupInput, isImeKey } from "@compozy/ui";
 import { CaseSensitive, ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
@@ -34,7 +34,8 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (isImeKey(event)) return;
-    if (event.key === "Enter" || event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+    if (event.key === "Enter" || (arrow && !hasKeyModifier(event))) {
       event.preventDefault();
       if (event.key === "ArrowUp" || (event.key === "Enter" && event.shiftKey)) find.previous();
       else find.next();

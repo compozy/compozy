@@ -946,8 +946,8 @@ test("E2E-009: the workspace cap names the terminal that can be closed", async (
   await window.getByTestId("terminal-new").click();
   const dialog = appPage.getByTestId("terminal-limit-dialog");
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(terminals[0]!.id);
-  await expect(dialog).toContainText(terminals[7]!.id);
+  await expect(dialog.getByTestId(`terminal-limit-row-${terminals[0]!.id}`)).toBeVisible();
+  await expect(dialog.getByTestId(`terminal-limit-row-${terminals[7]!.id}`)).toBeVisible();
   await expect(dialog).toContainText("8 of 8 terminals are open");
   await expect(dialog).not.toContainText("terminal.max_per_workspace");
   await appPage.keyboard.press("Escape");

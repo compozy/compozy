@@ -354,7 +354,15 @@ describe("ComponentBlock", () => {
     };
     const { unmount } = render(<ComponentBlock block={cardBlock([choice])} onChoose={onChoose} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Ship Monday/ }));
+    // A chord such as Command+2 belongs to the host and never answers the question.
+    const second = screen.getByRole("button", { name: /Ship Monday/ });
+    expect(fireEvent.keyDown(second, { key: "2", metaKey: true })).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+    fireEvent.keyDown(second, { key: "2" });
+    expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
+
+    onChoose.mockClear();
+    fireEvent.click(second);
     expect(onChoose).toHaveBeenCalledExactlyOnceWith({ id: "mon", title: "Ship Monday" });
 
     unmount();

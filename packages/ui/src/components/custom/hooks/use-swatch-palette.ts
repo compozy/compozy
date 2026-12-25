@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent } from "react";
 
+import { hasKeyModifier } from "../../../lib/key-modifier";
 import type { SymbolSwatch } from "../../../lib/symbol-palette";
 
 interface SwatchPalette {
@@ -50,6 +51,7 @@ export function useSwatchPalette(
     onPick(value);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (hasKeyModifier(event)) return;
     if (event.key === "Enter" || event.key === " ") {
       const swatch = swatches[active];
       if (swatch) {

@@ -84,3 +84,7 @@ Select the **Instructions** label: the focus moves into the editor. A screen rea
 "Instructions" on the editor and "Where it works" with the chosen project on its picker.
 
 QA impact 2026-12-24: the names of the editor and of the place picker are not walked.
+
+QA impact 2026-12-25 (visual polish): a refused create shows the title "Couldn't create this agent"
+above the reason. A name that is taken shows its message below the fields, and the name field stays
+in place. Not walked.

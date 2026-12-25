@@ -1,5 +1,7 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { hasKeyModifier } from "@compozy/ui";
+
 import { fractionLabel, nearestDetent } from "../lib/window-manager-layout-detents";
 import { moveLayoutSeam } from "../lib/window-manager-layout-tree";
 import type {
@@ -71,7 +73,7 @@ export function useLayoutDraftSeam(
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     const forward = event.key === "ArrowRight" || event.key === "ArrowDown";
     const backward = event.key === "ArrowLeft" || event.key === "ArrowUp";
-    if (!forward && !backward) return;
+    if ((!forward && !backward) || hasKeyModifier(event)) return;
     event.preventDefault();
     event.stopPropagation();
     onChange(moveLayoutSeam(root, split.id, index, ratio + (forward ? 1 : -1) * KEYBOARD_STEP));

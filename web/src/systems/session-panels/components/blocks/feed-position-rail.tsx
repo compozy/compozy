@@ -1,6 +1,6 @@
 import * as m from "@compozy/i18n/messages/panels";
 import { useLocale } from "@compozy/i18n/react";
-import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { cn, hasKeyModifier, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { useState, type KeyboardEvent } from "react";
 
 import { feedKindTone, feedKindLabel, type FeedRow } from "../../lib/panel-feed";
@@ -38,6 +38,7 @@ function previewLine(row: FeedRow): string {
 }
 
 function focusAdjacentTick(event: KeyboardEvent<HTMLButtonElement>) {
+  if (hasKeyModifier(event)) return;
   const button = event.currentTarget;
   const ticks = Array.from(
     button.closest("nav")?.querySelectorAll<HTMLButtonElement>("[data-feed-tick]") ?? []

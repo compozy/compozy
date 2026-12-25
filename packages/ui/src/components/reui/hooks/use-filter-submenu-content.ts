@@ -2,6 +2,7 @@ import type React from "react";
 import { useId, useRef, useState } from "react";
 
 import { isImeKey } from "../../../lib/ime-key";
+import { hasKeyModifier } from "../../../lib/key-modifier";
 import { foldSearchText } from "../../../lib/search-text";
 import type { FilterFieldConfig } from "../filter-types";
 import { scheduleFilterDomSync, scrollFilterOptionIntoView } from "./use-filter-context";
@@ -83,6 +84,8 @@ export function useFilterSubmenuContent<T = unknown>({
   const handleNavigationKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     event.stopPropagation();
     if (isImeKey(event)) return;
+    // A modified key edits the text or is a chord. It never moves the highlight.
+    if (hasKeyModifier(event)) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (filteredOptions.length > 0) {

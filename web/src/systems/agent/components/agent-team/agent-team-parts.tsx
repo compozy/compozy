@@ -146,14 +146,18 @@ export function AgentNowLine({
   return (
     <span
       className={cn(
-        "flex min-w-0 items-center gap-2",
+        "flex min-w-0 items-start gap-2",
         live ? "text-fg" : "text-muted-foreground",
         inCard ? "text-meta" : "text-small-body",
         inCard && tone === "working" && "text-success",
         inCard && tone === "needs-you" && "text-attn"
       )}
     >
-      {dot && !inCard ? <StatusDot className="shrink-0" size="sm" tone={dot} /> : null}
+      {dot && !inCard ? (
+        <span className="inline-flex h-lh shrink-0 items-center">
+          <StatusDot size="sm" tone={dot} />
+        </span>
+      ) : null}
       <span
         className={
           tone === "needs-you" || tone === "paused" ? "wrap-anywhere" : "line-clamp-2 wrap-anywhere"

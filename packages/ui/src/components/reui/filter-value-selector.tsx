@@ -3,6 +3,7 @@ import { useLocale } from "@compozy/i18n/react";
 import type * as React from "react";
 
 import { isImeKey } from "../../lib/ime-key";
+import { hasKeyModifier } from "../../lib/key-modifier";
 import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { ButtonGroupText } from "../button-group";
@@ -93,6 +94,8 @@ function SelectOptionsMenuContent<T = unknown>({
             onKeyDown={event => {
               event.stopPropagation();
               if (isImeKey(event)) return;
+              // A modified key edits the text or is a chord. It never moves the highlight.
+              if (hasKeyModifier(event)) return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 moveHighlight(

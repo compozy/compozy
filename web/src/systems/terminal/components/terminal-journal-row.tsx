@@ -4,6 +4,7 @@ import { Play } from "@compozy/ui/icons";
 
 import {
   Button,
+  hasKeyModifier,
   OwnerAvatar,
   Pill,
   TableCell,
@@ -108,7 +109,7 @@ export function TerminalJournalRow({
       // reachable by Tab, chosen by Enter or Space. A click-only row hides the
       // journal from anyone not using a mouse.
       onKeyDown={event => {
-        if (event.target !== event.currentTarget) return;
+        if (event.target !== event.currentTarget || hasKeyModifier(event)) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           const sibling =
