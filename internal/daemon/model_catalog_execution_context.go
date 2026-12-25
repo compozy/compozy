@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/modelcatalog"
 	"github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/store"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type modelCatalogDefaultExecutionContextSetter interface {
@@ -115,4 +116,20 @@ func (r *modelCatalogRuntime) activeCatalogExecutionContexts(
 	)
 	r.executionContextMu.Unlock()
 	return active, nil
+}
+
+// Deleted registrations leave the sweep. A temporarily inaccessible root may recover on a later refresh.
+func (r *modelCatalogRuntime) skipUnavailableWorkspace(scope modelcatalog.CatalogExecutionContext, err error) bool {
+	if scope.WorkspaceID == "" || err == nil {
+		return false
+	}
+	if !errors.Is(err, workspacepkg.ErrWorkspaceNotFound) {
+		return workspacepkg.IsRootUnavailable(err)
+	}
+	r.executionContextMu.Lock()
+	defer r.executionContextMu.Unlock()
+	maps.DeleteFunc(r.executionContexts, func(_ string, remembered modelcatalog.CatalogExecutionContext) bool {
+		return remembered.WorkspaceID == scope.WorkspaceID
+	})
+	return true
 }

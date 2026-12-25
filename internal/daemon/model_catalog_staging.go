@@ -93,7 +93,7 @@ func (r *modelCatalogRuntime) stageModelCatalogGeneration(
 	if err != nil {
 		return stagedModelCatalogGeneration{}, err
 	}
-	if err := refreshStagedLive(ctx, plan, live, contexts, now); err != nil {
+	if err := r.refreshStagedLive(ctx, plan, live, contexts, now); err != nil {
 		return stagedModelCatalogGeneration{}, err
 	}
 	return stagedModelCatalogGeneration{
@@ -127,47 +127,63 @@ func (r *modelCatalogRuntime) refreshStagedConfig(
 	return nil
 }
 
-func refreshStagedLive(
+func (r *modelCatalogRuntime) refreshStagedLive(
 	ctx context.Context,
 	plan *modelcatalog.RefreshPlan,
 	live stagedLiveProviderConfigs,
 	executionContexts []modelcatalog.CatalogExecutionContext,
 	now time.Time,
 ) error {
-	for _, executionContext := range executionContexts {
-		for _, providerID := range live.changed {
-			previous := live.previous[providerID]
-			if previous != nil && !live.sources[providerID].CanReuseHistory(previous) {
-				previous = nil
-			}
-			previousExecutionContext, err := previousLiveExecutionContext(
-				ctx,
-				previous,
-				executionContext,
-			)
-			if err != nil {
-				return fmt.Errorf(
-					"daemon: resolve prior live model catalog context for %q: %w",
-					providerID,
-					err,
-				)
-			}
-			statuses, refreshErr := plan.Refresh(ctx, live.sources[providerID], modelcatalog.RefreshOptions{
-				ProviderID:               providerID,
-				ExecutionContext:         executionContext,
-				PreviousExecutionContext: previousExecutionContext,
-				Force:                    true,
-				Now:                      now,
-			})
-			if refreshErr == nil {
+	for _, scope := range executionContexts {
+		if err := refreshLiveContext(ctx, plan, live, scope, now); err != nil {
+			if ctx.Err() == nil && r.skipUnavailableWorkspace(scope, err) {
 				continue
 			}
-			if ctx.Err() != nil {
-				return fmt.Errorf("daemon: reconcile live model catalog provider %q: %w", providerID, ctx.Err())
-			}
-			if !recordedLiveRefreshFailure(statuses, providerID) {
-				return fmt.Errorf("daemon: reconcile live model catalog provider %q: %w", providerID, refreshErr)
-			}
+			return err
+		}
+	}
+	return nil
+}
+
+func refreshLiveContext(
+	ctx context.Context,
+	plan *modelcatalog.RefreshPlan,
+	live stagedLiveProviderConfigs,
+	executionContext modelcatalog.CatalogExecutionContext,
+	now time.Time,
+) error {
+	for _, providerID := range live.changed {
+		previous := live.previous[providerID]
+		if previous != nil && !live.sources[providerID].CanReuseHistory(previous) {
+			previous = nil
+		}
+		previousExecutionContext, err := previousLiveExecutionContext(
+			ctx,
+			previous,
+			executionContext,
+		)
+		if err != nil {
+			return fmt.Errorf(
+				"daemon: resolve prior live model catalog context for %q: %w",
+				providerID,
+				err,
+			)
+		}
+		statuses, refreshErr := plan.Refresh(ctx, live.sources[providerID], modelcatalog.RefreshOptions{
+			ProviderID:               providerID,
+			ExecutionContext:         executionContext,
+			PreviousExecutionContext: previousExecutionContext,
+			Force:                    true,
+			Now:                      now,
+		})
+		if refreshErr == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("daemon: reconcile live model catalog provider %q: %w", providerID, ctx.Err())
+		}
+		if !recordedLiveRefreshFailure(statuses, providerID) {
+			return fmt.Errorf("daemon: reconcile live model catalog provider %q: %w", providerID, refreshErr)
 		}
 	}
 	return nil

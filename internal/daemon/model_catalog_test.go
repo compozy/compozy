@@ -35,6 +35,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/gin-gonic/gin"
 )
 
@@ -5259,6 +5260,82 @@ func TestVertexModelCatalogGeneration(t *testing.T) {
 			}
 		}
 	})
+	t.Run(
+		"Should apply edits while retiring deleted workspaces and retaining unavailable roots for retry",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := testHomePaths(t)
+			db, err := openDaemonTestGlobalDBAtPath(ctx, home.DatabaseFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			provider := compozyconfig.BuiltinProviders()["claude"]
+			provider.Command, provider.CommandIsBuiltin = "synthetic-acp", false
+			provider.Vertex = &compozyconfig.ProviderVertexConfig{Project: "active-project", Location: "global"}
+			root := t.TempDir()
+			probe := &vertexCatalogProbe{}
+			live, err := modelcatalog.NewLiveProviderSource("claude", provider, &modelcatalog.LiveProviderSourcesConfig{
+				HomePaths: home, ACPProbe: probe,
+				WorkspaceDir: func(_ context.Context, id string) (string, error) {
+					switch id {
+					case "removed":
+						return "", workspacepkg.ErrWorkspaceNotFound
+					case "offline":
+						return "", workspacepkg.ErrWorkspaceRootMissing
+					default:
+						return root, nil
+					}
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			service, err := modelcatalog.NewService(db, []modelcatalog.Source{live}, modelcatalog.MergeOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := service.NewRefreshPlan()
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := &modelCatalogRuntime{}
+			for _, id := range []string{"removed", "offline", "working"} {
+				r.rememberCatalogExecutionContext(modelcatalog.CatalogExecutionContext{
+					Scope: modelcatalog.ExecutionScopeWorkspace, WorkspaceID: id, ProfileID: store.DefaultProfileID,
+				})
+			}
+			staged := stagedLiveProviderConfigs{
+				sources: map[string]*modelcatalog.LiveProviderSource{"claude": live}, changed: []string{"claude"},
+			}
+			if err := r.refreshStagedLive(
+				ctx,
+				plan,
+				staged,
+				r.catalogExecutionContexts(),
+				time.Now().UTC(),
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := service.CommitRefreshPlan(ctx, plan); err != nil {
+				t.Fatal(err)
+			}
+			kept := r.catalogExecutionContexts()
+			if len(kept) != 2 || kept[0].WorkspaceID != "offline" || kept[1].WorkspaceID != "working" {
+				t.Fatalf("remembered contexts = %v", kept)
+			}
+			probe.mu.Lock()
+			defer probe.mu.Unlock()
+			if !slices.Equal(probe.dirs, []string{root}) {
+				t.Fatalf("unexpected discovery directories: %v", probe.dirs)
+			}
+		},
+	)
 	for _, transition := range []string{"backend", "project", "credential"} {
 		t.Run("Should not transfer old account availability after a failed "+transition+" change", func(t *testing.T) {
 			t.Parallel()
@@ -5347,6 +5424,7 @@ func TestVertexModelCatalogGeneration(t *testing.T) {
 }
 
 type vertexCatalogProbe struct {
+	dirs []string
 	mu   sync.Mutex
 	fail bool
 }
@@ -5355,10 +5433,11 @@ var _ modelcatalog.ACPModelProbe = (*vertexCatalogProbe)(nil)
 
 func (p *vertexCatalogProbe) InspectModels(
 	_ context.Context,
-	_ modelcatalog.ACPModelProbeRequest,
+	req modelcatalog.ACPModelProbeRequest,
 ) (acp.SessionModelInspection, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.dirs = append(p.dirs, req.Cwd)
 	if p.fail {
 		return acp.SessionModelInspection{}, errors.New("probe offline")
 	}

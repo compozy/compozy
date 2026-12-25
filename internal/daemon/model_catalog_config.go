@@ -9,6 +9,7 @@ import (
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/modelcatalog"
+	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
 type modelCatalogMergeOptionsUpdater interface {
@@ -96,7 +97,10 @@ func (d *Daemon) modelCatalogLiveSources(
 				return "", err
 			}
 			if ws.ID != id {
-				return "", errors.New("daemon: catalog workspace identity changed")
+				return "", fmt.Errorf(
+					"daemon: catalog workspace identity changed: %w",
+					workspacepkg.ErrWorkspaceNotFound,
+				)
 			}
 			return ws.RootDir, nil
 		},
