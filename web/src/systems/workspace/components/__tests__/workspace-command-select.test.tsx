@@ -57,11 +57,7 @@ describe("WorkspaceCommandSelect", () => {
       </UIProvider>
     );
 
-    expect(screen.getByTestId("workspace-switcher")).toHaveAttribute(
-      "aria-labelledby",
-      "workspace-field-label"
-    );
-    expect(screen.getByRole("button", { name: "Workspace" })).toBeInTheDocument();
+    expect(screen.getByTestId("workspace-switcher")).toHaveAccessibleName("Workspace alpha");
   });
 
   it("Should show No workspace and disable the trigger when the registry is empty", () => {

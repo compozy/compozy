@@ -39,6 +39,8 @@ export interface AgentCommandSelectProps {
   loading?: boolean;
   /** The catalog could not load; its message remains visible in the command empty state. */
   error?: string | null;
+  /** Names the field for a screen reader, which then reads the agent after it. */
+  fieldLabel?: string;
   triggerTestId?: string;
   triggerId?: string;
   className?: string;
@@ -296,6 +298,7 @@ export function AgentCommandSelect({
   disabled,
   loading = false,
   error,
+  fieldLabel,
   triggerTestId,
   triggerId,
   className,
@@ -322,6 +325,7 @@ export function AgentCommandSelect({
     <CommandSelect open={open} onOpenChange={next => setOpen(next)}>
       <CommandSelectTrigger
         id={triggerId}
+        fieldLabel={fieldLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={loading || undefined}

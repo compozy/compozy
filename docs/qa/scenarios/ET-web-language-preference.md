@@ -28,6 +28,10 @@ overlaps: ET-web-theme-toggle-persists; ET-web-session-composer-text-entry; ET-s
 10. Verify the original turn ID, draft, transcript, active project, and side panel. Check localized dates, counts, and relative times.
 11. Change the language during an approval request. Check that the original request, path, and provider text remain.
 12. Resolve the request once. Verify that the language change created no approval grant or extra prompt.
+13. In Settings > Appearance, use a screen reader on Language and on the font pickers. Each one reads its
+    name and then its value, for example "Language English".
 
 The Playwright suite in `web/e2e/__tests__/language.spec.ts` captures the menu and Appearance in both languages, themes, and widths.
 It also captures an active draft and a pending approval. Inspect the CI images before recording a verdict.
+
+QA impact 2026-12-24: step 13 is new and is not walked.

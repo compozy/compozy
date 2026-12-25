@@ -57,6 +57,7 @@ export function AgentTarget({
           agents={agents}
           disabled={agentLocked}
           error={agentsError}
+          fieldLabel={m.automation_agent({}, { locale })}
           loading={agentsLoading}
           onChange={next => form.onAgentChange(next ?? "")}
           triggerId="automation-agent"

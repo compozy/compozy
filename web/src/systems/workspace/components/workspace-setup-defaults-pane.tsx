@@ -97,6 +97,7 @@ export function WorkspaceSetupDefaultsPane({ setup, defaults }: WorkspaceSetupDe
               agents={agents}
               clearLabel={m.workspace_no_default_agent({}, { locale })}
               disabled={disabled || agentsUnavailable}
+              fieldLabel={m.workspace_default_agent({}, { locale })}
               onChange={next => setup.setDefaultAgent(next ?? "")}
               placeholder={agentPlaceholder(defaults.agents.state, agents.length, locale)}
               triggerId="workspace-setup-default-agent"

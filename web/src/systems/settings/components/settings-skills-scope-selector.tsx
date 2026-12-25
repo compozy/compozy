@@ -92,6 +92,7 @@ export function SettingsSkillsScopeSelector({
                   agents={agents}
                   value={selection.agentName || null}
                   onChange={next => onSelectAgent(next ?? "")}
+                  fieldLabel={m.settings_forms_agent({}, { locale })}
                   triggerTestId="settings-agent-select"
                   className="w-56 max-w-full"
                   placeholder={m.settings_forms_select_an_agent({}, { locale })}
