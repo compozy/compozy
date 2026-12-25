@@ -4,14 +4,11 @@ import { useEffect, useState } from "react";
 
 import { loadGithubStars } from "@/components/site/github-stars-api";
 
-const OWNER = "compozy";
-const REPO = "compozy";
-
 /** One request per page load, shared by every component that shows the count. */
 let pending: Promise<number | null> | null = null;
 
 function starCount(): Promise<number | null> {
-  pending ??= loadGithubStars(OWNER, REPO, new AbortController().signal).catch(error => {
+  pending ??= loadGithubStars().catch(error => {
     console.warn("GitHub star count unavailable", error);
     pending = null;
     return null;
