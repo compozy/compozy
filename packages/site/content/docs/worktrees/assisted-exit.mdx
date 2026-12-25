@@ -69,6 +69,15 @@ terminal completed, failed, or canceled event. Cancel only that operation:
 compozy worktree exit-cancel feature-auth --workspace . --op wtexit_01... -o json
 ```
 
+A commit and a push run the Git hooks of your repository. `worktree.exit_hook_output` shows what the
+hooks print during both steps. Each Git command has 15 minutes to finish. After that limit, the
+operation fails and the message says that Git did not finish. Make the hooks faster, or run the
+command in a terminal. When you cancel, or when the limit ends, CompozyOS first asks Git to stop.
+Git can then remove its own lock files, so the next command in the repository works.
+
+A push publishes the branch under its own name, also when an older Worktree still has the base branch
+as its upstream.
+
 ### 4. Open or view the pull request
 
 Read the plan again after push. If `open_pr` is enabled, use its `base`, forge vocabulary, draft
@@ -80,8 +89,20 @@ compozy worktree pr feature-auth --workspace . \
   --base main --draft -o json
 ```
 
+`base` is always the name of a branch on the remote. A Worktree can start from `origin/main`, a tag, or
+a commit. The plan then uses the matching branch, or the default branch of the repository when the
+start point is not a branch. If GitHub refuses the pull request, the error includes the reason that
+GitHub gives.
+
 Creating the same open pull request again returns the existing one. If the plan offers `view_pr`,
 use its URL instead of trying to create another.
+
+### 5. Read the cleanup evidence
+
+The plan also reports in `cleanup` if the Worktree is safe to remove. Commits that no remote branch and
+no other local branch holds block it, for example with `2 commits are not pushed yet.` A remote branch
+with the same name is not proof, because it can be older than your last commit. See
+[Removal and recovery](/docs/worktrees/removal-and-recovery).
 
 ## GitHub provider setup
 

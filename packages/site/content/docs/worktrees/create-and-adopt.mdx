@@ -49,6 +49,10 @@ Use `--branch <branch>` to choose the new branch, `--existing-branch <branch>` t
 branch, or `--path <absolute-path>` to override managed placement. A new branch base resolves from
 `--base`, the repository's remote default, then the current branch.
 
+A new branch does not track a base that has another name, such as `origin/main`. Its first push creates
+`origin/<branch>` and sets it as the upstream. To bring in later changes of the base, name it, for
+example `git pull origin main`.
+
 ### 3. Wait for readiness
 
 ```bash

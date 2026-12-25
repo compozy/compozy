@@ -67,6 +67,9 @@ not count as unpushed removal risk. This includes cherry-picked and rebased land
 commit IDs, even without an upstream or PR. Genuinely unique commits remain protected. Remote
 evidence uses locally available refs; fetch recent remote changes before retrying if needed.
 
+New files that Git does not track yet count as changed files. CompozyOS counts them even when the Git
+setting `status.showUntrackedFiles` hides them from `git status`. Ignored files do not count.
+
 Dirty or unpushed work returns a structured conflict instead of deleting it:
 
 ```json

@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: A clean worktree removes after one confirm that quotes the record label and states the branch is not deleted. A dirty or unpushed worktree refuses with quantified risk rows (changed files, ± lines, unpushed commits) and offers the assisted exit as the primary; force is a ghost-danger doorway after Cancel that leads to a second confirm re-stating the quantities. A bound idle session is reported as stopping; a session mid-turn blocks removal outright. A branch that also exists on a remote downgrades to an informational note and single-step removal.
 entry_points: S15 Workspaces overview → worktree nest → Remove
-qa_status: skipped
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -119,3 +119,7 @@ in this scenario.
 At 320px, compare two targets with the same path prefix. Check each owner, operation and risk count, including a long error in a partially failed batch. Verify the delete-branch checkbox announces its own hint. Reach Cancel, Retry failed and Force remove when available. Do not confirm removal during visual review.
 
 In MissingResolution at 320 × 480, scroll to the final choices in both reading directions. Read the entire dismissal consequence and the requirement that the same repository be found at the expected path. Leave both actions untouched.
+
+2026-12-24 impact: set `status.showUntrackedFiles=no` in the repository, create a new file in a worktree,
+and select **Remove**. Verify that the dialog refuses with one changed file and that the file stays on
+disk. Repeat with a discovered worktree. **Force remove…** still deletes it after the second confirm.

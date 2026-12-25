@@ -52,6 +52,8 @@ Uma sessão ativa vinculada bloqueia a remoção com `worktree_session_active`. 
 
 O sistema desconsidera commits cujos patches já estejam na base de comparação, na branch padrão local ou em uma referência local de rastreamento remoto. Isso inclui integrações por cherry-pick ou rebase com IDs diferentes, mesmo sem upstream ou PR. Commits exclusivos continuam protegidos. As evidências remotas usam as referências disponíveis localmente. Se necessário, atualize essas referências com as mudanças remotas recentes antes de tentar novamente.
 
+Arquivos novos que o Git ainda não rastreia contam como arquivos alterados. O CompozyOS conta esses arquivos mesmo quando a configuração `status.showUntrackedFiles` do Git os oculta em `git status`. Arquivos ignorados não contam.
+
 Se houver alterações sem commit ou trabalho sem push, o sistema preserva o trabalho e retorna um conflito estruturado.
 
 ```json

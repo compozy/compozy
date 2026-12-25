@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: The assisted commit preview names untracked files, excludes ignored files, reports the bounded change summary, and commits exactly the full visible worktree state with the supplied or deterministic default message.
 entry_points: compozy worktree exit|commit -o json; GET .../exit; POST .../exit/actions
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -53,3 +53,8 @@ SQLite contention during initial boot must likewise defer recovery instead of ab
 is temporarily unavailable, retries back off; recovery stops polling after
 success and cancels/joins on shutdown or a later boot failure. A concurrent live delivery retains
 its receipt and completes once, without recovery releasing its fence or duplicating publication.
+
+2026-12-24 impact: set `status.showUntrackedFiles=no` in the repository and create a new file. Verify
+that the status counts it, that the plan names it in `untracked_files`, and that the commit includes it.
+Install a `pre-commit` hook that needs more than 30 seconds. Verify that the commit completes and that
+the hook output arrives while the hook runs.

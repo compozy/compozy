@@ -103,15 +103,19 @@ The daemon validates it at acceptance and again under the repository lock immedi
 Exact relative file paths use literal Git pathspecs; directories, traversal, Git metadata and symlink
 paths are refused. Selective commit preserves unrelated staged versions and untracked local task files.
 Accepted and terminal step events record the selected paths. A changed scope requires fresh review.
-An empty message becomes `Update N files`. Push sets `origin/<branch>` as upstream when needed. PR
-creation uses the serving `forge.provider` extension and returns an existing open PR instead of
+An empty message becomes `Update N files`. Push publishes `origin/<branch>` and sets it as upstream when
+needed, also when the current upstream is the base branch. The plan's `base` is a branch name on the
+remote, not a start point such as `origin/main`, a tag or a commit.
+PR creation uses the serving `forge.provider` extension and returns an existing open PR instead of
 duplicating it. Without a serving credentialed provider, the plan can still expose a browser compare
 URL but does not claim that CompozyOS can create the PR.
 
 Each action returns a durable `op_id` and continues after the request disconnects. Follow
 `GET /api/workspaces/{workspace_id}/worktrees/{worktree_id}/stream` for replayable step events,
-including bounded redacted `worktree.exit_hook_output` chunks during commit. Cancel
-only the intended running operation with `compozy worktree exit-cancel <ref> --op <op_id>`; a stale or
+including bounded redacted `worktree.exit_hook_output` chunks during commit and push. Each Git command
+of a commit or push has 15 minutes, so do not repeat an action whose hooks still run. Other changes to
+worktrees of the same repository wait during that time.
+Cancel only the intended running operation with `compozy worktree exit-cancel <ref> --op <op_id>`; a stale or
 finished id is a no-op and cannot cancel a later action.
 
 HTTP and UDS expose the same exit contract at `GET .../exit`, `POST .../exit/actions`, and
@@ -127,8 +131,10 @@ native session owns caller identity.
 ## Cleanup
 
 Inspect the exit plan's cleanup evidence before removal. Local evidence proves whether commits exist
-elsewhere; fresh forge state can prove a PR merged. Removal preserves operator-owned branches and Git
-history. The narrow exception is an unchanged runtime-owned per-run branch: CompozyOS compare-deletes
+elsewhere; fresh forge state can prove a PR merged. `cleanup.blocker` gives the number of commits that
+are not pushed yet. A remote branch with the same name does not make them safe. New files that Git does
+not track block removal, also when `status.showUntrackedFiles` hides them from `git status`.
+Removal preserves operator-owned branches and Git history. The narrow exception is an unchanged runtime-owned per-run branch: CompozyOS compare-deletes
 it only while it still points at the recorded creation commit and emits `worktree.branch_reclaimed`.
 Removal excludes commits whose patches are already present in the comparison base, local default branch, or a local
 remote-tracking ref, including cherry-picked or rebased landings with different commit IDs.

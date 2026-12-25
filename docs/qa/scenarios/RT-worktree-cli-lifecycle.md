@@ -6,7 +6,7 @@ persona: Ada
 journey: J-worktree-management
 expected: Creating, cancelling, adopting, listing, inspecting, refreshing status, executing or cancelling an assisted exit, refusing an unsafe removal, forcing removal, and dismissing through `compozy worktree` never falls back to the workspace root; every `<ref>` verb behaves the same for a name or ID, returns truthful structured output and deterministic exit codes, and remove → dismiss makes the old name reusable without losing ID-addressed history.
 entry_points: compozy worktree list|create|cancel|adopt|inspect|status|exit|commit|push|pr|exit-cancel|remove|dismiss -o json|jsonl
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260814-worktree-mutation-output-loses-identity
 fix_status: fixed
 retest_status: pass
@@ -88,3 +88,9 @@ files, state and hook counts. Omit `--dry-run` and confirm one refusal does not 
 partial failure exits nonzero, and singular JSON receipts remain unchanged. Repeat a failed
 `removing` target by ID without restarting. The existing CLI and real-Git lifecycle suites own
 coverage; this revision uses CI only under the operator's local-verification prohibition.
+
+2026-12-24 impact: with `status.showUntrackedFiles=no` in the Git configuration and one new file in the
+checkout, `remove <ref>` and `remove --path <listed path>` must refuse with
+`worktree_dirty_requires_force` and keep the file. Cancel a creation while its setup command holds a
+lock file. The setup command gets time to delete the file before it stops. Start the daemon without Git
+on the PATH, install Git, and verify that worktree commands work without a daemon restart.

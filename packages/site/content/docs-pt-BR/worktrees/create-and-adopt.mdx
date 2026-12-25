@@ -42,6 +42,8 @@ O sistema aceita a solicitação antes de terminar as operações no sistema de 
 
 Use `--branch <branch>` para escolher a nova branch, `--existing-branch <branch>` para vincular uma branch existente ou `--path <absolute-path>` para substituir o caminho gerenciado. Para escolher a base de uma branch nova, o sistema considera `--base`, o padrão remoto do repositório e a branch atual, nessa ordem.
 
+Uma branch nova não rastreia uma base com outro nome, como `origin/main`. O primeiro push cria `origin/<branch>` e a define como upstream. Para trazer mudanças posteriores da base, informe o nome dela, por exemplo `git pull origin main`.
+
 ### 3. Aguarde a conclusão
 
 ```bash
