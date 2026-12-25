@@ -36,3 +36,7 @@ At 360 px and desktop width, try a schedule, event and webhook. Confirm choices 
 stack in the narrow pane. Add two conditions, leave a value empty and tab through field, value and
 remove. Check the error remains under its row. Expand Options with reduced motion and preview a
 long webhook URL. Compare the full wrapped URL with the copied value.
+
+QA impact 2026-12-25: not walked. Connect a second computer. A schedule numbers its steps 01 Name,
+02 Where it runs, 03 Starts and 04 Does. An event numbers them 01 Name, 02 Starts, 03 Only if and
+04 Does. No number shows twice. Without a second computer, a schedule has three steps.

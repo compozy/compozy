@@ -2,6 +2,7 @@ import { useState, type RefObject } from "react";
 
 import { EntityDialogBody } from "@compozy/ui";
 
+import { useAutomationComputerStep } from "../../hooks/use-automation-computer-step";
 import { useAutomationForm, type AutomationFormModel } from "../../hooks/use-automation-form";
 import { useAutomationOptionsFold } from "../../hooks/use-automation-options-fold";
 import {
@@ -58,7 +59,7 @@ function splitSubmitError(
     : { nameError: null, dialogError: error };
 }
 
-/** Name → Starts → Only if → Does → Options, with the live sentence and the preview swap. */
+/** Name → Where → Starts → Only if → Does → Options, with the live sentence and the preview swap. */
 export function AutomationForm(props: AutomationFormProps) {
   const { draft, isPending, mode, section } = props;
   const form = useAutomationForm({
@@ -134,8 +135,9 @@ function AutomationFormFields({
   optionsRef: RefObject<HTMLDivElement | null>;
 }) {
   const { draft, mode } = formProps;
+  const hasComputerStep = useAutomationComputerStep();
   const hasConditions = draft.start !== "schedule";
-  const showWhere = draft.start === "schedule";
+  const showWhere = hasComputerStep && draft.start === "schedule";
   return (
     <>
       <AutomationNameSection error={nameError} name={draft.name} onName={form.onName} />
@@ -148,7 +150,7 @@ function AutomationFormFields({
           timeZone={form.timeZone}
         />
       ) : null}
-      <StartsSection draft={draft} form={form} mode={mode} />
+      <StartsSection draft={draft} form={form} mode={mode} number={showWhere ? 3 : 2} />
       {hasConditions ? <OnlyIfSection conditions={draft.conditions} form={form} /> : null}
       <DoesSection
         agents={formProps.agents ?? EMPTY_AGENTS}
@@ -158,7 +160,7 @@ function AutomationFormFields({
         form={form}
         lockedLoop={formProps.lockedLoop}
         mode={mode}
-        number={hasConditions ? 4 : 3}
+        number={hasConditions || showWhere ? 4 : 3}
       />
       <AutomationOptions
         draft={draft}
