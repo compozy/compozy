@@ -114,6 +114,23 @@ def _sum_active_tasks(tasks: dict):
     return queued, active
 
 
+def _execution_counts(payload):
+    """Prefer current counters. Only older daemons omit loop_executions."""
+    if "loop_executions" not in payload:
+        tasks = payload.get("tasks")
+        return _sum_active_tasks(tasks) if isinstance(tasks, dict) else (None, None)
+    loops = payload["loop_executions"]
+    if not isinstance(loops, dict):
+        return None, None
+    queued = strict_nonneg_int(loops.get("queue_depth_total"))
+    active = strict_nonneg_int(loops.get("active_executions"))
+    orphans = strict_nonneg_int(loops.get("active_orphan_executions"))
+    stuck = loops.get("stuck_executions", [])
+    if None in (queued, active, orphans) or not isinstance(stuck, list):
+        return None, None
+    return queued, active + orphans + len(stuck)
+
+
 def check_daemon_idle(
     runner=None,
     compozy_bin=None,
@@ -150,16 +167,14 @@ def check_daemon_idle(
             return closed_idle()
         raw_daemon = payload.get("daemon")
         raw_sessions = payload.get("sessions")
-        raw_tasks = payload.get("tasks")
         daemon = {} if raw_daemon is None else raw_daemon
         sessions = {} if raw_sessions is None else raw_sessions
-        tasks = {} if raw_tasks is None else raw_tasks
-        if not (isinstance(daemon, dict) and isinstance(sessions, dict) and isinstance(tasks, dict)):
+        if not (isinstance(daemon, dict) and isinstance(sessions, dict)):
             return closed_idle()
         daemon_status = str(daemon.get("status", "unknown") or "unknown")
         busy_by_badge = _sum_badge_counts(sessions.get("by_badge"))
         busy_by_status = _sum_status_counts(sessions.get("by_status"))
-        queued, active = _sum_active_tasks(tasks)
+        queued, active = _execution_counts(payload)
         if None in (busy_by_badge, busy_by_status, queued, active):
             return closed_idle()
         busy = max(busy_by_badge, busy_by_status)

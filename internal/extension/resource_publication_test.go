@@ -553,6 +553,34 @@ func (p coldManifestToolProvider) Resolve(
 // Owner: extension MCP publication. Canonical suite: resource_publication_test.go.
 func TestResolveManifestMCPServerInputs(t *testing.T) {
 	t.Parallel()
+	t.Run("Should pass only the configured Docker endpoint to the GitHub launcher", func(t *testing.T) {
+		t.Parallel()
+		manifest, err := LoadManifest(filepath.Join("..", "..", "catalog", "packages", "github"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, endpoint := range []string{"", "unix:///tmp/colima/docker.sock"} {
+			state := InputState{Values: map[string]InputValueRecord{
+				"github_personal_access_token": {Type: "secret", SecretRef: "vault:github", Active: true},
+			}}
+			if endpoint != "" {
+				raw, err := json.Marshal(endpoint)
+				if err != nil {
+					t.Fatal(err)
+				}
+				state.Values["docker_host"] = InputValueRecord{Type: "string", Value: raw, Active: true}
+			}
+			servers, err := ResolveManifestMCPServerResources(t.TempDir(), manifest, state, func(string) string { return "" })
+			if err != nil || len(servers) != 1 {
+				t.Fatalf("servers = %#v, %v", servers, err)
+			}
+			got, ok := servers[0].Env["DOCKER_HOST"]
+			if got != endpoint || ok != (endpoint != "") || servers[0].SecretEnv["GITHUB_PERSONAL_ACCESS_TOKEN"] != "vault:github" {
+				t.Fatalf("GitHub launch config = %+v", servers[0])
+			}
+		}
+	})
+
 	t.Run("Should apply scoped multi-server bindings without interpreting user templates [UT-057]", func(t *testing.T) {
 		t.Parallel()
 		manifest := &Manifest{Inputs: []ManifestInput{

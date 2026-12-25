@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	extensionpkg "github.com/compozy/compozy/internal/extension"
 	"github.com/compozy/compozy/internal/marketplace"
 	"github.com/compozy/compozy/internal/registry"
 )
@@ -159,7 +160,18 @@ func TestPublishCatalog(t *testing.T) {
 			}
 		}
 	})
-	t.Run("Should publish changed package content instead of retaining old artifact bytes", func(t *testing.T) {
+	t.Run("Should reject retired hooks and tool IDs", func(t *testing.T) {
+		t.Parallel()
+		for _, resources := range []extensionpkg.ResourcesConfig{
+			{Hooks: []extensionpkg.HookConfig{{Event: "task.needs_attention"}}},
+			{Tools: map[string]extensionpkg.ToolConfig{"old": {ID: "compozy__task_list"}}},
+		} {
+			if err := validateCurrentResources(&extensionpkg.Manifest{Name: "example", Resources: resources}); err == nil {
+				t.Fatalf("retired resource accepted: %+v", resources)
+			}
+		}
+	})
+	t.Run("Should require a new version for changed package content", func(t *testing.T) {
 		t.Parallel()
 
 		changedSource := t.TempDir()
@@ -174,10 +186,29 @@ func TestPublishCatalog(t *testing.T) {
 			t.Fatal(err)
 		}
 		changedOutput := t.TempDir()
+		before := readPublishedExtensions(t, source)["herdr-bridge"]
+		err := run(t.Context(), []string{"publish", changedSource, changedOutput}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "herdr-bridge") || !strings.Contains(err.Error(), before.Version) {
+			t.Fatalf("unchanged version error = %v", err)
+		}
+		filename, err := curatedArtifactFilename(before.ArtifactURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if digest, err := marketplace.DigestFile(filepath.Join(changedSource, "artifacts", filename)); err != nil || digest != before.DigestSHA256 {
+			t.Fatalf("previous artifact changed: %q, %v", digest, err)
+		}
+		manifestPath := filepath.Join(changedSource, "packages", "herdr-bridge", "extension.toml")
+		raw, err := os.ReadFile(manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifestPath, bytes.Replace(raw, []byte(before.Version), []byte("99.0.0"), 1), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if err := run(t.Context(), []string{"publish", changedSource, changedOutput}, io.Discard); err != nil {
 			t.Fatal(err)
 		}
-		before := readPublishedExtensions(t, source)["herdr-bridge"]
 		after := readPublishedExtensions(t, changedOutput)["herdr-bridge"]
 		if after.DigestSHA256 == "" || after.DigestSHA256 == before.DigestSHA256 {
 			t.Fatal("changed package did not publish a new artifact digest")
