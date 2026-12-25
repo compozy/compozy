@@ -95,7 +95,7 @@ export function AgentTeamRow({
       <ListingRow.Trail className="ms-auto max-w-full justify-end gap-2 @max-md/listing-row:flex-nowrap @min-2xl/listing-row:gap-3">
         {alwaysOn ? (
           <>
-            <div className="flex min-w-20 flex-col items-end gap-0.5 @min-2xl/listing-row:flex-row @min-2xl/listing-row:items-center @min-2xl/listing-row:gap-3">
+            <div className="flex min-w-20 flex-col items-end gap-1.5 @min-2xl/listing-row:flex-row @min-2xl/listing-row:items-center @min-2xl/listing-row:gap-3">
               <AgentPlaceChips member={member} />
               <RowPulse member={member} pulseRead={pulseRead} />
             </div>

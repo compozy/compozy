@@ -39,7 +39,7 @@ export function ReadOnlyNotice({ agent }: { agent: AgentPayload }) {
   const locale = useLocale();
 
   return (
-    <Alert variant="info">
+    <Alert data-testid="agent-read-only-notice" variant="info">
       <Info aria-hidden="true" className="size-4" />
       <AlertDescription>
         {m.agent_editors_format_agent_owner_owns_this_agent_so_you(

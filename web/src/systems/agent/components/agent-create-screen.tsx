@@ -179,6 +179,10 @@ function AgentCreateMain({
       ) : null}
       {submitError || errors.scope ? (
         <Alert data-testid="agent-create-submit-error" variant="destructive">
+          <CircleAlert aria-hidden="true" className="size-4" />
+          {submitError ? (
+            <AlertTitle>{m.agent_couldnt_create_this_agent({}, { locale })}</AlertTitle>
+          ) : null}
           <AlertDescription>{submitError ?? errors.scope}</AlertDescription>
         </Alert>
       ) : null}

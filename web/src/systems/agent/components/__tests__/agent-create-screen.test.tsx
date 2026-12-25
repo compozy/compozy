@@ -603,9 +603,9 @@ describe("AgentCreateScreen", () => {
   it("Should retain the draft and stay open when the save fails", () => {
     renderScreen({ draft: validDraft(), submitError: "agent definition already exists" });
 
-    expect(screen.getByTestId("agent-create-submit-error")).toHaveTextContent(
-      "agent definition already exists"
-    );
+    const failure = screen.getByTestId("agent-create-submit-error");
+    expect(within(failure).getByText("Couldn't create this agent")).toBeVisible();
+    expect(within(failure).getByText("agent definition already exists")).toBeVisible();
     expect(screen.getByTestId("agent-create-name")).toHaveValue("Release Captain");
     expect(screen.getByTestId("submit-agent-create")).toBeEnabled();
   });

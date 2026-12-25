@@ -18,6 +18,8 @@ import {
   FieldHeader,
   HelpTip,
   Pill,
+  Skeleton,
+  SkeletonRegion,
   Switch,
   Time,
   toast,
@@ -97,7 +99,7 @@ export function CheckInSchedulesSection({
   return (
     <EditorCard className="gap-4">
       <div
-        className="flex flex-wrap items-center justify-between gap-2"
+        className="flex min-h-button-sm flex-wrap items-center justify-between gap-2"
         data-testid="active-schedules-card"
       >
         <FieldHeader>
@@ -108,16 +110,19 @@ export function CheckInSchedulesSection({
             {m.agent_editors_timed_checks_and_briefings_that_verify_connected_apps({}, { locale })}
           </HelpTip>
         </FieldHeader>
-        <Button
-          disabled={readOnly}
-          onClick={() => openModal()}
-          size="sm"
-          type="button"
-          variant="secondary"
-        >
-          <Plus aria-hidden="true" className="size-3.5" />
-          {m.agent_editors_add_schedule({}, { locale })}
-        </Button>
+        {/* An empty list offers the same action in its own body. */}
+        {schedules.isError || schedules.jobs.length > 0 ? (
+          <Button
+            disabled={readOnly}
+            onClick={() => openModal()}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            <Plus aria-hidden="true" className="size-3.5" />
+            {m.agent_editors_add_schedule({}, { locale })}
+          </Button>
+        ) : null}
       </div>
 
       {schedules.isError ? (
@@ -127,10 +132,24 @@ export function CheckInSchedulesSection({
             {m.agent_editors_retry({}, { locale })}
           </Button>
         </div>
+      ) : schedules.isLoading ? (
+        <SkeletonRegion
+          className="flex flex-col gap-3"
+          label={m.agent_editors_loading_schedules({}, { locale })}
+        >
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </SkeletonRegion>
       ) : schedules.jobs.length === 0 ? (
         <Empty
           action={
-            <Button disabled={readOnly} onClick={() => openModal()} size="sm" type="button">
+            <Button
+              disabled={readOnly}
+              onClick={() => openModal()}
+              size="sm"
+              type="button"
+              variant="secondary"
+            >
               <Plus aria-hidden="true" className="size-3.5" />
               {m.agent_editors_add_schedule({}, { locale })}
             </Button>
