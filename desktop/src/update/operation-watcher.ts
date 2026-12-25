@@ -11,6 +11,14 @@ function isMissingFile(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+/** Reads the operation from the file data. `null` is a file that is too large to read. */
+function decodeOperation(data: Buffer | null): UpdateOperation {
+  if (!data || data.byteLength > MAXIMUM_OPERATION_BYTES) {
+    throw new Error("The update operation exceeds its size limit.");
+  }
+  return parseUpdateOperation(JSON.parse(data.toString("utf8")) as unknown);
+}
+
 export class OperationWatcher {
   readonly #path: string;
   readonly #pollIntervalMs: number;
@@ -27,6 +35,8 @@ export class OperationWatcher {
   #rerunForce = false;
   #lastRevision = "";
   #lastStatKey = "";
+  /** The file version that is not a valid operation. A new read helps only after it changes. */
+  #unreadableStatKey = "";
 
   constructor(options: {
     path: string;
@@ -124,19 +134,21 @@ export class OperationWatcher {
   }
 
   async #readOnce(force: boolean): Promise<void> {
-    let statKey = "";
     try {
       const info = await stat(this.#path);
-      if (info.size > MAXIMUM_OPERATION_BYTES) {
-        throw new Error("The update operation exceeds its size limit.");
-      }
-      statKey = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+      const statKey = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
+      if (statKey === this.#unreadableStatKey) return;
       if (!force && !this.#pendingRetry && statKey === this.#lastStatKey) return;
-      const data = await readFile(this.#path);
-      if (data.byteLength > MAXIMUM_OPERATION_BYTES) {
-        throw new Error("The update operation exceeds its size limit.");
+      const data = info.size > MAXIMUM_OPERATION_BYTES ? null : await readFile(this.#path);
+      let operation: UpdateOperation;
+      try {
+        operation = decodeOperation(data);
+      } catch (error) {
+        this.#unreadableStatKey = statKey;
+        this.#pendingRetry = false;
+        this.#onError(error instanceof Error ? error : new Error(String(error)));
+        return;
       }
-      const operation = parseUpdateOperation(JSON.parse(data.toString("utf8")) as unknown);
       const revision = `${operation.operation_id}:${operation.revision}`;
       if (revision === this.#lastRevision && !this.#pendingRetry) {
         this.#lastStatKey = statKey;

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -409,6 +409,61 @@ describe("app update consumer", () => {
     ]);
   });
 
+  // Invariant: each progress report starts a process, so a download reports steps and its end.
+  // Owner: desktop update consumer. Canonical suite: app-update-consumer.test.ts.
+  it("Should report download progress in steps and not for each event", async () => {
+    let seconds = 0;
+    const reported: number[] = [];
+    let current = stagedOperation();
+    const next = () => (current = nextOperation(current));
+    const consumer = new AppUpdateConsumer({
+      currentVersion: "1.0.0",
+      transitions: {
+        acquire: async () => next(),
+        recover: async () => next(),
+        renew: async () => next(),
+        fence: async () => next(),
+        phase: async transition =>
+          (current = nextOperation(current, transition.phase, transition.percent)),
+        progress: async (_identity, percent) => {
+          reported.push(percent);
+          return next();
+        },
+        verifyArtifact: async () => next(),
+      },
+      installer: {
+        async download(_operation, onProgress) {
+          for (const [at, percent] of [
+            [0, 0],
+            [0, 1],
+            [0, 5],
+            [1, 5],
+            [2, 8],
+            [5, 8],
+            [6, 9],
+            [7, 13],
+            [7, 99],
+            [7, 100],
+            [7, 100],
+          ] as const) {
+            seconds = at;
+            await onProgress(percent);
+          }
+          return { artifactPath: "/tmp/app.zip", version: "1.1.0" };
+        },
+        async prepareInstall() {},
+        async quitAndInstall() {},
+      },
+      now: () => new Date(Date.UTC(2026, 7, 16, 0, 0, seconds)),
+      onError: error => {
+        throw error;
+      },
+    });
+    await consumer.handle(current);
+    consumer.stop();
+    expect(reported).toEqual([5, 8, 13, 99, 100]);
+  });
+
   // Invariant: an installer deadline settles the operation and a late I/O completion cannot install.
   // Owner: desktop update consumer. Canonical suite: app-update-consumer.test.ts.
   it.each(["download", "progressing-download", "download-limit", "handoff"] as const)(
@@ -717,6 +772,56 @@ describe("app update consumer", () => {
       expect(errors).toEqual([]);
     } finally {
       watcher.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("Should report an unreadable operation once and read it again after it changes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "compozy-operation-watcher-unreadable-"));
+    const path = join(directory, "update-operation.json");
+    const referencePath = join(directory, "reference.json");
+    const op = stagedOperation();
+    await writeFile(path, JSON.stringify({ ...op, percent: 101 }));
+    await writeFile(referencePath, JSON.stringify(op));
+    const delivered: (number | null)[] = [];
+    const errors: string[] = [];
+    let referencePolls = 0;
+    const interval = { pollIntervalMs: 20, idlePollIntervalMs: 20 };
+    const watcher = new OperationWatcher({
+      ...interval,
+      path,
+      onOperation: async operation => {
+        delivered.push(operation?.revision ?? null);
+        return true;
+      },
+      onError: error => errors.push(error.message),
+    });
+    // This watcher reads its file at each poll, so it counts the polls of the watcher under test.
+    const reference = new OperationWatcher({
+      ...interval,
+      path: referencePath,
+      onOperation: async () => {
+        referencePolls++;
+        return false;
+      },
+      onError: error => errors.push(error.message),
+    });
+    try {
+      watcher.start();
+      await expect.poll(() => errors).toEqual(["The update operation is invalid."]);
+      reference.start();
+      await expect.poll(() => referencePolls, { timeout: 5_000 }).toBeGreaterThan(4);
+      expect(errors).toEqual(["The update operation is invalid."]);
+      expect(delivered).toEqual([]);
+
+      const replacement = join(directory, "replacement.json");
+      await writeFile(replacement, JSON.stringify(op));
+      await rename(replacement, path);
+      await expect.poll(() => delivered).toEqual([op.revision]);
+      expect(errors).toEqual(["The update operation is invalid."]);
+    } finally {
+      watcher.stop();
+      reference.stop();
       await rm(directory, { recursive: true, force: true });
     }
   });
