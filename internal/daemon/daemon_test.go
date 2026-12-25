@@ -5671,6 +5671,41 @@ func TestShutdownRuntimeSessionsQuiescesReplyWatchesFirst(t *testing.T) {
 	}
 }
 
+type eventSummaryStopperFunc func(context.Context) error
+
+func (f eventSummaryStopperFunc) ShutdownEventSummaries(ctx context.Context) error {
+	return f(ctx)
+}
+
+// Invariant: the text that the observer holds for a live stream is stored after the last session stops, and a
+// failure of that write is reported. Owner: daemon shutdown suite.
+func TestShutdownRuntimeSessionsStoresHeldEventSummaries(t *testing.T) {
+	t.Run("Should store the held event summaries after the sessions stop", func(t *testing.T) {
+		d, err := New(WithLogger(discardLogger()))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		manager := &fakeSessionManager{infos: []*session.Info{{ID: "sess-a"}}}
+		stopsBeforeStore := 0
+		storeErr := errors.New("event summary store is busy")
+		targets := &shutdownTargets{
+			sessions: manager,
+			eventSummaries: eventSummaryStopperFunc(func(context.Context) error {
+				stopsBeforeStore = len(manager.stopWithCauseCalls)
+				return storeErr
+			}),
+		}
+		var errs []error
+		d.shutdownRuntimeSessions(testutil.Context(t), targets, &errs)
+		if stopsBeforeStore != 1 {
+			t.Fatalf("stopped sessions before the store = %d, want 1", stopsBeforeStore)
+		}
+		if err := errors.Join(errs...); !errors.Is(err, storeErr) {
+			t.Fatalf("shutdownRuntimeSessions() errors = %v, want %v", err, storeErr)
+		}
+	})
+}
+
 type preparedShutdownSessionManager struct {
 	*fakeSessionManager
 }

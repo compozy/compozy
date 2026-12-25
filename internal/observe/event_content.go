@@ -23,3 +23,26 @@ func observedEventContent(event acp.AgentEvent) []byte {
 		return nil
 	}
 }
+
+// isAgentActivity selects the events that [observability] enabled = false stops to record. The outcome of a turn,
+// permission and clarification requests, runtime warnings, and lifecycle events stay as the audit record.
+func isAgentActivity(eventType string) bool {
+	switch eventType {
+	case acp.EventTypeUserMessage,
+		acp.EventTypeSyntheticReentry,
+		acp.EventTypePromptDelivery,
+		acp.EventTypeAgentMessage,
+		acp.EventTypeThought,
+		acp.EventTypePlan,
+		acp.EventTypeToolCall,
+		acp.EventTypeToolResult,
+		acp.EventTypeUsage,
+		acp.EventTypeSystem,
+		acp.EventTypeNativeTask,
+		acp.EventTypeAvailableCommands,
+		acp.EventTypeRuntimeProgress:
+		return true
+	default:
+		return false
+	}
+}

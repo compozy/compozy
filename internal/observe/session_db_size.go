@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/searchdb"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 )
 
 // The measurement stats every session database on disk. Clients poll status each 10 seconds, so a shorter
@@ -147,6 +149,22 @@ func totalSessionDBSize(ctx context.Context, sessionsDir string) (int64, error) 
 		total += size
 	}
 
+	return total, nil
+}
+
+// globalDatabaseSize counts the main database and the two databases that the daemon keeps beside it.
+func globalDatabaseSize(path string) (int64, error) {
+	if strings.TrimSpace(path) == "" {
+		return 0, nil
+	}
+	var total int64
+	for _, file := range [3]string{path, telemetrydb.Path(path), searchdb.Path(path)} {
+		size, err := databaseSize(file)
+		if err != nil {
+			return 0, err
+		}
+		total += size
+	}
 	return total, nil
 }
 

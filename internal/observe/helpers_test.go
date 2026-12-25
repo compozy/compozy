@@ -23,6 +23,8 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/store/searchdb"
+	"github.com/compozy/compozy/internal/store/telemetrydb"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -173,6 +175,37 @@ func TestHealthFallsBackToRegistryWithoutSessionSource(t *testing.T) {
 	if len(health.Activities) != 1 || health.Activities[0].Status != "stalled" {
 		t.Fatalf("Health().Activities = %#v, want one stalled activity", health.Activities)
 	}
+}
+
+func TestGlobalDatabaseSize(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should count the telemetry and search databases beside the main database", func(t *testing.T) {
+		t.Parallel()
+
+		path := filepath.Join(t.TempDir(), store.GlobalDatabaseName)
+		var want int64
+		for index, file := range []string{
+			path,
+			telemetrydb.Path(path),
+			telemetrydb.Path(path) + "-wal",
+			searchdb.Path(path),
+			searchdb.Path(path) + "-shm",
+		} {
+			content := bytes.Repeat([]byte("x"), 1<<index)
+			if err := os.WriteFile(file, content, 0o600); err != nil {
+				t.Fatalf("WriteFile(%q) error = %v", file, err)
+			}
+			want += int64(len(content))
+		}
+		got, err := globalDatabaseSize(path)
+		if err != nil {
+			t.Fatalf("globalDatabaseSize() error = %v", err)
+		}
+		if got != want {
+			t.Fatalf("globalDatabaseSize() = %d, want %d", got, want)
+		}
+	})
 }
 
 func TestSessionDBSizeHelpers(t *testing.T) {

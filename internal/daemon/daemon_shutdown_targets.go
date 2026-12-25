@@ -9,10 +9,11 @@ type stdioMCPCloser interface {
 
 type shutdownTargets struct {
 	daemonRuntimeState
-	closeLogger func() error
-	infoPath    string
-	retention   observerRetentionStopper
-	stdioMCP    stdioMCPCloser
+	closeLogger    func() error
+	infoPath       string
+	retention      observerRetentionStopper
+	eventSummaries observerEventSummaryStopper
+	stdioMCP       stdioMCPCloser
 	// A failed manager shutdown still owns the shared database and singleton.
 	sessionShutdownIncomplete bool
 }
@@ -27,6 +28,9 @@ func (d *Daemon) snapshotShutdownTargetsLocked() shutdownTargets {
 	}
 	if stopper, ok := d.observer.(observerRetentionStopper); ok {
 		targets.retention = stopper
+	}
+	if stopper, ok := d.observer.(observerEventSummaryStopper); ok {
+		targets.eventSummaries = stopper
 	}
 	if d.mcpStdioPool != nil {
 		targets.stdioMCP = d.mcpStdioPool

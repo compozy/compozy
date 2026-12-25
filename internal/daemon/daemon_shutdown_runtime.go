@@ -218,4 +218,12 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 		targets.sessionShutdownIncomplete = true
 		*errs = append(*errs, err)
 	}
+	// The observer holds the last text of a live stream, so it stores that text while the database is open.
+	if targets.eventSummaries != nil {
+		appendWrappedError(
+			errs,
+			"daemon: store held event summaries",
+			targets.eventSummaries.ShutdownEventSummaries(ctx),
+		)
+	}
 }

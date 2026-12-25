@@ -128,7 +128,7 @@ func (o *Observer) Health(ctx context.Context) (Health, error) {
 		return Health{}, err
 	}
 
-	globalDBSize, err := databaseSize(o.registry.Path())
+	globalDBSize, err := globalDatabaseSize(o.registry.Path())
 	if err != nil {
 		return Health{}, fmt.Errorf("observe: measure global database size: %w", err)
 	}

@@ -26,12 +26,16 @@ func (o *Observer) writeObservedEventSummary(
 	event acp.AgentEvent,
 	timestamp time.Time,
 ) error {
+	eventType := strings.TrimSpace(event.Type)
+	if o.activityOff && isAgentActivity(eventType) {
+		return nil
+	}
 	correlation := event.Normalize()
 	summary := store.EventSummary{
 		ProfileID:        snapshot.profileID,
 		SessionID:        sessionID,
 		WorkspaceID:      snapshot.workspaceID,
-		Type:             strings.TrimSpace(event.Type),
+		Type:             eventType,
 		AgentName:        snapshot.agentName,
 		EventCorrelation: correlation,
 		ParentSessionID:  snapshot.parentSessionID,
@@ -41,7 +45,7 @@ func (o *Observer) writeObservedEventSummary(
 		Timestamp:        timestamp,
 	}
 	summary.SetContent(observedEventContent(event))
-	return o.registry.WriteEventSummary(ctx, summary)
+	return o.recordEventSummary(ctx, snapshot, event, summary)
 }
 
 func (o *Observer) writeObservedPermissionLog(
