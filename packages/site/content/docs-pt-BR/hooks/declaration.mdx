@@ -154,6 +154,8 @@ Cada família de eventos aceita apenas seus próprios campos de matcher.
 | `browser`        | `workspace_id`                                                                                                           |
 | `remote`         | nenhum                                                                                                                   |
 
+Só um hook em um `SKILL.md` pode definir `worktree_id`. `config.toml`, `AGENT.md` e manifestos de extensões não têm esse campo.
+
 A estrutura interna do matcher contém `agent_type`, mas nenhuma família de eventos atual aceita esse campo. Usá-lo em uma declaração causa falha na validação.
 
 O campo `compaction_trigger` aceita `requested` ou `agent`. Ele restringe um hook `context.pre_compact` ou `context.post_compact` às compactações solicitadas pelo CompozyOS ou às iniciadas pelo próprio agente. As solicitações do CompozyOS incluem Compactar agora, `compozy session compact`, a ferramenta `compozy__session_compact` e as solicitações de uma meta. Um valor vazio ou `*` aceita os dois casos. Como nos demais matchers de texto, a validação só verifica o padrão de curingas. Portanto, um valor diferente de `requested` ou `agent` é aceito, mas nunca corresponde a uma compactação. O matcher só se aplica aos dois eventos de `context`. Em outros eventos, a declaração falha na validação.

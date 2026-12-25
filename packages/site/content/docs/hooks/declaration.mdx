@@ -165,6 +165,9 @@ Each event family accepts only its own matcher fields:
 | `browser`        | `workspace_id`                                                                                                           |
 | `remote`         | none                                                                                                                     |
 
+Only a hook in a `SKILL.md` can set `worktree_id`. `config.toml`, `AGENT.md`, and extension manifests do
+not have this field.
+
 `agent_type` exists in the internal matcher struct, but no current event family accepts it. Setting
 it in a declaration fails validation.
 
