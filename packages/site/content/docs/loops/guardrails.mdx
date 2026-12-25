@@ -165,6 +165,9 @@ per-Loop config, or per-run overrides. The matching defaults take precedence ove
 Fan-out logical width is bounded by the node's required positive `max_fan_out`; only the
 `max_parallel` window materializes at once.
 
+The token budget counts all tokens that the run reports: its agents, its Goals, and the judges of
+its gates and of its definition of done. The cost meter uses the same total.
+
 When a set budget is exceeded during active work, `budget.on_exceeded` chooses the response:
 
 - `halt` (default) — end the run `exhausted`.

@@ -127,6 +127,8 @@ Cada limite de parada tem um **valor padrão por Loop**. Ele vem da definição,
 
 Se a próxima geração ultrapassar o limite efetivo, a execução termina em `exhausted` com o motivo `iteration_cap_exceeded`. Um limite positivo do contrato tem precedência sobre o padrão de reserva configurado. As [substituições por Loop e por execução](/docs/loops/configure#how-it-stores-and-merges) têm precedência sobre o contrato. Uma definição com `watch-source` usa o padrão de reserva de monitoramento. Se a única fonte de monitoramento for `watch-events`, a definição usa o padrão de entrega. Um limite efetivo de `0` aparece como `∞`. Para limitar o consumo, defina um orçamento de tokens ou tempo diferente de zero nos padrões correspondentes, na configuração do Loop ou nas substituições da execução. Os padrões correspondentes têm precedência sobre os orçamentos da definição. O valor positivo obrigatório de `max_fan_out` do nó limita a amplitude lógica da distribuição. Apenas a janela de `max_parallel` é criada de cada vez.
 
+O orçamento de tokens conta todos os tokens que a execução informa: os dos agentes, os das metas e os dos avaliadores das etapas de decisão e do critério de conclusão. O medidor de custo usa o mesmo total.
+
 Quando o trabalho ativo excede um orçamento configurado, `budget.on_exceeded` define a resposta.
 
 - `halt` (padrão) — encerra a execução em `exhausted`.

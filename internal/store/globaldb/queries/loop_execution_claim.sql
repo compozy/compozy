@@ -167,7 +167,11 @@ SET status = 'completed',
     claim_token = NULL,
     ended_at = sqlc.arg(ended_at),
     error = NULL,
-    result_json = sqlc.narg(result_json)
+    result_json = sqlc.narg(result_json),
+    tokens_used = CASE
+      WHEN sqlc.arg(tokens_used) > tokens_used THEN sqlc.arg(tokens_used)
+      ELSE tokens_used
+    END
 WHERE id = sqlc.arg(id)
   AND kind = 'coordinator'
   AND status IN ('claimed', 'starting', 'running')

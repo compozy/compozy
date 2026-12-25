@@ -98,6 +98,7 @@ func evaluateGateVerdict(
 	runtimeGate gate.Gate,
 	input gate.GateInput,
 ) (gate.Verdict, error) {
+	input.JudgeUsageReporter = coordinatorJudgeUsageReporter(ctx)
 	verdict, err := evaluator.Evaluate(ctx, runtimeGate, input)
 	if err != nil {
 		return gate.Verdict{}, err

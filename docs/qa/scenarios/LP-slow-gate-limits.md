@@ -30,6 +30,12 @@ last line, has the warning `command_output_truncated`, and that the daemon memor
 complete output. Print the `contains` text first and 50 MiB after it, with `expect: stdout_contains`.
 The gate must pass.
 
+### Judge tokens and the token budget
+
+Run a Loop whose gate uses an `agent-judge` criterion that reports its token use. Confirm that the
+token total and the cost meter of the run increase by the judge tokens after each gate. Set a token
+budget that only the judge can exceed and confirm that the run stops as `exhausted`.
+
 ### Work that ends during a gate
 
 Put a two-minute gate and a Goal of one minute in parallel branches of the same generation. Confirm

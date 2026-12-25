@@ -328,6 +328,70 @@ func TestGlobalDBApplyLoopCoordinatorPlanAtomicityAndFencing(t *testing.T) {
 		}
 	})
 
+	t.Run("Should count the judge tokens of a coordinator in its run", func(t *testing.T) {
+		t.Parallel()
+
+		const judgeTokens = 120
+		cases := []struct {
+			name       string
+			budget     int
+			failed     bool
+			wantStatus looppkg.Status
+		}{
+			{name: "Should continue below the token budget", budget: 121, wantStatus: looppkg.StatusRunning},
+			{name: "Should stop at the token budget", budget: 120, wantStatus: looppkg.StatusExhausted},
+			{name: "Should count a failed coordinator", failed: true, wantStatus: looppkg.StatusFailed},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				globalDB := openLoopTestGlobalDB(t)
+				ctx := testutil.Context(t)
+				now := time.Date(2026, time.August, 3, 11, 0, 0, 0, time.UTC)
+				run := testLoopRun("looprun-judge-tokens", now, looppkg.StatusRunning)
+				run.BudgetTokens = tc.budget
+				loopRun, err := globalDB.CreateLoopRunForStart(ctx, run, dsl.ConcurrencyAllow)
+				if err != nil {
+					t.Fatalf("CreateLoopRunForStart() error = %v", err)
+				}
+				claim, coordinator := claimCoordinatorExecutionForTest(ctx, t, globalDB, loopRun.ID, now)
+				settledAt := now.Add(time.Second)
+				if tc.failed {
+					failure := execution.SafeCoordinatorFailure(errors.New("plan was refused"))
+					failure.TokensUsed, failure.At = judgeTokens, settledAt
+					svc := newExecutionServiceForTest(t, globalDB, func() time.Time { return settledAt })
+					if _, err := svc.Fail(
+						ctx, claimFenceForTest(claim), failure, coordinatorActorContextForTest(),
+					); err != nil {
+						t.Fatalf("Fail(coordinator) error = %v", err)
+					}
+				} else if _, err := globalDB.ApplyLoopCoordinatorPlan(ctx, &looppkg.CoordinatorPlanMutation{
+					Fence: claimFenceForTest(claim), Actor: coordinatorActorContextForTest(), At: settledAt,
+					TokensUsed: judgeTokens,
+					Plan: looppkg.CoordinatorCompletionPlan{Snapshot: looppkg.GenerationSnapshot{
+						LoopRunID: string(loopRun.ID), Generation: 1, Payload: looppkg.GenerationSnapshotPayload{},
+					}},
+				}, looppkg.NewStoreFinalizer()); err != nil {
+					t.Fatalf("ApplyLoopCoordinatorPlan() error = %v", err)
+				}
+
+				var status string
+				var runTokens, executionTokens int64
+				if err := globalDB.DB().QueryRowContext(ctx, `SELECT lr.status, lr.tokens_used, le.tokens_used
+					FROM loop_runs lr JOIN loop_executions le ON le.loop_run_id = lr.id
+					WHERE lr.id = ? AND le.id = ?`, loopRun.ID, coordinator.ID,
+				).Scan(&status, &runTokens, &executionTokens); err != nil {
+					t.Fatalf("read settled tokens error = %v", err)
+				}
+				if status != string(tc.wantStatus) || runTokens != judgeTokens || executionTokens != judgeTokens {
+					t.Fatalf("run = %s with %d tokens, coordinator = %d tokens; want %s with %d and %d",
+						status, runTokens, executionTokens, tc.wantStatus, judgeTokens, judgeTokens)
+				}
+			})
+		}
+	})
+
 	t.Run("Should commit retry attempt and schedule event atomically", func(t *testing.T) {
 		t.Parallel()
 

@@ -399,6 +399,9 @@ func settleCoordinatorFailureLoopWithExecutor(
 		}
 		return err
 	}
+	if _, err := refreshLoopTokensUsedWithExecutor(ctx, exec, loopRunID); err != nil {
+		return err
+	}
 	if loopRun.Status.Terminal() {
 		return nil
 	}
