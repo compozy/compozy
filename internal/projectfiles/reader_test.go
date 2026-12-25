@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1068,6 +1069,64 @@ func searchGit(t *testing.T, root Root, args ...string) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %s %v", args, output, err)
 	}
+}
+
+// Not parallel: each case changes the Git executable or the locale of the process.
+func TestFileSearchHostEnvironment(t *testing.T) {
+	t.Run("Should search files on disk when Git translates its messages", func(t *testing.T) {
+		root := readerRoot(t)
+		writeReaderFile(t, root, "notes.txt", "needle\n")
+		script := `#!/bin/sh
+for arg; do
+	[ "$arg" = config ] && exit 1
+done
+if [ "$LC_ALL" = C ]; then
+	echo "fatal: not a git repository (or any of the parent directories): .git" >&2
+else
+	echo "fatal: não é um repositório git (ou qualquer um dos diretórios pais): .git" >&2
+fi
+exit 128
+`
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin)
+		t.Setenv("LC_ALL", "pt_BR.UTF-8")
+		var logs bytes.Buffer
+		search := NewSearch(nil, workspacefiles.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		got, err := search.Search(t.Context(), root, SearchQuery{Pattern: "needle"})
+		if err != nil || got.Engine != "walk" || got.TotalMatches != 1 {
+			t.Fatalf("search=%+v err=%v", got, err)
+		}
+		if logs.Len() != 0 {
+			t.Fatalf("logs = %s, want no warning for a folder without a repository", logs.String())
+		}
+	})
+	t.Run("Should search files on disk without a Git executable", func(t *testing.T) {
+		root := readerRoot(t)
+		writeReaderFile(t, root, "notes.txt", "needle\n")
+		t.Setenv("PATH", t.TempDir())
+		search := NewSearch(nil)
+		found, err := search.Find(t.Context(), root, "notes", 50)
+		if err != nil || len(found.Results) != 1 {
+			t.Fatalf("find=%+v err=%v", found, err)
+		}
+		got, err := search.Search(t.Context(), root, SearchQuery{Pattern: "needle"})
+		if err != nil || got.Engine != "walk" || got.TotalMatches != 1 {
+			t.Fatalf("search=%+v err=%v", got, err)
+		}
+	})
+	t.Run("Should ignore the case of accented letters when the daemon has no locale", func(t *testing.T) {
+		root := readerRoot(t)
+		searchGit(t, root, "init")
+		writeReaderFile(t, root, "notas.txt", "Ação concluída\n")
+		t.Setenv("LC_ALL", "C")
+		got, err := NewSearch(nil).Search(t.Context(), root, SearchQuery{Pattern: "AÇÃO"})
+		if err != nil || got.Engine != "git_grep" || got.TotalMatches != 1 {
+			t.Fatalf("search=%+v err=%v", got, err)
+		}
+	})
 }
 
 func TestFileSearchCancellation(t *testing.T) {

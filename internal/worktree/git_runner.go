@@ -338,6 +338,7 @@ type moveGitOptions struct {
 	alternates string
 	protocols  string
 	timeout    time.Duration
+	locale     GitLocale
 }
 
 type moveGitRunner interface {
@@ -370,6 +371,7 @@ func (options *moveGitOptions) configureCommand(cmd *exec.Cmd) {
 	if options.protocols != "" {
 		cmd.Env = append(cmd.Env, "GIT_ALLOW_PROTOCOL="+options.protocols)
 	}
+	cmd.Env = append(cmd.Env, options.locale.environment(cmd.Env)...)
 	if options.objects != "" {
 		cmd.Env = append(cmd.Env,
 			"GIT_OBJECT_DIRECTORY="+options.objects,

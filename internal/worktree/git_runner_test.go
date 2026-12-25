@@ -256,6 +256,38 @@ func TestGitCapabilityAndRunner(t *testing.T) {
 		}
 	})
 
+	t.Run("Should select the locale of a read apart from the locale of the operator", func(t *testing.T) {
+		t.Parallel()
+		for _, testCase := range []struct {
+			name    string
+			environ []string
+			locale  GitLocale
+			want    string
+		}{
+			{"Should keep messages in English", []string{"LC_ALL=pt_BR.UTF-8"}, GitLocaleMessages, "C"},
+			{"Should keep a locale that knows characters", []string{"LANG=pt_BR.UTF-8"}, GitLocaleText, ""},
+			{"Should add a locale when the daemon has none", nil, GitLocaleText, "UTF-8"},
+			{"Should replace the C locale", []string{"LC_ALL=C", "LANG=pt_BR.UTF-8"}, GitLocaleText, "UTF-8"},
+			{"Should keep the operator locale without a selection", []string{"LC_ALL=POSIX"}, "", "POSIX"},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+				runner := &RealGitRunner{
+					executable: "/bin/sh", timeout: 10 * time.Second,
+					environ: func() []string { return testCase.environ },
+				}
+				stdout, _, err := runner.RunStreamingWithLocale(
+					t.Context(), "", testCase.locale, nil, "-c", `printf %s "$LC_ALL"`,
+				)
+				// The territory of a UTF-8 locale depends on the system.
+				got := strings.TrimPrefix(strings.TrimPrefix(string(stdout), "en_US."), "C.")
+				if err != nil || got != testCase.want {
+					t.Fatalf("LC_ALL = %q, %v, want %q", stdout, err, testCase.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should execute the resolved Git binary and capture failures", func(t *testing.T) {
 		t.Parallel()
 		runner, err := NewRealGitRunner(2 * time.Second)

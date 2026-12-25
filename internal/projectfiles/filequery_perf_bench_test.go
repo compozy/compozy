@@ -70,3 +70,34 @@ func BenchmarkRuntimeFileListIgnored(b *testing.B) {
 		list()
 	}
 }
+
+// One file has the text. The other entries are ordinary files, so the workload shows the cost of the
+// checks that run before Git reads any content.
+func BenchmarkRuntimeContentSearchIndexed25k(b *testing.B) {
+	root, err := CanonicalRoot(Root{AbsPath: b.TempDir()})
+	if err != nil {
+		b.Fatal(err)
+	}
+	cmd := exec.CommandContext(b.Context(), "git", "init", "-q")
+	cmd.Dir = root.AbsPath
+	if out, err := cmd.CombinedOutput(); err != nil {
+		b.Fatalf("git init: %v %s", err, out)
+	}
+	if err := os.WriteFile(filepath.Join(root.AbsPath, "match.go"), []byte("needle\n"), 0600); err != nil {
+		b.Fatal(err)
+	}
+	entries := make([]workspacefiles.Entry, 25_000)
+	for i := range entries {
+		name := fmt.Sprintf("web/src/module%03d/item%05d.go", i%250, i)
+		entries[i] = workspacefiles.Entry{Path: name, Kind: workspacefiles.KindFile}
+	}
+	search := NewSearch(nil)
+	search.index = searchPathsFixture{entries: entries}
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := search.Search(b.Context(), root, SearchQuery{Pattern: "needle"})
+		if err != nil || got.TimedOut || got.TotalMatches != 1 {
+			b.Fatalf("matches=%d timed out=%v err=%v", got.TotalMatches, got.TimedOut, err)
+		}
+	}
+}

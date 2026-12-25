@@ -59,7 +59,13 @@ func (s *FileSearch) Search(ctx context.Context, root Root, q SearchQuery) (Sear
 		}
 		return SearchResult{}, err
 	}
-	for _, entry := range entries {
+	for i := range entries {
+		entry := &entries[i]
+		// A file that is not a link is sensitive only by its own name, so most files need no file system call.
+		if entry.Kind != workspacefiles.KindFile || (!entry.Symlink && !Sensitive(entry.Path)) ||
+			!pattern.accepts(entry.Path) {
+			continue
+		}
 		if ctx.Err() != nil {
 			return SearchResult{}, ctx.Err()
 		}
@@ -67,30 +73,22 @@ func (s *FileSearch) Search(ctx context.Context, root Root, q SearchQuery) (Sear
 			state.result.TimedOut = true
 			return state.result, nil
 		}
-
-		if entry.Kind != workspacefiles.KindFile || !pattern.accepts(entry.Path) {
-			continue
-		}
 		_, sensitive, err := resolvePath(root, entry.Path)
 		if err == nil && sensitive {
 			state.result.SensitiveExcluded++
 			state.sensitivePaths = append(state.sensitivePaths, entry.Path)
 		}
 	}
-	argv, err := GitReadArgs(bounded, s.runner, root.AbsPath, "rev-parse", "--is-inside-work-tree")
-	if err != nil {
-		return SearchResult{}, err
-	}
-	_, stderr, gitErr := s.runner.RunStreaming(bounded, root.AbsPath, nil, argv...)
+	repository, err := s.inRepository(bounded, root)
 	switch {
-	case gitErr == nil:
+	case err != nil:
+		// The checks below tell a canceled request and the deadline from a Git failure.
+	case repository:
 		state.result.Engine = "git_grep"
 		err = state.grep(bounded)
-	case strings.Contains(string(stderr), "not a git repository"):
+	default:
 		state.result.Engine = "walk"
 		err = state.walk(bounded)
-	default:
-		err = gitErr
 	}
 	if ctx.Err() != nil {
 		return SearchResult{}, ctx.Err()
@@ -103,6 +101,25 @@ func (s *FileSearch) Search(ctx context.Context, root Root, q SearchQuery) (Sear
 	state.result.TotalFiles = len(state.result.Files)
 	return state.result, err
 }
+
+// inRepository reports whether Git can search root. A computer without Git has no repository to search.
+func (s *FileSearch) inRepository(ctx context.Context, root Root) (bool, error) {
+	if s.runner == nil {
+		return false, nil
+	}
+	argv, err := GitReadArgs(ctx, s.runner, root.AbsPath, "rev-parse", "--is-inside-work-tree")
+	if err != nil {
+		return false, err
+	}
+	_, stderr, err := worktree.StreamGitWithLocale(
+		ctx, s.runner, root.AbsPath, worktree.GitLocaleMessages, nil, argv...,
+	)
+	if workspacefiles.NotRepository(stderr, err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *searchState) addFile(ctx context.Context, path string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -110,13 +127,11 @@ func (s *searchState) addFile(ctx context.Context, path string) {
 		return
 	}
 	s.seen[path] = true
-	if _, _, err := resolvePath(s.root, path); err != nil {
-		return
-	}
 	info, err := os.Lstat(filepath.Join(s.root.AbsPath, filepath.FromSlash(path)))
 	if err != nil || !info.Mode().IsRegular() || info.Size() > TextLimit {
 		return
 	}
+	// Read confines the path and tests its real name again, so a file that became sensitive stays out.
 	content, err := s.search.reader.Read(ctx, s.root, path, ReadOptions{})
 	if err != nil || content.Kind != ContentKindText || content.Truncated {
 		return
@@ -168,7 +183,8 @@ func (s *searchState) grep(ctx context.Context) error {
 	phase := 0
 	path := ""
 	stopped := false
-	_, _, err = s.search.runner.RunStreaming(bounded, s.root.AbsPath, func(out worktree.GitOutput) {
+	// Git finds the files and addFile finds the lines, so both must compare characters in the same way.
+	visit := func(out worktree.GitOutput) {
 		if out.Stream != worktree.GitOutputStdout || stopped {
 			return
 		}
@@ -202,7 +218,10 @@ func (s *searchState) grep(ctx context.Context) error {
 			}
 			phase = (phase + 1) % 4
 		}
-	}, argv...)
+	}
+	_, _, err = worktree.StreamGitWithLocale(
+		bounded, s.search.runner, s.root.AbsPath, worktree.GitLocaleText, visit, argv...,
+	)
 
 	if stopped {
 		return nil
