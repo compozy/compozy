@@ -204,6 +204,11 @@ with `--timeout`, and move the generation root with `--output-dir` (a custom out
 standalone packaging — only `<source>/dist` can back a dev link). Resource-only sources do not accept
 `--build-command` because their build never executes code.
 
+A build command that runs for more than 10 minutes ends with an error. A build that an agent starts
+with `compozy__extensions_build` runs in the daemon and gets no credential of the daemon. If the
+build needs one, for example a token for a private registry, run `compozy extension build` in your
+own shell.
+
 ```bash
 compozy extension validate ./dist/gen-cc1358…
 ```

@@ -171,6 +171,8 @@ Cada build cria um diretório imutável `dist/gen-<hash>`. O hash é a soma de v
 
 Para pacotes com código, o build identifica as ferramentas necessárias. Se houver um script `build` no `package.json`, ele usa Bun ou npm. Se houver um `go.mod`, executa `go build`. Use `--build-command` para substituir o comando, `--timeout` para aumentar o tempo limite da descrição e `--output-dir` para mudar a raiz das gerações. Uma raiz de saída personalizada serve para empacotamento independente. Apenas `<source>/dist` pode servir de base para um vínculo de desenvolvimento. Pacotes exclusivos de recursos não aceitam `--build-command` porque o build nunca executa código.
 
+Um comando de build que passa de 10 minutos termina com um erro. Um build que um agente inicia com `compozy__extensions_build` roda no daemon e não recebe as credenciais do daemon. Se o build precisar de uma credencial, como o token de um registro privado, execute `compozy extension build` no seu próprio shell.
+
 ```bash
 compozy extension validate ./dist/gen-cc1358…
 ```

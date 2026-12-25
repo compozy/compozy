@@ -41,6 +41,10 @@ QA result 2026-08-10: Ada dry-ran `qa-goal-convergence` and confirmed that no Ru
 real Run preserved `{{ .inputs.slug }}` in `executed_definition`, exposed the resolved Goal in
 `materialized_contract`, and reached `done` with the same one-pass result.
 
+QA impact 2026-12-24: `command` criteria get the daemon environment without credentials. Start the daemon
+with a test variable `QA_CHECK_TOKEN` and run a Loop whose check prints it. Confirm that the value is
+absent and that `"$COMPOZY_BIN" version` still runs in the check.
+
 QA impact 2026-08-10 (review hardening): reset because command criteria now reject runtime template
 values unless the final pipeline function is `shellQuote`. The walk must prove the author can still
 use shell syntax around those values while malicious input remains data.

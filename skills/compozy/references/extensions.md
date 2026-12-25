@@ -540,7 +540,9 @@ manifest, permission, and consent-area report that never executes extension code
 
 `compozy extension dev` and `compozy extension reload` build locally and send the resulting hash. The
 native `compozy__extensions_dev` and `compozy__extensions_reload` never build: call
-`compozy__extensions_build` first and pass its `generation_hash`.
+`compozy__extensions_build` first and pass its `generation_hash`. That build runs without the
+credentials of the daemon and ends after 10 minutes. If the build needs a credential, ask the
+operator to run `compozy extension build` in a shell that has it.
 
 `compozy extension publish [generation-directory] --repository <owner/name> --tag <tag> [--draft]`
 uploads that generation's archive plus its `<asset>.sha256` sidecar to a GitHub release and returns

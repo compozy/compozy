@@ -14,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/admission"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/session/verdict"
 	"github.com/compozy/compozy/internal/store"
@@ -242,7 +243,8 @@ func (r loopGateCommandRunner) RunCommand(
 	//nolint:noctx // CommandContext kills only the shell pid; runLoopGateCommandTree owns group termination.
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = rootDir
-	cmd.Env = acp.DaemonMatchedEnv(cmd.Environ())
+	// The check runs project code. The filter keeps the credentials of the daemon out of it.
+	cmd.Env = acp.DaemonMatchedEnv(procutil.FilteredDaemonEnv(cmd.Environ()))
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout

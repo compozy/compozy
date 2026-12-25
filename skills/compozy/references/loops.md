@@ -575,7 +575,8 @@ escapes, comments, and `<<` constructs; compilation rejects unsafe substitutions
 authored pipes, redirects, and chaining while preventing inputs, trigger payloads, or node outputs
 from introducing shell syntax.
 
-Command criteria inherit the run workspace and daemon environment. `COMPOZY_BIN` identifies the
+Command criteria inherit the run workspace and the daemon environment without its credentials. A
+variable whose name looks like a key, token, password, or session is absent. `COMPOZY_BIN` identifies the
 executable running that daemon; use `"$COMPOZY_BIN"` for CompozyOS CLI checks, including when the
 executable was renamed or launched outside the shell PATH. Its directory also leads PATH, matching
 agent subprocess discovery.
