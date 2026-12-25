@@ -219,11 +219,13 @@ authoritative at the execution boundary.
 If the provider does not advertise a compatible mediated mode, CompozyOS falls back to the static
 permission-to-session-mode mapping below.
 
-| CompozyOS permission | ACP mode names CompozyOS tries                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| `approve-all`        | `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
-| `approve-reads`      | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
-| `deny-all`           | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
+| CompozyOS permission | ACP mode names CompozyOS tries                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `approve-all`        | `agent`, `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
+| `auto`               | The reviewer mode of the provider, then the names of `approve-edits`                                    |
+| `approve-edits`      | `acceptEdits`, `accept-edits`, `workspace-write`, `accept_edits`, `auto_edit`                           |
+| `approve-reads`      | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
+| `deny-all`           | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
 
 If no reported mode matches, CompozyOS skips `session/set_mode` and still keeps its own inbound
 permission policy. Filesystem permission checks use the primary workspace root as the sandbox.

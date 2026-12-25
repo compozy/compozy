@@ -168,11 +168,13 @@ O CompozyOS aplica seu modo de permissão estático aos modos de sessão ACP qua
 
 Se o provider não anunciar um modo compatível com essa mediação, o CompozyOS usa o mapeamento estático abaixo.
 
-| Permissão do CompozyOS | Nomes dos modos ACP que o CompozyOS tenta usar                                                 |
-| ---------------------- | ---------------------------------------------------------------------------------------------- |
-| `approve-all`          | `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
-| `approve-reads`        | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
-| `deny-all`             | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                            |
+| Permissão do CompozyOS | Nomes dos modos ACP que o CompozyOS tenta usar                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `approve-all`          | `agent`, `full-access`, `full_access`, `bypassPermissions`, `bypass_permissions`, `auto`, `acceptEdits` |
+| `auto`                 | O modo de revisor do provider, depois os nomes de `approve-edits`                                       |
+| `approve-edits`        | `acceptEdits`, `accept-edits`, `workspace-write`, `accept_edits`, `auto_edit`                           |
+| `approve-reads`        | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
+| `deny-all`             | `read-only`, `read_only`, `readOnly`, `plan`, `ask`                                                     |
 
 Se nenhum modo informado corresponder, o CompozyOS ignora `session/set_mode` e mantém sua política de permissões para as requisições recebidas. As verificações de acesso ao sistema de arquivos usam a raiz principal do workspace como sandbox.
 
