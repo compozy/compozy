@@ -123,7 +123,7 @@ type Story = StoryObj;
 
 export const Table: Story = {
   tags: ["play-fn"],
-  render: () => <FileTablePreview text={CSV} delimiter="," />,
+  render: () => <FileTablePreview aria-label="agents.csv" text={CSV} delimiter="," />,
   play: async ({ canvasElement }) => {
     const table = canvasElement.querySelector('[data-slot="file-table-preview"]');
     await expect(table?.getAttribute("data-row-count")).toBe("2000");
@@ -202,6 +202,24 @@ export const Pdf: Story = {
 const receipt = new Blob([Uint8Array.from(atob(PDF_BASE64), char => char.charCodeAt(0))], {
   type: "application/pdf",
 });
+
+/** Bytes that never arrive. */
+const pendingPdf: Blob = Object.assign(new Blob(), {
+  arrayBuffer: () => new Promise<ArrayBuffer>(() => undefined),
+});
+
+/** The first page's place shows in the pane while the document loads. */
+export const PdfLoading: Story = {
+  tags: ["play-fn"],
+  render: () => (
+    <FilePdfPreview blob={pendingPdf} workerFactory={createPdfWorker} title="report.pdf" />
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector('[data-slot="skeleton"]')).toBeVisible()
+    );
+  },
+};
 
 export const PdfFromBlob: Story = {
   ...Pdf,

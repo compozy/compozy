@@ -79,6 +79,24 @@ describe("FilePdfPreview", () => {
     expect(second.destroy).toHaveBeenCalledOnce();
   });
 
+  // Invariant: a document that loads is a page-sized placeholder, never an empty pane.
+  it("Should hold the place of the first page until the document is ready", async () => {
+    stubPane();
+    const task = loadTask(1);
+    let ready!: () => void;
+    const gate = new Promise<void>(resolve => {
+      ready = resolve;
+    });
+    getDocument.mockReturnValueOnce({ ...task, promise: gate.then(() => task.promise) });
+    render(preview(new Blob(["slow"])));
+    const region = screen.getByRole("document", { name: "receipt.pdf" });
+    expect(region.querySelector('[data-slot="skeleton"]')).toHaveStyle({ width: "600px" });
+    await waitFor(() => expect(getDocument).toHaveBeenCalledOnce());
+    await act(async () => ready());
+    expect(await screen.findByRole("region", { name: "Page 1" })).toBeInTheDocument();
+    expect(region.querySelector('[data-slot="skeleton"]')).toBeNull();
+  });
+
   // Invariant: a new version of one document never takes the reader's pages away before it is ready.
   it("Should keep the pages of a keyed document until its next version is ready", async () => {
     stubPane();
@@ -115,6 +133,7 @@ describe("FilePdfPreview", () => {
     rerender(version("/raw/report.pdf?v=2"));
     await waitFor(() => expect(getDocument).toHaveBeenCalledTimes(2));
     expect(page).toBeInTheDocument();
+    expect(region.querySelector('[data-slot="skeleton"]')).toBeNull();
     expect(first.destroy).not.toHaveBeenCalled();
     await act(async () => ready());
     await waitFor(() => expect(region).toHaveAttribute("data-page-count", "3"));

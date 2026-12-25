@@ -6,6 +6,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import * as React from "react";
 
 import { cn } from "../../lib/utils";
+import { Skeleton } from "../skeleton";
 import { useElementWidth } from "./hooks/use-element-width";
 import { usePdfDocument } from "./hooks/use-pdf-document";
 import { usePdfPage } from "./hooks/use-pdf-page";
@@ -31,6 +32,8 @@ const PAGE_GAP = 16;
 const PAGE_PADDING = 24;
 /** Pages stop growing past a comfortable reading width on wide panes. */
 const MAX_PAGE_WIDTH = 960;
+/** Height over width of an A4 page: the shape that holds the place of a page not read yet. */
+const LOADING_PAGE_ASPECT = 1.414;
 
 function PdfPage({
   pdf,
@@ -94,12 +97,13 @@ function FilePdfPreview({
     <div
       ref={scrollRef}
       role="document"
+      tabIndex={0}
       aria-label={title}
       aria-busy={load.status === "loading"}
       data-slot="file-pdf-preview"
       data-page-count={load.status === "ready" ? load.pdf.numPages : undefined}
       className={cn(
-        "flex min-h-0 flex-1 flex-col items-center-safe overflow-auto bg-sunken",
+        "flex min-h-0 flex-1 flex-col items-center-safe overflow-auto bg-sunken outline-none focus-visible:shadow-focus-inset",
         className
       )}
       style={{ gap: PAGE_GAP, padding: PAGE_PADDING }}
@@ -116,6 +120,13 @@ function FilePdfPreview({
             />
           ))
         : null}
+      {load.status === "loading" && width > 0 ? (
+        <Skeleton
+          aria-hidden
+          className="shrink-0 rounded-none"
+          style={{ width, height: Math.round(width * LOADING_PAGE_ASPECT) }}
+        />
+      ) : null}
     </div>
   );
 }
