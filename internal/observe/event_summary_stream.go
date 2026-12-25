@@ -213,10 +213,12 @@ func (o *Observer) recordEventSummary(
 		clear(stream.toolCalls)
 	}
 	var err error
-	if len(rows) == 0 {
-		err = o.registry.WriteEventSummary(ctx, row)
-	} else {
+	if len(rows) > 0 {
 		err = o.writeHeldEventSummaries(ctx, append(rows, row))
+	}
+	if len(rows) == 0 || err != nil {
+		// A failed batch stores nothing, and a held row must not cost the ledger the current event.
+		err = errors.Join(err, o.registry.WriteEventSummary(ctx, row))
 	}
 	if err != nil {
 		return err

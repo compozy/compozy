@@ -603,6 +603,12 @@ connection state, and exhausted retries offer **Try again** without discarding t
 Log streaming uses a monotonic `event_summaries.seq` cursor. Upgrades preserve existing numeric
 log cursors, and retention, VACUUM and reopen never reuse a retired sequence.
 
+The log joins the streamed fragments of an agent message or a thought into rows of up to 240
+characters. Each row enters the log at most one second after its first fragment. Token usage of a
+running turn enters the log at most once every ten seconds and at the end of the turn. A tool call
+gets a new row only when its status or its title changes. These limits do not apply to the stored
+events of the session.
+
 If the session is already stopped and no new stored rows arrive, CompozyOS emits a terminal synthetic
 `session_stopped` SSE event and closes the stream. When the stopped session has failure
 diagnostics, that terminal payload includes the same `failure` object stored in session metadata.
