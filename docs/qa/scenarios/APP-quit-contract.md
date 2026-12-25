@@ -30,3 +30,8 @@ the Compozy menubar. Reset so the native close path proves the runtime and activ
 
 2026-08-17 QA: packaged macOS quit/relaunch checks passed with the native close control enabled.
 Linux remains blocked until the charter is walked on a Linux desktop environment.
+
+## Windows session end and diagnostic retention
+
+- On Windows, sign out while the app runs. Open it again. Check that diagnostics report no crash for that boot.
+- Export a diagnostic archive. Repeat after 24 hours. Verify that the first archive remains and interrupted temporary archives expire.

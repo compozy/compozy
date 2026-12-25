@@ -1691,6 +1691,33 @@ test("E2E-018: the real Settings API projects a journaled runtime swap through r
   }
 });
 
+test("keeps a hidden product window hidden through automatic renderer recovery", async ({
+  launchDesktop,
+}) => {
+  const desktop = await launchDesktop();
+  await desktop.product();
+  const old = await desktop.app.evaluate(({ BrowserWindow }) => {
+    const current = BrowserWindow.getAllWindows().find(candidate =>
+      candidate.webContents.getURL().startsWith("http")
+    );
+    if (!current) throw new Error("Product window missing before renderer crash.");
+    current.hide();
+    current.webContents.forcefullyCrashRenderer();
+    return current.id;
+  });
+  await expect
+    .poll(() =>
+      desktop.app.evaluate(({ BrowserWindow }, oldID) => {
+        if (BrowserWindow.fromId(oldID)) return null;
+        const current = BrowserWindow.getAllWindows().find(candidate =>
+          candidate.webContents.getURL().startsWith("http")
+        );
+        return current ? [current.isVisible(), current.isFocused()] : null;
+      }, old)
+    )
+    .toEqual([false, false]);
+});
+
 test("E2E-012: renderer crashes reload within budget, then a dialog offers to reopen the window", async ({
   launchDesktop,
 }) => {

@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -106,6 +116,20 @@ async function safeLogTail(
   return newest.toReversed().join("");
 }
 
+// A published archive is an operator export. Reclaim only partial archives that this exporter
+// left behind after a crash. Refuse directories, symlinks and incomplete name matches.
+async function expireInterruptedExports(folder: string, now: Date) {
+  const partial =
+    /^\.compozyos-desktop-diagnostics-\d{8}T\d{9}Z-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.tar\.gz\.tmp$/u;
+  const cutoff = now.getTime() - 24 * 60 * 60_000;
+  for (const name of await readdir(folder)) {
+    if (!partial.test(name)) continue;
+    const file = join(folder, name);
+    const info = await lstat(file).catch(() => undefined);
+    if (info?.isFile() && info.mtimeMs < cutoff) await rm(file, { force: true });
+  }
+}
+
 function bundleName(now: Date): string {
   const stamp = now.toISOString().replaceAll(/[-:.]/gu, "");
   return `compozyos-desktop-diagnostics-${stamp}-${randomUUID()}.tar.gz`;
@@ -116,6 +140,7 @@ export async function exportDiagnostics(
 ): Promise<DiagnosticBundleResult> {
   const support = join(options.home, "support-bundles");
   await mkdir(support, { recursive: true, mode: 0o700 });
+  await expireInterruptedExports(support, options.now ?? new Date()).catch(() => undefined);
   const staging = await mkdtemp(join(tmpdir(), "compozy-desktop-diagnostics-"));
   const name = bundleName(options.now ?? new Date());
   const output = join(support, name);

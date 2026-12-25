@@ -10,7 +10,7 @@ import { loadFirstPage, loadShellPage, newProductWindow, type ProductView } from
 import { wireProductInput } from "./product-window-input";
 import { RecoveryPrompt, type ReopenCause } from "./recovery-prompt";
 import { ShellRoutes } from "./shell-routes";
-import { presentWindow, type WindowPresentation } from "./window-presentation";
+import { presentProduct, presentWindow, type WindowPresentation } from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 import { WindowPlacement } from "./window-placement";
 import { isProductMainFrame } from "../product/product-bridge-controller";
@@ -154,10 +154,10 @@ export class ProductWindow {
     if (!view?.ready || view.window.isDestroyed()) return;
     const window = view.window;
     if (window.isMinimized()) {
-      window.once("restore", () => presentWindow(window, this.#presentation));
+      window.once("restore", () => presentWindow(window, "foreground"));
       window.restore();
     } else {
-      presentWindow(window, this.#presentation);
+      presentWindow(window, "foreground");
     }
     this.#navigatePending();
   }
@@ -314,8 +314,7 @@ export class ProductWindow {
       this.#scheduleSave();
       if (!view.ready) {
         view.ready = true;
-        view.placement.restore(window);
-        presentWindow(window, this.#presentation);
+        presentProduct(view, this.#replaced, this.#presentation);
         void this.#onReady().catch(this.#onError);
       }
       this.#navigatePending();
@@ -324,7 +323,7 @@ export class ProductWindow {
       // A reconnect reload can ask while the window is hidden or minimized. The prompt blocks
       // the main process until it is answered, so the operator must be able to see it.
       if (window.isMinimized()) window.restore();
-      if (!window.isVisible() || !window.isFocused()) presentWindow(window, this.#presentation);
+      if (!window.isVisible() || !window.isFocused()) presentWindow(window, "foreground");
       if (this.#updateVeto) {
         // Let the page cancel this close. The asynchronous sheet keeps lease renewal active.
         this.#updateVeto();

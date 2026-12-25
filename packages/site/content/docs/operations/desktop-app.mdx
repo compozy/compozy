@@ -39,6 +39,9 @@ The archive contains `manifest.json` and may include bounded, redacted tails fro
 the cause of each error. The archive excludes `compozy.log`, raw logs,
 databases, configuration, credentials, sessions, and transcripts.
 
+CompozyOS keeps your exported archives until you delete them. At the next export, it removes incomplete desktop archives older than 24 hours.
+Windows sign-out and restart count as a clean exit. Automatic recovery keeps a minimized or hidden window in its previous state.
+
 ## Log paths
 
 The app uses the active `COMPOZY_HOME` on each platform. On Windows, the default home is

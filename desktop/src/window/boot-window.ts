@@ -3,7 +3,11 @@ import { BrowserWindow, type WebContents } from "electron";
 
 import type { ShellSnapshot } from "../state/app-state";
 import { linuxWindowIcon } from "./product-window-chrome";
-import { presentWindow, type WindowPresentation } from "./window-presentation";
+import {
+  presentWindow,
+  recoveryPresentation,
+  type WindowPresentation,
+} from "./window-presentation";
 import type { WindowTheme } from "./window-theme";
 
 /** The boot window: a wide frame so the journey and its progress sit side by side (#1549). */
@@ -71,9 +75,13 @@ export class BootWindow {
     if (!this.#window.isDestroyed()) this.#window.webContents.send("boot:state", snapshot);
   }
 
+  presentation(): WindowPresentation {
+    return recoveryPresentation(this.#window, this.#presentation);
+  }
+
   show(): void {
     if (!this.#window.isDestroyed()) {
-      presentWindow(this.#window, this.#presentation);
+      presentWindow(this.#window, "foreground");
     }
   }
 

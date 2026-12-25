@@ -28,6 +28,9 @@ compozy app diagnose --bundle --yes --bundle-output ./desktop-diagnostics.tar.gz
 
 `--yes` confirma a gravação local. O comando recusa arquivos de destino existentes e links simbólicos. O pacote contém `manifest.json` e pode incluir trechos finais de `desktop.log` e `desktop-bootstrap.jsonl`. Os trechos incluem a inicialização atual e a que falhou antes dela, com a causa de cada erro. Eles têm tamanho limitado e omitem dados sensíveis. O pacote exclui `compozy.log`, logs brutos, bancos de dados, configurações, credenciais, sessões e transcrições.
 
+O CompozyOS mantém os arquivos exportados até você removê-los. Na próxima exportação, remove pacotes incompletos do desktop com mais de 24 horas.
+Sair do Windows ou reiniciar o sistema conta como encerramento normal. A recuperação automática mantém janelas minimizadas ou ocultas no estado anterior.
+
 ## Caminhos dos logs
 
 O aplicativo usa o `COMPOZY_HOME` ativo em cada plataforma. No Windows, o diretório inicial padrão é `%USERPROFILE%\.compozy`.

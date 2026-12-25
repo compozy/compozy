@@ -53,9 +53,7 @@ import { AttentionBadge } from "./product/attention-badge";
 import { electronDirectoryDialog } from "./product/directory-dialog";
 import { createElectronFileOpener } from "./product/electron-file-opener";
 import { ProductBridgeController } from "./product/product-bridge-controller";
-import { detectAccessibility } from "./shortcuts/accessibility";
-import { ElectronGlobalShortcut } from "./shortcuts/electron-global-shortcut";
-import { GlobalShortcutPolicy } from "./shortcuts/global-shortcut-policy";
+import { desktopShortcuts } from "./shortcuts/electron-global-shortcut";
 import { AppUpdateConsumer } from "./update/app-update-consumer";
 import { ElectronUpdateInstaller } from "./update/electron-installer";
 import { OperationWatcher } from "./update/operation-watcher";
@@ -65,7 +63,7 @@ import { ProductWindow } from "./window/product-window";
 import { operatorQuit, updateRestart } from "./window/unload-prompt";
 import { DesktopLocale } from "./window/desktop-locale";
 import { WindowTheme } from "./window/window-theme";
-import type { WindowPresentation } from "./window/window-presentation";
+import { recoveryPresentation, type WindowPresentation } from "./window/window-presentation";
 import { applyDefaultDenyPermissions } from "./window/security";
 import { configureDiskCache, trimOversizedDiskCache } from "./window/cache-policy";
 import { installApplicationMenu } from "./window/application-menu";
@@ -123,12 +121,15 @@ app.on("open-url", (event, url) => {
   product?.focus();
 });
 
-function resourcePaths() {
-  return resolveDesktopResourcePaths({
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    moduleDir: __dirname,
-    bundleRootEnv: process.env.COMPOZY_DESKTOP_BUNDLE_ROOT,
+if (process.platform === "win32") {
+  app.on("browser-window-created", (_event, window) => {
+    window.once("session-end", () => {
+      try {
+        publisher?.sessionEnded();
+      } catch (error) {
+        logger.error("record Windows session end", error);
+      }
+    });
   });
 }
 
@@ -189,7 +190,12 @@ async function start(): Promise<void> {
   const menu = () => installApplicationMenu(() => product, commandLineTool?.install);
   const locale = new DesktopLocale(join(paths.home, "desktop-locale.json"), menu);
   await Promise.all([windowTheme.load(), locale.load(app.getPreferredSystemLanguages())]);
-  const resources = resourcePaths();
+  const resources = resolveDesktopResourcePaths({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    moduleDir: __dirname,
+    bundleRootEnv: process.env.COMPOZY_DESKTOP_BUNDLE_ROOT,
+  });
   if (process.platform === "linux" && app.isPackaged) {
     await prepareLinuxDesktop(
       resources.icon,
@@ -199,22 +205,13 @@ async function start(): Promise<void> {
       (message, error) => logger.error(message, error)
     );
   }
-  const shortcutRuntime = new ElectronGlobalShortcut(globalShortcut);
-  const shortcutPolicy = new GlobalShortcutPolicy({
-    globalShortcut: shortcutRuntime,
+  const shortcutPolicy = desktopShortcuts(
+    globalShortcut,
+    systemPreferences,
+    () => product,
     wayland,
-    accessibility: () =>
-      __COMPOZY_DESKTOP_E2E_BUILD__
-        ? { allowed: true }
-        : detectAccessibility({
-            platform: process.platform,
-            isTrusted: () => systemPreferences.isTrustedAccessibilityClient(false),
-          }),
-    onInvoke: commandID => {
-      product?.focus();
-      product?.send("shell:summon", { command_id: commandID });
-    },
-  });
+    __COMPOZY_DESKTOP_E2E_BUILD__
+  );
   const attentionBadge = new AttentionBadge(app, process.platform, nativeImage);
   productBridge = new ProductBridgeController({
     ipcMain,
@@ -231,11 +228,6 @@ async function start(): Promise<void> {
     productTarget: () => product?.current() ?? null,
   });
   productBridge.register();
-  if (__COMPOZY_DESKTOP_E2E_BUILD__) {
-    Reflect.set(globalThis, "__compozyGlobalShortcutInvoke", (accelerator: string) =>
-      shortcutRuntime.invokeForE2E(accelerator)
-    );
-  }
   const statePublisher = await AppStatePublisher.create({
     path: paths.appRecord,
     appVersion: app.getVersion(),
@@ -248,13 +240,14 @@ async function start(): Promise<void> {
   });
   publisher = statePublisher;
   /** Shows the boot window, reopening it (it presents itself on load) after the product closed it. */
+  let recovering = false;
   function showBootWindow(): void {
     if (boot && !boot.isDestroyed()) return boot.show();
     boot = new BootWindow({
       pagePath: resources.page,
       preloadPath: resources.bootPreload,
       iconPath: resources.icon,
-      presentation: windowPresentation,
+      presentation: recoveryPresentation(product?.current()?.window, windowPresentation),
       theme: windowTheme,
       snapshot: statePublisher.snapshot(),
       onError: error => logger.error("load boot window", error),
@@ -353,7 +346,10 @@ async function start(): Promise<void> {
         productFailed: () => product?.isFailed() ?? false,
         followVersion: async version => await statePublisher.setRuntime(version, runtime.owned),
         home: paths.home,
-        showBoot: showBootWindow,
+        showBoot: () => {
+          recovering = true;
+          showBootWindow();
+        },
         renderBoot: snapshot => boot?.render(snapshot),
         closeProduct: async () => {
           const current = product;
@@ -375,7 +371,7 @@ async function start(): Promise<void> {
         windowStatePath: paths.windowState,
         preloadPath: resources.productPreload,
         iconPath: resources.icon,
-        presentation: windowPresentation,
+        presentation: recovering && boot ? boot.presentation() : windowPresentation,
         links,
         theme: windowTheme,
         onReady: async () => {
@@ -387,6 +383,7 @@ async function start(): Promise<void> {
           });
           if (bootstrapAbort.signal.aborted) return;
           monitor.start();
+          recovering = false;
           boot?.close();
         },
         openLogs,

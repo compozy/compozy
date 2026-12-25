@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { writeFileAtomic } from "../files/atomic-write";
 import type { UpdateOperation } from "../update/operation-contract";
 import {
+  markWindowsSessionEnd,
   readStartupMarker,
   removeStartupMarker,
   writeStartupMarker,
@@ -270,6 +271,12 @@ export class AppStatePublisher {
     await this.#persist();
   }
 
+  sessionEnded(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    if (this.#startupMarker) markWindowsSessionEnd(this.#startupMarker, this.#bootId);
+  }
+
   async markCleanShutdown(): Promise<void> {
     this.#closed = true;
     await this.#publication;
@@ -307,7 +314,7 @@ export class AppStatePublisher {
   }
 
   async #persistMarker(): Promise<void> {
-    if (!this.#startupMarker) return;
+    if (!this.#startupMarker || this.#closed) return;
     await writeStartupMarker(this.#startupMarker, {
       boot_id: this.#bootId,
       boot_phase: this.#snapshot.state,
