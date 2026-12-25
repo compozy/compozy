@@ -1,5 +1,5 @@
 import { getLocalePreference, setLocalePreference } from "@compozy/i18n";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -76,6 +76,29 @@ describe("TerminalSettingsSections", () => {
     expect(screen.getByLabelText("Cursor shape")).toHaveValue("underline");
     expect(screen.getByLabelText("Blink cursor")).not.toBeChecked();
     expect(screen.getByLabelText("Minimum contrast ratio")).toHaveValue("4.5");
+  });
+
+  it("Should commit an entire decimal size and reject suffixes without replacing the last valid byte count", () => {
+    const previous = getLocalePreference();
+    try {
+      setLocalePreference("pt-BR");
+      render(<Harness />);
+      const field = screen.getByLabelText("Histórico mantido por terminal");
+      const row = screen.getByTestId("settings-terminal-scrollback-row");
+      fireEvent.change(field, { target: { value: "1,5" } });
+      expect(row).toHaveTextContent("1.572.864 bytes");
+      for (const value of ["1,5 MB", "1,5,6", "1e12", "1,", "99999999999999999999"]) {
+        fireEvent.change(field, { target: { value } });
+        expect(field).toHaveAttribute("aria-invalid", "true");
+        expect(row).toHaveTextContent("Digite um tamanho em bytes.");
+        expect(row).toHaveTextContent("1.572.864 bytes");
+      }
+      fireEvent.change(field, { target: { value: "2.5" } });
+      expect(field).not.toHaveAttribute("aria-invalid", "true");
+      expect(row).toHaveTextContent("2.621.440 bytes");
+    } finally {
+      act(() => setLocalePreference(previous));
+    }
   });
 
   it("Should render each documented key with its live value", () => {

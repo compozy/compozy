@@ -15,5 +15,5 @@ export function formatClarifyDeadline(
   if (Number.isNaN(time.getTime())) {
     return null;
   }
-  return time.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  return time.toLocaleTimeString(locale, { hour: "2-digit", hourCycle: "h23", minute: "2-digit" });
 }

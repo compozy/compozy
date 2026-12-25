@@ -75,3 +75,7 @@ QA impact 2026-12-25 (every keyboard and language): not walked.
 6. Keep CompozyOS open with the full date of a session row and of a transcript message on screen. Change the time zone of
    the computer. Within a minute, or when you return to the window, the hover text shows the new local time without a
    reload. New rows, the next run of an automation and the return time of a session in Later agree with it.
+
+Compare message timestamps, question deadlines, scheduled jobs, and browser journal dates.
+In English and Brazilian Portuguese, check that 00:05 and 17:05 use the same 24-hour clock.
+Keep the device time zone unless the user selected another zone for the job.

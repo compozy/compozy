@@ -36,6 +36,7 @@ export function ObservabilitySettingsPage() {
 
   const page = useSettingsObservabilityPage();
   useSettingsTopbar();
+  const [resetRevision, setResetRevision] = useState(0);
   const [validationErrors, setValidationErrors] = useState<Record<string, string | null>>({});
   const setValidationError = (key: string) => (message: string | null) => {
     setValidationErrors(current =>
@@ -83,10 +84,12 @@ export function ObservabilitySettingsPage() {
           onSave={page.handleSave}
           onReset={() => {
             setValidationErrors({});
+            setResetRevision(revision => revision + 1);
             page.handleReset();
           }}
           onReload={() => {
             setValidationErrors({});
+            setResetRevision(revision => revision + 1);
             page.handleReloadLatest();
           }}
           onReapply={page.handleReapply}
@@ -107,7 +110,13 @@ export function ObservabilitySettingsPage() {
         label={m.web_routes_advanced_storage_limits({}, { locale })}
         padded
       >
-        <StorageLimitsSection draft={draft} setDraft={setDraft} />
+        <StorageLimitsSection
+          key={resetRevision}
+          draft={draft}
+          setDraft={setDraft}
+          error={validationErrors.storage ?? undefined}
+          onValidityChange={setValidationError("storage")}
+        />
       </SettingsAdvancedFold>
     </SettingsPageFrame>
   );
@@ -251,13 +260,19 @@ function CaptureSection({
   );
 }
 
-function StorageLimitsSection({ draft, setDraft }: DraftSectionProps) {
+function StorageLimitsSection({
+  draft,
+  setDraft,
+  error,
+  onValidityChange,
+}: DraftSectionProps & { error?: string; onValidityChange: (message: string | null) => void }) {
   const locale = useLocale();
 
   return (
     <SettingsGroup title={m.web_routes_storage_limits({}, { locale })}>
       <SettingsFieldRow
         data-testid="settings-page-observability-max-global"
+        error={error}
         label={m.web_routes_storage_limit({}, { locale })}
         description={m.web_routes_a_warning_level_only_nothing_is_deleted({}, { locale })}
         help={
@@ -269,6 +284,7 @@ function StorageLimitsSection({ draft, setDraft }: DraftSectionProps) {
         control={
           <SettingsByteField
             data-testid="settings-page-observability-max-global-bytes"
+            onValidityChange={onValidityChange}
             label={m.web_routes_storage_limit({}, { locale })}
             value={draft.max_global_bytes}
             onChange={value =>

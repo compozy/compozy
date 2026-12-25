@@ -105,6 +105,7 @@ function providersSection(
 function formatNextFire(nextFire: string, locale: Locale = getLocale()): string {
   const time = new Date(nextFire).toLocaleTimeString(locale, {
     hour: "2-digit",
+    hourCycle: "h23",
     minute: "2-digit",
   });
   return m.dashboard_next_run_time({ time }, { locale });

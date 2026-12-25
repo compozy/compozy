@@ -318,6 +318,7 @@ const LOCAL_JOB_NEXT_RUN_FORMATTER = localeFormatter(Intl.DateTimeFormat, {
   month: "short",
   day: "numeric",
   hour: "2-digit",
+  hourCycle: "h23",
   minute: "2-digit",
 });
 
@@ -333,6 +334,7 @@ function getJobNextRunFormatter(tz: string | undefined, locale: Locale): Intl.Da
       month: "short",
       day: "numeric",
       hour: "2-digit",
+      hourCycle: "h23",
       minute: "2-digit",
       timeZone: tz,
     });
