@@ -31,6 +31,37 @@ func TestGoReleaserConfigPreservesTrustArtifactsAndPackageTargets(t *testing.T) 
 		t.Fatalf("yaml.Unmarshal(.goreleaser.yml) error = %v", err)
 	}
 
+	t.Run(
+		"Should sign the standalone macOS CLI only during release and verify both architectures before publication",
+		func(t *testing.T) {
+			t.Parallel()
+			signing := firstMapAt(t, mapAt(t, cfg, "notarize"), "macos")
+			assertContainsText(
+				t,
+				"CLI signature switch",
+				stringAt(t, signing, "enabled"),
+				"isEnvSet \"MACOS_SIGN_P12\"",
+			)
+			if !stringSliceContains(sliceAt(t, signing, "ids"), "compozy") {
+				t.Fatal("missing CLI build in macOS signing")
+			}
+			credentials := mapAt(t, signing, "sign")
+			assertContainsText(t, "CLI certificate", stringAt(t, credentials, "certificate"), ".Env.MACOS_SIGN_P12")
+			assertContainsText(t, "CLI password", stringAt(t, credentials, "password"), ".Env.MACOS_SIGN_PASSWORD")
+			workflow := readTextFile(t, root, filepath.Join(".github", "workflows", "release.yml"))
+			dryRun := workflowJobSection(t, workflow, "dry-run", "desktop-dry-run")
+			assertNotContainsText(t, "dry run signing credentials", dryRun, "MACOS_SIGN_P12")
+			release := workflowJobSection(t, workflow, "release", "desktop-compatibility")
+			assertContainsText(t, "CLI certificate", release, "MACOS_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE }}")
+			final := workflowJobSection(t, workflow, "desktop-finalize", "cli-public-install-smoke")
+			assertContainsText(t, "both Darwin architectures", final, "for arch in arm64 x86_64")
+			assertContainsText(t, "Developer ID", final, "codesign --verify --strict")
+			if strings.Index(final, "codesign --verify") >= strings.Index(final, "-F draft=false") {
+				t.Fatal("signature verification must precede publication")
+			}
+		},
+	)
+
 	t.Run("Should preserve checksum signing configuration", func(t *testing.T) {
 		checksum := mapAt(t, cfg, "checksum")
 		if got, want := stringAt(t, checksum, "name_template"), "checksums.txt"; got != want {

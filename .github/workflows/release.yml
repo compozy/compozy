@@ -1365,6 +1365,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          MACOS_SIGN_P12: ${{ secrets.APPLE_CERTIFICATE }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           GORELEASER_KEY: ${{ secrets.GORELEASER_KEY }}
           GOTMPDIR: ${{ runner.temp }}/go-tmp
           GORELEASER_CURRENT_TAG: ${{ needs.release-plan.outputs.release_tag }}
@@ -2003,7 +2005,7 @@ jobs:
     if: |
       always() &&
       needs.release.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -2037,6 +2039,17 @@ jobs:
           release_id="$(jq -r '.[0].id' <<<"$matching_releases")"
           release_draft="$(jq -r '.[0].draft' <<<"$matching_releases")"
           if [[ "${release_draft}" == "true" ]]; then
+            # Match the exact Developer ID requirement in internal/macsec/backend_darwin.go.
+            requirement='identifier "compozy" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "B652LX5VLB"'
+            for arch in arm64 x86_64; do
+              asset="compozy_darwin_${arch}.tar.gz"
+              id=$(jq -er --arg name "$asset" '.[0].assets[] | select(.name == $name) | .id' <<<"$matching_releases")
+              dir=$(mktemp -d "$RUNNER_TEMP/cli-signature.XXXXXX")
+              gh api -H 'Accept: application/octet-stream' \
+                "repos/$GITHUB_REPOSITORY/releases/assets/$id" >"$dir/$asset"
+              tar -xzf "$dir/$asset" -C "$dir" compozy
+              codesign --verify --strict -R="$requirement" "$dir/compozy"
+            done
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" \
               -F draft=false \
               -F prerelease="${GITHUB_PRERELEASE}" \

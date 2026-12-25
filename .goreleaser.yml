@@ -56,6 +56,16 @@ builds:
       - -trimpath
     mod_timestamp: "{{ .CommitTimestamp }}"
 
+# Sign the standalone daemon for release. A browser download still needs
+# separate notarization before macOS Gatekeeper can recognize a ticket.
+notarize:
+  macos:
+    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
+      ids: [compozy]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+
 archives:
   - id: compozy-archive
     ids:

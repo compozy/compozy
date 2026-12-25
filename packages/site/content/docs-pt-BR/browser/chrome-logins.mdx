@@ -10,7 +10,7 @@ Seus agentes também podem usar essas contas. Para compartilhar só algumas cont
 
 - Use um Mac com o Google Chrome ou o Dia.
 - Instale o [app de desktop](/docs/getting-started/desktop-app) do CompozyOS e mantenha-o aberto durante a importação. No macOS 27 ou posterior, a sincronização também precisa do app aberto.
-- Execute o daemon que vem com o app. Um daemon instalado pelo npm, pelo Homebrew ou pelo script de instalação não importa logins.
+- Use um daemon com a assinatura verificada do CompozyOS. Se a verificação falhar, execute `compozy daemon stop` e abra o app desktop novamente.
 - Deixe [`executable_path`](/docs/browser/settings#daemon-settings) vazio para o Navegador usar o próprio Chromium.
 
 Se a importação não for possível, **Configurações → Navegador** mostra o motivo.
@@ -216,6 +216,7 @@ Se não houver remoção aberta, retorna `200` com listas vazias.
 | `permission_denied`                    | Use a identidade de uma sessão em execução. A chamada indica um agente desconhecido.       |
 | `browser_login_import_local_only`      | Use o Mac que executa o CompozyOS.                                                         |
 | `browser_unsupported_platform`         | Use um Mac com o Google Chrome ou o Dia.                                                   |
+| `browser_login_import_unsigned_daemon` | O macOS não pôde verificar este daemon. Execute compozy daemon stop e abra o app desktop do CompozyOS novamente. |
 | `browser_login_import_unprotected`     | Instale ou atualize o app de desktop e abra-o.                                             |
 | `browser_login_import_custom_browser`  | Limpe `browser.executable_path`.                                                           |
 | `browser_login_import_needs_app`       | Use o **Navegador** ou as **Configurações** em uma janela do CompozyOS.                    |

@@ -10,7 +10,7 @@ Your agents can use these accounts too. To share only some accounts, [choose the
 
 - Use a Mac with Google Chrome or Dia.
 - Install the CompozyOS [desktop app](/docs/getting-started/desktop-app) and keep it open while you import. On macOS 27 or later, the sync also needs the open app.
-- Run the daemon that comes with the app. A daemon from npm, Homebrew or the install script cannot import logins.
+- Use a daemon with a verified CompozyOS signature. If the standalone daemon fails verification, run `compozy daemon stop` and reopen the desktop app.
 - Leave [`executable_path`](/docs/browser/settings#daemon-settings) empty, so Browser uses its own Chromium.
 
 If the import is not possible, **Settings → Browser** shows the reason.
@@ -216,6 +216,7 @@ If there is no open removal, it returns `200` with empty lists.
 | `permission_denied`                    | Use the identity of a running session. The call names an unknown agent.             |
 | `browser_login_import_local_only`      | Use the Mac that runs CompozyOS.                                                    |
 | `browser_unsupported_platform`         | Use a Mac with Google Chrome or Dia.                                                |
+| `browser_login_import_unsigned_daemon` | macOS cannot verify this daemon. Stop it with compozy daemon stop. Open the CompozyOS desktop app again. |
 | `browser_login_import_unprotected`     | Install or update the desktop app and open it.                                      |
 | `browser_login_import_custom_browser`  | Clear `browser.executable_path`.                                                    |
 | `browser_login_import_needs_app`       | Use **Browser** or **Settings** in a CompozyOS window.                              |

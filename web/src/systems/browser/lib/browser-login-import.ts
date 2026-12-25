@@ -71,6 +71,7 @@ const FINAL_FAILURES = new Set([
   "browser_import_format_unknown",
   "browser_login_import_custom_browser",
   "browser_login_import_local_only",
+  "browser_login_import_unsigned_daemon",
   "browser_login_import_unprotected",
   "browser_operator_only",
   "browser_unsupported_platform",
@@ -105,6 +106,8 @@ export function loginImportFailureText(
       return m.browser_login_import_off({}, { locale });
     case "browser_unsupported_platform":
       return m.browser_login_import_unsupported({}, { locale });
+    case "browser_login_import_unsigned_daemon":
+      return m.browser_login_import_unsigned_daemon({}, { locale });
     case "browser_login_import_unprotected":
       return m.browser_login_import_unprotected({}, { locale });
     case "browser_login_import_custom_browser":
