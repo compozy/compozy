@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { sessionWindow } from "../fixtures/os-navigation";
 import { sessionWindowSelectors } from "../fixtures/selectors";
@@ -176,15 +176,20 @@ test("diagrams with remote addresses send no request", async ({ appPage, runtime
   await expect(diagrams).toHaveCount(4);
   const picture = (index: number) =>
     diagrams.nth(index).getByRole("img", { name: "Mermaid diagram" });
+  // A diagram draws only near the screen. The transcript can return to its end while the answer
+  // settles, so one scroll is not sufficient.
+  const reveal = (index: number, result: Locator) =>
+    expect(async () => {
+      await diagrams.nth(index).scrollIntoViewIfNeeded();
+      await expect(result).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
   for (const index of [0, 1]) {
-    await diagrams.nth(index).scrollIntoViewIfNeeded();
-    await expect(diagrams.nth(index).locator("code")).toContainText("remote.invalid");
+    const source = diagrams.nth(index).locator("code");
+    await reveal(index, source);
+    await expect(source).toContainText("remote.invalid");
   }
   // The label keeps its text and loses the image, so this diagram and the safe one are drawn.
-  for (const index of [2, 3]) {
-    await diagrams.nth(index).scrollIntoViewIfNeeded();
-    await expect(picture(index)).toBeVisible();
-  }
+  for (const index of [2, 3]) await reveal(index, picture(index));
   await expect(picture(0)).toHaveCount(0);
   await expect(picture(1)).toHaveCount(0);
   expect(remoteRequests).toEqual([]);
