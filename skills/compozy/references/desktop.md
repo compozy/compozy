@@ -15,7 +15,8 @@ The preserved app verbs are `open`, `status`, `retry`, and `diagnose`. Host upda
 an app subcommand.
 
 Open or focus the app. The optional argument is an absolute product path such as `/workspaces`, not
-a filesystem path:
+a filesystem path. An open app refuses an address of the HTTP API, such as `/api/status`, with
+`invalid_target_path`:
 
 ```bash
 compozy app open

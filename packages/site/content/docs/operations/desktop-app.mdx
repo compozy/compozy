@@ -154,6 +154,7 @@ listener. Remote access is a separate trust boundary and must use the authentica
 
 Right-click selected text to copy it, or right-click an editable field for Cut,
 Copy, Paste, Select All, Undo, and Redo. Right-click a link to copy its address.
+Right-click an image to copy it or to save it to a file.
 The app's own tab, dock, and editor context menus keep their existing actions.
 
 For a misspelled word, the menu offers the available dictionary suggestions and
@@ -171,6 +172,12 @@ under the selected CompozyOS home, alongside window geometry and zoom. Existing
 window files remain valid. Browser users continue to use their browser's spelling
 and context-menu preferences; no daemon `config.toml` key is needed.
 
+## macOS menu bar
+
+On macOS, the menu bar has the standard commands of an app. Press `Command` + `,` to open Settings,
+`Command` + `M` to minimize the app window, and `Control` + `Command` + `F` for full screen.
+`Command` + `W` closes the CompozyOS window in focus and does not quit the app.
+
 ## Attention count on the app icon
 
 The desktop app shows the open attention count on its app icon. This is the same number that the
@@ -180,7 +187,8 @@ count, as in the bell.
 - On macOS, the Dock icon shows the count. macOS can require notification permission for CompozyOS
   before it shows a Dock badge.
 - On Linux, docks and taskbars that support the LauncherEntry D-Bus API show the count.
-- On Windows, the taskbar icon shows no count.
+- On Windows, the taskbar button shows the count. A count of more than nine shows as `9+`, and screen
+  readers get the exact number.
 
 The badge clears when the count goes to zero, when the runtime disconnects, and when the app quits.
 It has no config key.

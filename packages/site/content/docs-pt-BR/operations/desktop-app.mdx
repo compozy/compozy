@@ -97,7 +97,7 @@ O aplicativo para desktop carrega a interface servida pelo daemon na mesma máqu
 
 ## Menus de texto e ortografia
 
-Clique com o botão direito no texto selecionado para copiá-lo. Em um campo editável, o menu oferece Recortar, Copiar, Colar, Selecionar tudo, Desfazer e Refazer. Clique com o botão direito em um link para copiar o endereço. Os menus de contexto das abas, do dock e do editor mantêm as ações próprias do aplicativo.
+Clique com o botão direito no texto selecionado para copiá-lo. Em um campo editável, o menu oferece Recortar, Copiar, Colar, Selecionar tudo, Desfazer e Refazer. Clique com o botão direito em um link para copiar o endereço. Clique com o botão direito em uma imagem para copiá-la ou salvá-la em um arquivo. Os menus de contexto das abas, do dock e do editor mantêm as ações próprias do aplicativo.
 
 Para palavras com erro de ortografia, o menu mostra as sugestões disponíveis no dicionário e a opção **Adicionar ao dicionário**. Em **Ortografia**, use **Verificar ortografia** para ativar ou desativar a verificação. No Windows e no Linux, **Ortografia → Idiomas** permite selecionar vários dicionários, como `en-US` e `pt-BR`. Mantenha pelo menos um idioma selecionado. Para desativar a verificação por completo, use **Verificar ortografia**. Pode ser necessário baixar os dicionários antes de ver as sugestões.
 
@@ -105,12 +105,16 @@ No macOS, o sistema operacional gerencia os idiomas da verificação ortográfic
 
 Essas preferências exclusivas do desktop ficam em `desktop-window.json` no diretório selecionado do CompozyOS, junto com a posição, o tamanho e o zoom da janela. O aplicativo mantém esses dados após reiniciar. Os arquivos de janela existentes continuam válidos. No navegador, valem as preferências de ortografia e de menu de contexto do próprio navegador. O daemon dispensa uma chave em `config.toml`.
 
+## Barra de menus do macOS
+
+No macOS, a barra de menus tem os comandos padrão de um aplicativo. Pressione `Command` + `,` para abrir as Configurações, `Command` + `M` para minimizar a janela do aplicativo e `Control` + `Command` + `F` para usar a tela cheia. `Command` + `W` fecha a janela do CompozyOS em foco e não encerra o aplicativo.
+
 ## Contagem de pendências no ícone do aplicativo
 
 O ícone do aplicativo para desktop mostra quantas pendências exigem atenção. O sino de notificações e o título da aba mostram o mesmo número. Silenciar um workspace desativa as notificações dele e mantém a contagem, como no sino.
 
 - No macOS, a contagem aparece no ícone do Dock. O macOS pode exigir permissão para o CompozyOS enviar notificações antes de exibir o indicador.
 - No Linux, a contagem aparece nos docks e nas barras de tarefas compatíveis com a API LauncherEntry do D-Bus.
-- No Windows, o ícone da barra de tarefas não mostra a contagem.
+- No Windows, o botão da barra de tarefas mostra a contagem. Uma contagem maior que nove aparece como `9+`, e os leitores de tela recebem o número exato.
 
 O indicador desaparece quando a contagem chega a zero, o runtime desconecta ou o aplicativo encerra. Não há chave de configuração para esse indicador.
