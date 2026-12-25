@@ -72,8 +72,7 @@ export const DIALOG_TOUCH_TARGET_SQUARE_CLASS = "max-[760px]:size-(--height-butt
  * plate. Pair with `variant="quiet"` and `size="icon-sm"` (26px, above the 24px
  * target floor).
  */
-export const DIALOG_CLOSE_BUTTON_CLASS =
-  "rounded-xs text-subtle hover:text-fg max-[760px]:size-(--height-button-cta-lg)";
+export const DIALOG_CLOSE_BUTTON_CLASS = `rounded-xs text-subtle hover:text-fg ${DIALOG_TOUCH_TARGET_SQUARE_CLASS}`;
 
 /**
  * {@link DIALOG_TOUCH_TARGET_CLASS} projected onto segmented-control children.

@@ -603,7 +603,8 @@ asset work that cannot consume CSS variables.
 Accessibility floor: body text and labels must meet WCAG AA contrast against
 their owning surface, in both themes (`muted-foreground`, `subtle`, and `faint` all carry
 text, so each clears 4.5:1). Non-text indicators such as dots, bars, and rails must
-meet the 3:1 non-text floor. If a token retune drops below those floors, fix the
+meet the 3:1 non-text floor. Syntax inks are text: `packages/ui/src/lib/code-themes.ts`
+corrects each Vitesse ink below 4.5:1 on the code plate, the canvas and the diff tints. If a token retune drops below those floors, fix the
 token or component at the source; do not locally override one callsite.
 
 ### Surface ramp
@@ -1369,6 +1370,10 @@ is listed.
   reject white/black ring ink and hand-rolled `shadow-[…rgba(255,255,255,…)]`
   rings in favor of `shadow-focus-ring` / `shadow-focus-inset`. Rule:
   `compozy-design-system/no-low-contrast-focus-ring`.
+- Utilities without a token. Pattern: a named `bg-*`, `text-*`, `border-*`,
+  `shadow-*` or `duration-*` class that no `@theme` token defines. Tailwind drops
+  the class without an error, so the surface is transparent or the text inherits
+  its size. Rule: `compozy-design-system/no-unknown-design-utility`.
 - Banned loading imports. Pattern: direct runtime imports of Lucide loading
   glyphs that bypass the shared spinner semantics. Replace with `<Spinner>` or
   the entity activity dot. Rule: `compozy-design-system/no-banned-imports`.

@@ -30,7 +30,7 @@ function ChoiceRow({ children, className, type, ...props }: React.ComponentProps
         "hover:border-line hover:bg-hover",
         "disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-transparent disabled:hover:bg-transparent",
         "aria-pressed:border-line-strong aria-pressed:bg-selected",
-        "focus-visible:shadow-focus focus-visible:outline-none",
+        "focus-visible:shadow-focus-ring focus-visible:outline-none",
         className
       )}
       {...props}
