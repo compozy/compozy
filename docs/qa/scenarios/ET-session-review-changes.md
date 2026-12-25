@@ -66,9 +66,10 @@ Walk:
     context. Ask the agent to edit that same file. The lines stay on screen while the header shows
     the wait, then the new lines replace them. The list never jumps to the top and never shows an
     empty body. On Branch scope, commit other files from a terminal, then choose **Refresh**: the
-    network log shows no patch request for this file, and the expanded context stays open. Edit a file outside
-    the agent several times while patches load: the diff arrives without "Couldn't refresh". Stop
-    the daemon and choose **Refresh**: the last diffs stay on screen under "Couldn't refresh".
+    network log shows no patch request for this file, and the expanded context stays open. Edit a
+    file outside the agent several times while patches load: the diff arrives without "Couldn't
+    refresh". Stop the daemon and choose **Refresh**: the last diffs stay on screen under "Couldn't
+    refresh". Switch between **Branch** and **Uncommitted**: no file shows a diff of the other scope.
 
 Owning automated coverage: `@compozy/ui` `diff-viewer.test.tsx` and the DiffViewer "Refresh in
 progress" story (step 16); `@compozy/ui` `file-tree.test.tsx` and the FileTree "Deep changed files"

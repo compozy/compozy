@@ -95,9 +95,13 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
         />
       );
     }
+    const comparison = `${summary.scope}|${summary.base.ref}`;
     return (
       <div className="flex min-h-0 min-w-0 flex-1 @max-[36rem]/review:flex-col">
+        {/* The viewer keeps the last diff of a file while a newer one loads. A diff of another
+            comparison is not an older version of this one, so each comparison has its own viewer. */}
         <DiffViewer
+          key={comparison}
           ref={diffRef}
           className="min-w-0 flex-1"
           items={view.shownItems}
@@ -132,7 +136,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
               files={summary.files}
               selectedPath={view.selectedPath}
               onSelect={view.select}
-              resetKey={`${summary.scope}|${summary.base.ref}`}
+              resetKey={comparison}
             />
           </div>
         ) : null}

@@ -746,6 +746,36 @@ describe("SessionChangesTab", () => {
     expect(requested).toEqual(["a.go", "b.go"]);
   });
 
+  // Invariant: a diff on screen belongs to the comparison that the header names. The cached summary
+  // of another scope draws at once, and the diff of the old scope does not wait under it.
+  it("Should drop the diff of the previous scope while the new one loads", async () => {
+    const sessionId = "sess-scope-switch";
+    const showScope = (scope: "branch" | "uncommitted") =>
+      sessionRightRegionStore.trigger.reviewPreferenceChanged({ sessionId, patch: { scope } });
+    showScope("branch");
+    vi.mocked(getSessionChanges).mockImplementation(async request =>
+      request.scope === "uncommitted"
+        ? changesSummary(["a.go"], {
+            scope: "uncommitted",
+            base: { ref: "", source: "", merge_base_sha: "c2d1da2e4f00" },
+            revision: "sha256:u1",
+          })
+        : changesSummary(["a.go"])
+    );
+    mockPatches();
+    renderChangesTab(sessionId);
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+    act(() => showScope("uncommitted"));
+    await waitFor(() => expect(getSessionChangePatches).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(expandControls("a.go")).toBeGreaterThan(0));
+
+    vi.mocked(getSessionChangePatches).mockReturnValue(new Promise(() => undefined));
+    act(() => showScope("branch"));
+    await waitFor(() => expect(getSessionChangePatches).toHaveBeenCalledTimes(3));
+    expect(await screen.findByTestId("changes-file-header")).toHaveAttribute("data-path", "a.go");
+    expect(expandControls("a.go")).toBe(0);
+  });
+
   // US-010.AC-3. Invariant: one stale read heals by itself. The files that failed are read again
   // under the fresh summary, never under the revision that was refused.
   it("Should draw a file whose first read was stale without a refresh warning", async () => {
