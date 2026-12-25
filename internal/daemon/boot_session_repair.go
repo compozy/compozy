@@ -24,6 +24,8 @@ import (
 )
 
 // bootSessionRepair installs lifecycle handlers before replaying pending stops and repairing history.
+// A failure of one session holds that session back. Only a failure that the sessions share, such as the
+// global database or the storage of the sessions, stops the start.
 func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error {
 	if state == nil {
 		return errors.New("daemon: boot session repair state is required")
@@ -39,7 +41,7 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err := d.installBootSupervisedWorkRecovery(state); err != nil {
 		return err
 	}
-	if err := recoverBootPendingStops(ctx, state.sessions); err != nil {
+	if err := recoverBootPendingStops(ctx, state); err != nil {
 		return err
 	}
 	infos, err := state.sessions.ListAll(ctx)
@@ -58,18 +60,22 @@ func (d *Daemon) bootSessionRepair(ctx context.Context, state *bootState) error 
 	if err != nil {
 		return err
 	}
-	reapBootVerdictSessions(ctx, state.sessions, state.logger, infos)
-	unsettled := bootUnsettledSessions(infos, watermarks)
+	reapBootVerdictSessions(ctx, state.sessions, state.logger, state.withoutHeldSessions(infos))
+	unsettled := bootUnsettledSessions(state.withoutHeldSessions(infos), watermarks)
 	if err := captureBootRestartInterruptions(ctx, state, unsettled, report); err != nil {
 		return err
 	}
+	if err := d.checkBootSessionStorage(state); err != nil {
+		return err
+	}
 	recoverBootStaleInputDispatches(ctx, state)
-	if err := recoverBootPendingInteractions(ctx, state, infos); err != nil {
+	if err := recoverBootPendingInteractions(ctx, state, state.withoutHeldSessions(infos)); err != nil {
 		return err
 	}
-	if err := reconcileBootDerivedSessionEvents(ctx, state, infos); err != nil {
+	if err := reconcileBootDerivedSessionEvents(ctx, state, state.withoutHeldSessions(infos)); err != nil {
 		return err
 	}
+	unsettled = state.withoutHeldSessions(unsettled)
 	if err := repairBootSessionHistories(ctx, state, unsettled, watermarks, report); err != nil {
 		return err
 	}
@@ -94,6 +100,8 @@ func logBootSessionRepair(state *bootState, result *session.RepairResult) {
 	)
 }
 
+// recoverBootPendingInteractions expires the decisions that the restart made void. A session whose
+// decision cannot expire is held back with that decision still open.
 func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos []*session.Info) error {
 	recoverer, ok := state.sessions.(sessionRestartInteractionExpirer)
 	if !ok {
@@ -110,13 +118,19 @@ func recoverBootPendingInteractions(ctx context.Context, state *bootState, infos
 			continue
 		}
 		recovered, err := recoverer.ExpireRestartInteractions(ctx, info.ID)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return fmt.Errorf("daemon: pending interaction recovery canceled: %w", ctxErr)
-			}
-			return fmt.Errorf("daemon: expire pending interactions for %s: %w", info.ID, err)
-		}
 		expired += recovered
+		if err != nil {
+			if canceled := bootPassCanceled(ctx, err); canceled != nil {
+				return fmt.Errorf("daemon: pending interaction recovery canceled: %w", canceled)
+			}
+			// Every session keeps its decisions in the global database, so its storage failure is shared.
+			if store.IsStorageUnavailable(err) && !store.IsSQLiteBusy(err) {
+				return fmt.Errorf("daemon: expire pending interactions for %s: %w", info.ID, err)
+			}
+			state.holdSession(ctx, bootStepInteraction,
+				session.NewRecoveryFailure(info.ID, info.WorkspaceID, err))
+			continue
+		}
 		if recovered > 0 {
 			state.logger.Info(
 				"daemon: pending interaction recovery complete",

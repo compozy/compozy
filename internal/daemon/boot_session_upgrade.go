@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store/globaldb"
-	"github.com/compozy/compozy/internal/store/sessiondb"
 )
 
 const (
@@ -44,7 +42,6 @@ const (
 	bootSessionUpgradeSkipped bootSessionUpgradeOutcome = iota
 	bootSessionUpgradeUnchanged
 	bootSessionUpgradeOpened
-	bootSessionUpgradeRefused
 )
 
 // bootSessionProgress serializes the restart journal's counts of one stage across the worker pool.
@@ -96,6 +93,8 @@ func (p *bootSessionProgress) advance(count int64) {
 // against the same schema head is not opened again; every other session is verified by a bounded
 // worker pool. A coordinated-restart replacement reports each session to the restart journal, so
 // the desktop shows real counts while a large history upgrades instead of a frozen install stage.
+// A session that cannot be opened is held back and its files stay unchanged: corruption, a missing or
+// foreign database, an incompatible schema or a timeout of one session never stops the start.
 func upgradeBootSessionDatabases(
 	ctx context.Context,
 	state *bootState,
@@ -112,6 +111,7 @@ func upgradeBootSessionDatabases(
 	defer tracker.finish()
 
 	outcomes := make([]bootSessionUpgradeOutcome, len(infos))
+	refusals := make([]error, len(infos))
 	pending := make([]int, 0, len(infos))
 	var settled int64
 	for index, info := range infos {
@@ -135,14 +135,15 @@ func upgradeBootSessionDatabases(
 		}
 		info := infos[index]
 		group.Go(func() error {
-			outcome, err := upgradeBootSessionDatabase(groupCtx, state, upgrader, info)
-			if err != nil {
-				return err
+			err := upgrader.UpgradeSessionDatabase(groupCtx, info.ID)
+			if canceled := bootPassCanceled(groupCtx, err); canceled != nil {
+				return fmt.Errorf("daemon: retained session database upgrade canceled: %w", canceled)
 			}
-			if outcome == bootSessionUpgradeOpened {
+			if err == nil {
+				outcomes[index] = bootSessionUpgradeOpened
 				recordUpgradedBootSession(groupCtx, state, watermarks, info.ID)
 			}
-			outcomes[index] = outcome
+			refusals[index] = err
 			tracker.advance(1)
 			return nil
 		})
@@ -155,53 +156,25 @@ func upgradeBootSessionDatabases(
 	}
 
 	ready := make([]*session.Info, 0, len(infos))
-	counts := make(map[bootSessionUpgradeOutcome]int, 4)
+	counts := make(map[bootSessionUpgradeOutcome]int, 2)
 	for index, outcome := range outcomes {
-		counts[outcome]++
-		if outcome == bootSessionUpgradeUnchanged || outcome == bootSessionUpgradeOpened {
+		if outcome != bootSessionUpgradeSkipped {
+			counts[outcome]++
 			ready = append(ready, infos[index])
 		}
+	}
+	refused, err := state.holdFailedSessions(ctx, bootStepDatabaseUpgrade, infos, refusals)
+	if err != nil {
+		return nil, err
 	}
 	state.logger.InfoContext(ctx, "daemon: retained session databases ready",
 		"sessions", len(infos),
 		"unchanged_sessions", counts[bootSessionUpgradeUnchanged],
 		"opened_sessions", counts[bootSessionUpgradeOpened],
-		"refused_sessions", counts[bootSessionUpgradeRefused],
+		"refused_sessions", refused,
 		"duration_ms", time.Since(startedAt).Milliseconds(),
 	)
 	return ready, nil
-}
-
-func upgradeBootSessionDatabase(
-	ctx context.Context,
-	state *bootState,
-	upgrader sessionDatabaseUpgrader,
-	info *session.Info,
-) (bootSessionUpgradeOutcome, error) {
-	if err := ctx.Err(); err != nil {
-		return bootSessionUpgradeSkipped, fmt.Errorf("daemon: retained session database upgrade canceled: %w", err)
-	}
-	err := upgrader.UpgradeSessionDatabase(ctx, info.ID)
-	if err == nil {
-		return bootSessionUpgradeOpened, nil
-	}
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return bootSessionUpgradeSkipped,
-			fmt.Errorf("daemon: retained session database upgrade canceled: %w", ctxErr)
-	}
-	identityRefused := errors.Is(err, sessiondb.ErrSessionDBOwnerMismatch) ||
-		errors.Is(err, sessiondb.ErrSessionDBOwnerMissing) ||
-		errors.Is(err, sessiondb.ErrSessionDBFamilyChanged)
-	if identityRefused &&
-		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-		state.logger.WarnContext(ctx, "daemon: retained session database refused",
-			"session_id", info.ID,
-			"workspace_id", info.WorkspaceID,
-			"error", err,
-		)
-		return bootSessionUpgradeRefused, nil
-	}
-	return bootSessionUpgradeSkipped, fmt.Errorf("daemon: upgrade retained session database %q: %w", info.ID, err)
 }
 
 // recordUpgradedBootSession records what this boot proved about a session it opened. The rewind read
