@@ -256,7 +256,8 @@ func TestRuntimeRegistryDispatchValidationAndPolicy(t *testing.T) {
 		for _, tc := range []struct{ name, input, cause string }{
 			{"Should identify the declared field type", `{"query":42,"token":"secret-value"}`, `"$.query": expected [string]`},
 			{"Should identify a missing required field", `{"token":"secret-value"}`, `"$.query": required field missing`},
-			{"Should omit unexpected property names and values", `{"query":"ok","secret-key":"secret-value"}`, `"$": additional property is not allowed`},
+			{"Should list the permitted names and omit unexpected property names and values", `{"query":"ok","secret-key":"secret-value"}`, `"$": unknown argument; permitted: query, token`},
+			{"Should report every violation in a stable order", `{"token":7,"secret-key":"secret-value"}`, `"$.query": required field missing; "$.token": expected [string], got number; "$": unknown argument; permitted: query, token`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
