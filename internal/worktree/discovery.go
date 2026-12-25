@@ -139,7 +139,9 @@ func (s *Service) List(ctx context.Context, workspaceID string, refresh bool) (*
 		_, inGit := gitPaths[canonicalComparablePath(row.Path)]
 		_, statErr := os.Stat(row.Path)
 		if statErr != nil && !errors.Is(statErr, os.ErrNotExist) {
-			return nil, fmt.Errorf("worktree: inspect registered path: %w", statErr)
+			// The checkout can still exist, for example on a disk without permission. The row keeps its
+			// state, and a status refresh reports why Git cannot read it.
+			continue
 		}
 		if !inGit || errors.Is(statErr, os.ErrNotExist) {
 			if err := s.markMissing(ctx, row); err != nil {

@@ -57,7 +57,11 @@ func (d *Daemon) bootBrowser(ctx context.Context, s *bootState, cleanup *bootCle
 		ProfileRoot:  filepath.Join(d.homePaths.HomeDir, "browser", "profiles-v2"),
 	})
 	if err := pool.ReconcileSingletonLocks(ctx); err != nil {
-		return errors.Join(err, pool.Close(), installer.Close())
+		if ctx.Err() != nil {
+			return errors.Join(err, pool.Close(), installer.Close())
+		}
+		// Each Chromium launch repeats the check for its profile and reports a lock that blocks it.
+		s.logger.WarnContext(ctx, "Cannot clean all Chromium profile locks.", "error", err)
 	}
 	journal := &browserJournal{pool: db, days: func() int { return s.browserConfig().JournalRetentionDays }}
 	if registry, ok := s.registry.(extensionDBSource); ok {

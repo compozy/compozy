@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -770,6 +773,50 @@ func TestPoolAcquire(t *testing.T) {
 		close(release)
 		if got := <-result; !errors.Is(got, context.Canceled) || !errors.Is(err, ErrProcessLimitReached) {
 			t.Fatalf("launch = %v, second profile = %v", got, err)
+		}
+	})
+}
+
+func TestPoolReconcileSingletonLocks(t *testing.T) {
+	t.Run("Should clean the other profiles when one profile folder cannot be read", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() <= 0 {
+			t.Skip("folder permissions do not apply to this user")
+		}
+		p := NewPool(Config{ProfileRoot: t.TempDir()})
+		t.Cleanup(func() {
+			if err := p.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		host, err := os.Hostname()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs := []string{p.ProfileDir(Profile{ProfileID: "a"}), p.ProfileDir(Profile{ProfileID: "b"})}
+		slices.Sort(dirs)
+		for _, dir := range dirs {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(host+"-2147483647", filepath.Join(dir, "SingletonLock")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		unreadable, healthy := dirs[0], dirs[1]
+		if err := os.Chmod(unreadable, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Chmod(unreadable, 0o700); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := p.ReconcileSingletonLocks(t.Context()); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("ReconcileSingletonLocks() error = %v, want the unreadable folder", err)
+		}
+		if _, err := os.Lstat(filepath.Join(healthy, "SingletonLock")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("stale lock of the healthy profile remains: %v", err)
 		}
 	})
 }

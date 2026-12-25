@@ -244,7 +244,10 @@ func (d *Daemon) bootWorktrees(ctx context.Context, state *bootState, cleanup *b
 	}
 	service := worktree.NewService(registry.WorktreeStore(), runner, append(options, d.worktreeOptions...)...)
 	if err := service.RecoverCreations(ctx); err != nil {
-		return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
+		if ctx.Err() != nil {
+			return fmt.Errorf("daemon: recover worktree lifecycle: %w", err)
+		}
+		state.logger.ErrorContext(ctx, "daemon: worktree recovery waits for the next start", "error", err)
 	}
 	service.StartTrashCollector(ctx, func() bool {
 		source := d.hostLoadSnapshotSource(state.runtimeWorkers.hostLoad)
