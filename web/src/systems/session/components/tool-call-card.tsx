@@ -11,6 +11,7 @@ import { useLocale } from "@compozy/i18n/react";
 import { browserStepDisplay, browserStepHost, browserToolStep } from "../lib/browser-tool-step";
 import { SessionToolCallFrame } from "./session-browser-tool-step";
 import { SessionToolCallPreview } from "./session-tool-call-preview";
+import { SessionToolImages } from "./session-tool-images";
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
@@ -486,7 +487,12 @@ export function SessionToolCallRow({
   );
   return (
     <div data-testid="tool-call-row" data-part-index={partIndex}>
-      <SessionToolCallFrame browserStep={presentation.browserStep}>{row}</SessionToolCallFrame>
+      <SessionToolCallFrame
+        browserStep={presentation.browserStep}
+        images={<SessionToolImages message={message} />}
+      >
+        {row}
+      </SessionToolCallFrame>
     </div>
   );
 }

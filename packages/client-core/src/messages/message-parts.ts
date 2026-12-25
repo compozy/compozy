@@ -10,6 +10,7 @@ import type {
   ToolArtifactRef,
   ToolUseResult,
 } from "./event-payloads";
+import { isToolImageText, toolImageRefs } from "./tool-images";
 
 export function isAgentEventPayload(value: unknown): value is AgentEventPayload {
   return isRecord(value) && typeof value.type === "string";
@@ -207,6 +208,7 @@ export function toolResultIsEmpty(result: ToolUseResult | undefined): boolean {
   if (result.truncated === true) return false;
   if (nonEmptyString(result.preview)) return false;
   if (Array.isArray(result.artifacts) && result.artifacts.length > 0) return false;
+  if (result.images && result.images.length > 0) return false;
   if (nonEmptyString(result.error)) return false;
   if (nonEmptyString(result.content)) return false;
   if (nonEmptyString(result.stdout)) return false;
@@ -289,9 +291,13 @@ export function deriveToolRowStatus(input: ToolRowStatusInput): ToolRowStatus {
 }
 
 export function parseToolUseResult(event: AgentEventPayload): ToolUseResult {
+  const images = toolImageRefs(event.tool_images);
   if (isRecord(event.raw)) {
+    // Without its bytes, a JSON copy of the image blocks tells the reader nothing.
+    const outputText = (value: unknown) =>
+      typeof value === "string" && !(images && isToolImageText(value)) ? value : undefined;
     return {
-      stdout: typeof event.raw.stdout === "string" ? event.raw.stdout : undefined,
+      stdout: outputText(event.raw.stdout),
       stderr: typeof event.raw.stderr === "string" ? event.raw.stderr : undefined,
       filePath:
         typeof event.raw.filePath === "string"
@@ -299,13 +305,14 @@ export function parseToolUseResult(event: AgentEventPayload): ToolUseResult {
           : typeof event.raw.file_path === "string"
             ? event.raw.file_path
             : undefined,
-      content: typeof event.raw.content === "string" ? event.raw.content : undefined,
+      content: outputText(event.raw.content),
       structuredPatch: Array.isArray(event.raw.structuredPatch)
         ? event.raw.structuredPatch
         : Array.isArray(event.raw.structured_patch)
           ? event.raw.structured_patch
           : undefined,
       error: typeof event.raw.error === "string" ? event.raw.error : event.error,
+      images,
       rawOutput: event.raw,
       ...toolResultEnvelope(event.raw),
     };
@@ -314,5 +321,6 @@ export function parseToolUseResult(event: AgentEventPayload): ToolUseResult {
   return {
     content: event.text,
     error: event.error,
+    ...(images ? { images } : {}),
   };
 }

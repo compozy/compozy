@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 
+import { isToolImagePayload } from "@compozy/client-core";
 import { CopyIconButton, Eyebrow, cn } from "@compozy/ui";
 
 import type { Locale } from "@compozy/i18n";
@@ -200,9 +201,11 @@ function extractStructuredPayload(message: UIMessage) {
   const result = message.toolResult;
   const raw = readTerminalEnvelope(result?.rawOutput);
   const text = result?.stdout ?? result?.content;
-  const value =
+  const output =
     raw.structuredContent ??
     (text ? parseResult(text) : Object.keys(raw).length > 0 ? raw : undefined);
+  // Images show under the row. Their emptied blocks are no result to read.
+  const value = result?.images && isToolImagePayload(output) ? undefined : output;
   const record = isObject(value) ? value : {};
   const tools = record.tools ?? record.results ?? value;
   const steps = record.steps ?? message.toolInput?.steps;

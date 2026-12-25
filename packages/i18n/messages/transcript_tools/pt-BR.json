@@ -434,5 +434,9 @@
     "transcript_tools_reopening_browser_tab_active": "Reabrindo aba do navegador",
     "transcript_tools_reopened_browser_tab_past": "Reabriu a aba do navegador",
     "transcript_tools_reopen_browser_tab_failure": "reabrir aba do navegador",
-    "transcript_tools_reopen_browser_tab_declined": "Reabrir aba do navegador"
+    "transcript_tools_reopen_browser_tab_declined": "Reabrir aba do navegador",
+    "transcript_tools_images": "Imagens",
+    "transcript_tools_image_name": "Imagem {number}",
+    "transcript_tools_open_image": "Abrir a imagem {number}",
+    "transcript_tools_image_unavailable": "Não é possível mostrar esta imagem ({type}, {size})."
 }

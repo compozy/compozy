@@ -46,7 +46,8 @@ export function BrowserStepPicture({
   return <img ref={ref} alt={alt} className={className} />;
 }
 
-function ImageNotice({ children }: { children: ReactNode }) {
+/** The place of an image that cannot show, with the reason. */
+export function ImageNotice({ children }: { children: ReactNode }) {
   return (
     <div className="flex w-fit max-w-full min-w-44 items-center gap-2 rounded-md border border-dashed border-line px-3 py-2.5 text-meta text-muted-foreground">
       <ImageIcon aria-hidden="true" className="size-4 shrink-0" />

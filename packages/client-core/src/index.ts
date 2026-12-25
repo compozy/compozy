@@ -37,6 +37,7 @@ export type {
   SessionReportData,
   TokenUsagePayload,
   ToolArtifactRef,
+  ToolImageRef,
   ToolMetadata,
   ToolUseResult,
 } from "./messages/event-payloads";
@@ -55,6 +56,7 @@ export {
   type ToolRowStatus,
   type ToolRowStatusInput,
 } from "./messages/message-parts";
+export { isToolImagePayload } from "./messages/tool-images";
 export {
   PERMISSION_DECISIONS,
   normalizePermissionDecision,
