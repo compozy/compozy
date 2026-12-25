@@ -18,7 +18,7 @@
     "site_meta_release_summary": "Published CompozyOS release notes.",
     "site_meta_marketplace_title": "Marketplace",
     "site_meta_marketplace_entry": "{name} — Marketplace",
-    "site_meta_marketplace": "Extensions with MCP servers, skills and tools for CompozyOS — rendered from this build's checked-in catalog snapshot.",
+    "site_meta_marketplace": "Extensions, plugins, MCP servers, and skills for CompozyOS, by category. Find one here and add it from the app.",
     "site_meta_bundled": "{description} Bundled with the CompozyOS runtime and enrolled at first boot.",
     "site_meta_release_error": "GitHub changelog is temporarily unavailable.",
     "site_meta_docs": "Docs",

@@ -18,7 +18,7 @@
     "site_meta_release_summary": "Notas das versões publicadas do CompozyOS.",
     "site_meta_marketplace_title": "Catálogo do Marketplace",
     "site_meta_marketplace_entry": "{name} no Marketplace",
-    "site_meta_marketplace": "Extensões com servidores MCP, skills e ferramentas para o CompozyOS. A lista usa o catálogo incluído nesta versão.",
+    "site_meta_marketplace": "Extensões, plugins, servidores MCP e skills para o CompozyOS, por categoria. Encontre um item aqui e adicione pelo aplicativo.",
     "site_meta_bundled": "{description} O runtime do CompozyOS inclui esta extensão e a registra na primeira inicialização.",
     "site_meta_release_error": "As notas de versão do GitHub estão temporariamente indisponíveis.",
     "site_meta_docs": "Documentação",

@@ -224,6 +224,7 @@
             "passThroughEnv": ["COMPOZY_SITE_GITHUB_TOKEN"],
             "inputs": [
                 "$TURBO_DEFAULT$",
+                "$TURBO_ROOT$/package.json",
                 "$TURBO_ROOT$/catalog/*.json",
                 "$TURBO_ROOT$/extensions/spec-cycle/extension.json",
                 "$TURBO_ROOT$/extensions/spec-cycle/loops/*/loop.yaml",
@@ -233,6 +234,10 @@
                 "$TURBO_ROOT$/extensions/open-design/loops/*/loop.yaml",
                 "$TURBO_ROOT$/extensions/open-design/agents/*/AGENT.md",
                 "$TURBO_ROOT$/extensions/open-design/skills/*/SKILL.md",
+                "$TURBO_ROOT$/extensions/swarm/extension.json",
+                "$TURBO_ROOT$/extensions/swarm/agents/*/AGENT.md",
+                "$TURBO_ROOT$/extensions/swarm/skills/*/SKILL.md",
+                "$TURBO_ROOT$/extensions/forge/github/extension.json",
                 "$TURBO_ROOT$/skills/*/SKILL.md"
             ],
             "outputs": ["out/**", ".next/**", "!.next/cache/**"]
@@ -262,6 +267,7 @@
                 "$TURBO_ROOT$/internal/config/config.go",
                 "$TURBO_ROOT$/internal/config/mcp_resource.go",
                 "$TURBO_ROOT$/internal/config/provider.go",
+                "$TURBO_ROOT$/internal/daemon/bundled_enrollment.go",
                 "$TURBO_ROOT$/internal/tools/builtin_ids.go",
                 "$TURBO_ROOT$/openapi/compozy.json",
                 "$TURBO_ROOT$/catalog/*.json",
@@ -273,6 +279,10 @@
                 "$TURBO_ROOT$/extensions/open-design/loops/*/loop.yaml",
                 "$TURBO_ROOT$/extensions/open-design/agents/*/AGENT.md",
                 "$TURBO_ROOT$/extensions/open-design/skills/*/SKILL.md",
+                "$TURBO_ROOT$/extensions/swarm/extension.json",
+                "$TURBO_ROOT$/extensions/swarm/agents/*/AGENT.md",
+                "$TURBO_ROOT$/extensions/swarm/skills/*/SKILL.md",
+                "$TURBO_ROOT$/extensions/forge/github/extension.json",
                 "$TURBO_ROOT$/skills/*/SKILL.md",
                 "$TURBO_ROOT$/openapi/sdk-samples.json"
             ],
