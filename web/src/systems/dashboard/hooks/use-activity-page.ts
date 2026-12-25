@@ -1,6 +1,7 @@
 import { useLocale } from "@compozy/i18n/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { foldSearchText } from "@compozy/ui";
 
 import { useProfileReadScope } from "@/systems/profiles";
 
@@ -11,6 +12,7 @@ import {
   type ActivityModel,
   type ActivityRow,
 } from "../lib/activity-view";
+import { localTimeZone } from "../lib/home-summaries";
 import { permissionEntriesOptions, permissionRollupOptions } from "../lib/query-options";
 
 export interface ActivityPageState {
@@ -30,8 +32,9 @@ export function useActivityPage(): ActivityPageState {
   const [filter, setFilter] = useState<ActivityFilter>("unattended");
   const [query, setQuery] = useState("");
   const { params } = useProfileReadScope();
-  const rollup = useQuery(permissionRollupOptions(filter, params));
-  const entries = useQuery(permissionEntriesOptions(filter, params));
+  const tz = localTimeZone();
+  const rollup = useQuery(permissionRollupOptions(filter, params, tz));
+  const entries = useQuery(permissionEntriesOptions(filter, params, tz));
   const [now] = useState(() => new Date());
   const locale = useLocale();
   const model =
@@ -45,9 +48,9 @@ export function useActivityPage(): ActivityPageState {
           locale
         )
       : null;
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   const rows = (model?.rows ?? []).filter(row =>
-    `${row.action} ${row.detail} ${row.agentName}`.toLowerCase().includes(needle)
+    foldSearchText(`${row.action} ${row.detail} ${row.agentName}`).includes(needle)
   );
   return {
     filter,

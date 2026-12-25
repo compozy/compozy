@@ -4,7 +4,9 @@
 // ended today; the Needs you KPI tile appears only when nothing waits.
 // Boundary IN: home-summaries projections, HomeOutcomesChart, and HomeKpiStrip.
 // Boundary OUT: dashboard orchestration (use-home-dashboard.test.tsx).
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", async importOriginal => {
@@ -19,12 +21,22 @@ vi.mock("@tanstack/react-router", async importOriginal => {
   };
 });
 
+vi.mock("@/systems/profiles", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/systems/profiles")>()),
+  useProfileReadScope: () => ({
+    aggregate: false,
+    destination: "default",
+    params: { profile: "default" },
+  }),
+}));
+
 import {
   getHomeFinishedSessionsSummary,
   getHomeLoopExecutionsSummary,
 } from "../adapters/home-summary-api";
 import { HomeKpiStrip } from "../components/home-kpi-strip";
 import { HomeOutcomesChart } from "../components/home-outcomes-chart";
+import { useActivityPage } from "../hooks/use-activity-page";
 import {
   homeOutcomesWindowStart,
   homeTodayStart,
@@ -109,6 +121,47 @@ describe("home-summaries projections", () => {
 
     const defaultTzUrl = new URL(seenUrls[2] ?? "", "http://localhost");
     expect(defaultTzUrl.searchParams.has("tz")).toBe(false);
+  });
+
+  it("Should read the activity page in the calendar days of the reader", async () => {
+    const until = new Date(2026, 6, 23, 23, 30, 0);
+    const resolvedOptionsSpy = vi
+      .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockReturnValue({ timeZone: "America/New_York" } as Intl.ResolvedDateTimeFormatOptions);
+    const zones = new Map<string, string | null>();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const href =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = new URL(href, "http://localhost");
+      zones.set(url.pathname, url.searchParams.get("tz"));
+      const rollup = {
+        since: new Date(2026, 6, 10).toISOString(),
+        until: until.toISOString(),
+        rollups: [{ day: "2026-07-23", agent_name: "coder", decision: "deny", count: 2 }],
+      };
+      return new Response(
+        JSON.stringify(url.pathname === "/api/permissions" ? { entries: [] } : rollup),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    try {
+      const { result } = renderHook(() => useActivityPage(), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      await waitFor(() => expect(result.current.model).not.toBeNull());
+
+      expect(zones.get("/api/permissions/rollup")).toBe("America/New_York");
+      expect(zones.get("/api/permissions")).toBe("America/New_York");
+      expect(result.current.model?.days).toHaveLength(14);
+      expect(result.current.model?.days.at(-1)).toMatchObject({ date: "Jul 23", declined: 2 });
+      expect(result.current.model?.total).toBe(2);
+    } finally {
+      fetchSpy.mockRestore();
+      resolvedOptionsSpy.mockRestore();
+    }
   });
 
   it("Should zero-fill 14 local days and calculate success percentage excluding replaced retries", () => {

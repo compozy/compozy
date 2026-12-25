@@ -17,19 +17,27 @@ import { NEEDS_YOU_LOOP_NODE_LIMIT } from "./home-working-now-query";
 import { dashboardKeys } from "./query-keys";
 import { OVERVIEW_REFETCH_INTERVAL } from "./query-policy";
 
-export function permissionRollupOptions(filter: ActivityFilter, profile: ProfileScopeParams) {
+export function permissionRollupOptions(
+  filter: ActivityFilter,
+  profile: ProfileScopeParams,
+  tz?: string
+) {
   return queryOptions({
-    queryKey: dashboardKeys.permissionRollup(filter, profile),
-    queryFn: ({ signal }) => fetchPermissionRollup(filter, profile, signal),
+    queryKey: dashboardKeys.permissionRollup(filter, profile, tz),
+    queryFn: ({ signal }) => fetchPermissionRollup(filter, profile, tz, signal),
     staleTime: OVERVIEW_STALE_TIME,
     placeholderData: previous => previous,
   });
 }
 
-export function permissionEntriesOptions(filter: ActivityFilter, profile: ProfileScopeParams) {
+export function permissionEntriesOptions(
+  filter: ActivityFilter,
+  profile: ProfileScopeParams,
+  tz?: string
+) {
   return queryOptions({
-    queryKey: dashboardKeys.permissionEntries(filter, profile),
-    queryFn: ({ signal }) => fetchPermissionEntries(filter, profile, signal),
+    queryKey: dashboardKeys.permissionEntries(filter, profile, tz),
+    queryFn: ({ signal }) => fetchPermissionEntries(filter, profile, tz, signal),
     staleTime: OVERVIEW_STALE_TIME,
     placeholderData: previous => previous,
   });

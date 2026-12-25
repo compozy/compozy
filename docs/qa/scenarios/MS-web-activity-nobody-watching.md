@@ -17,11 +17,19 @@ overlaps: ET-native-tool-approval-grants
 ---
 
 Decide a permission by hand, then let an automation trigger one. Compare the page's totals with
-`compozy observe activity --days 14 --unattended -o json`, and search the log by agent and by file.
+`GET /api/permissions/rollup?days=14&unattended=true&tz=<zone of the browser>`, and search the log by
+agent and by file. `compozy observe activity` counts UTC days, so its first and last day can differ.
 The log is the newest 1,000 decisions; past that the section says Latest 1,000 and the totals stay
 exact.
 
 QA impact 2026-11-01 (always-on F3): Focused suites own the states. Not walked.
+
+### Activity days
+
+Set the computer to America/Sao_Paulo. Decide a permission after 21:00 and reload the page. The last
+bar has the date of today, and the log shows the same decision under Today at the local time.
+
+QA impact 2026-12-24 (automation times): the page sends the zone of the browser. Not walked.
 
 ### Activity in a tiled window
 
