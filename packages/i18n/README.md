@@ -156,3 +156,12 @@ For performance comparisons, the `ci:full` label selects the existing performanc
 It records five samples per language without retries. Each sample starts with a fresh browser context and then repeats the navigation.
 Compare the medians for first contentful paint, rail visibility, JS transfers, long tasks and the first translated frame.
 The `e2e-perf-census` artifact retains the samples. The desktop switching budget remains separate.
+
+## Shell messages
+
+Use a small `_core` domain for new shell labels and fallback errors.
+The web build also extracts the shared functions from large feature catalogs.
+The compiler keeps one definition for each key and both translations together.
+The routes, adapters, skeletons and shell modules in `scripts/shell-catalogs.ts` select the shared keys.
+Keep the feature import when a label already exists there.
+Inspect `web/.artifacts/i18n-bundle.json` for the entry and application route sizes.

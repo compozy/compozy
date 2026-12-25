@@ -5,9 +5,90 @@ import type { Plugin } from "vite";
 
 const domainPattern = /[/\\]packages[/\\]i18n[/\\]generated[/\\]([a-z0-9_]+)\.js(?:\?|$)/;
 const compilerPattern = /[/\\]@inlang[/\\](?:sdk|paraglide-js)[/\\]/;
+const shellRoute = /[/\\]web[/\\]src[/\\]routes[/\\]_app\.tsx(?:\?|$)/;
+const heavyModule = /[/\\]node_modules[/\\](?:@tiptap|@xterm|prosemirror(?:-[^/\\]+)?|marked)[/\\]/;
+const systemBarrel = /[/\\]web[/\\]src[/\\]systems[/\\][^/\\]+[/\\]index\.ts(?:\?|$)/;
+
+interface Chunk {
+  fileName: string;
+  code: string;
+  isEntry: boolean;
+  imports: readonly string[];
+  moduleIds: readonly string[];
+}
+
+export function measureShell(
+  chunks: readonly Chunk[],
+  importers: (id: string) => readonly string[],
+  enforce = true
+) {
+  const files = new Map(chunks.map(chunk => [chunk.fileName, chunk]));
+  const startup = new Set<string>();
+  const shell = new Set<string>();
+  function include(name: string, result: Set<string>) {
+    const chunk = files.get(name);
+    if (!chunk || result.has(name)) return;
+    result.add(name);
+    for (const dependency of chunk.imports) include(dependency, result);
+  }
+  let routeFound = false;
+  for (const chunk of chunks) {
+    if (chunk.isEntry) include(chunk.fileName, startup);
+    if (chunk.moduleIds.some(id => shellRoute.test(id))) {
+      routeFound = true;
+      include(chunk.fileName, shell);
+    }
+  }
+  if (!routeFound) throw new Error("Cannot measure the shell without the _app route.");
+  for (const name of startup) shell.add(name);
+  const metrics = {
+    startupBytes: 0,
+    startupGzipBytes: 0,
+    shellBytes: 0,
+    shellGzipBytes: 0,
+    shellFiles: shell.size,
+    scriptBytes: 0,
+  };
+  for (const chunk of chunks) {
+    const bytes = Buffer.byteLength(chunk.code);
+    metrics.scriptBytes += bytes;
+    if (shell.has(chunk.fileName)) {
+      const gzip = gzipSync(chunk.code, { level: 1 }).length;
+      metrics.shellBytes += bytes;
+      metrics.shellGzipBytes += gzip;
+      if (startup.has(chunk.fileName)) {
+        metrics.startupBytes += bytes;
+        metrics.startupGzipBytes += gzip;
+      }
+    }
+    if (!enforce) continue;
+    for (const id of chunk.moduleIds) {
+      if (shell.has(chunk.fileName) && heavyModule.test(id)) {
+        throw new Error(
+          `Load ${id} only when a feature needs it. The shell imports ${chunk.fileName}.`
+        );
+      }
+      if (systemBarrel.test(id)) {
+        const caller = importers(id)[0];
+        if (caller)
+          throw new Error(`Import a feature module in ${caller} instead of the full system ${id}.`);
+      }
+    }
+  }
+  return { startup, shell, metrics };
+}
+
+export function compareShellBudget(base: number, head: number) {
+  if (![base, head].every(value => Number.isSafeInteger(value) && value > 0))
+    throw new Error("Supply both shell gzip measurements in bytes.");
+  if (head > base * 1.03)
+    throw new Error(
+      `Shell gzip size increased by more than 3%. Base ${base} bytes, head ${head} bytes.`
+    );
+}
 
 // Use the application's real production graph. Keep measurements outside the embedded web assets.
-export function localeBundleReport(): Plugin {
+export function localeBundleReport(enforce = true): Plugin {
   let directory: string;
   return {
     name: "compozy:locale-bundle-report",
@@ -18,31 +99,21 @@ export function localeBundleReport(): Plugin {
     writeBundle(_options, bundle) {
       if (this.environment.name !== "client") return;
       const chunks = Object.values(bundle).filter(output => output.type === "chunk");
-      const startup = new Set<string>();
-      function include(name: string) {
-        const chunk = bundle[name];
-        if (!chunk || chunk.type !== "chunk" || startup.has(name)) return;
-        startup.add(name);
-        for (const dependency of chunk.imports) include(dependency);
-      }
-      for (const chunk of chunks) if (chunk.isEntry) include(chunk.fileName);
-
-      const domains: { name: string; renderedLength: number; startup: boolean }[] = [];
-      let startupBytes = 0;
-      let startupGzipBytes = 0;
-      let scriptBytes = 0;
+      const { startup, shell, metrics } = measureShell(
+        chunks,
+        id => this.getModuleInfo(id)?.dynamicImporters ?? [],
+        enforce
+      );
+      const domains: { name: string; renderedLength: number; startup: boolean; shell: boolean }[] =
+        [];
       for (const chunk of chunks) {
         const initial = startup.has(chunk.fileName);
-        const bytes = Buffer.byteLength(chunk.code);
-        scriptBytes += bytes;
-        if (initial) {
-          startupBytes += bytes;
-          startupGzipBytes += gzipSync(chunk.code, { level: 1 }).length;
-        }
         for (const id of chunk.moduleIds) {
           if (compilerPattern.test(id))
             this.error("Remove the Paraglide compiler from the client.");
-          const name = domainPattern.exec(id)?.[1];
+          const name =
+            domainPattern.exec(id)?.[1] ??
+            /virtual:compozy-shell-messages\/([a-z0-9_]+)/.exec(id)?.[1];
           if (name === "daemon_errors" && initial)
             this.error("Load the daemon error catalog only after a failed request.");
           if (name?.startsWith("native_"))
@@ -51,15 +122,14 @@ export function localeBundleReport(): Plugin {
             domains.push({
               name,
               startup: initial,
+              shell: shell.has(chunk.fileName),
               renderedLength: chunk.modules[id]!.renderedLength,
             });
         }
       }
       const transforms = Array.from(this.getModuleIds()).filter(id => domainPattern.test(id));
       const report = {
-        scriptBytes,
-        startupBytes,
-        startupGzipBytes,
+        ...metrics,
         chunks: chunks.length,
         startupChunks: startup.size,
         transforms: transforms.length,

@@ -345,6 +345,49 @@ jobs:
         if: matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
         run: bun packages/i18n/scripts/evidence.ts
 
+      - name: Save the main shell measurement
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: |
+          mkdir -p .tmp
+          cp web/.artifacts/i18n-bundle.json .tmp/shell-reference.json
+
+      - name: Cache the main shell measurement
+        if: env.SAVE_CACHE == 'true' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        uses: actions/cache/save@v6
+        with:
+          path: .tmp/shell-reference.json
+          key: web-shell-v1-${{ github.sha }}
+
+      - name: Restore the exact PR base shell measurement
+        id: shell-base
+        if: github.event_name == 'pull_request' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        uses: actions/cache/restore@v6
+        with:
+          path: .tmp/shell-reference.json
+          key: web-shell-v1-${{ github.event.pull_request.base.sha }}
+
+      - name: Read the PR base for a missing measurement
+        if: steps.shell-base.outcome == 'success' && steps.shell-base.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .tmp/shell-base
+          persist-credentials: false
+
+      - name: Measure the unmodified base graph with the same collector
+        if: steps.shell-base.outcome == 'success' && steps.shell-base.outputs.cache-hit != 'true'
+        working-directory: .tmp/shell-base
+        run: |
+          cp ../../packages/i18n/scripts/bundle.ts packages/i18n/scripts/bundle.ts
+          sed -i 's/localeBundleReport()/localeBundleReport(false)/' web/vite.config.ts
+          bun install --frozen-lockfile
+          bunx --no-install turbo run build --filter=compozy-web
+          cp web/.artifacts/i18n-bundle.json ../shell-reference.json
+
+      - name: Limit initial shell gzip growth to three percent
+        if: github.event_name == 'pull_request' && matrix.lane == 'web' && (contains(fromJSON(needs.changes.outputs.workspaces), 'compozy-web') || contains(fromJSON(needs.changes.outputs.workspaces), '*'))
+        run: bun packages/i18n/scripts/shell-budget.ts
+
       - name: Upload language and bundle measurements
         if: always() && matrix.lane == 'web'
         uses: actions/upload-artifact@v7
