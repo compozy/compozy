@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
@@ -85,4 +86,49 @@ func (r *spawnReaper) parentInfo(ctx context.Context, parentID string) (*session
 		return nil, fmt.Errorf("daemon: reread spawn parent %q: %w", parentID, err)
 	}
 	return parent, nil
+}
+
+// readParents maps the parent of each live child to its session, and a parent that does not exist to nil.
+// A parent that cannot be read does not end the sweep: it stays unknown, so its child still has its time
+// limit but is no orphan. The first sweep that cannot read a parent logs it.
+func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (map[string]*session.Info, error) {
+	parents := make(map[string]*session.Info, len(infos))
+	for _, info := range infos {
+		if info == nil {
+			continue
+		}
+		parents[strings.TrimSpace(info.ID)] = info
+	}
+
+	unreadable := make(map[string]struct{})
+	for _, info := range infos {
+		if info == nil || !spawnReaperLiveState(info.State) || info.Type != session.SessionTypeSpawned {
+			continue
+		}
+		parentID := store.NormalizeSessionLineage(info.ID, info.Lineage).ParentSessionID
+		if parentID == "" {
+			continue
+		}
+		if _, found := parents[parentID]; found {
+			continue
+		}
+		if _, unknown := unreadable[parentID]; unknown {
+			continue
+		}
+		parent, err := r.sessions.Status(ctx, parentID)
+		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("daemon: read spawn parent %q: %w", parentID, err)
+			}
+			if _, logged := r.unreadableParents[parentID]; !logged {
+				r.logger.WarnContext(ctx, "daemon: spawn parent unreadable",
+					"session_id", info.ID, "parent_session_id", parentID, "error", err)
+			}
+			unreadable[parentID] = struct{}{}
+			continue
+		}
+		parents[parentID] = parent
+	}
+	r.unreadableParents = unreadable
+	return parents, nil
 }

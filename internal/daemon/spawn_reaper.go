@@ -23,6 +23,9 @@ const (
 	spawnReapReasonOrphaned      = "orphaned"
 )
 
+// errSpawnReaperInventory reports that the shared list of live sessions is unavailable.
+var errSpawnReaperInventory = errors.New("daemon: list live sessions for spawn reaper")
+
 type spawnLeaseReleaser interface {
 	ReleaseSession(
 		context.Context,
@@ -58,6 +61,8 @@ type spawnReaper struct {
 	now        func() time.Time
 	interval   time.Duration
 	wg         sync.WaitGroup
+	// unreadableParents holds the parents that the current sweep could not read. Sweeps never overlap.
+	unreadableParents map[string]struct{}
 }
 
 type spawnReaperReport struct {
@@ -186,7 +191,7 @@ func (r *spawnReaper) Sweep(ctx context.Context) (spawnReaperReport, error) {
 		var err error
 		infos, err = inventory.ListLive(ctx)
 		if err != nil {
-			return spawnReaperReport{}, fmt.Errorf("daemon: list live sessions for spawn reaper: %w", err)
+			return spawnReaperReport{}, fmt.Errorf("%w: %w", errSpawnReaperInventory, err)
 		}
 	} else {
 		infos = r.sessions.List()
@@ -264,6 +269,9 @@ func (r *spawnReaper) reapSpawnedCandidate(
 			parent: parents[lineage.ParentSessionID],
 			reason: spawnReapReasonTTLExpired,
 		}, true
+	}
+	if _, unreadable := r.unreadableParents[lineage.ParentSessionID]; unreadable {
+		return spawnReapCandidate{}, false
 	}
 	parent := parents[lineage.ParentSessionID]
 	if parent == nil {
@@ -454,34 +462,3 @@ type spawnReaperLiveInventory interface {
 }
 
 var _ spawnReaperLiveInventory = (*session.Manager)(nil)
-
-func (r *spawnReaper) readParents(ctx context.Context, infos []*session.Info) (map[string]*session.Info, error) {
-	parents := make(map[string]*session.Info, len(infos))
-	for _, info := range infos {
-		if info == nil {
-			continue
-		}
-		parents[strings.TrimSpace(info.ID)] = info
-	}
-
-	for _, info := range infos {
-		if info == nil || !spawnReaperLiveState(info.State) || info.Type != session.SessionTypeSpawned {
-			continue
-		}
-		lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
-		parentID := lineage.ParentSessionID
-		if parentID == "" {
-			continue
-		}
-		if _, found := parents[parentID]; found {
-			continue
-		}
-		parent, err := r.sessions.Status(ctx, parentID)
-		if err != nil && !errors.Is(err, session.ErrSessionNotFound) {
-			return nil, fmt.Errorf("daemon: read spawn parent %q: %w", parentID, err)
-		}
-		parents[parentID] = parent
-	}
-
-	return parents, nil
-}
