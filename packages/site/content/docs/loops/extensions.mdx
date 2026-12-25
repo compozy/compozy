@@ -117,6 +117,9 @@ Once a Loop with a `watch-source` starts, its lifecycle differs from a delivery 
   the window of 30 minutes. A poll that answers `ready: false` makes this check. A failed poll does
   not.
 
+
+When an upgrade resumes a source that had no poll schedule, its first poll starts a new silence window. Later restarts keep that window.
+
 Extensions can publish their own watch-source kinds for external signals that need polling.
 
 ## What stays put

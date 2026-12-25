@@ -80,7 +80,16 @@ func evaluateWatchSourceNode(
 	if err != nil || terminal != nil {
 		return output, terminal, err
 	}
-	result, err := pollWatchSource(ctx, run, output, node, spec, runtime, now)
+	// A source parked before periodic polling had no chance to report progress.
+	// Start its silence window once, without modifying the run's progress ledger.
+	if run.Status == StatusWatching && schedule.Unscheduled && schedule.PollingResumedAt.IsZero() {
+		schedule.PollingResumedAt = now
+	}
+	pollRun := run
+	if schedule.PollingResumedAt.After(run.LastProgressAt) {
+		pollRun.LastProgressAt = schedule.PollingResumedAt
+	}
+	result, err := pollWatchSource(ctx, pollRun, output, node, spec, runtime, now)
 	if err != nil {
 		schedule.Failures++
 		if ctx.Err() != nil || schedule.Failures >= watchSourcePollFailureCap {
@@ -107,7 +116,9 @@ func evaluateWatchSourceNode(
 	case watchpkg.OutcomeWaiting:
 		ref, err := watchpkg.PendingOutputRef(
 			result.Response,
-			watchpkg.PollSchedule{NextPollAt: now.Add(watchSourcePollInterval)},
+			watchpkg.PollSchedule{
+				NextPollAt: now.Add(watchSourcePollInterval), PollingResumedAt: schedule.PollingResumedAt,
+			},
 		)
 		if err != nil {
 			return GenerationOutput{}, nil, err
