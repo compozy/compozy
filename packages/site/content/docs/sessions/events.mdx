@@ -596,9 +596,16 @@ The CLI supplies a 200-event initial window. An explicit `after_sequence` (inclu
 plus `limit` reads the **next** matching events in ascending sequence order, rather than
 selecting the most recent events. Cursor replay drains the retained gap in bounded pages.
 
+The default `transcript_delta` includes each complete changed entry. The web app requests `parts_patch=true`.
+After a full entry, the daemon can send only changed parts of that active turn.
+Check `parts_patch.base_sequence` and `base_count` against the cached revision and part count.
+Apply `message.parts` at the positions in `parts_patch.indexes`. Append text and reasoning to existing parts.
+Replace other parts. Check the final `part_count` before you advance the cursor.
+If the revision or a count differs, reconnect from the last applied cursor.
+A new stream starts usage notifications after the snapshot watermark.
+
 Transcript wakes coalesce at a durable sequence watermark, with a short flush window during
-bursts. Each `transcript_delta` carries the complete running turn, so the window grows with the size
-and the write time of the last frame: from 25 ms to 250 ms. The end of a turn, a session stop, a
+bursts. The window varies from 25 ms to 250 ms with the frame size and write time. The end of a turn, a session stop, a
 permission request, and a question do not wait for this window. `stream.consumer_degraded` is a
 delivery-only SSE frame with `after_sequence`, `through_sequence`, and `refresh: true`; it has no
 `id` and cannot advance the replay cursor.

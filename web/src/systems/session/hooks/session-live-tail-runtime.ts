@@ -46,7 +46,11 @@ import type {
   TranscriptSnapshotPayload,
 } from "../types";
 import { applySessionMoveEventsToCache } from "../lib/session-move-events";
-import { createWakeSignalReader, terminalFailureMessage } from "./session-live-tail-helpers";
+import {
+  createWakeSignalReader,
+  expandTranscriptPatches,
+  terminalFailureMessage,
+} from "./session-live-tail-helpers";
 import type {
   SessionLiveTailAppliedFrame,
   SessionLiveTailBatchResult,
@@ -100,8 +104,12 @@ async function normalizeFrames(frames: readonly SessionLiveTailFrame[]): Promise
   try {
     // Normalization may leave out an entry whose every part was invalid, so each
     // entry carries its frame instead of relying on per-frame offsets.
+    // A later patch can depend on every earlier revision in this batch.
+    const batches = frames.some(frame => frame.payload.entries.some(entry => entry.parts_patch))
+      ? frames.map(frame => frame.payload.entries)
+      : withoutSupersededEntries(frames.map(frame => frame.payload));
     const flat = await normalizeTranscriptEntries(
-      withoutSupersededEntries(frames.map(frame => frame.payload)).flatMap((kept, frameIndex) =>
+      batches.flatMap((kept, frameIndex) =>
         kept.map(entry => ({ entry, frameIndex, message: entry.message }))
       )
     );
@@ -208,9 +216,18 @@ export function createSessionLiveTailRuntime({
       applied.length = 0;
       stop = null;
       let data = existing;
-      for (const [index, entries] of normalized.entries.entries()) {
+      for (const [index, normalizedEntries] of normalized.entries.entries()) {
         const frame = frames[index]!;
-        if (!transcriptFrameCanApply(data, frame.payload)) {
+        const patch = frame.payload.entries.some(entry => entry.parts_patch);
+        const entries = patch
+          ? expandTranscriptPatches(data, normalizedEntries)
+          : normalizedEntries;
+        if (
+          !transcriptFrameCanApply(data, frame.payload) ||
+          !entries ||
+          (patch &&
+            (frame.kind !== "delta" || normalizedEntries.length !== frame.payload.entries.length))
+        ) {
           stop = "mismatch";
           break;
         }

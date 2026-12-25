@@ -927,6 +927,7 @@ describe("buildSessionStreamUrl", () => {
 
     expect(url.searchParams.get("frames")).toBe("transcript");
     expect(url.searchParams.get("tool_images")).toBe("reference");
+    expect(url.searchParams.get("parts_patch")).toBe("true");
     expect(url.searchParams.get("after_sequence")).toBe("18");
     expect(url.searchParams.get("epoch")).toBe("3");
     expect(url.searchParams.get("generation")).toBe("7");
