@@ -1,6 +1,8 @@
 import type { Locale } from "@compozy/i18n";
 import * as m from "@compozy/i18n/messages/mobile_list";
 
+import { yearUnlessNow } from "@/lib/time";
+
 /** The limit of the computer for a Later reason, in Markdown characters. */
 const REASON_LIMIT = 1000;
 const HALF_HOUR_MS = 30 * 60_000;
@@ -56,12 +58,13 @@ export function laterPresetTime(preset: LaterPreset, now: Date): Date {
   }
 }
 
-/** "Mon, Dec 21, 9:00 AM", or "seg., 21 de dez., 9:00" */
-export function formatReturnTime(date: Date, locale: Locale): string {
+/** "Mon, Dec 21, 9:00 AM", or "seg., 21 de dez., 9:00". Another year shows after the day. */
+export function formatReturnTime(date: Date, now: Date, locale: Locale): string {
   return date.toLocaleString(locale, {
     weekday: "short",
     month: "short",
     day: "numeric",
+    year: yearUnlessNow(date, now),
     hour: "numeric",
     minute: "2-digit",
   });

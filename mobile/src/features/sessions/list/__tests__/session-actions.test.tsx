@@ -330,7 +330,11 @@ describe("laterPresetTime", () => {
 
   it("Should write the return time as each language does", () => {
     const at = laterPresetTime("tomorrow", monday);
-    expect(formatReturnTime(at, "en")).toMatch(/^Tue, Dec 22, 9:00\sAM$/);
-    expect(formatReturnTime(at, "pt-BR")).toMatch(/^ter\., 22 de dez\., 0?9:00$/);
+    expect(formatReturnTime(at, monday, "en")).toMatch(/^Tue, Dec 22, 9:00\sAM$/);
+    expect(formatReturnTime(at, monday, "pt-BR")).toMatch(/^ter\., 22 de dez\., 0?9:00$/);
+
+    const nextYear = laterPresetTime("two-weeks", monday);
+    expect(formatReturnTime(nextYear, monday, "en")).toMatch(/^Mon, Jan 4, 2027, 9:00\sAM$/);
+    expect(formatReturnTime(nextYear, monday, "pt-BR")).toMatch(/ de 2027, 0?9:00$/);
   });
 });
