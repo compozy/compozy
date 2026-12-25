@@ -476,3 +476,7 @@ html[data-reduce-motion="true"]::view-transition-new(*) {
     outline: 1px solid Highlight;
   }
 }
+
+@utility z-sheet {
+  z-index: var(--z-sheet);
+}

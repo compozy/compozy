@@ -136,7 +136,7 @@ export function UpgradeSheet(props: UpgradeSheetProps) {
       open={open}
     >
       <DialogContent
-        className={`${dialogShellClass("sm")} z-(--z-sheet)`}
+        className={`${dialogShellClass("sm")} z-sheet`}
         data-phase={phase}
         data-testid="account-upgrade-sheet"
         showCloseButton={false}
